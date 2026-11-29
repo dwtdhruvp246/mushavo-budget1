@@ -23,10 +23,17 @@ async function call(route, {token, method = 'GET', body} = {}) {
     ...(body && {body:JSON.stringify(body)})
   });
   const raw = await response.text();
-  return {status:response.status, value:raw ? JSON.parse(raw) : null};
+  const value = raw ? JSON.parse(raw) : null;
+  // Limit release log output to stable codes and diagnostic categories.
+  const code = String(value?.error_code || response.headers.get('x-sb-error-code') || value?.code || '');
+  const detail = String(value?.msg || value?.message || value?.error_description || '');
+  const reasons = [[/signing method|algorithm/i,'algorithm'],[/signature/i,'signature'],[/token is expired|expired token/i,'expired token'],
+    [/missing.*claim|required.*claim/i,'missing claim'],[/not allowed|not authorized|unauthorized/i,'not authorized']];
+  return {status:response.status, value, code:/^[a-z0-9_]{1,48}$/i.test(code)?code:'',
+    reason:reasons.find(([pattern])=>pattern.test(detail))?.[1] || ''};
 }
 function success(result, label) {
-  assert.ok(result.status >= 200 && result.status < 300, `${label} returned ${result.status} ${result.value?.code || ''}`);
+  assert.ok(result.status >= 200 && result.status < 300, [label,'returned',result.status,result.code,result.reason].filter(Boolean).join(' '));
   return result.value;
 }
 const credentials = name => ({email:`admission-${name}@example.com`,password:randomBytes(24).toString('base64url')});
