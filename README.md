@@ -21,11 +21,13 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | Dashboard, Payments | Schedule a bill, record a dated installment or purchase, attach proof | Workspace membership. Due date and bill link records to History and Reports. |
 | Cashbook | Open account, cash in, link payment, transfer, reverse | Personal owner. Balances exclude reversed movements. |
 | Family & Members, Team | Invite a registered family member, accept or decline, inspect roster | Active shared workspace, owner and seat checks. |
-| Reports | Select month and original currency, view due totals and export | Selected workspace only. Separate USD and ZAR. |
+| Reports | Select month and original currency, view due totals and export | Selected workspace only. Totals and exports use the original currency and its accounting precision. |
 | Subscription | Quote configured price, submit payment reference, staff review | Invoice snapshot. Approval creates receipt identifier and entitlement. |
 | Requests & Approvals, Budgets | Request spend, review another member's request, set monthly amount | Business. Approved request links one bill to settlement and budget totals. |
 | Settings, Support | Request recovery, open a ticket, read and reply in thread | Authenticated workspace. Staff queue retains conversation. |
 | /admin | Review directory, prices, entitlements, finance, enquiries and tickets | Granted staff role only. A Super Admin can open Users to approve pending customer accounts. |
+
+See [Budgeting currencies](docs/currencies.md) for the worldwide catalogue, workspace preferences, billing currencies and transfer behavior.
 
 ## Account approval
 

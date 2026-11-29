@@ -13,7 +13,7 @@ async function get(path) {
   return response.text();
 }
 async function verify() {
-  for (const name of ['app.js', 'shared.js', 'cashbook.js', 'sw.js']) {
+  for (const name of ['app.js','shared.js','cashbook.js','currency-data.js','currencies.js','public-ui.js','style.css','sw.js']) {
     assert.equal((await get('/' + name)) === fs.readFileSync('dist/' + name, 'utf8'), true,
       'Waiting for the current ' + name);
   }

@@ -76,7 +76,7 @@ async function run() {
   assert.equal((await call('/rest/v1/workspaces?select=id', {token:admin})).status, 403, 'Staff-only account uses the staff console');
 
   const customer = credentials('customer');
-  const signup = success(await call('/auth/v1/signup', {method:'POST',body:{...customer,data:{currency:'USD'}}}), 'Public sign-up');
+  const signup = success(await call('/auth/v1/signup', {method:'POST',body:{...customer,data:{currency:'KWD'}}}), 'Public sign-up');
   assert.ok(signup.id && !signup.access_token, 'Sign-up is pending');
   const directory = success(await rpc('customer_access_directory', admin), 'Pending list');
   assert.ok(directory.some(u => u.user_id === signup.id && !u.approved), 'Super Admin can find the pending customer');
@@ -99,7 +99,13 @@ async function run() {
   assert.deepEqual(success(await rpc('app_access',access), 'Customer access'), {customer:true,staff_role:null});
   const spaces = success(await call('/rest/v1/workspaces?select=id,currency', {token:access}), 'Personal workspace');
   assert.equal(spaces.length, 1);
-  assert.equal(spaces[0].currency, 'USD');
+  assert.equal(spaces[0].currency, 'KWD');
+  success(await call('/rest/v1/accounts',{token:access,method:'POST',body:{
+    workspace_id:spaces[0].id,name:'Exact dinar account',kind:'Bank',currency:'KWD',
+    opening:'99999999999999.999',balance_date:'2026-01-01'
+  }}),'Save exact currency amount');
+  const exact = success(await call('/rest/v1/accounts?select=*,decimal_value:opening::text',{token:access}),'Read amount as decimal text');
+  assert.equal(exact[0].decimal_value,'99999999999999.999','API must retain all digits at the ledger limit');
   assert.equal((await rpc('customer_access_directory',access)).status, 403, 'Customer cannot list other identities');
   assert.equal((await call('/rest/v1/users', {token:access,method:'POST',body:{user_id:staff.id}})).status, 403, 'Customer cannot approve another account');
   success(await call('/rest/v1/users?user_id=eq.'+signup.id, {token:service,method:'DELETE'}), 'Remove approval');

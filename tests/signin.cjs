@@ -30,7 +30,7 @@ function harness(role, customer, saved = null) {
     }
   });
   const run=s=>vm.runInContext(s,context);
-  for(const f of ['public-content.js','app.js','public-ui.js','cashbook.js','shared.js']) run(fs.readFileSync('dist/'+f,'utf8'));
+  for(const f of ['currency-data.js','currencies.js','public-content.js','app.js','public-ui.js','cashbook.js','shared.js']) run(fs.readFileSync('dist/'+f,'utf8'));
   async function submit(type) {
     const error={hidden:true},button={disabled:false};
     const form={dataset:{form:type},values:{email:'test@example.invalid',password:'fixture-password',confirm:'fixture-password'},

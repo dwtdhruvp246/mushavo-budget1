@@ -167,7 +167,7 @@ const publicSite = (() => {
       <div class="question-list">
         <details><summary>Where do I actually pay the bill?</summary><p>Use your usual bank, card, mobile-money provider or cash arrangement. Then choose <strong>Record payment</strong> in Mushavo and enter the amount and date. You can attach a receipt to that installment.</p></details>
         <details><summary>How do I spot a bill that’s nearly due?</summary><p>Open Dashboard, choose the month and filter by <strong>Due soon</strong> or <strong>Overdue</strong>. A partially paid bill keeps its remaining balance visible.</p></details>
-        <details><summary>What if I track both dollars and rand?</summary><p>Each bill keeps its original USD or ZAR amount. Select a currency in Reports to see that currency’s monthly totals and export its bill breakdown as a CSV.</p></details>
+        <details><summary>Can I track bills in more than one currency?</summary><p>Choose from 153 budgeting currencies. Each bill keeps its original amount and currency. Select a currency in Reports to see its monthly totals and export its bill breakdown as a CSV.</p></details>
         <details><summary>Where can I ask about access?</summary><p><a href="/pricing">Compare the plans</a> for Personal and shared workspaces. For a question about your household or business, <a href="/contact?topic=Setup+help">ask the team about setup</a>.</p></details>
       </div>
     </section>`;
@@ -193,7 +193,7 @@ const publicSite = (() => {
       <div class="price-controls"><div class="period-choices"><fieldset><legend>Billing period</legend>
         <div class="segmented"><label><input type="radio" name="cycle" value="Monthly" checked><span>Monthly</span></label>
         <label><input type="radio" name="cycle" value="Annual"><span>Annual</span></label></div></fieldset></div>
-        <label>Price currency<select name="currency"><option value="USD">USD · US dollar</option><option value="ZAR">ZAR · South African rand</option></select></label>
+        <label data-billing-currency hidden>Billing currency<select name="currency" disabled></select></label>
       </div>
       <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
       <div class="plan-grid">

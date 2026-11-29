@@ -44,6 +44,11 @@ migrate() {
       db <"$migration"
       db -v before_upgrade=false <"$repo/tests/cash_upgrade.sql" >/dev/null
       echo "Cashbook upgrade preserved the original account and entry."
+    elif [[ "$active" == "$source_project" && "${migration##*/}" == 009_world_currencies.sql ]]; then
+      db -v before_upgrade=true <"$repo/tests/currency_upgrade.sql"
+      db <"$migration"
+      db -v before_upgrade=false <"$repo/tests/currency_upgrade.sql"
+      echo "Currency upgrade preserved original USD and ZAR history."
     else
       db <"$migration"
     fi
@@ -54,7 +59,7 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 
 start_stack "$source_project"
 migrate
-for suite in financial_flow shared_cashbook; do
+for suite in financial_flow shared_cashbook world_currencies; do
   db <"$repo/tests/$suite.sql" >/dev/null
   echo "$suite SQL checks passed on the fresh local schema."
 done

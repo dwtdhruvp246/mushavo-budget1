@@ -18,6 +18,8 @@ jobs:
           persist-credentials: false
       - name: Build the site and verify financial views
         run: sh routes.sh
+      - name: Check staff navigation, responsive borders and currency selection in Chrome
+        run: node tests/staff_layout.cjs
       - name: Install the pinned Supabase CLI
         run: |
           curl --fail --silent --show-error --location --retry 3 https://github.com/supabase/cli/releases/download/v2.75.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"

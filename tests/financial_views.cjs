@@ -29,7 +29,7 @@ const ctx = vm.createContext({
   window: { MUSHAVO_CONFIG: {}, print() { printed = root.innerHTML; } }
 });
 const run = code => vm.runInContext(code, ctx);
-for (const file of ['public-content.js', 'app.js', 'public-ui.js', 'cashbook.js', 'shared.js']) {
+for (const file of ['currency-data.js','currencies.js','public-content.js', 'app.js', 'public-ui.js', 'cashbook.js', 'shared.js']) {
   run(fs.readFileSync('dist/' + file, 'utf8'));
 }
 const workspace = { id: 'fixture', kind: 'Business', plan: 'Business', currency: 'USD' };
@@ -46,7 +46,7 @@ function page(tab) {
   run('drawWorkspace()');
   return root.innerHTML;
 }
-const format = (amount, currency) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency }).format(amount);
+const format = (amount, currency) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency, currencyDisplay:'code', minimumFractionDigits: currency==='KWD'?3:currency==='JPY'?0:2, maximumFractionDigits:currency==='KWD'?3:currency==='JPY'?0:2 }).format(amount);
 function checkBudget(month, currency, limit, paid, committed, available) {
   const text = page('Budgets');
   assert.ok(text.includes(`${month} · ${format(limit, currency)}</b><div class="muted">Paid ${format(paid, currency)} · Committed ${format(committed, currency)} · Available ${format(available, currency)}`),
@@ -60,7 +60,7 @@ function checkSummary(tab, currency, values) {
 }
 async function click(action, value = '') {
   const button = { dataset: { [action]: value }, hasAttribute: name => name === 'data-' + action };
-  for (const listener of listeners) await listener({ target: { closest: () => button } });
+  for (const listener of listeners) await listener({ target: { closest: selector => selector==='button'?button:null } });
 }
 
 async function test() {
@@ -77,9 +77,9 @@ async function test() {
   await click('export');
   const rows = (await download.text()).split('\r\n');
   assert.deepEqual(rows.slice(1), [
-    '"Equipment","2026-06-05","USD","10","0","10"',
-    '"Equipment","2026-06-15","USD","10","0","10"',
-    '"Equipment","2026-06-25","USD","10","3.55","6.45"'
+    '"Equipment","2026-06-05","USD","10.00","0.00","10.00"',
+    '"Equipment","2026-06-15","USD","10.00","0.00","10.00"',
+    '"Equipment","2026-06-25","USD","10.00","3.55","6.45"'
   ]);
 
   run("month='2026-07'");
@@ -94,12 +94,27 @@ async function test() {
   checkBudget('2024-02', 'USD', 1, 0.30, 0, 0.70);
   checkSummary('Reports', 'USD', [0.30, 0.30, 0]);
   await click('export');
-  assert.ok((await download.text()).includes('"2024-02-29","USD","0.3","0.3","0"'));
+  assert.ok((await download.text()).includes('"2024-02-29","USD","0.30","0.30","0.00"'));
   fixture.bills[0].name = '  +Office, "North"';
   await click('export');
   const guardedName = `"'  +Office, ""North"""`;
   assert.ok((await download.text()).includes(guardedName), 'CSV preserves the label as a text cell');
 
+  fixture.bills = [{...bill,id:'dinar',currency:'KWD',amount:'10.005',recurrence:'Once-off'}];
+  fixture.payments = ['3.002','7.003'].map(amount=>({bill_id:'dinar',due_date:bill.due_date,amount}));
+  fixture.budgets = [{month:'2026-06-01',currency:'KWD',amount:'12.010'}];
+  run("currency='KWD'; month='2026-06'");
+  checkBudget('2026-06','KWD',12.010,10.005,0,2.005);
+  checkSummary('Reports','KWD',[10.005,10.005,0]);
+  await click('export');
+  assert.ok((await download.text()).includes('"KWD","10.005","10.005","0.000"'));
+  fixture.bills[0].amount='99999999999999.999';
+  fixture.payments=[{bill_id:'dinar',due_date:bill.due_date,amount:'99999999999999.998'}];
+  assert.equal(run("occurrence(data.bills[0],data.bills[0].due_date).left"),'0.001');
+  assert.ok(page('Reports').includes('999') && !page('Reports').includes('100 000 000 000 000'));
+  await click('export');
+  assert.ok((await download.text()).includes('"99999999999999.999","99999999999999.998","0.001"'));
+  assert.equal(run("accountBalance({currency:'KWD',balance_date:'2024-01-01',opening:'99999999999999.999',id:'x'},[{account_id:'x',amount:'-0.001',value_date:'2024-01-01'}])"),'99999999999999.998');
   fixture.w = {...workspace, kind:'Personal'};
   fixture.accounts = [{id:'wallet',name:'Wallet',currency:'USD'}];
   fixture.movements = [];
@@ -120,6 +135,6 @@ async function test() {
   assert.equal(readKey(), firstKey);
   await click('cash', 'Cash In');
   assert.notEqual(readKey(), firstKey, 'A newly opened entry starts a new request');
-  console.log('Dashboard, Budgets, Reports, print and CSV agree on monthly installments in USD and ZAR.');
+  console.log('Dashboard, Budgets, Reports, print and CSV agree on USD, ZAR and KWD installments and exact large balances.');
 }
 test().catch(error => { console.error(error.message); process.exitCode = 1; });

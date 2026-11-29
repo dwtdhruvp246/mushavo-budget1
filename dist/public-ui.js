@@ -3,29 +3,36 @@
 const publicPlans = ['Free', 'Personal', 'Family', 'Business'];
 let publicCatalogue = null;
 let publicPriceState = 'idle';
+let preferredBillingCurrency = 'USD';
 let demoStep = 0;
 
-function selectedPricing() {
-  return {
-    cycle: document.querySelector('input[name="cycle"]:checked').value,
-    currency: document.querySelector('.price-controls select[name="currency"]').value
-  };
+function selectedPricing(rows) {
+  const cycle = document.querySelector('input[name="cycle"]:checked').value;
+  const select = document.querySelector('.price-controls select[name="currency"]');
+  const codes = [...new Set(rows.filter(p=>p.active!==false && ['Personal','Family'].includes(p.plan)
+    && p.cycle===cycle && currencies.has(p.currency)).map(p=>p.currency))].sort();
+  const chosen = codes.includes(preferredBillingCurrency) ? preferredBillingCurrency : codes.includes('USD') ? 'USD' : codes[0];
+  const options = codes.map(code=>`<option value="${code}"${code===chosen?' selected':''}>${safe(currencyLabel(code))}</option>`).join('');
+  if (select.dataset.codes !== codes.join(' ')) {
+    select.innerHTML = options;
+    select.dataset.codes = codes.join(' ');
+  }
+  if (chosen) select.value = chosen;
+  select.disabled = !chosen;
+  select.closest('label').hidden = !chosen;
+  return {cycle,currency:chosen||'USD',available:Boolean(chosen)};
 }
-
 function priceText(amount, currency) {
-  return new Intl.NumberFormat(currency === 'USD' ? 'en-US' : 'en-ZA', {
-    style: 'currency', currency,
-    minimumFractionDigits: Number.isInteger(Number(amount)) ? 0 : 2,
-    maximumFractionDigits: 2
-  }).format(amount);
+  return formattedAmount(amount,currency,'symbol',true,currency==='USD'?'en-US':currencyLocale);
 }
 
 function planOffer(plan, selection, catalogue, signedIn) {
   const params = new URLSearchParams({plan, cycle: selection.cycle, currency: selection.currency});
+  if (selection.available===false) params.delete('currency');
   if (plan === 'Free') {
     return {
       price: priceText(0, selection.currency),
-      term: `${selection.currency} · No subscription payment`,
+      term: 'No subscription payment',
       label: signedIn ? 'Open my workspace' : 'Start tracking for free',
       href: signedIn ? '/workspace' : '/signup.html?' + params
     };
@@ -35,7 +42,7 @@ function planOffer(plan, selection, catalogue, signedIn) {
     params.set('topic', 'Sales');
     return {
       price: 'Price on request',
-      term: `${selection.currency} · ${selection.cycle} billing`,
+      term: selection.available===false ? 'Contact the team for a quote' : `${selection.currency} · ${selection.cycle} billing`,
       label: 'Ask about ' + plan,
       href: '/contact?' + params
     };
@@ -51,8 +58,8 @@ function planOffer(plan, selection, catalogue, signedIn) {
 }
 
 function updatePricingView() {
-  const selection = selectedPricing();
   const rows = publicCatalogue || [];
+  const selection = selectedPricing(rows);
   document.querySelectorAll('[data-plan]').forEach(card => {
     const offer = planOffer(card.dataset.plan, selection, rows, Boolean(session));
     if (card.dataset.plan !== 'Business') {
@@ -73,7 +80,7 @@ function updatePricingView() {
     const published = rows.some(row => row.plan !== 'Business' && row.currency === selection.currency && row.cycle === selection.cycle);
     feedback.textContent = published
       ? `Showing ${selection.cycle.toLowerCase()} prices in ${selection.currency}.`
-      : `Ask for a quote for ${selection.cycle.toLowerCase()} billing in ${selection.currency}.`;
+      : `Contact the team for ${selection.cycle.toLowerCase()} pricing.`;
   }
 }
 
@@ -133,7 +140,7 @@ function initialiseContact(params) {
     const cycle = params.get('cycle');
     const currency = params.get('currency');
     const terms = ['Monthly', 'Annual'].includes(cycle) ? ' with ' + cycle.toLowerCase() + ' billing' : '';
-    const units = ['USD', 'ZAR'].includes(currency) ? ' in ' + currency : '';
+    const units = currencies.has(currency) ? ' in ' + currency : '';
     fields.message.value = plan === 'Business'
       ? 'I’d like to ask about Business availability for my team' + terms + units + '.'
       : `Could you quote the ${plan} plan${terms}${units}?`;
@@ -161,7 +168,7 @@ async function showPublicPage(path) {
   if (path === '/pricing') {
     const currency = params.get('currency');
     const cycle = params.get('cycle');
-    if (['USD', 'ZAR'].includes(currency)) document.querySelector('.price-controls select').value = currency;
+    preferredBillingCurrency = currencies.has(currency) ? currency : 'USD';
     if (['Monthly', 'Annual'].includes(cycle)) document.querySelector(`.price-controls input[value="${cycle}"]`).checked = true;
   }
   if (location.hash && !location.hash.includes('=')) document.getElementById(location.hash.slice(1))?.scrollIntoView();
@@ -177,7 +184,10 @@ document.addEventListener('click', event => {
 
 document.addEventListener('change', event => {
   const target = event.target;
-  if (target.closest('.price-controls')) updatePricingView();
+  if (target.closest('.price-controls')) {
+    if (target.name==='currency') preferredBillingCurrency=target.value;
+    updatePricingView();
+  }
   if (target.name === 'topic' && target.closest('[data-form="contact"]')) {
     document.getElementById('topic-hint').textContent = publicSite.topics[target.value];
   }
