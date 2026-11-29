@@ -578,6 +578,8 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
   .staff-metric-label { font-size: .75rem; }
   .staff-panel { padding: .8rem; }
   .staff-chart-dates { font-size: .65rem; }
+  .staff-chart-dates span { visibility: hidden; }
+  .staff-chart-dates span:is(:first-child,:nth-child(4),:last-child) { visibility: visible; white-space: nowrap; }
   .staff-mix-key { flex-basis: 9rem; }
   .staff-ring { width: 6.8rem; }
   .staff-table table, table.staff-table, .staff-table tbody, .staff-table tbody tr { display: block; }

@@ -64,6 +64,14 @@ async function exerciseConsole() {
     const content = q('.staff-content').getBoundingClientRect();
     expect(side.right <= content.left || side.bottom <= content.top, page+' sidebar overlaps the content at '+width);
     expect(fits(width), page+' overflows at '+width);
+    const ticks=[...doc().querySelectorAll('.staff-chart-dates span')]
+      .filter(el=>frame.contentWindow.getComputedStyle(el).visibility==='visible')
+      .map(el=>{
+        const range=doc().createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect();
+      });
+    expect(ticks.every((tick,i)=>!i||tick.left>=ticks[i-1].right+2),page+' activity dates run together at '+width);
     if (width >= 1440) {
       expect(layout.width >= width*.95, page+' leaves excessive outer margins at '+width);
       expect(content.bottom >= frame.contentWindow.innerHeight-48, page+' does not use the available height');
