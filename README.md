@@ -1,1 +1,36 @@
-# mushavo-budget1
+# Mushavo Budget 1.0.0
+
+Buildless web client with Supabase Auth, Postgres and private receipt storage. The public trial bill is fictional. Account data is stored in the separately provisioned Mushavo Budget 2 project.
+
+## Setup
+
+Serve dist/ over HTTPS. For local development run sh routes.sh and python3 -m http.server 8080 --directory dist. Apply migrations/ in numeric order to an empty Supabase project. Put its URL and publishable key in dist/config.js. Configure the Auth site URL and allow the exact /account-link destination for signup and recovery. Set up the approved sender and email delivery in Supabase Auth. Set the first verified staff user's public.staff role administratively. Public signup never grants staff privileges. Publish actual prices in Admin → Plans before selling paid subscriptions. An authorized Super Admin can grant eligible shared workspaces to verified users.
+
+## Routes, records and checks
+
+| Entry | Action and inputs | Gate and downstream check |
+| --- | --- | --- |
+| / | Step through the sample electricity bill | Public. Record 350 and 500 against 850 and reset. |
+| /about | Read the payment model and workspace options | Public. Follow the plans link. |
+| /pricing | Choose cycle, currency and available plan | Published prices. Signup and Subscription carry purchase intent. |
+| /contact | Submit name, email, country, topic and message | Public. New record enters Admin Enquiries. |
+| /sign-in, /app.html | Submit credentials | Auth session opens the remembered eligible workspace. |
+| /create-account, /signup.html | Submit name, email, currency and password | Auth user insert provisions one Personal Free workspace. |
+| /forgot-password, /resend, /account-link | Request and consume Auth email links | Verified session for recovery and account access. |
+| /workspace, /v1 | Select accessible workspace and navigation tab | Refresh and switch requery the selected records. |
+| Dashboard, Payments | Schedule a bill, record a dated installment or purchase, attach proof | Workspace membership. Due date and bill link records to History and Reports. |
+| Cashbook | Open account, cash in, link payment, transfer, reverse | Personal owner. Balances exclude reversed movements. |
+| Family & Members, Team | Invite a registered family member, accept or decline, inspect roster | Active shared workspace, owner and seat checks. |
+| Reports | Select month and original currency, view due totals and export | Selected workspace only. Separate USD and ZAR. |
+| Subscription | Quote configured price, submit payment reference, staff review | Invoice snapshot. Approval creates receipt identifier and entitlement. |
+| Requests & Approvals, Budgets | Request spend, review another member's request, set monthly amount | Business. Approved request links one bill to settlement and budget totals. |
+| Settings, Support | Request recovery, open a ticket, read and reply in thread | Authenticated workspace. Staff queue retains conversation. |
+| /admin | Review directory, prices, entitlements, finance, enquiries and tickets | Granted staff role only. |
+
+## Tests
+
+Run tests/financial_flow.sql and tests/shared_cashbook.sql separately in an isolated Supabase test project after applying migrations. Both create fictional users inside transactions and roll back all data. Tests assert account isolation, payment retry, leap-month installment attribution, request approval and settlement, linked cash out, paired transfer and reversal. Run node tests/ui.cjs to check public rendering, recurrence calculations and the workspace shell with synthetic records.
+
+## Coverage and configuration
+
+This release covers the workflows listed above. The full rebuild brief additionally specifies multi-family ownership and seat proration, company setup drafts, supplier and reimbursement workflows, advanced report conversion, account deletion and staff audit authority, push reminders and live cross-device updates. These remain incomplete. Live mail callbacks, real payment instructions and device delivery require provider configuration and verification. Public prices are intentionally empty until published by staff. The wordmark and icon are temporary designs pending the original artwork.
