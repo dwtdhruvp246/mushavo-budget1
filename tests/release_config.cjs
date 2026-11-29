@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { buildConfig, productionUrl } = require('../scripts/pages-config.cjs');
 const production = { url: productionUrl, key: 'sb_publishable_prod_fixture' };
 const isolated = { url: 'https://abcdefghijklmnopqrst.supabase.co', key: 'sb_publishable_test_fixture' };
@@ -20,6 +21,22 @@ for (const override of [
   { MUSHAVO_PREVIEW_SUPABASE_URL: '' }
 ]) {
   assert.throws(() => buildConfig(production, { ...preview, ...override }));
+}
+const buildDir = fs.mkdtempSync(path.resolve('.mushavo-config-test-'));
+try {
+  fs.mkdirSync(path.join(buildDir, 'dist'));
+  const configScript = require.resolve('../scripts/pages-config.cjs');
+  const output = path.join(buildDir, 'dist/config.js');
+  const build = env => {
+    execFileSync(process.execPath, [configScript], {cwd:buildDir, env});
+    const assignment = fs.readFileSync(output, 'utf8');
+    return JSON.parse(assignment.slice('window.MUSHAVO_CONFIG='.length, assignment.lastIndexOf(';')));
+  };
+  assert.deepEqual(build(preview), isolated);
+  assert.deepEqual(build(preview), isolated);
+  assert.deepEqual(build({CF_PAGES:'1', CF_PAGES_BRANCH:'main'}), require('../config/production.json'));
+} finally {
+  fs.rmSync(buildDir, {recursive:true, force:true});
 }
 const forbidden = [
   /sb_secret_[A-Za-z0-9_-]{12,}/, /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/,

@@ -2,14 +2,14 @@
 
 For each change, use the original control numbers from the Mushavo Budget 2 audit. Keep the detailed 123-control register private. The person making the change owns its checks until a named reviewer takes over.
 
-| When the change touches | Evidence to collect before shipping the affected feature |
-| --- | --- |
-| Workspace membership, permissions, Auth or staff | Exercise the permitted role with two fictional workspaces on an isolated backend. Check effective database permissions. For staff MFA changes, verify enrolment and recovery before enforcement. |
-| Amounts, schedules, payments or entitlements | Reconcile Dashboard, Budgets, Reports, CSV and print by currency and due month. For writes, cover retries, concurrency and the previous client on existing history. |
-| Receipts and recovery | Verify the linked payment, private object access and the file checksum on restore. Check expiry and removal when the permission changes. |
-| Public forms and release configuration | Check server validation, published configuration, user-visible errors and destination from the built preview. |
-| New delivery channels or providers | Activate the original conditional controls when their trigger first appears. |
-| Every release | Record release SHA and environment, check the affected features, verify ordinary public navigation after deployment and retain the last known working release. |
+| When the change touches | Audit IDs to start with | Evidence to collect before shipping the affected feature |
+| --- | --- | --- |
+| Workspace membership, permissions, Auth or staff | 10–24, 58–59, 79–80, 119 | Exercise the permitted role with two fictional workspaces on an isolated backend. Check effective database permissions. For staff MFA changes, verify enrolment and recovery before enforcement. |
+| Amounts, schedules, payments or entitlements | 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Reconcile Dashboard, Budgets, Reports, CSV and print by currency and due month. For writes, cover retries, concurrency and the previous client on existing history. |
+| Receipts and recovery | 29–32, 42–43, 75, 99–100, 104, 112, 120–121 | Verify the linked payment, private object access and the file checksum on restore. Check expiry and removal when the permission changes. |
+| Public forms and release configuration | 6–9, 23–28, 34–35, 44–47, 61–63, 117–118 | Check server validation, published configuration, user-visible errors and destination from the built preview. |
+| New delivery channels or providers | 48–49, 78, 81–82, 85–89, 96, 106–116 | Activate the original conditional controls when their trigger first appears. |
+| Every release | 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Record release SHA and environment, check the affected features, verify ordinary public navigation after deployment and retain the last known working release. |
 
 Run `sh routes.sh` from the repository root to build the site and run the offline checks. With Docker, Node and the Supabase CLI installed, `bash tests/isolated-backend.sh` runs both SQL suites and the receipt recovery exercise in a disposable local project. Run backend checks before releasing database, authorization or Storage changes. Use only fictional accounts and receipts.
 

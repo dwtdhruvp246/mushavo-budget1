@@ -1,7 +1,8 @@
 'use strict';
 
 const fs = require('node:fs');
-const productionUrl = 'https://bjmtgskdsuvkkseiarrk.supabase.co';
+const published = require('../config/production.json');
+const productionUrl = published.url;
 
 function checkBackend(url, key) {
   if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url) || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) {
@@ -25,10 +26,7 @@ function buildConfig(production, env) {
 
 if (require.main === module) {
   const filename = 'dist/config.js';
-  const file = fs.readFileSync(filename, 'utf8');
-  const match = /^window\.MUSHAVO_CONFIG\s*=\s*(\{[^\n]+\});\s*$/.exec(file);
-  if (!match) throw Error('Invalid browser configuration.');
-  const config = buildConfig(JSON.parse(match[1]), process.env);
+  const config = buildConfig(published, process.env);
   fs.writeFileSync(filename, 'window.MUSHAVO_CONFIG=' + JSON.stringify(config) + ';\n');
 }
 module.exports = { buildConfig, productionUrl };
