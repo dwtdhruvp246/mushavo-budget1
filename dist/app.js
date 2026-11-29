@@ -7,7 +7,7 @@ const today=()=>new Date().toLocaleDateString('en-CA');
 const compactBrand='<a class="brand" href="/workspace" aria-label="Mushavo Budget workspace"><img class="compact-logo" src="/assets/mushavo-m-budget.png" alt="Mushavo Budget"></a>';
 const btn=(title,url,cls='')=>`<a class="btn ${cls}" href="${url}">${title}</a>`;
 const loc=()=>{const p=location.pathname.replace(/\/$/,'')||'/';return ({'/app':'/app.html','/signup':'/signup.html'})[p]||p};
-const nav = () => publicSite.header(loc(), Boolean(session));
+const nav = () => publicSite.header(loc(), Boolean(session), Boolean(session?.appAccess?.staff_role));
 const foot = () => publicSite.footer();
 const names = ['Personal', 'Family', 'Business'];
 let session = JSON.parse(localStorage.getItem('mb.session') || 'null'), data, loadGeneration = 0;
@@ -17,15 +17,92 @@ const area=(label,name,min=1)=>`<label>${label}<textarea name="${name}" required
 const form=(id,inner,action)=>`<form class="fields" data-form="${id}">${inner}<p role="alert" class="error" hidden></p><button class="dark">${action}</button></form>`;
 const pagehead=(title,sub='')=>`<div class="pagehead"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
 function authPage(mode){let signup=mode==='signup',login=mode==='login',reset=mode==='reset', title={signup:'Create account',login:'Sign in',forgot:'Reset your password',resend:'Resend confirmation',reset:'Choose a new password'}[mode];
-return `<section class="auth">${pagehead(title)}<div class="panel">${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?select('Default currency','currency',['ZAR','USD']):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
+return `<section class="auth">${pagehead(title, signup ? 'Confirm your email and wait for customer approval before signing in.' : '')}<div class="panel">${login && new URLSearchParams(location.search).get('access') === 'pending' ? '<p role="status">Your account is waiting for access approval.</p>' : ''}${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?select('Default currency','currency',['ZAR','USD']):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
 function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
 function modal(title,body){dlg.innerHTML=`<div class="between"><h2>${title}</h2><button aria-label="Close" data-close>×</button></div>${body}`;dlg.showModal()}
-function setSession(s){session=s; if(s)localStorage.setItem('mb.session',JSON.stringify(s));else localStorage.removeItem('mb.session')}
+function setSession(next) {
+  if (!next || next.user?.id !== session?.user?.id) {
+    loadGeneration++;
+    data = null;
+    adminData = null;
+  }
+  session = next;
+  if (next) localStorage.setItem('mb.session', JSON.stringify(next));
+  else localStorage.removeItem('mb.session');
+}
+const approvalMessage = 'Your account is waiting for access approval.';
+function sessionError(message, code) {
+  return Object.assign(new Error(message), {code});
+}
+function redirectSessionError(error) {
+  if (!['approval_required', 'session_expired'].includes(error.code)) return false;
+  setSession(null);
+  location.replace(error.code === 'approval_required' ? '/app.html?access=pending' : '/app.html');
+  return true;
+}
 function backendUrl(path) {
   if (!config?.url || !config.key) throw Error('This preview has no connected test workspace. Account and data features are unavailable.');
   return config.url + path;
 }
-async function api(path,opts={},retry=true){const res=await fetch(backendUrl(path),{method:opts.method||'GET',headers:{apikey:config.key,...(session?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',...(opts.headers||{})},...(opts.body?{body:JSON.stringify(opts.body)}:{})});const raw=await res.text();let val;try{val=JSON.parse(raw)}catch{val=raw}if(res.status===401&&session&&retry&&!path.includes('/auth/')){let s=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}},false);setSession(s);return api(path,opts,false)}if(!res.ok)throw Error(val?.message||val?.msg||val?.error_description||'The request failed. Please retry.');return val}
+let refreshRequest;
+async function refreshSession() {
+  if (refreshRequest) return refreshRequest;
+  const previous = session;
+  refreshRequest = (async () => {
+    let refreshed;
+    try {
+      refreshed = await api('/auth/v1/token?grant_type=refresh_token',
+        {method:'POST', token:null, body:{refresh_token:previous.refresh_token}}, false);
+    } catch (error) {
+      if ([400,401,403].includes(error.status) && error.code !== 'approval_required') {
+        throw sessionError('Please sign in again.', 'session_expired');
+      }
+      throw error;
+    }
+    if (session?.refresh_token !== previous.refresh_token) throw sessionError('Please sign in again.', 'session_expired');
+    setSession({...refreshed, appAccess:previous.appAccess});
+  })();
+  try { return await refreshRequest; } finally { refreshRequest = null; }
+}
+async function api(path, opts = {}, retry = true) {
+  const usesSession = !Object.hasOwn(opts, 'token');
+  const token = usesSession ? session?.access_token : opts.token;
+  const res = await fetch(backendUrl(path), {
+    method:opts.method || 'GET',
+    headers:{apikey:config.key, ...(token && {Authorization:'Bearer ' + token}), 'Content-Type':'application/json', ...opts.headers},
+    ...(opts.body && {body:JSON.stringify(opts.body)})
+  });
+  const raw = await res.text();
+  let value;
+  try { value = JSON.parse(raw); } catch { value = raw; }
+  if (res.status === 401 && usesSession && session && retry && !path.startsWith('/auth/')) {
+    await refreshSession();
+    return api(path, opts, false);
+  }
+  if (!res.ok) {
+    const message = value?.message || value?.msg || value?.error_description || 'The request failed. Please retry.';
+    const code = message.includes(approvalMessage) ? 'approval_required' : value?.code || value?.error_code;
+    throw Object.assign(new Error(message), {status:res.status, code});
+  }
+  return value;
+}
+async function checkAccess(candidate) {
+  const current = candidate || session;
+  if (!current?.access_token) throw sessionError('Please sign in again.', 'session_expired');
+  const opts = {method:'POST', body:{}};
+  if (candidate) opts.token = candidate.access_token;
+  const access = await api('/rest/v1/rpc/app_access', opts, !candidate);
+  if (access?.customer !== true && !['Super Admin','Finance','Support'].includes(access?.staff_role)) {
+    throw sessionError(approvalMessage, 'approval_required');
+  }
+  if (!candidate && current.user?.id !== session?.user?.id) throw sessionError('Please sign in again.', 'session_expired');
+  setSession({...(candidate || session), appAccess:access});
+  return access;
+}
+function landingPath(access, next) {
+  if (access.staff_role) return '/admin';
+  return next === 'support' ? '/workspace?tab=Support' : '/workspace';
+}
 const post=(p,b)=>api(p,{method:'POST',body:b});
 const q=p=>'/rest/v1/'+p;
 const sections=['Dashboard','Payments','Cashbook','Family & Members','Reports','Subscription','Settings','Support'];
@@ -54,7 +131,7 @@ function occurrence(b,d) {
 function summary(label,value){return `<article class="card"><div class="muted">${label}</div><div class="big">${value}</div></article>`}
 function billrow(o){return `<div class="entry between"><div><h3>${safe(o.b.name)}</h3><small>${o.d} · ${safe(o.b.category)}</small></div><div><b>${money(o.left,o.b.currency)}</b> <span class="chip ${o.status==='Overdue'?'alert':o.status==='Partial'?'caution':''}">${o.status}</span></div><button data-detail="${o.b.id}" data-date="${o.d}">View bill</button></div>`}
 const workspaceUrl=n=>'/workspace?tab='+encodeURIComponent(n);
-async function workspace(){const g=++loadGeneration;if(!session){location.replace('/app.html');return}root.innerHTML=nav()+'<main class="wrap"><p role="status">Loading workspace…</p></main>';try{const spaces=await api(q('workspaces?select=*&order=kind.desc'));const w=spaces.find(x=>x.id===localStorage.getItem('mb.workspace.'+session.user.id))||spaces.find(x=>x.kind==='Personal');if(!w)throw Error('Your Personal workspace could not be loaded.');let [bills,payments,movements,tickets]=await Promise.all(['bills','payments','movements','tickets'].map(n=>api(q(n+'?select='+(n==='payments'?'*,bills!inner(workspace_id)&bills.workspace_id=eq.':'*&workspace_id=eq.')+w.id+'&order='+({bills:'due_date',payments:'paid_date.desc',movements:'value_date.desc',tickets:'created_at.desc'})[n]))));if(g!==loadGeneration)return;const priceIntent=sessionStorage.getItem('mb.intent');if(priceIntent&&!location.search){history.replaceState(null,'','/workspace?tab=Subscription&price='+encodeURIComponent(priceIntent));sessionStorage.removeItem('mb.intent')}const extra=await extraData(w);if(g!==loadGeneration)return;data={w,spaces,bills,payments,movements,tickets,...extra};currency=localStorage.getItem('mb.currency.'+w.id)||w.currency;drawWorkspace()}catch(e){if(g===loadGeneration)root.innerHTML=nav()+`<main class="wrap panel section"><p role="alert">${safe(e.message)}</p><button data-retry>Retry</button> <button data-signout>Sign out</button></main>`}}
+async function workspace(){const g=++loadGeneration;if(!session){location.replace('/app.html');return}root.innerHTML=nav()+'<main class="wrap"><p role="status">Loading workspace…</p></main>';try{const access=await checkAccess();if(!access.customer){location.replace('/admin');return}const spaces=await api(q('workspaces?select=*&order=kind.desc'));const w=spaces.find(x=>x.id===localStorage.getItem('mb.workspace.'+session.user.id))||spaces.find(x=>x.kind==='Personal');if(!w)throw Error('Your Personal workspace could not be loaded.');let [bills,payments,movements,tickets]=await Promise.all(['bills','payments','movements','tickets'].map(n=>api(q(n+'?select='+(n==='payments'?'*,bills!inner(workspace_id)&bills.workspace_id=eq.':'*&workspace_id=eq.')+w.id+'&order='+({bills:'due_date',payments:'paid_date.desc',movements:'value_date.desc',tickets:'created_at.desc'})[n]))));if(g!==loadGeneration)return;const priceIntent=sessionStorage.getItem('mb.intent');if(priceIntent&&!location.search){history.replaceState(null,'','/workspace?tab=Subscription&price='+encodeURIComponent(priceIntent));sessionStorage.removeItem('mb.intent')}const extra=await extraData(w);if(g!==loadGeneration)return;data={w,spaces,bills,payments,movements,tickets,...extra};currency=localStorage.getItem('mb.currency.'+w.id)||w.currency;drawWorkspace()}catch(e){if(g!==loadGeneration||redirectSessionError(e))return;root.innerHTML=nav()+`<main class="wrap panel section"><p role="alert">${safe(e.message)}</p><button data-retry>Retry</button> <button data-signout>Sign out</button></main>`}}
 function drawWorkspace(){const w=data.w,t=tab();let body='';const os=monthOccurrences(month,currency);const totals=monthlyTotals(os);
 const controls=`<div class="row"><label>Month<input type="month" data-month value="${month}"></label>${select('Currency','viewCurrency',['ZAR','USD'],currency)}</div>`;
 if(t==='Dashboard'||t==='Reports'){body=controls+`<div class="grid section">${[['Due this month',totals.due],['Recorded',totals.paid],['Remaining',totals.remaining]].map(([label,amount])=>summary(label,money(amount,currency))).join('')}</div><section class="panel"><div class="between"><h2>${t==='Reports'?'Monthly breakdown':'Due this month'}</h2>${t==='Dashboard'?select('Filter','status',['All statuses','Upcoming','Due soon','Overdue','Partial','Paid'],filter):'<button data-export>Export CSV</button>'}</div>${os.filter(o=>t==='Reports'||filter==='All statuses'||o.status===filter).map(billrow).join('')||'<p>No matching bills this month.</p>'}</section>`}
@@ -99,16 +176,27 @@ document.addEventListener('input',e=>{if(e.target.name==='message'&&document.que
 document.addEventListener('change',e=>{let el=e.target;if(el.name==='viewCurrency'){currency=el.value;localStorage.setItem('mb.currency.'+data.w.id,currency);drawWorkspace()}if(el.name==='status'){filter=el.value;drawWorkspace()}if(el.hasAttribute('data-month')&&el.value){month=el.value;drawWorkspace()}});
 document.addEventListener('submit',async e=>{let f=e.target;if(!f.dataset.form)return;e.preventDefault();let button=f.querySelector('button:last-of-type'),err=f.querySelector('.error'),v=Object.fromEntries(new FormData(f)),type=f.dataset.form;button.disabled=true;err.hidden=true;
 try{if(v.confirm&&v.password!==v.confirm)throw Error('The passwords must match.');
-if(type==='signup'){let price=new URLSearchParams(location.search).get('price');if(price)sessionStorage.setItem('mb.intent',price);let s=await post('/auth/v1/signup?redirect_to='+encodeURIComponent(location.origin+'/account-link'),{email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency}});if(s.access_token){setSession(s);location.assign('/workspace')}else f.innerHTML='<p>Check your email to confirm your account. After confirmation, sign in to open your workspace.</p>'+btn('Sign in','/app.html');return}
-if(type==='login'){
-  const signedIn=await post('/auth/v1/token?grant_type=password',{email:v.email,password:v.password});
-  setSession(signedIn);
-  const next=new URLSearchParams(location.search).get('next');
-  location.assign(next==='support'?'/workspace?tab=Support':'/workspace');
+if (type === 'signup') {
+  const price = new URLSearchParams(location.search).get('price');
+  if (price) sessionStorage.setItem('mb.intent', price);
+  const signup = await api('/auth/v1/signup?redirect_to=' + encodeURIComponent(location.origin + '/account-link'),
+    {method:'POST', token:null, body:{email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency}}});
+  if (signup?.access_token) {
+    const access = await checkAccess(signup);
+    location.assign(landingPath(access));
+  } else {
+    f.innerHTML = '<p>Check your inbox for the confirmation email. You can sign in once the Mushavo team approves your account.</p>' + btn('Back to sign in','/app.html');
+  }
+  return;
+}
+if (type === 'login') {
+  const signedIn = await api('/auth/v1/token?grant_type=password', {method:'POST', token:null, body:{email:v.email,password:v.password}});
+  const access = await checkAccess(signedIn);
+  location.assign(landingPath(access, new URLSearchParams(location.search).get('next')));
   return;
 }
 if(type==='forgot'||type==='resend'){await post('/auth/v1/'+(type==='forgot'?'recover?redirect_to=':'resend?redirect_to=')+encodeURIComponent(location.origin+'/account-link'),type==='forgot'?{email:v.email}:{email:v.email,type:'signup'});f.innerHTML='<p>If the address is eligible, check your inbox for the account link.</p>';return}
-if(type==='reset'){await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});location.assign('/workspace');return}
+if(type==='reset'){await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});location.assign(landingPath(await checkAccess()));return}
 if(type==='contact'){
   const enquiry = {name:v.name.trim(), email:v.email.trim(), country:v.country.trim(), topic:v.topic, message:v.message.trim()};
   if (!enquiry.name || !enquiry.country) throw Error('Enter your name and country or region.');
@@ -123,9 +211,32 @@ if(type==='record'){await post(q('rpc/record_payment'),{p_id:v.key,p_bill:v.id,p
 if(type==='movement'){await post(q('movements'),{workspace_id:data.w.id,label:v.label,amount:v.direction==='Cash In'?+v.amount:-v.amount,currency:v.currency,value_date:v.date})}
 if(type==='ticket'){await post(q('tickets'),{workspace_id:data.w.id,...v})}
 if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')
-}catch(ex){err.hidden=false;err.textContent=ex.message||'Check your connection and retry.'}finally{button.disabled=false}});
+}catch(ex){if(type!=='login'&&type!=='signup'&&redirectSessionError(ex))return;err.hidden=false;err.textContent=ex.code==='approval_required'?approvalMessage:ex.message||'Check your connection and retry.'}finally{button.disabled=false}});
 async function start(){let p=loc(),body;if(p==='/admin'){await adminPage();return}if(['/workspace','/v1'].includes(p)){await workspace();return}
-if(p==='/account-link'||p==='/'&&location.hash.includes('access_token=')){let params=new URLSearchParams(location.hash.slice(1)),token=params.get('access_token');if(token){setSession({access_token:token,refresh_token:params.get('refresh_token')});history.replaceState(null,'','/account-link');try{session.user=await api('/auth/v1/user');setSession(session);if(params.get('type')==='recovery')body=authPage('reset');else{location.replace('/workspace');return}}catch{setSession(null)}}if(!body)body=pagehead('Account link unavailable','Request a fresh confirmation or recovery email.')+btn('Back to sign in','/app.html')}
-else if(Object.hasOwn(publicSite.pages,p)){await showPublicPage(p);return}else if(['/signup.html','/create-account'].includes(p))body=authPage('signup');else if(['/sign-in','/app.html'].includes(p))body=authPage('login');else if(p==='/forgot-password')body=authPage('forgot');else if(p==='/resend')body=authPage('resend');else body=pagehead('Page unavailable')+btn('Return home','/');root.innerHTML=nav()+'<main class="wrap">'+body+'</main>'+foot();if(p==='/signup.html'&&new URLSearchParams(location.search).has('currency')){const cur=new URLSearchParams(location.search).get('currency');if(['USD','ZAR'].includes(cur))document.querySelector('[name=currency]').value=cur}if(location.hash&&!location.hash.includes('='))document.getElementById(location.hash.slice(1))?.scrollIntoView()}
+if(p==='/account-link'||p==='/'&&/(?:access_token=|error=)/.test(location.hash)) {
+  const params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null,'','/account-link');
+  const token = params.get('access_token');
+  if (token) {
+    try {
+      const user = await api('/auth/v1/user', {token}, false);
+      const access = await checkAccess({access_token:token, refresh_token:params.get('refresh_token'), user});
+      if (params.get('type') === 'recovery') body = authPage('reset');
+      else { location.replace(landingPath(access)); return; }
+    } catch (error) {
+      if (redirectSessionError(error)) return;
+      setSession(null);
+    }
+  } else if ((params.get('error_description') || '').includes(approvalMessage)) {
+    setSession(null); location.replace('/app.html?access=pending'); return;
+  }
+  if(!body) body=pagehead('Account link unavailable','Request a fresh confirmation or recovery email.')+btn('Back to sign in','/app.html');
+}
+else if(Object.hasOwn(publicSite.pages,p)){await showPublicPage(p);return}else if(['/signup.html','/create-account'].includes(p))body=authPage('signup');else if(['/sign-in','/app.html'].includes(p)){
+  if(session){
+    try{location.replace(landingPath(await checkAccess(),new URLSearchParams(location.search).get('next')));return}
+    catch(error){if(redirectSessionError(error))return;body=pagehead('Sign-in unavailable',safe(error.message))+'<button data-signout>Sign out</button>'}
+  }else body=authPage('login');
+}else if(p==='/forgot-password')body=authPage('forgot');else if(p==='/resend')body=authPage('resend');else body=pagehead('Page unavailable')+btn('Return home','/');root.innerHTML=nav()+'<main class="wrap">'+body+'</main>'+foot();if(p==='/signup.html'&&new URLSearchParams(location.search).has('currency')){const cur=new URLSearchParams(location.search).get('currency');if(['USD','ZAR'].includes(cur))document.querySelector('[name=currency]').value=cur}if(location.hash&&!location.hash.includes('='))document.getElementById(location.hash.slice(1))?.scrollIntoView()}
 
 

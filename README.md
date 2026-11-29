@@ -4,7 +4,7 @@ Buildless web client with Supabase Auth, Postgres and private receipt storage. T
 
 ## Setup
 
-Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh`, then `python3 -m http.server 8080 --directory dist`. The route build renders Home, About, Pricing and Contact into HTML from `dist/public-content.js`. Their interactive behaviour lives in `dist/public-ui.js`. Apply migrations/ in numeric order to an empty Supabase project. Put its URL and publishable key in dist/config.js. Configure the Auth site URL and allow the exact /account-link destination for signup and recovery. Set up the approved sender and email delivery in Supabase Auth. Set the first verified staff user's public.staff role administratively. Public signup never grants staff privileges. Publish actual prices in Admin → Plans before selling paid subscriptions. An authorized Super Admin can grant eligible shared workspaces to verified users.
+Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh`, then `python3 -m http.server 8080 --directory dist`. The route build renders Home, About, Pricing and Contact into HTML from `dist/public-content.js`. Their interactive behaviour lives in `dist/public-ui.js`. Apply migrations/ in numeric order to an empty Supabase project. Set its URL and publishable key in config/production.json. Configure the Auth site URL and allow the exact /account-link destination for signup and recovery. Set up the approved sender and email delivery in Supabase Auth. Enable email confirmation and configure the Custom Access Token Auth Hook to run public.mushavo_access_token_hook after applying migration 008. Set the first staff account's Auth UID and role in public.staff using a database administrator account. Publish actual prices in Admin → Plans before selling paid subscriptions. An authorized Super Admin can grant eligible shared workspaces to verified users.
 
 ## Routes, records and checks
 
@@ -14,8 +14,8 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | /about | Read the payment model and workspace options | Public. Follow the plans link. |
 | /pricing | Choose cycle, currency and available plan | Published prices. Signup and Subscription carry purchase intent. |
 | /contact | Submit name, email, country, topic and message | Public. New record enters Admin Enquiries. |
-| /sign-in, /app.html | Submit credentials | Auth session opens the remembered eligible workspace. |
-| /create-account, /signup.html | Submit name, email, currency and password | Auth user insert provisions one Personal Free workspace. |
+| /sign-in, /app.html | Submit credentials | Approved staff open the staff console. Approved customers open their workspace. |
+| /create-account, /signup.html | Submit name, email, currency and password | Email confirmation and explicit customer approval are required. Approval provisions the Personal workspace. |
 | /forgot-password, /resend, /account-link | Request and consume Auth email links | Verified session for recovery and account access. |
 | /workspace, /v1 | Select accessible workspace and navigation tab | Refresh and switch requery the selected records. |
 | Dashboard, Payments | Schedule a bill, record a dated installment or purchase, attach proof | Workspace membership. Due date and bill link records to History and Reports. |
@@ -25,7 +25,11 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | Subscription | Quote configured price, submit payment reference, staff review | Invoice snapshot. Approval creates receipt identifier and entitlement. |
 | Requests & Approvals, Budgets | Request spend, review another member's request, set monthly amount | Business. Approved request links one bill to settlement and budget totals. |
 | Settings, Support | Request recovery, open a ticket, read and reply in thread | Authenticated workspace. Staff queue retains conversation. |
-| /admin | Review directory, prices, entitlements, finance, enquiries and tickets | Granted staff role only. |
+| /admin | Review directory, prices, entitlements, finance, enquiries and tickets | Granted staff role only. A Super Admin can open Users to approve pending customer accounts. |
+
+## Account approval
+
+A public signup or a user created in Supabase Auth starts pending. To approve a customer, use **Platform Admin → Users → Approve customer**, or add the Auth UID to `public.users.user_id` in the Table Editor. For staff, use `public.staff.user_id` and the exact role `Super Admin`, `Finance` or `Support`. Staff assignments take priority at sign-in. Removing the last assignment blocks new and refreshed sessions and access to private app data. Existing workspace records are retained if the account is approved again.
 
 ## Tests
 

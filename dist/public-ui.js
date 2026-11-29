@@ -153,7 +153,7 @@ function confirmEnquiry(form, values) {
 async function showPublicPage(path) {
   const prerendered = document.getElementById('public-content');
   if (prerendered?.dataset.publicPage !== path || session) {
-    root.innerHTML = publicSite.render(path, Boolean(session));
+    root.innerHTML = publicSite.render(path, Boolean(session), Boolean(session?.appAccess?.staff_role));
   }
   document.title = publicSite.pages[path].title;
   const params = new URLSearchParams(location.search);

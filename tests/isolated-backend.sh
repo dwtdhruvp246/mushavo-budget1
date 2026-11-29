@@ -21,6 +21,13 @@ start_stack() {
   (
     cd "$sandbox/$active"
     supabase init >/dev/null
+    sed -i '/^\[auth.email\]$/,/^\[/s/^enable_confirmations = false/enable_confirmations = true/' supabase/config.toml
+    cat >>supabase/config.toml <<'HOOK'
+
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/mushavo_access_token_hook"
+HOOK
     # Each stack has a distinct Docker project. The recovery client accepts loopback API URLs only.
     supabase start -x studio,imgproxy,edge-runtime,realtime,logflare,vector,postgres-meta,supavisor >"$sandbox/start.log"
     supabase status -o json >"$sandbox/$active.json"
@@ -51,10 +58,11 @@ for suite in financial_flow shared_cashbook; do
   db <"$repo/tests/$suite.sql" >/dev/null
   echo "$suite SQL checks passed on the fresh local schema."
 done
+node "$repo/tests/account_admission.cjs" "$sandbox/$active.json"
 recovery backup
 in_db pg_dump -h 127.0.0.1 -U supabase_admin -d postgres --data-only --disable-triggers \
   --no-owner --no-privileges --table=auth.users --table=auth.identities \
-  --table=public.workspaces --table=public.bills --table=public.payments >"$sandbox/fixture.sql"
+  --table=public.users --table=public.staff --table=public.workspaces --table=public.bills --table=public.payments >"$sandbox/fixture.sql"
 backup_time=$(date +%s)
 finish_stack
 

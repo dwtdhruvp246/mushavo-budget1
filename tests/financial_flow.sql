@@ -1,5 +1,6 @@
 begin;
 insert into auth.users(id,email) values ('10000000-0000-4000-a000-000000000001','fixture-owner@example.invalid'),('10000000-0000-4000-a000-000000000002','fixture-other@example.invalid');
+insert into public.users(user_id) values ('10000000-0000-4000-a000-000000000001'),('10000000-0000-4000-a000-000000000002');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-4000-a000-000000000001',true);
 insert into public.bills(workspace_id,name,amount,currency,category,due_date,recurrence) values ((select id from public.workspaces limit 1),'Synthetic electricity',120,'USD','Utilities','2024-01-31','Monthly');
