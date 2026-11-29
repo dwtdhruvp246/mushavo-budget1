@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
-const { mkdtemp, readFile, rm } = require('node:fs/promises');
+const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
@@ -48,6 +48,15 @@ async function exerciseConsole() {
   async function resize(width) {
     frame.style.width = width + 'px';
     await until(() => frame.contentWindow.innerWidth === width, 'Resize failed at ' + width);
+  }
+  async function preview(name,width,height) {
+    if (!new URLSearchParams(location.search).has('previews')) return;
+    await resize(width);
+    frame.style.height=height+'px';
+    await doc().fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const response=await fetch('/fixture/capture/'+name,{method:'POST'});
+    expect(response.ok,'Could not capture the '+name+' Analytics preview');
   }
   function checkCanvas(width, page) {
     const layout = q('.staff-layout').getBoundingClientRect();
@@ -124,6 +133,7 @@ async function exerciseConsole() {
     await resize(width);
     checkCanvas(width,'Analytics');
   }
+  await preview('desktop',1536,924);
 
   document.cookie = 'analytics_fixture=mixed; path=/';
   await go('/admin?tab=Analytics','Analytics');
@@ -142,6 +152,7 @@ async function exerciseConsole() {
     'The service chart needs textual labels for every series');
   await resize(320);
   checkCanvas(320,'Analytics with 30 days of data');
+  await preview('mobile',375,900);
   await resize(1920);
   checkCanvas(1920,'Analytics with 30 days of data');
   document.cookie = 'analytics_fixture=single; path=/';
@@ -290,6 +301,34 @@ function sendStaffRows(req,res,url,rows) {
   res.end(req.method==='HEAD' ? '' : JSON.stringify(page));
 }
 
+// Capture the same tested frame with its synthetic records. The test server binds only to loopback.
+async function captureLayout(profile, origin, name) {
+  const sizes={desktop:[1536,924],mobile:[375,900]};
+  const [width,height]=sizes[name];
+  const port=(await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];
+  const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+  const target=targets.find(tab=>tab.url===origin+'/check?previews');
+  assert.ok(target,'Could not find the layout test page in Chrome');
+  const socket=new WebSocket(target.webSocketDebuggerUrl);
+  try {
+    const data=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Chrome preview timed out')),12000);
+      socket.addEventListener('open',()=>socket.send(JSON.stringify({id:1,method:'Page.captureScreenshot',
+        params:{format:'png',fromSurface:true,captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1}}})));
+      socket.addEventListener('error',()=>{clearTimeout(timer); reject(new Error('Chrome preview connection failed'));});
+      socket.addEventListener('message',event=>{
+        const reply=JSON.parse(event.data);
+        if(reply.id!==1)return;
+        clearTimeout(timer);
+        if(reply.error)reject(new Error(reply.error.message)); else resolve(reply.result.data);
+      });
+    });
+    const directory=process.env.STAFF_PREVIEW_DIR;
+    await mkdir(directory,{recursive:true});
+    await writeFile(path.join(directory,'analytics-'+name+'.png'),Buffer.from(data,'base64'));
+  } finally { socket.close(); }
+}
+
 async function run() {
   const chrome = [process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
     .find(candidate => candidate && fs.existsSync(candidate));
@@ -311,7 +350,11 @@ async function run() {
       }
       if (url.pathname === '/check') {
         const harness = '(' + exerciseConsole.toString() + ')().then(message => ({message}), error => ({error:error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
-        return send('text/html', '<!doctype html><meta charset="utf-8"><iframe style="border:0;height:850px"></iframe><script>'+harness+'</script>');
+        return send('text/html', '<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0;height:850px}</style><iframe></iframe><script>'+harness+'</script>');
+      }
+      if (process.env.STAFF_PREVIEW_DIR && req.method==='POST' && /^\/fixture\/capture\/(desktop|mobile)$/.test(url.pathname)) {
+        try { await captureLayout(profile,origin,url.pathname.split('/').pop()); return send('text/plain','ok'); }
+        catch (error) { console.error(error.message); return send('text/plain','Preview failed',500); }
       }
       if (url.pathname === '/result' && req.method === 'POST') {
         const chunks = [];
@@ -357,7 +400,8 @@ async function run() {
   await new Promise((resolve, reject) => { server.once('error',reject); server.listen(0,'127.0.0.1',resolve); });
   origin = 'http://127.0.0.1:' + server.address().port;
   const child = spawn(chrome, ['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
-    '--no-first-run','--no-default-browser-check','--window-size=2048,1024','--user-data-dir='+profile, origin+'/check'], {stdio:'ignore'});
+    '--no-first-run','--no-default-browser-check','--window-size=2048,1024','--user-data-dir='+profile,
+    ...(process.env.STAFF_PREVIEW_DIR?['--remote-debugging-port=0',origin+'/check?previews']:[origin+'/check'])], {stdio:'ignore'});
   child.once('error', rejectResult);
   const ended = new Promise(resolve => child.once('close', resolve));
   child.once('exit', code => rejectResult(new Error('Chrome exited before the staff layout checks completed ('+code+').')));

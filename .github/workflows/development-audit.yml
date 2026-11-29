@@ -20,6 +20,15 @@ jobs:
         run: sh routes.sh
       - name: Check staff navigation, responsive borders and currency selection in Chrome
         run: node tests/staff_layout.cjs
+        env:
+          STAFF_PREVIEW_DIR: ${{ runner.temp }}/staff-console
+      - name: Save desktop and mobile Analytics previews
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: staff-console-layout
+          path: ${{ runner.temp }}/staff-console/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Install the pinned Supabase CLI
         run: |
           curl --fail --silent --show-error --location --retry 3 https://github.com/supabase/cli/releases/download/v2.75.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"

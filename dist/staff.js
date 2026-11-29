@@ -190,7 +190,7 @@ function activityChart(data,days) {
   }).join('');
   const ticks=bins.map(bin=>`<span>${staffUtcDate.format(bin.start)}</span>`).join('');
   return `<article class="staff-panel staff-activity" data-staff-chart aria-label="Service activity">
-    ${staffPanelHead('Service activity',span,picker)}
+    ${staffPanelHead('Service activity',span+(days===30?' · 5-day totals':' · Daily totals'),picker)}
     <div class="staff-chart-top"><span class="staff-chart-total"><b>${staffNumber.format(total)}</b><span>${total===1?'new record':'new records'}</span></span>
       <div class="staff-legend">${services.map(s=>`<span><i data-series="${s.key}"></i>${s.label}</span>`).join('')}</div></div>
     <div class="staff-plot"><div class="staff-axis" aria-hidden="true"><span>${staffNumber.format(scale)}</span><span>${staffNumber.format(scale/2)}</span><span>0</span></div>
