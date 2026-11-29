@@ -31,8 +31,8 @@ jobs:
           retention-days: 7
       - name: Install the pinned Supabase CLI
         run: |
-          curl --fail --silent --show-error --location --retry 3 https://github.com/supabase/cli/releases/download/v2.100.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
-          echo "b4d772432983d9037fee02192d0e9861d073da4a8f171f5106a3e09985da56db  $RUNNER_TEMP/supabase.tgz" | sha256sum -c -
+          curl --fail --silent --show-error --location --retry 3 https://github.com/supabase/cli/releases/download/v2.78.1/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          echo "fda98768f8c1d55f2fc7a5951435de8de7fd90568c84c8026612968dbe0e5117  $RUNNER_TEMP/supabase.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/mb-tools"
           tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP/mb-tools" supabase
           echo "$RUNNER_TEMP/mb-tools" >> "$GITHUB_PATH"
