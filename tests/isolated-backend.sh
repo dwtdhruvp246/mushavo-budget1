@@ -26,7 +26,10 @@ start_stack() {
     supabase status -o json >"$sandbox/$active.json"
   )
 }
-db() { docker exec -i "supabase_db_$active" psql -X -q -v ON_ERROR_STOP=1 -U supabase_admin -d postgres "$@"; }
+in_db() {
+  docker exec -i "supabase_db_$active" sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec "$@"' sh "$@"
+}
+db() { in_db psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U supabase_admin -d postgres "$@"; }
 migrate() {
   for migration in "$repo"/migrations/*.sql; do
     if [[ "$active" == "$source_project" && "${migration##*/}" == 007_cash_requests.sql ]]; then
@@ -49,7 +52,7 @@ for suite in financial_flow shared_cashbook; do
   echo "$suite SQL checks passed on the fresh local schema."
 done
 recovery backup
-docker exec "supabase_db_$active" pg_dump -U supabase_admin -d postgres --data-only --disable-triggers \
+in_db pg_dump -h 127.0.0.1 -U supabase_admin -d postgres --data-only --disable-triggers \
   --no-owner --no-privileges --table=auth.users --table=auth.identities \
   --table=public.workspaces --table=public.bills --table=public.payments >"$sandbox/fixture.sql"
 backup_time=$(date +%s)

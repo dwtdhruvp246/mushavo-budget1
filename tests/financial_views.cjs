@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const root = { innerHTML: '' };
+const dialog = { innerHTML: '', showModal() {} };
+let nextId = 0;
 const listeners = [];
 let download;
 let printed;
@@ -15,13 +17,14 @@ class DownloadURL extends URL {
 }
 const location = { pathname: '/app.html', search: '', hash: '', origin: 'https://fixture.invalid' };
 const document = {
-  querySelector: selector => selector === '#app' ? root : {},
+  querySelector: selector => selector === '#app' ? root : selector === '#dialog' ? dialog : {},
   getElementById: () => null,
   addEventListener(type, handler) { if (type === 'click') listeners.push(handler); },
   createElement: () => ({ click() {} })
 };
 const ctx = vm.createContext({
   URL: DownloadURL, URLSearchParams, Intl, Date, Blob, navigator: {}, location, document,
+  crypto: { randomUUID: () => 'fixture-intent-' + (++nextId) },
   localStorage: storage, sessionStorage: storage, setTimeout: () => 0, clearTimeout() {},
   window: { MUSHAVO_CONFIG: {}, print() { printed = root.innerHTML; } }
 });
@@ -55,8 +58,8 @@ function checkSummary(tab, currency, values) {
     assert.ok(html.includes(`${label}</div><div class="big">${format(values[i], currency)}</div>`), `${tab} ${label}`);
   }
 }
-async function click(action) {
-  const button = { dataset: { [action]: '' }, hasAttribute: name => name === 'data-' + action };
+async function click(action, value = '') {
+  const button = { dataset: { [action]: value }, hasAttribute: name => name === 'data-' + action };
   for (const listener of listeners) await listener({ target: { closest: () => button } });
 }
 
@@ -92,6 +95,26 @@ async function test() {
   checkSummary('Reports', 'USD', [0.30, 0.30, 0]);
   await click('export');
   assert.ok((await download.text()).includes('"2024-02-29","USD","0.3","0.3","0"'));
+  fixture.w = {...workspace, kind:'Personal'};
+  fixture.accounts = [{id:'wallet',name:'Wallet',currency:'USD'}];
+  fixture.movements = [];
+  await click('cash', 'Cash In');
+  const readKey = () => /name="key" value="([^"]+)"/.exec(dialog.innerHTML)[1];
+  const firstKey = readKey();
+  const calls = [];
+  ctx.window.MUSHAVO_CONFIG.url = 'https://fixture.invalid';
+  ctx.window.MUSHAVO_CONFIG.key = 'fixture';
+  ctx.fetch = async (url, opts) => {
+    calls.push([url, JSON.parse(opts.body).p_request_id]);
+    throw Error('Fixture interrupted acknowledgement');
+  };
+  ctx.cashForm = {key:firstKey,account:'wallet',kind:'Cash In',amount:'5',date:'2024-02-29',label:'Deposit'};
+  await assert.rejects(run("handleExtra('cash',cashForm,{})"), /interrupted acknowledgement/);
+  await assert.rejects(run("handleExtra('cash',cashForm,{})"), /interrupted acknowledgement/);
+  assert.deepEqual(calls, Array(2).fill(['https://fixture.invalid/rest/v1/rpc/cash_entry_once', firstKey]));
+  assert.equal(readKey(), firstKey);
+  await click('cash', 'Cash In');
+  assert.notEqual(readKey(), firstKey, 'A newly opened entry starts a new request');
   console.log('Dashboard, Budgets, Reports, print and CSV agree on monthly installments in USD and ZAR.');
 }
 test().catch(error => { console.error(error.message); process.exitCode = 1; });

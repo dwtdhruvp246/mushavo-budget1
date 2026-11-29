@@ -10,7 +10,7 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 
 | Entry | Action and inputs | Gate and downstream check |
 | --- | --- | --- |
-| / | Step through the sample electricity bill | Public. Record 350 and 500 against 850 and reset. |
+| / | Step through the sample electricity bill | Public. Explore a USD 120 bill recorded in USD 50 and USD 70 installments. |
 | /about | Read the payment model and workspace options | Public. Follow the plans link. |
 | /pricing | Choose cycle, currency and available plan | Published prices. Signup and Subscription carry purchase intent. |
 | /contact | Submit name, email, country, topic and message | Public. New record enters Admin Enquiries. |
@@ -28,6 +28,8 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | /admin | Review directory, prices, entitlements, finance, enquiries and tickets | Granted staff role only. |
 
 ## Tests
+
+The [development audit](docs/development-audit.md) applies to each feature change. GitHub Actions builds the site and exercises the SQL, Cashbook retry and receipt recovery checks in disposable Supabase projects. Cloudflare runs the offline checks before publishing.
 
 Run tests/financial_flow.sql and tests/shared_cashbook.sql separately in an isolated Supabase test project after applying migrations. Both create fictional users inside transactions and roll back all data. Tests assert account isolation, payment retry, leap-month installment attribution, request approval and settlement, linked cash out, paired transfer and reversal. Run node tests/ui.cjs to check public rendering, recurrence calculations and the workspace shell with synthetic records.
 
