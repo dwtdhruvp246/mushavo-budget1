@@ -135,6 +135,14 @@ async function test() {
   assert.equal(readKey(), firstKey);
   await click('cash', 'Cash In');
   assert.notEqual(readKey(), firstKey, 'A newly opened entry starts a new request');
+  fixture.accounts=[{id:'a',name:'Dinars',currency:'KWD'},{id:'b',name:'Yen',currency:'JPY'}];
+  fixture.bills=[{id:'kw',currency:'KWD',name:'Fuel'},{id:'jp',currency:'JPY',name:'Ticket'}];
+  fixture.payments=[{id:'p1',bill_id:'kw',amount:'1.005',paid_date:'2026-06-01'},{id:'p2',bill_id:'jp',amount:'50',paid_date:'2026-06-01'}];
+  fixture.movements=[];
+  assert.equal(run("paymentChoices(unlinkedPayments(),'KWD').map(k=>k[0]).join(',')"),'p1');
+  await click('cash','Transfer');
+  assert.match(dialog.innerHTML,/name="amount"[^>]+step="0\.001"/);
+  assert.match(dialog.innerHTML,/name="received"[^>]+step="1"/);
   console.log('Dashboard, Budgets, Reports, print and CSV agree on USD, ZAR and KWD installments and exact large balances.');
 }
 test().catch(error => { console.error(error.message); process.exitCode = 1; });

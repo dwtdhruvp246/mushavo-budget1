@@ -93,6 +93,24 @@ async function exerciseConsole() {
   expect(fits(320), 'A long customer email overflows on mobile');
   expect([...doc().querySelectorAll('.staff-content .panel')].every(hasBorder), 'Users panels lost their borders');
 
+  await go('/admin?tab=Plans','Plans');
+  q('[data-price]').click();
+  const billingInput=q('dialog .currency-query');
+  function choosePlanUnit(code) {
+    billingInput.focus();
+    billingInput.value=code;
+    billingInput.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+    billingInput.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    return q('dialog input[data-money]');
+  }
+  let amount=choosePlanUnit('JPY');
+  expect(amount.step==='1','Yen entry should use whole units');
+  amount.value='10.5';
+  expect(!amount.validity.valid,'A fractional yen price should be rejected');
+  amount=choosePlanUnit('KWD');
+  amount.value='10.005';
+  expect(amount.step==='0.001' && amount.validity.valid,'Dinar entry should accept three places');
+  q('[data-close]').click();
   for (const [role, sections] of [['Finance','Dashboard,Finance'],['Support','Dashboard,Enquiries,Support']]) {
     document.cookie = 'staff_fixture_role=' + role + '; path=/';
     await go('/admin', 'Dashboard');
@@ -120,7 +138,22 @@ async function exerciseConsole() {
   input.focus(); input.value='nonsense currency'; input.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
   expect(q('input[name=currency]').value==='' && !input.validity.valid,'Invalid currency should block signup');
   expect(fits(320),'Currency picker overflows on mobile');
-  return 'Staff console and searchable currency picker passed at ' + widths.join(', ') + 'px with all three roles and the live markup for Users.';
+  document.cookie = 'pricing_fixture=on; path=/';
+  frame.src='/pricing/?currency=KWD';
+  await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in KWD'),'Published monthly price did not load');
+  const billing=q('[data-billing-currency] select');
+  expect([...billing.options].map(o=>o.value).join(',')==='KWD,USD','Billing offered an unpublished currency');
+  expect(q('#family [data-price]').textContent.includes('9.995'),'Three-place plan price was rounded');
+  q('.price-controls input[value=Annual]').click();
+  await until(()=>q('[data-price-status]').textContent.includes('annual prices in JPY'),'Annual price selection failed');
+  expect(billing.options.length===1 && billing.value==='JPY','Annual selection mixed currencies');
+  expect(!q('#family [data-price]').textContent.match(/[.,]00$/),'Yen subscription showed fractions');
+  document.cookie='pricing_fixture=off; path=/';
+  frame.src='/pricing/?currency=KES';
+  await until(()=>q('[data-price-status]')?.textContent.includes('Contact the team for monthly pricing.'),'Empty pricing state failed');
+  expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
+  expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
+  return 'Published-price filtering, staff console and searchable currency picker passed at ' + widths.join(', ') + 'px with all three roles and the live markup for Users.';
 }
 
 async function run() {
@@ -160,9 +193,17 @@ async function run() {
       if (url.pathname === '/rest/v1/rpc/customer_access_directory') {
         return send('application/json', JSON.stringify([{user_id:'fixture-pending',email:'customer'+'x'.repeat(65)+'@example.invalid',confirmed:true,approved:false}]));
       }
+      if (url.pathname==='/rest/v1/prices' && /pricing_fixture=on/.test(req.headers.cookie || '')) {
+        return send('application/json',JSON.stringify([
+          {plan:'Family',cycle:'Monthly',currency:'KWD',amount:9.995,decimal_value:'9.995',id:'dinar'},
+          {plan:'Personal',cycle:'Monthly',currency:'USD',amount:5,decimal_value:'5.00',id:'dollar'},
+          {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen'},
+          {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'}
+        ]));
+      }
       if (url.pathname.startsWith('/rest/v1/')) return send('application/json','[]');
       if (url.pathname === '/sw.js') return send('text/plain','',404);
-      const relative = url.pathname === '/admin' ? 'admin/index.html' : url.pathname.slice(1);
+      const relative = url.pathname === '/admin' ? 'admin/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
       const file = path.resolve(dist, relative);
       if (!file.startsWith(dist + path.sep)) return send('text/plain','',404);
       return send(types[path.extname(file)] || 'application/octet-stream', await readFile(file));

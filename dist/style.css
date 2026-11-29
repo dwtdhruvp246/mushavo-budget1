@@ -177,6 +177,7 @@
 [data-billing-currency][hidden], .currency-options[hidden] { display:none; }
 .currency-picker { display:grid; gap:.35rem; min-width:0; }
 .currency-picker label { font-weight:630; }
+.currency-hint { color:#52685d; }
 .currency-query { width:100%; min-width:0; }
 .currency-options {
   max-height:12rem; overflow-y:auto; overscroll-behavior:contain; border:1px solid #a9c2b5;

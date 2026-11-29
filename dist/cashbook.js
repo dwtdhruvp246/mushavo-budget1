@@ -1,18 +1,80 @@
-
 'use strict';
-const choice=(label,name,items)=>`<label>${label}<select required name="${name}">${items.map(([id,label])=>`<option value="${safe(id)}">${safe(label)}</option>`).join('')}</select></label>`;
-const accountsList=()=>data.accounts.filter(a=>!a.archived).map(a=>[a.id,a.name+' · '+a.currency]);
+
+function choiceOptions(items) {
+  return items.map(([id,label])=>`<option value="${safe(id)}">${safe(label)}</option>`).join('');
+}
+const choice=(label,name,items)=>`<label>${label}<select required name="${name}">${choiceOptions(items)}</select></label>`;
+const accountChoices=accounts=>accounts.map(a=>[a.id,a.name+' · '+a.currency]);
+
 function accountBalance(account, movements) {
   const opening = account.balance_date<=today() ? minorUnits(account.opening,account.currency) : 0n;
   const total = movements.filter(m=>m.account_id===account.id && !m.reversal && m.value_date<=today())
     .reduce((sum,m)=>sum+minorUnits(m.amount,account.currency),opening);
   return decimalAmount(total,account.currency);
 }
-function cashbook(){let as=data.accounts,ms=data.movements;return box(heading('Accounts',action('Add account','account'))+(as.map(a=>line(a.name+' · '+a.kind,money(accountBalance(a,ms),a.currency))).join('')||'Add your first cash, bank or mobile money account.'))+box(heading('Ledger',as.length?['Cash In','Cash Out','Transfer'].map(t=>action(t,'cash',t)).join(''):'')+(ms.map(m=>line(m.label+' · '+money(m.amount,m.currency),m.value_date+' · '+(as.find(a=>a.id===m.account_id)?.name||'')+(m.reversal?' · Reversed: '+m.reversal:m.transfer_id?' · Transfer':m.payment_id?' · Linked payment':''),m.reversal?'':action('Reverse','reverse',m.id))).join('')||'No movements recorded.'))}
-document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
-if('account'in a)modal('Add account',form('account',field('Account name','name','text','maxlength="80"')+select('Type','kind',['Cash','Bank','Mobile money','Other'])+currencyPicker('Account currency','currency',data.w.currency)+amountInput('Opening balance','opening',data.w.currency,{value:'0',positive:false})+field('Balance date','balance_date','date',`value="${today()}"`),'Create account'));
-if('cash'in a){const k=a.cash,as=accountsList(),p=data.payments.filter(p=>!data.movements.some(m=>m.payment_id===p.id&&!m.reversal));if(!as.length){modal(k,'<p>Add an account to record a movement.</p>');return}const source=data.accounts.find(account=>account.id===as[0][0]);const receiving=data.accounts.find(account=>as[1]&&account.id===as[1][0]);if(k==='Cash Out'&&!p.length){modal('Cash Out','<p>Record a bill payment first. Its amount and paid date will be copied into the selected cashbook account.</p>');return}if(k==='Transfer'&&as.length<2){modal('Transfer','<p>Add a second account to record a transfer.</p>');return}modal(k,form('cash',hidden('key',crypto.randomUUID())+hidden('kind',k)+choice('Account','account',as)+(k==='Cash Out'?choice('Payment record','payment',p.map(x=>{let b=data.bills.find(b=>b.id===x.bill_id);return [x.id,b.name+' · '+money(x.amount,b.currency)+' · '+x.paid_date]})):amountInput(k==='Transfer'?'Amount sent':'Amount','amount',source.currency)+field('Value date','date','date',`value="${today()}"`))+(k==='Transfer'?choice('Receiving account','target',[...as.slice(1),as[0]])+amountInput('Amount received','received',receiving.currency):'')+field('Description','label','text','maxlength="160"'),'Save movement'))}
-if('reverse'in a)modal('Reverse this movement',form('reverse',hidden('id',a.reverse)+field('Reason','reason','text','minlength="3"'),'Confirm reversal'));
-if('print'in a)window.print();
+function cashbook() {
+  const {accounts,movements}=data;
+  const balances=accounts.map(a=>line(a.name+' · '+a.kind,money(accountBalance(a,movements),a.currency)));
+  const buttons=accounts.some(a=>!a.archived)?['Cash In','Cash Out','Transfer'].map(t=>action(t,'cash',t)).join(''):'';
+  const ledger=movements.map(m=>{
+    const account=accounts.find(a=>a.id===m.account_id);
+    const details=m.reversal?' · Reversed: '+m.reversal:m.transfer_id?' · Transfer':m.payment_id?' · Linked payment':'';
+    return line(m.label+' · '+money(m.amount,m.currency),m.value_date+' · '+(account?.name||'')+details,m.reversal?'':action('Reverse','reverse',m.id));
+  });
+  return box(heading('Accounts',action('Add account','account'))+(balances.join('')||'Add your first cash, bank or mobile money account.'))
+    +box(heading('Ledger',buttons)+(ledger.join('')||'No movements recorded.'));
+}
+function unlinkedPayments() {
+  const linked=new Set(data.movements.filter(m=>!m.reversal&&m.payment_id).map(m=>m.payment_id));
+  const bills=new Map(data.bills.map(b=>[b.id,b]));
+  return data.payments.filter(p=>!linked.has(p.id)&&bills.has(p.bill_id)).map(p=>({payment:p,bill:bills.get(p.bill_id)}));
+}
+function paymentChoices(items,code) {
+  return items.filter(({bill})=>bill.currency===code).map(({bill,payment})=>
+    [payment.id,bill.name+' · '+money(payment.amount,code)+' · '+payment.paid_date]);
+}
+function openCashForm(kind) {
+  let accounts=data.accounts.filter(a=>!a.archived);
+  const payments=kind==='Cash Out'?unlinkedPayments():[];
+  if(kind==='Cash Out') {
+    const payable=new Set(payments.map(({bill})=>bill.currency));
+    accounts=accounts.filter(a=>payable.has(a.currency));
+    if(!accounts.length)return modal(kind,'<p>Choose a recorded payment and a cashbook account in the same currency. Each payment can be linked once.</p>');
+  }
+  if(!accounts.length)return modal(kind,'<p>Add an account to record a movement.</p>');
+  if(kind==='Transfer'&&accounts.length<2)return modal(kind,'<p>Add a second account to record a transfer.</p>');
+  const source=accounts[0];
+  let fields=hidden('key',crypto.randomUUID())+hidden('kind',kind)+choice('Account','account',accountChoices(accounts));
+  if(kind==='Cash Out') fields+=choice('Payment record','payment',paymentChoices(payments,source.currency));
+  else fields+=amountInput(kind==='Transfer'?'Amount sent':'Amount','amount',source.currency)
+    +field('Value date','date','date',`value="${today()}"`);
+  if(kind==='Transfer')fields+=choice('Receiving account','target',accountChoices(accounts.slice(1)))
+    +amountInput('Amount received','received',accounts[1].currency);
+  modal(kind,form('cash',fields+field('Description','label','text','maxlength="160"'),'Save movement'));
+}
+document.addEventListener('change',e=>{
+  const input=e.target;
+  if(input.name!=='account'||input.form?.dataset.form!=='cash')return;
+  const {payment,target,received}=input.form.elements;
+  const account=data.accounts.find(a=>a.id===input.value);
+  if(payment)payment.innerHTML=choiceOptions(paymentChoices(unlinkedPayments(),account.currency));
+  if(target){
+    const old=target.value;
+    const destinations=data.accounts.filter(a=>!a.archived&&a.id!==account.id);
+    target.innerHTML=choiceOptions(accountChoices(destinations));
+    if(destinations.some(a=>a.id===old))target.value=old;
+    setInputCurrency(received,destinations.find(a=>a.id===target.value).currency);
+  }
 });
-
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  const a=button.dataset;
+  if('account' in a)modal('Add account',form('account',field('Account name','name','text','maxlength="80"')
+    +select('Type','kind',['Cash','Bank','Mobile money','Other'])+currencyPicker('Account currency','currency',data.w.currency)
+    +amountInput('Opening balance','opening',data.w.currency,{value:'0',positive:false})
+    +field('Balance date','balance_date','date',`value="${today()}"`),'Create account'));
+  if('cash' in a)openCashForm(a.cash);
+  if('reverse' in a)modal('Reverse this movement',form('reverse',hidden('id',a.reverse)+field('Reason','reason','text','minlength="3"'),'Confirm reversal'));
+  if('print' in a)window.print();
+});

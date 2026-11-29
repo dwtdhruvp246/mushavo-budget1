@@ -46,7 +46,8 @@ function currencyPicker(label, name, selected) {
   const id = 'currency-choice-' + (++currencyControlId);
   const code = currencies.has(selected) ? selected : 'USD';
   return `<div class="currency-picker"><label for="${id}">${safe(label)}</label>
-    <input id="${id}" type="text" class="currency-query" value="${safe(currencyLabel(code))}" required
+    <small class="currency-hint" id="${id}-hint">Search by country, currency name or code.</small>
+    <input id="${id}" aria-describedby="${id}-hint" data-selected="${code}" type="text" class="currency-query" value="${safe(currencyLabel(code))}" required
      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list"
      autocomplete="off" spellcheck="false" placeholder="Search by country, name or code">
     <input type="hidden" name="${safe(name)}" value="${code}">
@@ -78,6 +79,7 @@ function chooseCurrency(input, code) {
   const picker = input.parentElement;
   const value = picker.querySelector('input[type=hidden]');
   value.value = code;
+  input.dataset.selected = code;
   input.value = currencyLabel(code);
   input.setCustomValidity('');
   picker.querySelector('[role=status]').textContent = '';
@@ -117,7 +119,11 @@ document.addEventListener('focusout', e=>{
 document.addEventListener('keydown', e=>{
   const input=e.target;
   if (!input.matches?.('.currency-query')) return;
-  if(e.key==='Escape'){closeCurrencies(input);return;}
+  if(e.key==='Escape' && input.getAttribute('aria-expanded')==='true'){
+    e.preventDefault();
+    chooseCurrency(input,input.dataset.selected);
+    return;
+  }
   if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
   if(input.getAttribute('aria-expanded')==='false'){
     if(e.key==='Enter')return;
