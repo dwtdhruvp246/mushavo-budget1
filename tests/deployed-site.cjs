@@ -1,0 +1,40 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
+const { productionUrl } = require('../scripts/pages-config.cjs');
+
+const production = process.env.GITHUB_REF_NAME === 'main';
+const origin = production ? 'https://mushavo-budget1.pages.dev' : 'https://audit-development-checks.mushavo-budget1.pages.dev';
+async function get(path) {
+  const response = await fetch(origin + path, { signal: AbortSignal.timeout(12000), cache:'no-store' });
+  assert.ok(response.ok, `Could not open ${path} on the deployment`);
+  return response.text();
+}
+async function verify() {
+  for (const name of ['app.js', 'shared.js', 'cashbook.js', 'sw.js']) {
+    assert.equal((await get('/' + name)) === fs.readFileSync('dist/' + name, 'utf8'), true,
+      'Waiting for the current ' + name);
+  }
+  const assignment = await get('/config.js');
+  const match = /^window\.MUSHAVO_CONFIG\s*=\s*(\{[^\n]+\});\s*$/.exec(assignment);
+  assert.ok(match, 'Browser config is missing');
+  const config = JSON.parse(match[1]);
+  if (production) assert.equal(config.url, productionUrl);
+  else assert.notEqual(config.url, productionUrl);
+  if (config.url) assert.match(config.key, /^sb_publishable_/);
+  else assert.equal(config.key, '');
+  const homepage = await get('/');
+  assert.match(homepage, /<h1>/);
+  assert.match(homepage, /Mushavo Budget/i);
+  assert.match(await get('/app.html'), /id="app"/);
+  assert.ok((await fetch(origin + '/assets/mushavo-budget.png')).ok);
+  console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
+}
+(async () => {
+  for (let attempt = 0; attempt < 24; attempt++) {
+    try { await verify(); return; }
+    catch (error) { if (attempt === 23) throw error; await delay(5000); }
+  }
+})().catch(error => { console.error(error.message); process.exitCode = 1; });

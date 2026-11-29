@@ -11,7 +11,7 @@ For each change, use the original control numbers from the Mushavo Budget 2 audi
 | New delivery channels or providers | Activate the original conditional controls when their trigger first appears. |
 | Every release | Record release SHA and environment, check the affected features, verify ordinary public navigation after deployment and retain the last known working release. |
 
-Run `sh routes.sh` from the repository root to build the site and run the offline checks. With Docker, PostgreSQL client tools, Node and the Supabase CLI installed, `bash tests/isolated-backend.sh` runs both SQL suites and the receipt recovery exercise in a disposable local project. Run backend checks before releasing database, authorization or Storage changes. Use only fictional accounts and receipts.
+Run `sh routes.sh` from the repository root to build the site and run the offline checks. With Docker, Node and the Supabase CLI installed, `bash tests/isolated-backend.sh` runs both SQL suites and the receipt recovery exercise in a disposable local project. Run backend checks before releasing database, authorization or Storage changes. Use only fictional accounts and receipts.
 
 Cloudflare production uses the `main` branch. A preview without a test backend can display the public pages. To exercise account and data flows, configure both `MUSHAVO_PREVIEW_SUPABASE_URL` and `MUSHAVO_PREVIEW_PUBLISHABLE_KEY` for a separate test project in the Pages preview environment.
 

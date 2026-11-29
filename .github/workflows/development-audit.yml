@@ -26,4 +26,9 @@ jobs:
           tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP/mb-tools" supabase
           echo "$RUNNER_TEMP/mb-tools" >> "$GITHUB_PATH"
       - name: Check the isolated database and restore a receipt
+        env:
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
         run: bash tests/isolated-backend.sh
+      - name: Check the published site and backend destination
+        if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'audit/development-checks')
+        run: node tests/deployed-site.cjs

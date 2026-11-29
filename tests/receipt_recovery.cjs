@@ -73,6 +73,7 @@ async function run() {
     await request('/storage/v1/object/payment-proofs/' + proof, {method:'POST', body:png});
     await request('/rest/v1/rpc/attach_proof', {method:'POST', body:{p_id:payment, p_path:proof}});
     const original = await receiptAsOwner(payment);
+    await require('./cash_retries.cjs')(request, spaces[0].id, payment);
     fs.writeFileSync(objectBackup, original, {mode:0o600});
     fs.writeFileSync(manifest, JSON.stringify({credentials, payment, digest:hash(original)}), {mode:0o600});
     console.log('Synthetic payment and owner-readable receipt captured.');

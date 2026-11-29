@@ -28,7 +28,16 @@ start_stack() {
 }
 db() { docker exec -i "supabase_db_$active" psql -X -q -v ON_ERROR_STOP=1 -U supabase_admin -d postgres "$@"; }
 migrate() {
-  for migration in "$repo"/migrations/*.sql; do db <"$migration"; done
+  for migration in "$repo"/migrations/*.sql; do
+    if [[ "$active" == "$source_project" && "${migration##*/}" == 007_cash_requests.sql ]]; then
+      db -v before_upgrade=true <"$repo/tests/cash_upgrade.sql" >/dev/null
+      db <"$migration"
+      db -v before_upgrade=false <"$repo/tests/cash_upgrade.sql" >/dev/null
+      echo "Cashbook upgrade preserved the original account and entry."
+    else
+      db <"$migration"
+    fi
+  done
   db -c "notify pgrst, 'reload schema';"
 }
 recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$active.json"; }

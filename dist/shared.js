@@ -54,7 +54,7 @@ root.innerHTML=nav()+`<main class="wrap shell"><aside class="sidebar"><h3>Platfo
 async function handleExtra(type,v,f){const jobs={
 purchase:()=>rpc('record_purchase',{p_id:v.key,p_workspace:data.w.id,p_name:v.name,p_amount:v.amount,p_currency:v.currency,p_category:v.category,p_date:v.date,p_method:v.method,p_ref:v.reference,p_notes:v.notes,p_payer:v.payer||null}),
 account:()=>post(q('accounts'),{...v,workspace_id:data.w.id}),
-cash:()=>rpc('cash_entry',{p_account:v.account,p_kind:v.kind,p_amount:v.amount||null,p_date:v.date||null,p_label:v.label,p_payment:v.payment||null,p_target:v.target||null,p_received:v.received||null}),
+cash:()=>rpc('cash_entry_once',{p_request_id:v.key,p_account:v.account,p_kind:v.kind,p_amount:v.amount||null,p_date:v.date||null,p_label:v.label,p_payment:v.payment||null,p_target:v.target||null,p_received:v.received||null}),
 reverse:()=>rpc('reverse_cash',{p_id:v.id,p_reason:v.reason}),
 invite:()=>post(q('invites'),{workspace_id:data.w.id,email:v.email.trim().toLowerCase(),role:v.role}),
 request:()=>post(q('requests'),{workspace_id:data.w.id,...v}),
