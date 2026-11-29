@@ -21,7 +21,11 @@ return `<section class="auth">${pagehead(title)}<div class="panel">${form(mode,(
 function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
 function modal(title,body){dlg.innerHTML=`<div class="between"><h2>${title}</h2><button aria-label="Close" data-close>×</button></div>${body}`;dlg.showModal()}
 function setSession(s){session=s; if(s)localStorage.setItem('mb.session',JSON.stringify(s));else localStorage.removeItem('mb.session')}
-async function api(path,opts={},retry=true){const res=await fetch(config.url+path,{method:opts.method||'GET',headers:{apikey:config.key,...(session?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',...(opts.headers||{})},...(opts.body?{body:JSON.stringify(opts.body)}:{})});const raw=await res.text();let val;try{val=JSON.parse(raw)}catch{val=raw}if(res.status===401&&session&&retry&&!path.includes('/auth/')){let s=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}},false);setSession(s);return api(path,opts,false)}if(!res.ok)throw Error(val?.message||val?.msg||val?.error_description||'The request failed. Please retry.');return val}
+function backendUrl(path) {
+  if (!config?.url || !config.key) throw Error('This preview has no connected test workspace. Account and data features are unavailable.');
+  return config.url + path;
+}
+async function api(path,opts={},retry=true){const res=await fetch(backendUrl(path),{method:opts.method||'GET',headers:{apikey:config.key,...(session?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',...(opts.headers||{})},...(opts.body?{body:JSON.stringify(opts.body)}:{})});const raw=await res.text();let val;try{val=JSON.parse(raw)}catch{val=raw}if(res.status===401&&session&&retry&&!path.includes('/auth/')){let s=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}},false);setSession(s);return api(path,opts,false)}if(!res.ok)throw Error(val?.message||val?.msg||val?.error_description||'The request failed. Please retry.');return val}
 const post=(p,b)=>api(p,{method:'POST',body:b});
 const q=p=>'/rest/v1/'+p;
 const sections=['Dashboard','Payments','Cashbook','Family & Members','Reports','Subscription','Settings','Support'];
@@ -30,14 +34,30 @@ let month=today().slice(0,7),filter='All statuses',search='',currency='ZAR';
 function datesFor(b,m){let start=b.due_date.slice(0,7),d=Number(b.due_date.slice(8)),n=(+m.slice(0,4)- +start.slice(0,4))*12+(+m.slice(5)- +start.slice(5)),k={'Once-off':0,Monthly:1,Quarterly:3,Yearly:12,'Every N months':Number(b.interval_count)}[b.recurrence];if(n<0||(!k&&n)||(k&&n%k))return null;return m+'-'+String(Math.min(d,new Date(+m.slice(0,4),+m.slice(5),0).getDate())).padStart(2,'0')}
 function monthDates(b,m){if(b.paused)return [];if(b.recurrence!=='Every N days'){let d=datesFor(b,m);return d?[d]:[]}let start=Date.parse(b.due_date),lo=Date.parse(m+'-01'),end=new Date(lo);end.setUTCMonth(end.getUTCMonth()+1);let inc=b.interval_count*86400000,first=start+Math.max(0,Math.ceil((lo-start)/inc))*inc,ds=[];for(let x=first;x<end.getTime();x+=inc)ds.push(new Date(x).toISOString().slice(0,10));return ds}
 function monthOccurrences(m,c){return data.bills.filter(b=>b.currency===c).flatMap(b=>monthDates(b,m).map(d=>occurrence(b,d))).sort((a,b)=>a.d.localeCompare(b.d))}
-function occurrence(b,d){let rows=data.payments.filter(p=>p.bill_id===b.id&&p.due_date===d),paid=rows.reduce((s,p)=>s+Number(p.amount),0),left=Math.max(0,Math.round((b.amount-paid)*100)/100),days=(Date.parse(d)-Date.parse(today()))/86400000;return {b,d,rows,paid,left,status:!left?'Paid':paid?'Partial':days<0?'Overdue':days<=3?'Due soon':'Upcoming'}}
+function monthlyTotals(occurrences) {
+  let dueCents = 0, paidCents = 0, remainingCents = 0;
+  for (const item of occurrences) {
+    dueCents += Math.round(Number(item.b.amount) * 100);
+    paidCents += Math.round(item.paid * 100);
+    remainingCents += Math.round(item.left * 100);
+  }
+  return { due: dueCents / 100, paid: paidCents / 100, remaining: remainingCents / 100 };
+}
+function occurrence(b,d) {
+  const rows = data.payments.filter(p => p.bill_id === b.id && p.due_date === d);
+  const paidCents = rows.reduce((sum, p) => sum + Math.round(Number(p.amount) * 100), 0);
+  const paid = paidCents / 100;
+  const left = Math.max(0, Math.round(Number(b.amount) * 100) - paidCents) / 100;
+  const days = (Date.parse(d) - Date.parse(today())) / 86400000;
+  return { b, d, rows, paid, left, status: !left ? 'Paid' : paid ? 'Partial' : days < 0 ? 'Overdue' : days <= 3 ? 'Due soon' : 'Upcoming' };
+}
 function summary(label,value){return `<article class="card"><div class="muted">${label}</div><div class="big">${value}</div></article>`}
 function billrow(o){return `<div class="entry between"><div><h3>${safe(o.b.name)}</h3><small>${o.d} · ${safe(o.b.category)}</small></div><div><b>${money(o.left,o.b.currency)}</b> <span class="chip ${o.status==='Overdue'?'alert':o.status==='Partial'?'caution':''}">${o.status}</span></div><button data-detail="${o.b.id}" data-date="${o.d}">View bill</button></div>`}
 const workspaceUrl=n=>'/workspace?tab='+encodeURIComponent(n);
 async function workspace(){const g=++loadGeneration;if(!session){location.replace('/app.html');return}root.innerHTML=nav()+'<main class="wrap"><p role="status">Loading workspace…</p></main>';try{const spaces=await api(q('workspaces?select=*&order=kind.desc'));const w=spaces.find(x=>x.id===localStorage.getItem('mb.workspace.'+session.user.id))||spaces.find(x=>x.kind==='Personal');if(!w)throw Error('Your Personal workspace could not be loaded.');let [bills,payments,movements,tickets]=await Promise.all(['bills','payments','movements','tickets'].map(n=>api(q(n+'?select='+(n==='payments'?'*,bills!inner(workspace_id)&bills.workspace_id=eq.':'*&workspace_id=eq.')+w.id+'&order='+({bills:'due_date',payments:'paid_date.desc',movements:'value_date.desc',tickets:'created_at.desc'})[n]))));if(g!==loadGeneration)return;const priceIntent=sessionStorage.getItem('mb.intent');if(priceIntent&&!location.search){history.replaceState(null,'','/workspace?tab=Subscription&price='+encodeURIComponent(priceIntent));sessionStorage.removeItem('mb.intent')}const extra=await extraData(w);if(g!==loadGeneration)return;data={w,spaces,bills,payments,movements,tickets,...extra};currency=localStorage.getItem('mb.currency.'+w.id)||w.currency;drawWorkspace()}catch(e){if(g===loadGeneration)root.innerHTML=nav()+`<main class="wrap panel section"><p role="alert">${safe(e.message)}</p><button data-retry>Retry</button> <button data-signout>Sign out</button></main>`}}
-function drawWorkspace(){const w=data.w,t=tab();let body='';const os=monthOccurrences(month,currency);const totals=os.reduce((a,o)=>[a[0]+Number(o.b.amount),a[1]+o.paid,a[2]+o.left],[0,0,0]);
+function drawWorkspace(){const w=data.w,t=tab();let body='';const os=monthOccurrences(month,currency);const totals=monthlyTotals(os);
 const controls=`<div class="row"><label>Month<input type="month" data-month value="${month}"></label>${select('Currency','viewCurrency',['ZAR','USD'],currency)}</div>`;
-if(t==='Dashboard'||t==='Reports'){body=controls+`<div class="grid section">${['Due this month','Recorded','Remaining'].map((l,i)=>summary(l,money(totals[i],currency))).join('')}</div><section class="panel"><div class="between"><h2>${t==='Reports'?'Monthly breakdown':'Due this month'}</h2>${t==='Dashboard'?select('Filter','status',['All statuses','Upcoming','Due soon','Overdue','Partial','Paid'],filter):'<button data-export>Export CSV</button>'}</div>${os.filter(o=>t==='Reports'||filter==='All statuses'||o.status===filter).map(billrow).join('')||'<p>No matching bills this month.</p>'}</section>`}
+if(t==='Dashboard'||t==='Reports'){body=controls+`<div class="grid section">${[['Due this month',totals.due],['Recorded',totals.paid],['Remaining',totals.remaining]].map(([label,amount])=>summary(label,money(amount,currency))).join('')}</div><section class="panel"><div class="between"><h2>${t==='Reports'?'Monthly breakdown':'Due this month'}</h2>${t==='Dashboard'?select('Filter','status',['All statuses','Upcoming','Due soon','Overdue','Partial','Paid'],filter):'<button data-export>Export CSV</button>'}</div>${os.filter(o=>t==='Reports'||filter==='All statuses'||o.status===filter).map(billrow).join('')||'<p>No matching bills this month.</p>'}</section>`}
 if(t==='Payments')body=`<section class="panel"><label>Search bills<input data-search type="search" value="${safe(search)}" placeholder="Name, category or currency"></label><div id="bill-list">${paymentList()}</div></section><section class="section panel"><h2>Payment history</h2>${data.payments.map(p=>{let b=data.bills.find(b=>b.id===p.bill_id);return b?`<div class="entry between"><span>${safe(b.name)} · ${p.paid_date}</span><b>${money(p.amount,b.currency)}</b></div>`:''}).join('')||'<p>Your recorded payments will appear here.</p>'}</section>`;
 if(t==='Cashbook')body=`<section class="grid">${['ZAR','USD'].map(c=>summary(c+' balance',money(data.movements.filter(m=>m.currency===c).reduce((s,m)=>s+Number(m.amount),0),c))).join('')}</section><section class="panel section"><div class="between"><h2>Movements</h2><button data-movement>Add movement</button></div>${data.movements.map(m=>`<div class="entry between"><span>${safe(m.label)} · ${m.value_date}</span><b>${money(m.amount,m.currency)}</b></div>`).join('')||'<p>Record cash coming in or going out.</p>'}</section>`;
 if(t==='Support')body=`<div class="panel"><h2>Open a support ticket</h2>${form('ticket',field('Subject','subject','text','maxlength="140"')+select('Category','category',['Account','Subscription/payment','Notifications','Technical','Other'])+select('Priority','priority',['Low','Normal','High','Urgent'],'Normal')+'<label>Description<textarea name="message" required maxlength="4000"></textarea></label>','Submit ticket')}</div><div class="panel section"><h2>Your tickets</h2>${data.tickets.map(r=>`<p>${safe(r.subject)} · ${safe(r.status)}</p>`).join('')||'<p>No tickets yet.</p>'}</div>`;
@@ -56,7 +76,20 @@ if('retry'in a)workspace();
 if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+field('Amount due','amount','number','min=".01" step=".01"')+select('Currency','currency',['ZAR','USD'],currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
 if('detail'in a)showDetail(a.detail,a.date);
 if('movement'in a)modal('Cashbook movement',form('movement',field('Description','label')+select('Direction','direction',['Cash In','Cash Out'])+field('Amount','amount','number','min=".01" step=".01"')+select('Currency','currency',['ZAR','USD'],currency)+field('Value date','date','date',`value="${today()}"`),'Save movement'));
-if('export'in a){let rows=[['Name','Due date','Currency','Due','Recorded','Remaining']];for(let b of data.bills){let d=datesFor(b,month);if(b.currency===currency){for(let day of monthDates(b,month)){let o=occurrence(b,day);rows.push([b.name,day,currency,b.amount,o.paid,o.left])}}}let url=URL.createObjectURL(new Blob([rows.map(r=>r.map(x=>'"'+String(x).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')],{type:'text/csv'})),link=document.createElement('a');link.href=url;link.download='mushavo-'+month+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+if ('export' in a) {
+  const rows = [['Name', 'Due date', 'Currency', 'Due', 'Recorded', 'Remaining']];
+  for (const item of monthOccurrences(month, currency)) {
+    rows.push([item.b.name, item.d, currency, item.b.amount, item.paid, item.left]);
+  }
+  const cell = value => '"' + String(value).replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"';
+  const csv = rows.map(row => row.map(cell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'mushavo-' + month + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 });
 document.addEventListener('input',e=>{if(e.target.name==='message'&&document.querySelector('#count'))document.querySelector('#count').textContent=e.target.value.length+' / 5,000';if(e.target.hasAttribute('data-search')){search=e.target.value;document.querySelector('#bill-list').innerHTML=paymentList()}});
 document.addEventListener('change',e=>{let el=e.target;if(el.name==='viewCurrency'){currency=el.value;localStorage.setItem('mb.currency.'+data.w.id,currency);drawWorkspace()}if(el.name==='status'){filter=el.value;drawWorkspace()}if(el.hasAttribute('data-month')&&el.value){month=el.value;drawWorkspace()}});

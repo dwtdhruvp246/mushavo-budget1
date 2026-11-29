@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+repo=$(cd "$(dirname "$0")/.." && pwd)
+sandbox=$(mktemp -d)
+suffix=$(basename "$sandbox" | tr -cd 'a-z0-9' | tail -c 12)
+source_project="mb-audit-src-$suffix"
+restore_project="mb-audit-restore-$suffix"
+active=
+finish_stack() {
+  if [[ -n "$active" ]]; then
+    (cd "$sandbox/$active" && supabase stop --no-backup >/dev/null)
+    active=
+  fi
+}
+cleanup() { finish_stack; rm -rf -- "$sandbox"; }
+trap cleanup EXIT
+start_stack() {
+  active=$1
+  mkdir "$sandbox/$active"
+  (
+    cd "$sandbox/$active"
+    supabase init >/dev/null
+    # Each stack has a distinct Docker project. The recovery client accepts loopback API URLs only.
+    supabase start -x studio,imgproxy,edge-runtime,realtime,logflare,vector,postgres-meta,supavisor >"$sandbox/start.log"
+    supabase status -o json >"$sandbox/$active.json"
+  )
+}
+db() { docker exec -i "supabase_db_$active" psql -X -q -v ON_ERROR_STOP=1 -U supabase_admin -d postgres "$@"; }
+migrate() {
+  for migration in "$repo"/migrations/*.sql; do db <"$migration"; done
+  db -c "notify pgrst, 'reload schema';"
+}
+recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$active.json"; }
+
+start_stack "$source_project"
+migrate
+for suite in financial_flow shared_cashbook; do
+  db <"$repo/tests/$suite.sql" >/dev/null
+  echo "$suite SQL checks passed on the fresh local schema."
+done
+recovery backup
+docker exec "supabase_db_$active" pg_dump -U supabase_admin -d postgres --data-only --disable-triggers \
+  --no-owner --no-privileges --table=auth.users --table=auth.identities \
+  --table=public.workspaces --table=public.bills --table=public.payments >"$sandbox/fixture.sql"
+backup_time=$(date +%s)
+finish_stack
+
+restore_start=$(date +%s)
+start_stack "$restore_project"
+migrate
+db <"$sandbox/fixture.sql" >/dev/null
+recovery restore
+now=$(date +%s)
+echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."
