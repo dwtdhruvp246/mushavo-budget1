@@ -29,8 +29,12 @@ async function verify() {
   assert.match(homepage, /<h1>/);
   assert.match(homepage, /Mushavo Budget/i);
   assert.match(await get('/app.html'), /id="app"/);
+  const analytics = await get('/admin?tab=Analytics');
+  assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
+  assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
+    'Analytics must load the staff console from a direct link');
   assert.ok((await fetch(origin + '/assets/mushavo-budget.png')).ok);
-  console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
+  console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell, Analytics direct link and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
 }
 (async () => {
   for (let attempt = 0; attempt < 24; attempt++) {
