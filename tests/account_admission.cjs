@@ -64,6 +64,16 @@ async function checkConfirmation(email, approved = true) {
   }
   throw Error('Local confirmation email did not arrive');
 }
+async function staffCount(path, token) {
+  const response=await fetch(new URL('/rest/v1/'+path,origin),{
+    headers:{apikey:anon,Authorization:'Bearer '+token,Prefer:'count=exact'}
+  });
+  assert.equal(response.ok,true,'Staff count must use an approved read route: '+response.status);
+  const range=/\/(\d+)$/.exec(response.headers.get('Content-Range')||'');
+  assert.ok(range,'Exact staff count missing');
+  assert.deepEqual(await response.json(),[],'Counting must not return customer records');
+  return Number(range[1]);
+}
 async function run() {
   const consoleUser = credentials('staff');
   const staff = await confirmed(consoleUser);
@@ -80,6 +90,18 @@ async function run() {
   assert.ok(signup.id && !signup.access_token, 'Sign-up is pending');
   const directory = success(await rpc('customer_access_directory', admin), 'Pending list');
   assert.ok(directory.some(u => u.user_id === signup.id && !u.approved), 'Super Admin can find the pending customer');
+  assert.equal(await staffCount('rpc/customer_access_directory?select=user_id&approved=eq.false&limit=0',admin),
+    directory.filter(u=>!u.approved).length,'Analytics pending total agrees with the directory');
+  const workspaces=success(await rpc('platform_directory',admin),'Staff workspace directory');
+  for(const kind of ['Personal','Family','Business']){
+    assert.equal(await staffCount('rpc/platform_directory?select=wid&kind=eq.'+kind+'&limit=0',admin),
+      workspaces.filter(w=>w.kind===kind).length,'Analytics count for '+kind);
+  }
+  const windowStart=new Date(Date.now()-29*86400000).toISOString();
+  const until=new Date().toISOString();
+  const activity=new URLSearchParams({select:'id,created_at',created_at:'gte.'+windowStart,
+    and:'(created_at.lte.'+until+')',order:'created_at.desc,id.desc',limit:'250',offset:'0'});
+  success(await call('/rest/v1/tickets?'+activity,{token:admin}),'Staff activity date window');
   assert.equal(success(await call('/rest/v1/workspaces?select=id&owner_id=eq.' + signup.id, {token:service}), 'Pending workspaces').length, 0);
 
   for (const role of ['Finance','Support']) {

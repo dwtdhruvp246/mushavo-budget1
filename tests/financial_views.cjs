@@ -29,7 +29,7 @@ const ctx = vm.createContext({
   window: { MUSHAVO_CONFIG: {}, print() { printed = root.innerHTML; } }
 });
 const run = code => vm.runInContext(code, ctx);
-for (const file of ['currency-data.js','currencies.js','public-content.js', 'app.js', 'public-ui.js', 'cashbook.js', 'shared.js']) {
+for (const file of ['currency-data.js','currencies.js','public-content.js', 'app.js', 'public-ui.js', 'cashbook.js', 'staff.js','shared.js']) {
   run(fs.readFileSync('dist/' + file, 'utf8'));
 }
 const workspace = { id: 'fixture', kind: 'Business', plan: 'Business', currency: 'USD' };

@@ -40,10 +40,41 @@ async function exerciseConsole() {
   const fits = width => frame.contentWindow.innerWidth === width &&
     Math.max(doc().documentElement.scrollWidth, doc().body.scrollWidth) <= width;
   const go = (url, title) => {
+    const previous = doc();
     frame.src = url;
-    return until(() => doc()?.location.pathname === '/admin' && q('main h1')?.textContent === title,
+    return until(() => doc() !== previous && doc()?.location.pathname === '/admin' && q('main h1')?.textContent.trim() === title,
       'Did not reach staff ' + title);
   };
+  async function resize(width) {
+    frame.style.width = width + 'px';
+    await until(() => frame.contentWindow.innerWidth === width, 'Resize failed at ' + width);
+  }
+  function checkCanvas(width, page) {
+    const layout = q('.staff-layout').getBoundingClientRect();
+    const side = q('.staff-sidebar').getBoundingClientRect();
+    const content = q('.staff-content').getBoundingClientRect();
+    expect(side.right <= content.left || side.bottom <= content.top, page+' sidebar overlaps the content at '+width);
+    expect(fits(width), page+' overflows at '+width);
+    if (width >= 1440) {
+      expect(layout.width >= width*.95, page+' leaves excessive outer margins at '+width);
+      expect(content.bottom >= frame.contentWindow.innerHeight-48, page+' does not use the available height');
+    }
+  }
+  function checkAnalyticsMetrics(expected) {
+    const cards = [...doc().querySelectorAll('.staff-metric')];
+    for (const [label,value] of Object.entries(expected)) {
+      const card = cards.find(el => el.textContent.includes(label));
+      expect(card?.querySelector('.staff-value')?.textContent.trim() === String(value), 'Incorrect total for '+label);
+    }
+  }
+  function checkMix(expected) {
+    for (const [kind,count] of Object.entries(expected)) {
+      const key = q('.staff-mix-key [data-kind="'+kind+'"]')?.closest('li');
+      const number = key?.querySelector('[data-count]');
+      expect(number && Number(number.textContent.trim()) === count, 'Incorrect workspace mix for '+kind);
+    }
+  }
+  const activityTotal = () => Number(q('.staff-chart-total b')?.textContent.trim());
 
   localStorage.setItem('mb.session', JSON.stringify({
     user:{id:'fixture-staff', email:'staff@example.invalid'}, access_token:'fixture-access', refresh_token:'fixture-refresh'
@@ -58,8 +89,7 @@ async function exerciseConsole() {
   expect(q('.staff-role')?.textContent === 'Super Admin', 'Missing role badge');
 
   for (const width of widths) {
-    frame.style.width = width + 'px';
-    await until(() => frame.contentWindow.innerWidth === width, 'Resize failed at ' + width);
+    await resize(width);
     const menu = q('.staff-menu-toggle');
     const nav = q('nav[aria-label="Admin sections"]');
     if (width <= 760) {
@@ -74,18 +104,50 @@ async function exerciseConsole() {
     }
 
     expect(nav.querySelectorAll('a').length === 9, 'Super Admin is missing a section');
-    expect(nav.querySelector('[aria-current="page"]')?.textContent === 'Dashboard', 'Current page missing');
-    const cards = [...doc().querySelectorAll('.staff-content .card')];
+    expect(nav.querySelector('[aria-current="page"]')?.textContent.trim() === 'Dashboard', 'Current page missing');
+    const cards = [...doc().querySelectorAll('.staff-content .staff-metric')];
     expect(cards.length === 3 && [...cards,q('.staff-content'),q('.staff-sidebar')].every(hasBorder),
       'A card, main section or sidebar has no rounded border at ' + width);
-    const side = q('.staff-sidebar').getBoundingClientRect();
-    const content = q('.staff-content').getBoundingClientRect();
-    expect(side.right <= content.left || side.bottom <= content.top, 'Sidebar overlaps content at ' + width);
-    expect(fits(width), 'Dashboard overflow at ' + width);
+    checkCanvas(width,'Dashboard');
     if (visible(menu)) menu.click();
   }
 
-  frame.style.width = '320px';
+  await go('/admin?tab=Analytics','Analytics');
+  checkAnalyticsMetrics({'Total workspaces':1,'Approved customers':0,'Awaiting approval':1,'Published prices':0});
+  checkMix({personal:1,family:0,business:0});
+  expect(activityTotal() === 0, 'An empty service history must show zero activity');
+  for (const heading of ['Service activity','Workspace mix','Work queues','Workspace directory']) {
+    expect([...doc().querySelectorAll('main h2')].some(el=>el.textContent.trim()===heading),'Missing Analytics section '+heading);
+  }
+  expect(q('.staff-empty-chart') && visible(q('.staff-empty-chart')),'Empty service activity needs a visible explanation');
+  for (const width of widths) {
+    await resize(width);
+    checkCanvas(width,'Analytics');
+  }
+
+  document.cookie = 'analytics_fixture=mixed; path=/';
+  await go('/admin?tab=Analytics','Analytics');
+  checkAnalyticsMetrics({'Total workspaces':5,'Approved customers':2,'Awaiting approval':1,'Published prices':3});
+  checkMix({personal:2,family:1,business:2});
+  const period = q('select[data-period]');
+  expect(period?.value==='7' && activityTotal()===3,'Incorrect seven-day activity window');
+  const fieldName = [period.getAttribute('aria-label'),...[...(period.labels||[])].map(el=>el.textContent)].join(' ');
+  expect(fieldName.includes('Activity period'),'Activity period selector needs an accessible name');
+  period.value='30';
+  period.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+  await until(()=>activityTotal()===7,'The 30-day window did not include older records or excluded the wrong dates');
+  const panel=q('.staff-chart-total').closest('.staff-panel');
+  const chartText=[panel.textContent,...[...panel.querySelectorAll('[aria-label]')].map(el=>el.getAttribute('aria-label'))].join(' ');
+  expect(/enquir/i.test(chartText) && /ticket/i.test(chartText) && /invoice/i.test(chartText),
+    'The service chart needs textual labels for every series');
+  await resize(320);
+  checkCanvas(320,'Analytics with 30 days of data');
+  await resize(1920);
+  checkCanvas(1920,'Analytics with 30 days of data');
+  document.cookie = 'analytics_fixture=single; path=/';
+  await go('/admin?tab=Settings','Settings');
+  checkCanvas(1920,'Settings');
+  await resize(320);
   q('.staff-menu-toggle').click();
   q('a[href="/admin?tab=Users"]').click();
   await until(() => q('main h1')?.textContent === 'Users', 'Users navigation failed');
@@ -115,7 +177,7 @@ async function exerciseConsole() {
     document.cookie = 'staff_fixture_role=' + role + '; path=/';
     await go('/admin', 'Dashboard');
     expect(q('.staff-role')?.textContent === role, 'Wrong role on ' + role + ' dashboard');
-    const links = [...doc().querySelectorAll('#staff-sections a')].map(a => a.textContent).join(',');
+    const links = [...doc().querySelectorAll('#staff-sections a')].map(a => a.textContent.trim()).join(',');
     expect(links === sections, 'Incorrect sections for ' + role);
     // Changing pages makes the next navigation wait for a fresh document.
     if (role === 'Finance') await go('/admin?tab=Finance', 'Finance');
@@ -153,7 +215,79 @@ async function exerciseConsole() {
   await until(()=>q('[data-price-status]')?.textContent.includes('Contact the team for monthly pricing.'),'Empty pricing state failed');
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
-  return 'Published-price filtering, staff console and searchable currency picker passed at ' + widths.join(', ') + 'px with all three roles and the live markup for Users.';
+  const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
+  expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
+  return 'Staff dashboard and Analytics, truthful totals and activity windows, role scopes, published prices and currency search passed at '+widths.join(', ')+'px.';
+}
+
+function staffFixtures(mixed) {
+  const workspace = (wid,workspace,kind,plan) => ({wid,workspace,kind,plan});
+  const customer = (user_id,email,approved) => ({user_id,email,approved,confirmed:true});
+  const stamp = daysAgo => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate()-daysAgo);
+    date.setUTCHours(12,0,0,0);
+    return date.toISOString();
+  };
+  const event = (id,days,status,details) => ({id,created_at:stamp(days),status,...details});
+  const price = (id,active) => ({id,plan:'Family',cycle:'Monthly',currency:'USD',amount:5,decimal_value:'5.00',active});
+  const fixtures = {
+    platform_directory: [workspace('w1','A personal workspace','Personal','Free')],
+    customer_access_directory: [customer('customer1','customer'+'x'.repeat(65)+'@example.invalid',false)],
+    prices: [], tickets: [], invoices: [], enquiries: []
+  };
+  if (mixed) {
+    fixtures.platform_directory.push(workspace('w2','B personal workspace','Personal','Free'),
+      workspace('w3','C family workspace','Family','Family'),workspace('w4','D business workspace','Business','Business'),
+      workspace('w5','E business workspace','Business','Business'));
+    fixtures.customer_access_directory.push(customer('customer2','two@example.invalid',true),customer('customer3','three@example.invalid',true));
+    fixtures.prices.push(price('p1',true),price('p2',true),price('p3',true),price('p4',false));
+    fixtures.enquiries.push(event('e1',1,'New',{topic:'Setup'}),event('e2',10,'Open',{topic:'Feedback'}),event('e3',44,'Closed',{topic:'Support'}));
+    fixtures.tickets.push(event('t1',2,'Open',{subject:'Receipt question'}),event('t2',12,'Waiting for customer',{subject:'Family seats'}),event('t3',45,'Closed',{subject:'Help'}));
+    fixtures.invoices.push(event('i1',4,'In review',{plan:'Family'}),event('i2',8,'Approved',{plan:'Personal'}),event('i3',28,'Awaiting payment',{plan:'Personal'}));
+  }
+  return fixtures;
+}
+
+function sendStaffRows(req,res,url,rows) {
+  const parameters=url.searchParams;
+  let selected=rows.slice();
+  for(const key of ['approved','active','kind','status','created_at']) {
+    for(const constraint of parameters.getAll(key)) {
+      const dot=constraint.indexOf('.');
+      const operator=constraint.slice(0,dot);
+      const expected=constraint.slice(dot+1);
+      selected=selected.filter(row=>{
+        const actual=String(row[key]);
+        if(operator==='eq'||operator==='is')return actual===expected;
+        if (key==='created_at') {
+          const time=Date.parse(actual),bound=Date.parse(expected);
+          if(operator==='gte')return time>=bound;
+          if(operator==='gt')return time>bound;
+          if(operator==='lt')return time<bound;
+          if(operator==='lte')return time<=bound;
+        }
+        throw new Error('Unsupported fixture condition '+key+'='+constraint);
+      });
+    }
+  }
+  const order=parameters.get('order')?.split(',') || [];
+  selected.sort((a,b)=>{
+    for (const field of order) {
+      const [key,direction]=field.split('.');
+      const diff=String(a[key]??'').localeCompare(String(b[key]??''));
+      if(diff)return direction==='desc'?-diff:diff;
+    }
+    return 0;
+  });
+  const total=selected.length;
+  const offset=Number(parameters.get('offset') || 0);
+  const limit=Number(parameters.get('limit') ?? total);
+  const page=selected.slice(offset,offset+limit);
+  const bounds=page.length ? offset+'-'+(offset+page.length-1) : '*';
+  const count=String(req.headers.prefer||'').includes('count=exact') ? total : '*';
+  res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','Range-Unit':'items','Content-Range':bounds+'/'+count});
+  res.end(req.method==='HEAD' ? '' : JSON.stringify(page));
 }
 
 async function run() {
@@ -165,6 +299,8 @@ async function run() {
   let rejectResult;
   const result = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   let origin;
+  const forbiddenRequests=[];
+  const single=staffFixtures(false),mixed=staffFixtures(true);
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -185,13 +321,11 @@ async function run() {
         if (report.error) rejectResult(new Error(report.error)); else resolveResult(report.message);
         return;
       }
+      if (url.pathname==='/fixture/unauthorized-requests') return send('application/json',JSON.stringify(forbiddenRequests));
       if (url.pathname === '/config.js') return send('text/javascript','window.MUSHAVO_CONFIG='+JSON.stringify({url:origin,key:'local-test'})+';');
+      const role = /staff_fixture_role=(Finance|Support)/.exec(req.headers.cookie||'')?.[1] || 'Super Admin';
       if (url.pathname === '/rest/v1/rpc/app_access') {
-        const role = /staff_fixture_role=(Finance|Support)/.exec(req.headers.cookie || '')?.[1] || 'Super Admin';
         return send('application/json', JSON.stringify({customer:false,staff_role:role}));
-      }
-      if (url.pathname === '/rest/v1/rpc/customer_access_directory') {
-        return send('application/json', JSON.stringify([{user_id:'fixture-pending',email:'customer'+'x'.repeat(65)+'@example.invalid',confirmed:true,approved:false}]));
       }
       if (url.pathname==='/rest/v1/prices' && /pricing_fixture=on/.test(req.headers.cookie || '')) {
         return send('application/json',JSON.stringify([
@@ -200,6 +334,17 @@ async function run() {
           {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen'},
           {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'}
         ]));
+      }
+      if (url.pathname.startsWith('/rest/v1/')) {
+        const resource=url.pathname.split('/').pop();
+        const forbidden = role==='Finance' ? ['tickets','enquiries','platform_directory','customer_access_directory']
+          : role==='Support' ? ['invoices','platform_directory','customer_access_directory'] : [];
+        if(forbidden.includes(resource)) {
+          forbiddenRequests.push(role+' /'+resource);
+          return send('application/json',JSON.stringify({message:'Role does not have access to this resource'}),403);
+        }
+        const rows=(/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single)[resource];
+        if(rows)return sendStaffRows(req,res,url,rows);
       }
       if (url.pathname.startsWith('/rest/v1/')) return send('application/json','[]');
       if (url.pathname === '/sw.js') return send('text/plain','',404);

@@ -25,7 +25,7 @@ const ctx = vm.createContext({
   window: {MUSHAVO_CONFIG: {}}, setTimeout, clearTimeout
 });
 const evaluate = source => vm.runInContext(source, ctx);
-for (const file of ['currency-data.js','currencies.js','public-content.js', 'app.js', 'public-ui.js', 'cashbook.js', 'shared.js']) {
+for (const file of ['currency-data.js','currencies.js','public-content.js', 'app.js', 'public-ui.js', 'cashbook.js', 'staff.js','shared.js']) {
   vm.runInContext(fs.readFileSync('dist/' + file, 'utf8'), ctx);
 }
 for (const path of ['/app.html', '/signup.html', '/forgot-password']) {

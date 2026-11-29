@@ -84,6 +84,11 @@ async function api(path, opts = {}, retry = true) {
     const code = message.includes(approvalMessage) ? 'approval_required' : value?.code || value?.error_code;
     throw Object.assign(new Error(message), {status:res.status, code});
   }
+  if (opts.withTotal) {
+    const count = /\/(\d+)$/.exec(res.headers.get('Content-Range') || '');
+    if (!count) throw Error('The record count could not be loaded. Please refresh.');
+    return {rows:value, total:Number(count[1])};
+  }
   return value;
 }
 async function checkAccess(candidate) {
