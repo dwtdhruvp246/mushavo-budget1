@@ -14,20 +14,20 @@ assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname) && origin.protoco
 const key = status.PUBLISHABLE_KEY || status.ANON_KEY;
 assert.ok(key, 'A local public API key is required');
 const manifest = path.join(directory, 'fixture.json');
-const objectBackup = path.join(directory, 'receipt.png');
+const objectBackup = path.join(directory, 'receipt.pdf');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a50sAAAAASUVORK5CYII=', 'base64');
+const receipt = fs.readFileSync(path.join(__dirname, 'fixtures/receipt.pdf'));
 let token;
 
 async function request(route, { method = 'GET', body, bytes = false } = {}) {
   const url = new URL(route, origin);
   assert.equal(url.origin, origin.origin);
-  const image = Buffer.isBuffer(body);
+  const file = Buffer.isBuffer(body);
   const response = await fetch(url, {
     method, redirect: 'error',
     headers: { apikey: key, ...(token && {Authorization:'Bearer ' + token}),
-      ...(body && {'Content-Type': image ? 'image/png' : 'application/json'}) },
-    body: image ? body : (body && JSON.stringify(body))
+      ...(body && {'Content-Type': file ? 'application/pdf' : 'application/json'}) },
+    body: file ? body : (body && JSON.stringify(body))
   });
   if (!response.ok) {
     const details = await response.json().catch(() => ({}));
@@ -48,11 +48,11 @@ async function receiptAsOwner(payment) {
   const rows = await request('/rest/v1/payments?select=id,amount,proof_path&id=eq.' + payment);
   assert.equal(rows.length, 1);
   assert.equal(Number(rows[0].amount), 12.34);
-  assert.equal(rows[0].proof_path, payment + '/fixture.png');
+  assert.equal(rows[0].proof_path, payment + '/fixture.pdf');
   const signed = await request('/storage/v1/object/sign/payment-proofs/' + rows[0].proof_path,
     { method:'POST', body:{expiresIn:60} });
   const bytes = await request('/storage/v1' + signed.signedURL, {bytes:true});
-  assert.equal(hash(bytes), hash(png));
+  assert.equal(hash(bytes), hash(receipt));
   return bytes;
 }
 async function run() {
@@ -69,8 +69,8 @@ async function run() {
       p_id:payment, p_workspace:spaces[0].id, p_name:'Fixture purchase', p_amount:12.34,
       p_currency:'USD', p_category:'Other', p_date:'2024-02-29', p_method:'Cash', p_ref:'', p_notes:'', p_payer:null
     } });
-    const proof = payment + '/fixture.png';
-    await request('/storage/v1/object/payment-proofs/' + proof, {method:'POST', body:png});
+    const proof = payment + '/fixture.pdf';
+    await request('/storage/v1/object/payment-proofs/' + proof, {method:'POST', body:receipt});
     await request('/rest/v1/rpc/attach_proof', {method:'POST', body:{p_id:payment, p_path:proof}});
     const original = await receiptAsOwner(payment);
     await require('./cash_retries.cjs')(request, spaces[0].id, payment);
@@ -84,7 +84,7 @@ async function run() {
     token = login.access_token;
     const bytes = fs.readFileSync(objectBackup);
     assert.equal(hash(bytes), fixture.digest);
-    await request('/storage/v1/object/payment-proofs/' + fixture.payment + '/fixture.png', {method:'POST', body:bytes});
+    await request('/storage/v1/object/payment-proofs/' + fixture.payment + '/fixture.pdf', {method:'POST', body:bytes});
     const restored = await receiptAsOwner(fixture.payment);
     assert.equal(hash(restored), fixture.digest);
     console.log('Restored owner signed in, opened the linked USD 12.34 receipt and matched its SHA-256 checksum.');

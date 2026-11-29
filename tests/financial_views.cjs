@@ -95,6 +95,11 @@ async function test() {
   checkSummary('Reports', 'USD', [0.30, 0.30, 0]);
   await click('export');
   assert.ok((await download.text()).includes('"2024-02-29","USD","0.3","0.3","0"'));
+  fixture.bills[0].name = '  +Office, "North"';
+  await click('export');
+  const guardedName = `"'  +Office, ""North"""`;
+  assert.ok((await download.text()).includes(guardedName), 'CSV preserves the label as a text cell');
+
   fixture.w = {...workspace, kind:'Personal'};
   fixture.accounts = [{id:'wallet',name:'Wallet',currency:'USD'}];
   fixture.movements = [];

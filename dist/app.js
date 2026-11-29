@@ -81,7 +81,11 @@ if ('export' in a) {
   for (const item of monthOccurrences(month, currency)) {
     rows.push([item.b.name, item.d, currency, item.b.amount, item.paid, item.left]);
   }
-  const cell = value => '"' + String(value).replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"';
+  const cell = value => {
+    const text = String(value);
+    const guarded = /^[\t\r\n]|^\s*[=+@＝＋－＠-]/u.test(text) ? "'" + text : text;
+    return '"' + guarded.replaceAll('"', '""') + '"';
+  };
   const csv = rows.map(row => row.map(cell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
   const link = document.createElement('a');
