@@ -40,7 +40,7 @@ function denied(result, label) {
   assert.ok(result.status >= 400 && !result.value?.access_token, `${label} must issue no session (${result.status})`);
   assert.match(String(result.value?.msg || result.value?.message || result.value?.error_description), /waiting for access approval/i, label);
 }
-async function checkConfirmation(email) {
+async function checkConfirmation(email, approved = true) {
   const mailbox = localUrl(status.MAILPIT_URL || status.INBUCKET_URL || 'http://127.0.0.1:54324');
   for (let attempt = 0; attempt < 20; attempt++) {
     const list = await (await fetch(new URL('/api/v1/messages', mailbox))).json();
@@ -54,9 +54,12 @@ async function checkConfirmation(email) {
     assert.equal(url.port, origin.port);
     const response = await fetch(url, {redirect:'manual'});
     const destination = response.headers.get('Location');
-    assert.ok(destination && [302,303,307].includes(response.status), 'Confirmation redirects to the application');
-    const params = new URLSearchParams(new URL(destination).hash.slice(1));
-    assert.ok(params.has('access_token'), 'Confirmed, approved customer receives a session');
+    if (destination) {
+      const params = new URLSearchParams(new URL(destination).hash.slice(1));
+      assert.equal(params.has('access_token'), approved, 'A confirmation grants a session only to an approved account');
+    } else {
+      assert.ok(!approved && response.status >= 400, 'Approved confirmation redirects to the application');
+    }
     return;
   }
   throw Error('Local confirmation email did not arrive');
@@ -106,6 +109,14 @@ async function run() {
   success(await rpc('approve_customer',admin,{p_user_id:signup.id}), 'Restore approval');
   const again = success(await login(customer), 'Reapproved customer');
   assert.equal(success(await call('/rest/v1/workspaces?select=id',{token:again.access_token}), 'Existing workspace')[0].id, spaces[0].id);
+
+  const early = credentials('early-confirmation');
+  const earlyUser = success(await call('/auth/v1/signup',{method:'POST',body:early}), 'Second public signup');
+  await checkConfirmation(early.email,false);
+  success(await rpc('approve_customer', admin, {p_user_id:earlyUser.id}), 'Approve following an early email click');
+  const state = success(await call('/auth/v1/admin/users/'+earlyUser.id,{token:service}), 'Check verified email status');
+  if (!state.email_confirmed_at) await checkConfirmation(early.email);
+  success(await login(early), 'Sign in after an early confirmation and explicit approval');
 
   success(await grant('users',{user_id:staff.id}), 'Explicit dual membership');
   assert.deepEqual(success(await rpc('app_access',admin),'Current dual membership'), {customer:true,staff_role:'Super Admin'});

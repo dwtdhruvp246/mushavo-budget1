@@ -17,7 +17,7 @@ const area=(label,name,min=1)=>`<label>${label}<textarea name="${name}" required
 const form=(id,inner,action)=>`<form class="fields" data-form="${id}">${inner}<p role="alert" class="error" hidden></p><button class="dark">${action}</button></form>`;
 const pagehead=(title,sub='')=>`<div class="pagehead"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
 function authPage(mode){let signup=mode==='signup',login=mode==='login',reset=mode==='reset', title={signup:'Create account',login:'Sign in',forgot:'Reset your password',resend:'Resend confirmation',reset:'Choose a new password'}[mode];
-return `<section class="auth">${pagehead(title, signup ? 'Confirm your email and wait for customer approval before signing in.' : '')}<div class="panel">${login && new URLSearchParams(location.search).get('access') === 'pending' ? '<p role="status">Your account is waiting for access approval.</p>' : ''}${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?select('Default currency','currency',['ZAR','USD']):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
+return `<section class="auth">${pagehead(title, signup ? 'Confirm your email and wait for customer approval before signing in.' : '')}<div class="panel">${login && new URLSearchParams(location.search).get('access') === 'pending' ? '<p role="status">Your account is waiting for access approval. Once approved, use your confirmation email if prompted.</p>' : ''}${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?select('Default currency','currency',['ZAR','USD']):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
 function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
 function modal(title,body){dlg.innerHTML=`<div class="between"><h2>${title}</h2><button aria-label="Close" data-close>×</button></div>${body}`;dlg.showModal()}
 function setSession(next) {
@@ -213,7 +213,8 @@ if(type==='ticket'){await post(q('tickets'),{workspace_id:data.w.id,...v})}
 if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')
 }catch(ex){if(type!=='login'&&type!=='signup'&&redirectSessionError(ex))return;err.hidden=false;err.textContent=ex.code==='approval_required'?approvalMessage:ex.message||'Check your connection and retry.'}finally{button.disabled=false}});
 async function start(){let p=loc(),body;if(p==='/admin'){await adminPage();return}if(['/workspace','/v1'].includes(p)){await workspace();return}
-if(p==='/account-link'||p==='/'&&/(?:access_token=|error=)/.test(location.hash)) {
+const callbackError = new URLSearchParams(location.search).get('error_description') || '';
+if(p==='/account-link'||p==='/'&&(/(?:access_token=|error=)/.test(location.hash)||callbackError)) {
   const params = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null,'','/account-link');
   const token = params.get('access_token');
@@ -227,7 +228,7 @@ if(p==='/account-link'||p==='/'&&/(?:access_token=|error=)/.test(location.hash))
       if (redirectSessionError(error)) return;
       setSession(null);
     }
-  } else if ((params.get('error_description') || '').includes(approvalMessage)) {
+  } else if ((params.get('error_description') || callbackError).includes(approvalMessage)) {
     setSession(null); location.replace('/app.html?access=pending'); return;
   }
   if(!body) body=pagehead('Account link unavailable','Request a fresh confirmation or recovery email.')+btn('Back to sign in','/app.html');
