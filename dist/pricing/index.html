@@ -1,1 +1,63 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0FA974"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Mushavo Budget</title><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"></div><dialog id="dialog"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/app.js"></script><script src="/cashbook.js"></script><script src="/shared.js"></script></body></html>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0FA974"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Plans and pricing | Mushavo Budget</title>
+<meta name="description" content="Compare Free, Personal and Family bill tracking. Check the five-schedule Free limit, monthly and annual prices, currency options and Business availability."><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top"><div class="wrap nav"><a class="brand" href="/" aria-label="Mushavo Budget home"><img class="full-logo" src="/assets/mushavo-budget.png" width="68" height="68" alt="Mushavo Budget"></a>
+      <nav class="links" aria-label="Main navigation"><a href="/">Home</a><a href="/about">About</a><a href="/pricing" aria-current="page">Pricing</a><a href="/contact">Contact</a></nav>
+      <div class="actions"><a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a></div>
+    </div></header>
+      <main class="wrap public-page" id="public-content" data-public-page="/pricing" tabindex="-1"><header class="public-heading"><h1>Plans and pricing</h1>
+      <p class="pub-lede">Track up to five active bills for free. Choose a paid Personal plan when you need more schedules, or Family when more than one person looks after the bills.</p>
+    </header>
+    <section aria-label="Plan prices">
+      <div class="price-controls"><div class="period-choices"><fieldset><legend>Billing period</legend>
+        <div class="segmented"><label><input type="radio" name="cycle" value="Monthly" checked><span>Monthly</span></label>
+        <label><input type="radio" name="cycle" value="Annual"><span>Annual</span></label></div></fieldset></div>
+        <label>Price currency<select name="currency"><option value="USD">USD · US dollar</option><option value="ZAR">ZAR · South African rand</option></select></label>
+      </div>
+      <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
+      <div class="plan-grid">
+        <article class="plan-card plan-free" id="free" data-plan="Free">
+      <h2>Free</h2><p class="plan-description">For your first few bills.</p>
+      <div class="plan-amount" data-price>Free</div>
+      <p class="plan-term" data-term>No subscription payment</p>
+      <p class="plan-detail">Up to five active schedules in your own Personal workspace. Keep payment history and attach receipts.</p>
+      <a class="btn dark" data-plan-cta href="/signup.html?plan=Free">Start tracking for free</a>
+    </article>
+        <article class="plan-card" id="personal" data-plan="Personal">
+      <h2>Personal</h2><p class="plan-description">For a longer list of your own bills.</p>
+      <div class="plan-amount" data-price>Ask for a price</div>
+      <p class="plan-term" data-term>Enquire about a monthly or annual term.</p>
+      <p class="plan-detail">Track more than five active schedules during a paid term. Your bills, receipts and Cashbook stay in your Personal workspace.</p>
+      <a class="btn " data-plan-cta href="/contact?topic=Sales&amp;plan=Personal">Ask about Personal</a>
+    </article>
+        <article class="plan-card" id="family" data-plan="Family">
+      <h2>Family</h2><p class="plan-description">For bills a household manages together.</p>
+      <div class="plan-amount" data-price>Ask for a price</div>
+      <p class="plan-term" data-term>Enquire about a monthly or annual term.</p>
+      <p class="plan-detail">Invite members into a separate Family workspace. Assign bills and record which member paid each installment.</p>
+      <a class="btn " data-plan-cta href="/contact?topic=Sales&amp;plan=Family">Ask about Family</a>
+    </article>
+      </div>
+    </section>
+    <aside class="business-strip" id="business" data-plan="Business">
+      <span class="pub-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V4h8v3M2 12q10 6 20 0m-10 0v4"/></svg></span><div><h2>Business <span class="availability">Coming soon</span></h2>
+      <p>For spending requests, approvals, supplier bills and monthly team budgets. Ask the team about availability for your company.</p></div>
+      <a class="btn" data-plan-cta href="/contact?topic=Sales&amp;plan=Business">Ask about Business</a>
+    </aside>
+    <section class="pub-section comparison"><h2>Compare everyday use</h2>
+      <table><caption class="pub-sr-only">Tracking bills in Free, Personal and Family workspaces</caption>
+        <thead><tr><th scope="col">When you need to…</th><th scope="col">Free</th><th scope="col">Personal</th><th scope="col">Family</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Add a sixth active bill</th><td><span aria-hidden="true">Free</span>Move to a paid plan</td><td><span aria-hidden="true">Personal</span>Included during the paid term</td><td><span aria-hidden="true">Family</span>Add a shared Family bill</td></tr>
+          <tr><th scope="row">Record who paid</th><td><span aria-hidden="true">Free</span>Your own payments</td><td><span aria-hidden="true">Personal</span>Your own payments</td><td><span aria-hidden="true">Family</span>Select an active member as payer</td></tr>
+          <tr><th scope="row">Track cash coming in or out</th><td><span aria-hidden="true">Free</span>Personal Cashbook</td><td><span aria-hidden="true">Personal</span>Personal Cashbook</td><td><span aria-hidden="true">Family</span>Each member’s separate Personal Cashbook</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section class="pub-section faq-layout"><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
+      <div class="question-list">
+        <details open><summary>What counts as one of my five free schedules?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
+        <details><summary>When does a paid plan start?</summary><p>Create your account, then open <strong>Subscription</strong> to choose a published price and create an invoice. After paying externally, submit the payment reference. Approval activates the plan and adds a receipt to your invoice history.</p></details>
+        <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
+      </div>
+    </section></main><footer class="wrap foot"><a class="brand" href="/" aria-label="Mushavo Budget home"><img class="full-logo" src="/assets/mushavo-budget.png" width="68" height="68" alt="Mushavo Budget"></a>
+      <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a></nav>
+    </footer></div><dialog id="dialog"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/public-content.js"></script><script src="/app.js"></script><script src="/public-ui.js"></script><script src="/cashbook.js"></script><script src="/shared.js"></script></body></html>

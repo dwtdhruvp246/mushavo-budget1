@@ -4,7 +4,7 @@ Buildless web client with Supabase Auth, Postgres and private receipt storage. T
 
 ## Setup
 
-Serve dist/ over HTTPS. For local development run sh routes.sh and python3 -m http.server 8080 --directory dist. Apply migrations/ in numeric order to an empty Supabase project. Put its URL and publishable key in dist/config.js. Configure the Auth site URL and allow the exact /account-link destination for signup and recovery. Set up the approved sender and email delivery in Supabase Auth. Set the first verified staff user's public.staff role administratively. Public signup never grants staff privileges. Publish actual prices in Admin → Plans before selling paid subscriptions. An authorized Super Admin can grant eligible shared workspaces to verified users.
+Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh`, then `python3 -m http.server 8080 --directory dist`. The route build renders Home, About, Pricing and Contact into HTML from `dist/public-content.js`. Their interactive behaviour lives in `dist/public-ui.js`. Apply migrations/ in numeric order to an empty Supabase project. Put its URL and publishable key in dist/config.js. Configure the Auth site URL and allow the exact /account-link destination for signup and recovery. Set up the approved sender and email delivery in Supabase Auth. Set the first verified staff user's public.staff role administratively. Public signup never grants staff privileges. Publish actual prices in Admin → Plans before selling paid subscriptions. An authorized Super Admin can grant eligible shared workspaces to verified users.
 
 ## Routes, records and checks
 

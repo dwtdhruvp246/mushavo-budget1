@@ -1,1 +1,33 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0FA974"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Mushavo Budget</title><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"></div><dialog id="dialog"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/app.js"></script><script src="/cashbook.js"></script><script src="/shared.js"></script></body></html>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0FA974"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Contact the Mushavo Budget team</title>
+<meta name="description" content="Ask about plans, setup, availability or renewals. Find workspace support, reset your password or send the team an enquiry."><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top"><div class="wrap nav"><a class="brand" href="/" aria-label="Mushavo Budget home"><img class="full-logo" src="/assets/mushavo-budget.png" width="68" height="68" alt="Mushavo Budget"></a>
+      <nav class="links" aria-label="Main navigation"><a href="/">Home</a><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact" aria-current="page">Contact</a></nav>
+      <div class="actions"><a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a></div>
+    </div></header>
+      <main class="wrap public-page" id="public-content" data-public-page="/contact" tabindex="-1"><header class="public-heading"><h1>Contact the Mushavo team</h1>
+      <p class="pub-lede">Ask about tracking your first bill, choosing a plan or setting up a shared workspace. You can send an enquiry here before you have an account.</p>
+    </header>
+    <div class="contact-layout">
+      <section class="contact-form-card" aria-labelledby="enquiry-title"><h2 id="enquiry-title">Send an enquiry</h2>
+        <form class="fields" method="post" action="/contact" data-form="contact">
+          <p class="form-intro">All fields are required. Use an email address where the team can reach you.</p>
+          <div class="form-pair"><label>Full name<input name="name" autocomplete="name" required maxlength="120"></label>
+          <label>Reply email<input name="email" type="email" autocomplete="email" required></label></div>
+          <div class="form-pair"><label>Country or region<input name="country" autocomplete="country-name" required></label>
+          <label>Enquiry type<select name="topic" required><option>Support</option><option>Sales</option><option>Subscription renewal</option><option>Setup help</option><option>Country availability</option><option>Partnership</option></select></label></div>
+          <div class="message-field"><label for="enquiry-message">Your message</label><p class="field-hint" id="topic-hint">Tell us which page you were using, what you tried and what appeared on screen.</p>
+            <textarea id="enquiry-message" name="message" required minlength="10" maxlength="5000" aria-describedby="topic-hint message-limit"></textarea></div>
+          <div class="message-limits"><span id="message-limit">10–5,000 characters</span><span id="count">0 / 5,000</span></div>
+          <p role="alert" class="error" hidden></p>
+          <button class="dark" type="submit">Send enquiry</button>
+        </form>
+      </section>
+      <aside class="contact-help" aria-label="Other ways to get help">
+        <section><h2>Help with an existing bill?</h2><p>Open Support inside the workspace that holds the bill. Your ticket keeps the question, replies and status together.</p>
+          <a class="pub-link" href="/app.html?next=support">Sign in for workspace support</a></section>
+        <section><h2>Trouble signing in?</h2><p>If you’ve forgotten your password or your confirmation link has expired, you can request a fresh email.</p>
+          <div class="help-links"><a href="/forgot-password">Reset password</a><a href="/resend">Resend confirmation</a></div></section>
+        <section><h2>After you send your message</h2><p>You’ll see a confirmation when your enquiry reaches the team. Any follow-up on this form goes to the email address you entered.</p></section>
+      </aside>
+    </div></main><footer class="wrap foot"><a class="brand" href="/" aria-label="Mushavo Budget home"><img class="full-logo" src="/assets/mushavo-budget.png" width="68" height="68" alt="Mushavo Budget"></a>
+      <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a></nav>
+    </footer></div><dialog id="dialog"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/public-content.js"></script><script src="/app.js"></script><script src="/public-ui.js"></script><script src="/cashbook.js"></script><script src="/shared.js"></script></body></html>
