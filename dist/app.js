@@ -31,6 +31,22 @@ function setSession(next) {
   else localStorage.removeItem('mb.session');
 }
 const approvalMessage = 'Your account is waiting for access approval.';
+const emailVerifierKey = 'mb.email-verifier';
+function emailRedirect(endpoint, path) {
+  const destination = new URL(path, config.siteOrigin || location.origin);
+  return '/auth/v1/' + endpoint + '?redirect_to=' + encodeURIComponent(destination.href);
+}
+function base64Url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function sendConfirmationEmail(endpoint, fields) {
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const result=await api(emailRedirect(endpoint,'/confirm-email/'), {method:'POST', token:null,
+    body:{...fields,code_challenge:base64Url(new Uint8Array(digest)),code_challenge_method:'s256'}});
+  if (!result?.access_token) localStorage.setItem(emailVerifierKey,verifier);
+  return result;
+}
 function sessionError(message, code) {
   return Object.assign(new Error(message), {code});
 }
@@ -81,7 +97,7 @@ async function api(path, opts = {}, retry = true) {
   }
   if (!res.ok) {
     const message = value?.message || value?.msg || value?.error_description || 'The request failed. Please retry.';
-    const code = message.includes(approvalMessage) ? 'approval_required' : value?.code || value?.error_code;
+    const code = message.includes(approvalMessage) ? 'approval_required' : value?.error_code || value?.code;
     throw Object.assign(new Error(message), {status:res.status, code});
   }
   if (opts.withTotal) {
@@ -191,8 +207,7 @@ try{if(v.confirm&&v.password!==v.confirm)throw Error('The passwords must match.'
 if (type === 'signup') {
   const price = new URLSearchParams(location.search).get('price');
   if (price) sessionStorage.setItem('mb.intent', price);
-  const signup = await api('/auth/v1/signup?redirect_to=' + encodeURIComponent(location.origin + '/account-link'),
-    {method:'POST', token:null, body:{email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency}}});
+  const signup = await sendConfirmationEmail('signup',{email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency}});
   if (signup?.access_token) {
     const access = await checkAccess(signup);
     location.assign(landingPath(access));
@@ -207,7 +222,12 @@ if (type === 'login') {
   location.assign(landingPath(access, new URLSearchParams(location.search).get('next')));
   return;
 }
-if(type==='forgot'||type==='resend'){await post('/auth/v1/'+(type==='forgot'?'recover?redirect_to=':'resend?redirect_to=')+encodeURIComponent(location.origin+'/account-link'),type==='forgot'?{email:v.email}:{email:v.email,type:'signup'});f.innerHTML='<p>If the address is eligible, check your inbox for the account link.</p>';return}
+if(type==='forgot'||type==='resend'){
+  if(type==='forgot')await api(emailRedirect('recover','/account-link/'),{method:'POST',token:null,body:{email:v.email}});
+  else await sendConfirmationEmail('resend',{email:v.email,type:'signup'});
+  f.innerHTML='<p role="status">If the address is eligible, check your inbox and open the newest email.</p>';
+  return;
+}
 if(type==='reset'){await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});location.assign(landingPath(await checkAccess()));return}
 if(type==='contact'){
   const enquiry = {name:v.name.trim(), email:v.email.trim(), country:v.country.trim(), topic:v.topic, message:v.message.trim()};
@@ -224,26 +244,83 @@ if(type==='movement'){await post(q('movements'),{workspace_id:data.w.id,label:v.
 if(type==='ticket'){await post(q('tickets'),{workspace_id:data.w.id,...v})}
 if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')
 }catch(ex){if(type!=='login'&&type!=='signup'&&redirectSessionError(ex))return;err.hidden=false;err.textContent=ex.code==='approval_required'?approvalMessage:ex.message||'Check your connection and retry.'}finally{button.disabled=false}});
-async function start(){let p=loc(),body;if(p==='/admin'){await adminPage();return}if(['/workspace','/v1'].includes(p)){await workspace();return}
-const callbackError = new URLSearchParams(location.search).get('error_description') || '';
-if(p==='/account-link'||p==='/'&&(/(?:access_token=|error=)/.test(location.hash)||callbackError)) {
-  const params = new URLSearchParams(location.hash.slice(1));
-  history.replaceState(null,'','/account-link');
-  const token = params.get('access_token');
-  if (token) {
-    try {
-      const user = await api('/auth/v1/user', {token}, false);
-      const access = await checkAccess({access_token:token, refresh_token:params.get('refresh_token'), user});
-      if (params.get('type') === 'recovery') body = authPage('reset');
-      else { location.replace(landingPath(access)); return; }
-    } catch (error) {
-      if (redirectSessionError(error)) return;
-      setSession(null);
-    }
-  } else if ((params.get('error_description') || callbackError).includes(approvalMessage)) {
-    setSession(null); location.replace('/app.html?access=pending'); return;
+function linkMessage(title, message, actions) {
+  document.title=title+' | Mushavo Budget';
+  return '<section class="auth">'+pagehead(title)+'<div class="panel"><p role="status">'+message+
+    '</p><div class="actions">'+actions+'</div></div></section>';
+}
+function confirmedEmail(access) {
+  if (!access) {
+    setSession(null);
+    return linkMessage('Email confirmed','Your email address is verified. Your account is waiting for access approval. You can sign in once the Mushavo team approves it.',
+      btn('Back to sign in','/app.html'));
   }
-  if(!body) body=pagehead('Account link unavailable','Request a fresh confirmation or recovery email.')+btn('Back to sign in','/app.html');
+  return linkMessage('Email confirmed','Your email address is verified and your account is ready.',
+    btn(access.staff_role?'Continue to staff console':'Continue to workspace',landingPath(access),'primary'));
+}
+function otherBrowserConfirmation() {
+  return linkMessage('Confirmation link received','If you followed the link from your email, your address was verified before you reached this page. You can sign in with your password once your account is approved.',
+    btn('Sign in','/app.html','primary')+btn('Request a new confirmation email','/resend'));
+}
+function unavailableAccountLink(recovery=false, unknownType=false) {
+  const freshLink=recovery?btn('Request a new password reset','/forgot-password','primary'):btn('Request a new confirmation email','/resend','primary');
+  return linkMessage('Account link unavailable','This link may have expired or already been used. If you already confirmed your email, you can sign in after approval.',
+    freshLink+(unknownType?btn('Request a new password reset','/forgot-password'):'')+btn('Back to sign in','/app.html'));
+}
+async function accountLinkPage(path,query,fragment) {
+  const signup=path==='/confirm-email', type=fragment.get('type') || query.get('type');
+  const recovery=type==='recovery';
+  history.replaceState(null,'',signup?'/confirm-email/':'/account-link/');
+  if (fragment.has('error') || fragment.has('error_code') || fragment.has('error_description') ||
+      query.has('error') || query.has('error_code') || query.has('error_description')) {
+    return unavailableAccountLink(recovery,!signup && !type);
+  }
+  const code=query.get('code');
+  const verifier=code && localStorage.getItem(emailVerifierKey);
+  const signupFallback=path!=='/account-link' && (type==='signup'||type==='email'||(!type && verifier));
+  if ((signup || signupFallback) && code && !recovery) {
+    if (!verifier) return otherBrowserConfirmation();
+    try {
+      // Supabase verifies the address before issuing this single-use code. Admission is checked during exchange.
+      const candidate=await api('/auth/v1/token?grant_type=pkce',{method:'POST',token:null,
+        body:{auth_code:code,code_verifier:verifier}},false);
+      if (!candidate?.user?.email_confirmed_at || !candidate.access_token) return unavailableAccountLink();
+      if(localStorage.getItem(emailVerifierKey)===verifier)localStorage.removeItem(emailVerifierKey);
+      return confirmedEmail(await checkAccess(candidate));
+    } catch(error) {
+      if (error.code==='approval_required') {
+        if(localStorage.getItem(emailVerifierKey)===verifier)localStorage.removeItem(emailVerifierKey);
+        return confirmedEmail(null);
+      }
+      if(error.code==='bad_code_verifier')return otherBrowserConfirmation();
+      return unavailableAccountLink();
+    }
+  }
+  const token=fragment.get('access_token');
+  if (!token) return unavailableAccountLink(recovery,!signup && !type);
+  try {
+    const user=await api('/auth/v1/user',{token},false);
+    const emailLink=signup || type==='signup' || type==='email';
+    if (emailLink && !recovery && !user?.email_confirmed_at) return unavailableAccountLink();
+    try {
+      const access=await checkAccess({access_token:token,refresh_token:fragment.get('refresh_token'),user});
+      if(recovery)return authPage('reset');
+      if(emailLink)return confirmedEmail(access);
+      location.replace(landingPath(access));
+      return '';
+    } catch(error) {
+      if(!recovery && emailLink && error.code==='approval_required')return confirmedEmail(null);
+      if(redirectSessionError(error))return '';
+      throw error;
+    }
+  } catch {return unavailableAccountLink(recovery);}
+}
+async function start(){let p=loc(),body;if(p==='/admin'){await adminPage();return}if(['/workspace','/v1'].includes(p)){await workspace();return}
+const query=new URLSearchParams(location.search),fragment=new URLSearchParams(location.hash.slice(1));
+const callbackKeys=['access_token','error','error_code','error_description','code'];
+if(p==='/account-link'||p==='/confirm-email'||(['/', '/app.html','/sign-in'].includes(p) && callbackKeys.some(key=>fragment.has(key)||query.has(key)))) {
+  body=await accountLinkPage(p,query,fragment);
+  if(!body)return;
 }
 else if(Object.hasOwn(publicSite.pages,p)){await showPublicPage(p);return}else if(['/signup.html','/create-account'].includes(p))body=authPage('signup');else if(['/sign-in','/app.html'].includes(p)){
   if(session){

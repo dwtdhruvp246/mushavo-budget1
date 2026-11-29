@@ -8,11 +8,13 @@ const dist = path.resolve(__dirname, '../dist');
 const shell = fs.readFileSync(path.join(dist, 'app.html'), 'utf8');
 const escapeAttribute = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
-const accountRoutes = ['sign-in', 'create-account', 'forgot-password', 'resend', 'account-link', 'workspace', 'v1', 'admin'];
+const accountRoutes = ['sign-in', 'create-account', 'forgot-password', 'resend', 'confirm-email', 'account-link', 'workspace', 'v1', 'admin'];
 for (const route of accountRoutes) {
   const directory = path.join(dist, route);
   fs.mkdirSync(directory, {recursive: true});
-  fs.writeFileSync(path.join(directory, 'index.html'), shell);
+  const page=['confirm-email','account-link'].includes(route)
+    ? shell.replace('<head>','<head><meta name="referrer" content="no-referrer">') : shell;
+  fs.writeFileSync(path.join(directory, 'index.html'), page);
 }
 fs.writeFileSync(path.join(dist, 'signup.html'), shell);
 

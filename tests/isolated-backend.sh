@@ -21,6 +21,10 @@ start_stack() {
   (
     cd "$sandbox/$active"
     supabase init >/dev/null
+    # Match hosted Auth: this version supports PKCE for both signup and confirmation resends.
+    mkdir -p supabase/.temp
+    printf '%s' 'v2.199.0' >supabase/.temp/gotrue-version
+    sed -i 's|^additional_redirect_urls = .*|additional_redirect_urls = ["http://127.0.0.1:3000/confirm-email/", "http://127.0.0.1:3000/account-link/"]|' supabase/config.toml
     sed -i '/^\[auth.email\]$/,/^\[/s/^enable_confirmations = false/enable_confirmations = true/' supabase/config.toml
     cat >>supabase/config.toml <<'HOOK'
 

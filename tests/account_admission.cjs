@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const status = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -30,6 +30,20 @@ function success(result, label) {
   return result.value;
 }
 const credentials = name => ({email:`admission-${name}@example.com`,password:randomBytes(24).toString('base64url')});
+const callbackUrl = 'http://127.0.0.1:3000/confirm-email/';
+function confirmationRequest() {
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  return {verifier, body:{code_challenge:challenge,code_challenge_method:'s256'}};
+}
+function sendSignup(user, flow, data) {
+  return call('/auth/v1/signup?redirect_to=' + encodeURIComponent(callbackUrl), {
+    method:'POST',body:{...user,data,...flow.body}
+  });
+}
+const exchange = (authCode, verifier) => call('/auth/v1/token?grant_type=pkce', {
+  method:'POST',body:{auth_code:authCode,code_verifier:verifier}
+});
 const login = user => call('/auth/v1/token?grant_type=password', {method:'POST',body:user});
 const grant = (table, row) => call('/rest/v1/' + table, {token:service,method:'POST',body:row});
 const rpc = (fn, token, body = {}) => call('/rest/v1/rpc/' + fn, {token,method:'POST',body});
@@ -40,11 +54,11 @@ function denied(result, label) {
   assert.ok(result.status >= 400 && !result.value?.access_token, `${label} must issue no session (${result.status})`);
   assert.match(String(result.value?.msg || result.value?.message || result.value?.error_description), /waiting for access approval/i, label);
 }
-async function checkConfirmation(email, approved = true) {
+async function confirmationLink(email, previousMail) {
   const mailbox = localUrl(status.MAILPIT_URL || status.INBUCKET_URL || 'http://127.0.0.1:54324');
   for (let attempt = 0; attempt < 20; attempt++) {
     const list = await (await fetch(new URL('/api/v1/messages', mailbox))).json();
-    const mail = list.messages?.find(message => message.To.some(to => to.Address === email));
+    const mail = list.messages?.find(message => message.ID !== previousMail && message.To.some(to => to.Address === email));
     if (!mail) { await delay(300); continue; }
     const details = await (await fetch(new URL('/api/v1/message/' + mail.ID, mailbox))).json();
     const source = details.HTML || details.Text;
@@ -52,17 +66,22 @@ async function checkConfirmation(email, approved = true) {
     assert.ok(link, 'Local confirmation email contains an Auth link');
     const url = localUrl(link[0].replaceAll('&amp;', '&'));
     assert.equal(url.port, origin.port);
-    const response = await fetch(url, {redirect:'manual'});
-    const destination = response.headers.get('Location');
-    if (destination) {
-      const params = new URLSearchParams(new URL(destination).hash.slice(1));
-      assert.equal(params.has('access_token'), approved, 'A confirmation grants a session only to an approved account');
-    } else {
-      assert.ok(!approved && response.status >= 400, 'Approved confirmation redirects to the application');
-    }
-    return;
+    return {url, mailId:mail.ID};
   }
   throw Error('Local confirmation email did not arrive');
+}
+async function verifyConfirmation(link, expired = false) {
+  const response = await fetch(link, {redirect:'manual'});
+  assert.ok(response.status >= 300 && response.status < 400, 'Email link redirects to Mushavo');
+  const destination = new URL(response.headers.get('Location'));
+  assert.equal(destination.origin + destination.pathname, callbackUrl, 'Email link returns to the confirmation page');
+  const fragment = new URLSearchParams(destination.hash.slice(1));
+  assert.ok(!fragment.has('access_token') && !fragment.has('refresh_token'), 'Email verification does not issue a session');
+  const code = destination.searchParams.get('code');
+  assert.equal(Boolean(code), !expired, 'Only a fresh confirmation returns an authorization code');
+  const error = destination.searchParams.get('error') || fragment.get('error');
+  assert.equal(Boolean(error), expired, 'Repeated verification must identify the used link');
+  return code;
 }
 async function staffCount(path, token) {
   const response=await fetch(new URL('/rest/v1/'+path,origin),{
@@ -86,7 +105,8 @@ async function run() {
   assert.equal((await call('/rest/v1/workspaces?select=id', {token:admin})).status, 403, 'Staff-only account uses the staff console');
 
   const customer = credentials('customer');
-  const signup = success(await call('/auth/v1/signup', {method:'POST',body:{...customer,data:{currency:'KWD'}}}), 'Public sign-up');
+  const approvedFlow = confirmationRequest();
+  const signup = success(await sendSignup(customer, approvedFlow, {currency:'KWD'}), 'Public sign-up');
   assert.ok(signup.id && !signup.access_token, 'Sign-up is pending');
   const directory = success(await rpc('customer_access_directory', admin), 'Pending list');
   assert.ok(directory.some(u => u.user_id === signup.id && !u.approved), 'Super Admin can find the pending customer');
@@ -115,7 +135,9 @@ async function run() {
   }
   success(await rpc('approve_customer',admin,{p_user_id:signup.id}), 'Customer approval');
   success(await rpc('approve_customer',admin,{p_user_id:signup.id}), 'Repeat approval');
-  await checkConfirmation(customer.email);
+  const approvedCode = await verifyConfirmation((await confirmationLink(customer.email)).url);
+  const approvedSession = success(await exchange(approvedCode,approvedFlow.verifier), 'Redeem approved confirmation');
+  assert.equal(approvedSession.user.id, signup.id);
   const session = success(await login(customer), 'Approved customer login');
   const access = session.access_token;
   assert.deepEqual(success(await rpc('app_access',access), 'Customer access'), {customer:true,staff_role:null});
@@ -139,15 +161,37 @@ async function run() {
   assert.equal(success(await call('/rest/v1/workspaces?select=id',{token:again.access_token}), 'Existing workspace')[0].id, spaces[0].id);
 
   const early = credentials('early-confirmation');
-  const earlyUser = success(await call('/auth/v1/signup',{method:'POST',body:early}), 'Second public signup');
-  await checkConfirmation(early.email,false);
-  success(await rpc('approve_customer', admin, {p_user_id:earlyUser.id}), 'Approve following an early email click');
+  const pendingFlow = confirmationRequest();
+  const earlyUser = success(await sendSignup(early,pendingFlow), 'Second public signup');
+  const earlyLink = await confirmationLink(early.email);
+  const earlyCode = await verifyConfirmation(earlyLink.url);
+  denied(await exchange(earlyCode,pendingFlow.verifier), 'Email verified before approval');
   const state = success(await call('/auth/v1/admin/users/'+earlyUser.id,{token:service}), 'Check verified email status');
-  if (!state.email_confirmed_at) await checkConfirmation(early.email);
+  assert.ok(state.email_confirmed_at, 'The first confirmation persists before approval, even after a denied exchange');
+  denied(await login(early), 'Confirmed account still requires staff approval');
+  await verifyConfirmation(earlyLink.url, true);
+  success(await rpc('approve_customer', admin, {p_user_id:earlyUser.id}), 'Approve following an early email click');
   success(await login(early), 'Sign in after an early confirmation and explicit approval');
+
+  const existing = credentials('resend');
+  const initial = success(await call('/auth/v1/signup',{method:'POST',body:existing}), 'Existing unconfirmed signup');
+  const originalMail = await confirmationLink(existing.email);
+  await delay(1100);
+  const resendFlow = confirmationRequest();
+  success(await call('/auth/v1/resend?redirect_to='+encodeURIComponent(callbackUrl), {
+    method:'POST',body:{email:existing.email,type:'signup',...resendFlow.body}
+  }), 'Request a fresh confirmation');
+  const replacement = await confirmationLink(existing.email,originalMail.mailId);
+  const replacementCode = await verifyConfirmation(replacement.url);
+  denied(await exchange(replacementCode,resendFlow.verifier), 'Resent link still needs customer approval');
+  const updated = success(await call('/auth/v1/admin/users/'+initial.id,{token:service}), 'Check resent confirmation');
+  assert.ok(updated.email_confirmed_at, 'A fresh email must confirm an earlier signup before approval');
+  success(await rpc('approve_customer',admin,{p_user_id:initial.id}), 'Approve a confirmed resend');
+  success(await login(existing), 'Sign in with original credentials after a resent confirmation');
 
   success(await grant('users',{user_id:staff.id}), 'Explicit dual membership');
   assert.deepEqual(success(await rpc('app_access',admin),'Current dual membership'), {customer:true,staff_role:'Super Admin'});
+  console.log('First and resent email links verified the address before approval and returned to the confirmation page. Pending accounts received no session. Approved users could sign in.');
   console.log('Auth-only login denied. Public signup, explicit approval, email confirmation, all staff roles, stale sessions, revocation and reapproval passed.');
 }
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

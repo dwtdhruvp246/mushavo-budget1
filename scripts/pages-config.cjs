@@ -14,7 +14,9 @@ function checkBackend(url, key) {
 function buildConfig(production, env) {
   if (production.url !== productionUrl) throw Error('Unexpected production project.');
   const target = checkBackend(production.url, production.key);
-  if (env.CF_PAGES !== '1' || env.CF_PAGES_BRANCH === 'main') return target;
+  if (env.CF_PAGES !== '1' || env.CF_PAGES_BRANCH === 'main') {
+    return production.siteOrigin ? {...target, siteOrigin:production.siteOrigin} : target;
+  }
   const url = env.MUSHAVO_PREVIEW_SUPABASE_URL;
   const key = env.MUSHAVO_PREVIEW_PUBLISHABLE_KEY;
   if (!url && !key) return { url: '', key: '' };

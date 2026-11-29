@@ -12,6 +12,20 @@ async function get(path) {
   assert.ok(response.ok, `Could not open ${path} on the deployment`);
   return response.text();
 }
+async function verifyConfirmationRedirect() {
+  const callback = new URL('/confirm-email/', origin);
+  const endpoint = new URL('/auth/v1/verify', productionUrl);
+  endpoint.search = new URLSearchParams({
+    type: 'signup', token: 'mushavo-release-check-invalid', redirect_to: callback.href
+  });
+  const response = await fetch(endpoint, {redirect:'manual', signal:AbortSignal.timeout(12000)});
+  assert.ok([302,303].includes(response.status), 'Hosted Auth should return expired links to the app');
+  const target = new URL(response.headers.get('location'));
+  assert.equal(target.origin + target.pathname, callback.href, 'Hosted Auth returned to the wrong confirmation page');
+  assert.ok(target.searchParams.has('error') || new URLSearchParams(target.hash.slice(1)).has('error'),
+    'An invalid confirmation link must produce an error');
+  console.log('Hosted Auth returns an invalid confirmation link to the production confirmation page.');
+}
 async function verify() {
   for (const name of ['app.js','shared.js','staff.js','cashbook.js','currency-data.js','currencies.js','public-ui.js','style.css','sw.js']) {
     assert.equal((await get('/' + name)) === fs.readFileSync('dist/' + name, 'utf8'), true,
@@ -29,6 +43,7 @@ async function verify() {
   assert.match(homepage, /<h1>/);
   assert.match(homepage, /Mushavo Budget/i);
   assert.match(await get('/app.html'), /id="app"/);
+  assert.match(await get('/confirm-email/'), /id="app"/, 'The direct confirmation link must open the app');
   const analytics = await get('/admin?tab=Analytics');
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
   assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
@@ -38,7 +53,8 @@ async function verify() {
 }
 (async () => {
   for (let attempt = 0; attempt < 24; attempt++) {
-    try { await verify(); return; }
+    try { await verify(); break; }
     catch (error) { if (attempt === 23) throw error; await delay(5000); }
   }
+  if (production) await verifyConfirmationRedirect();
 })().catch(error => { console.error(error.message); process.exitCode = 1; });
