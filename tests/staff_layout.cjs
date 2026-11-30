@@ -218,6 +218,7 @@ async function exerciseConsole() {
     if (role === 'Finance') await go('/admin?tab=Finance', 'Finance');
   }
   localStorage.removeItem('mb.session');
+  await until(() => q('form[data-form=login]'), 'Signing out in another tab did not clear the staff view');
   frame.src = '/signup.html';
   await until(()=>q('form[data-form=signup] [data-add-currency]'),'Signup currency preferences did not load');
   const signup=q('form[data-form=signup]');

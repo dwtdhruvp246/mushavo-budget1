@@ -142,6 +142,9 @@ module.exports = async function checkSitePerformance(compareOnly) {
     document.cookie = 'personal_only=; max-age=0; path=/';
   }
 
+  // Switch the fixture identity only after leaving the authenticated customer document.
+  open('about:blank');
+  await wait(() => doc()?.location.href === 'about:blank', 'Could not leave the customer fixture');
   localStorage.setItem('mb.session', JSON.stringify(staff));
   document.cookie = 'staff_fixture_role=SuperAdmin; path=/';
   await measure('Staff Dashboard, cold', () => open('/admin'), () => staffReady('Dashboard', '.staff-metric'));
