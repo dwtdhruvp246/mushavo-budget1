@@ -32,7 +32,7 @@ const workspaceBilling = (() => {
   }
   async function invoicePage(id,page) {
     const params=new URLSearchParams({select:'*,amount:amount::text',user_id:'eq.'+session.user.id,
-      or:'(workspace_id.eq.'+id+',and(source_workspace_id.eq.'+id+',workspace_id.is.null))',
+      or:'(workspace_id.eq.'+id+',and(source_workspace_id.eq.'+id+',workspace_id.is.null,status.neq.Approved))',
       order:'created_at.desc,id.desc',offset:String(page*invoicePageSize),limit:String(invoicePageSize)});
     const result=await api(q('invoices?'+params),{headers:{Prefer:'count=exact'},withTotal:true});
     return {invoices:result.rows,invoiceTotal:result.total,invoicePage:page};
@@ -69,7 +69,7 @@ const workspaceBilling = (() => {
     const plan=b.catalog?.find(p=>p.plan===(free?'Free':b.plan));
     const use=family?b.used+' of '+b.seats+' places used':plan?.item_limit!=null?b.active_items+' of '+plan.item_limit+' active':b.active_items+' active';
     const caption=family ? b.active+' active · '+b.pending+' pending · '+Math.max(0,b.seats-b.used)+' available' : 'Payment items';
-    return '<section class="bl-card"><header class="bl-split"><div>'+eyebrow('Selected workspace')+'<h2>'+safe(w.name)+'</h2><p>'+safe(w.kind)+' workspace · '+(owned(w)?'Your subscription':'Plan managed and paid for by the family owner')+'</p></div><div class="bl-plan-tag"><strong>'+safe(b.plan)+'</strong>'+badge(b.status,b.status==='Active')+'</div></header><div class="bl-term"><div class="bl-countdown '+state.tone+'"><span>Time until plan expires</span><strong>'+safe(state.label)+'</strong></div><dl class="bl-facts">'+fact('Subscription started',b.started_at?date(b.started_at):'No paid subscription')+fact('Paid through',b.paid_through?date(b.paid_through):'No expiry')+fact('Billing period',b.cycle || (b.started_at?'Not recorded':'No recurring billing'))+fact('Plan usage',use,caption)+'</dl></div></section>';
+    return '<section class="bl-card"><header class="bl-split"><div>'+eyebrow('Selected workspace')+'<h2>'+safe(w.name)+'</h2><p>'+safe(w.kind)+' workspace · '+(owned(w)?'Your subscription':'Plan managed and paid for by the family owner')+'</p></div><div class="bl-plan-tag"><strong>'+safe(b.plan)+'</strong>'+badge(b.status,b.status==='Active')+'</div></header><div class="bl-term"><div class="bl-countdown '+state.tone+'"><span>Time until plan expires</span><strong>'+safe(state.label)+'</strong></div><dl class="bl-facts">'+fact('Subscription started',b.started_at?date(b.started_at):b.plan==='Free'?'No paid subscription':'Not recorded')+fact('Paid through',b.paid_through?date(b.paid_through):'No expiry')+fact('Billing period',b.cycle || (b.started_at?'Not recorded':'No recurring billing'))+fact('Plan usage',use,caption)+'</dl></div></section>';
   }
   function ownPlans(d) {
     const home=personal(d),families=d.spaces.filter(w=>w.kind==='Family' && owned(w));
@@ -79,7 +79,7 @@ const workspaceBilling = (() => {
       (home?'<article class="bl-ownership"><div><h3>Personal workspace</h3><p>'+safe(text(home))+'</p></div></article>':'')+
       '<article class="bl-ownership"><div><h3>Family workspaces you own</h3><p>'+safe(families.length>1?families.length+' Family workspaces':families[0]?.plan || 'None')+'</p>'+
       families.map(w=>'<div class="bl-inset"><strong>'+safe(w.name)+'</strong><small>'+safe(text(w))+'</small></div>').join('')+'</div>'+
-      button(families.length?'Start another Family plan':'Start your own Family plan','new-family','',!home || !hasFamily)+'</article>'+
+      button(d.billing.pending_new_family?'Payment review history':families.length?'Start another Family plan':'Start your own Family plan','new-family','',!home || !hasFamily && !d.billing.pending_new_family)+'</article>'+
       (d.w.kind==='Family' && !owned(d.w)?'<article class="bl-ownership"><div><h3>Family access through membership</h3><strong>'+safe(d.w.name)+'</strong><p>The family owner manages and pays for this plan. Your Personal subscription continues separately.</p></div></article>':'')+'</section>';
   }
   function freePanel(d) {
@@ -112,7 +112,7 @@ const workspaceBilling = (() => {
   }
   function ownerHistory(d) {
     const b=d.billing;
-    const list=(b.history||[]).map(h=>'<article class="bl-inset"><strong>'+safe(h.plan)+'</strong><small>'+safe([purchaseName(h.purchase_type),h.reason,h.cycle,date(h.started_at),h.status || (h.paid_through && Date.parse(h.paid_through)<=Date.now()?'Expired':'Active'),h.paid_through?'Through '+date(h.paid_through):'No expiry'].filter(Boolean).join(' · '))+'</small></article>').join('');
+    const list=(b.history||[]).map(h=>'<article class="bl-inset"><strong>'+safe(h.plan)+'</strong><small>'+safe([purchaseName(h.purchase_type),h.reason,h.cycle,date(h.started_at),h.status || (h.started_at && Date.parse(h.started_at)>Date.now()?'Scheduled':h.paid_through && Date.parse(h.paid_through)<=Date.now()?'Expired':'Active'),h.paid_through?'Through '+date(h.paid_through):'No expiry'].filter(Boolean).join(' · '))+'</small></article>').join('');
     return '<section class="bl-disclosures"><details data-billing-history><summary>Payment review history</summary><div data-invoice-list>'+invoiceList(b)+'</div></details><details><summary>Plan history</summary>'+ (list || '<h3>No plan history</h3>')+'</details></section>';
   }
   function invoiceFacts(i) {
@@ -244,7 +244,10 @@ const workspaceBilling = (() => {
     const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl><p class="bl-instructions">'+safe(q.instructions || 'Contact support for manual payment instructions.')+'</p><small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
     const fields='<div class="bl-fields">'+(positive?'<label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>JPG, PNG, WebP or PDF up to 10 MiB.</small></label>':'')+
       '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
+    const existingProof=f.elements.proof;
     f.querySelector('[data-billing-details]').innerHTML=business || extra?summary+fields:fields+summary;
+    if(positive && existingProof?.files[0])f.elements.proof.replaceWith(existingProof);
+    f.querySelector('[data-billing-action=quote]').hidden=true;
     if(f.elements.amount)f.elements.amount.value=amounts(q.amount);
     const submit=f.querySelector('[type=submit]');
     submit.hidden=false;
@@ -262,6 +265,7 @@ const workspaceBilling = (() => {
     i.requestId=crypto.randomUUID();
     f.querySelector('[data-billing-details]').replaceChildren();
     f.querySelector('[type=submit]').hidden=true;
+    f.querySelector('[data-billing-action=quote]').hidden=false;
     if(f.elements.amount)f.elements.amount.value='Get an exact quote';
     f.querySelector('[data-billing-error]').textContent='';
   }
@@ -415,7 +419,13 @@ const workspaceBilling = (() => {
         popup.opener=null;
         popup.document.open();
         popup.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Mushavo Budget receipt '+safe(row.receipt)+'</title><body><main><h1>Mushavo Budget</h1><h2>Payment receipt</h2><p>'+safe(d.w.name)+'</p><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p><dl>'+invoiceFacts(row)+'</dl></main></body></html>');
-        popup.document.close();popup.focus();popup.print();
+        popup.document.close();
+        popup.document.body.className='bl-print';
+        const styles=popup.document.createElement('link');
+        styles.rel='stylesheet';styles.href=new URL('/workspace-billing.css',location.href).href;
+        const print=()=>{if(!popup.closed){popup.focus();popup.print();}};
+        styles.addEventListener('load',print,{once:true});styles.addEventListener('error',print,{once:true});
+        popup.document.head.append(styles);
       }
       return;
     }

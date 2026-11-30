@@ -22,7 +22,7 @@ const home={id:'home1',kind:'Personal',owner_id:'me',currency:'USD'};
 const schedule=(id,workspace_id,date,amount,extra={})=>({id,name:id,workspace_id,due_date:date,currency:'USD',
   category:'Housing',recurrence:'Once-off',interval_count:1,reminder:5,amount,...extra});
 const pay=(bill_id,due_date,amount,extra={})=>({bill_id,due_date,amount,paid_date:due_date,method:'Cash',...extra});
-const me={id:'me',name:'Liz',role:'Member'}, mom={id:'mom',name:'Liza',role:'Owner'};
+const me={id:'me',name:'Liz',role:'Member',relationship:'Teen',colour:'#256d99'}, mom={id:'mom',name:'Liza',role:'Owner'};
 const scope={w,spaces:[w,home],userId:'me',role:'Member',roster:[mom,me],
   bills:[schedule('rent','house','2026-10-01','10.50'),schedule('insurance','house','2026-11-05','7.50',{responsible:'me'}),
     schedule('next','house','2026-11-20','11.00',{responsible:'me'}),schedule('milk','house','2026-11-18','3.00'),
@@ -52,7 +52,10 @@ assert.equal(run("commandTotals(model.attention).display('remaining')"),run("mon
 assert.match(run("commandDueRow(model.groups[0].at(-1))"),/Paid by Liza/);
 assert.match(run("commandDueDetails(model.groups[0][0])"),/Record payment/);
 assert.match(run("commandDueDetails(model.groups[0].at(-1))"),/Paid in full/);
-assert.match(run("commandWorkload(model)"),/Next.*rent/);
+const workload=run('commandWorkload(model)');
+assert.match(workload,/Next.*rent/);
+assert.match(workload,/#256d99/);
+assert.match(workload,/Teen/);
 assert.equal(view('Paid').attention.length,2,'A status filter leaves previous unpaid actionable');
 scope.payments.push(pay('rent','2026-10-01','10.50'));
 assert.equal(view('Paid').previous.length,0,'Recording an installment clears the fully paid earlier occurrence');

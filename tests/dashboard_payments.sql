@@ -25,6 +25,17 @@ begin
   perform public.save_dashboard_schedule(bid,true,wid,'Water usage',30.35,'USD','Utilities',null,'Monthly',1,'2024-01-31',1,'Updated');
   perform public.record_payment('37500000-0000-4000-a000-000000000012',bid,'2024-02-29','2024-02-29',20.10,'Card','rest',null,null);
   if (select sum(amount) from public.payments where bill_id=bid)<>30.35 then raise exception 'Wrong installment balance'; end if;
+  perform public.save_dashboard_schedule('37500000-0000-4000-a000-000000000014',false,wid,'Month end',5,'USD','Other',
+    null,'Monthly',1,'2024-02-29',2,'',31);
+  perform public.record_payment('37500000-0000-4000-a000-000000000015','37500000-0000-4000-a000-000000000014',
+    '2024-03-31','2024-03-30',5,'Cash','Month end');
+  begin
+    perform public.record_payment('37500000-0000-4000-a000-000000000016','37500000-0000-4000-a000-000000000014',
+      '2024-03-29','2024-03-29',5,'Cash','Wrong day');
+    raise exception 'UNEXPECTED paid on invalid due date';
+  exception when raise_exception then
+    if sqlerrm<>'Invalid due occurrence' then raise; end if;
+  end;
   perform set_config('request.jwt.claim.sub','37500000-0000-4000-a000-000000000002',true);
   begin
     perform public.save_dashboard_schedule(bid,true,wid,'Secret',30.35,'USD','Utilities',null,'Monthly',1,'2024-01-31',1,'');

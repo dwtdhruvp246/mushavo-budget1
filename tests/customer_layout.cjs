@@ -118,6 +118,9 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   change(q('[data-space]'),'design-business');
   const companyOverview=()=>q('#workspace-content h1')?.textContent==='Business overview';
   await until(()=>doc()===previous && companyOverview() && profileIncludes('Studio budget'),'Switching companies should preserve the document');
+  expect(q('.biz-metrics')?.textContent.includes('125.00'),'Company income missing from overview');
+  await preview('company-overview-desktop',1440,924);
+  await preview('company-overview-mobile',390,900);
   expect(visible(q('.business-bottom')),'Business shortcuts should be visible on a phone');
   q('.business-bottom a[data-section="Activity & Transactions"]').click();
   await until(()=>q('#workspace-content h1')?.textContent==='Activity & Transactions','Mobile Activity shortcut failed');
@@ -144,6 +147,18 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   change(q('[data-space]'),'design-family');
   await until(()=>q('[data-billing-root=design-family]'),'Shared Subscription tab was lost on switching to Family');
   expect(!q('[data-billing-history]'),'Invited member saw an owner history');
+  change(q('[data-space]'),'owned-family');
+  await until(()=>q('[data-billing-root=owned-family]') && q('[data-billing-history]'),'Family owner cannot see their own payment history');
+  q('#workspace-navigation a[data-section="Family & Members"]').click();
+  await until(()=>q('.fh-summary'),'Owner roster summary did not open');
+  expect(q('.fh-summary').textContent.includes('3 of 4 places reserved') && q('.fh-metrics').textContent.includes('Available1'),
+    'The pending family invitation was not counted as a reserved place');
+  await preview('family-members-desktop',1440,924);
+  await preview('family-members-mobile',390,900);
+  await resize(1440);
+  q('#workspace-navigation a[data-section=Subscription]').click();
+  await until(()=>q('[data-billing-root=owned-family]'),'Owner plan did not open');
+  await preview('family-subscription-desktop',1440,924);
   change(q('[data-space]'),'currency-personal');
   await until(()=>q('[data-billing-root=currency-personal]'),'Switch back lost the Personal plan');
   await resize(320);

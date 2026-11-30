@@ -29,6 +29,38 @@ for each row execute function mushavo_internal.cash_payment_snapshot();
 create index if not exists cash_account_dates on public.movements(account_id,value_date,id);
 create index if not exists cash_transfer_pair on public.movements(transfer_id) where transfer_id is not null;
 
+-- The generated account ID doubles as the creation intent so an interrupted
+-- acknowledgement can be retried without creating, or adopting, another account.
+create function public.create_cashbook_account(p_request_id uuid,p_workspace uuid,p_name text,p_kind text,
+  p_currency text,p_opening numeric,p_balance_date date) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare w public.workspaces; existing public.accounts;
+begin
+  select * into w from public.workspaces where id=p_workspace and kind='Personal' and owner_id=auth.uid()
+    and public.member_role(id)='Owner' and exists(select 1 from public.users u where u.user_id=auth.uid()) for share;
+  if w.id is null or p_request_id is null then raise exception 'Cashbook workspace unavailable.'; end if;
+  -- Serialize repeated requests before reading the original; distinct accounts may save concurrently.
+  perform pg_advisory_xact_lock(hashtextextended('cash-account:'||p_request_id::text,0));
+  select * into existing from public.accounts where id=p_request_id;
+  if existing.id is not null then
+    if existing.workspace_id is distinct from w.id or existing.name is distinct from trim(p_name)
+      or existing.kind is distinct from p_kind or existing.currency is distinct from p_currency
+      or existing.opening is distinct from p_opening or existing.balance_date is distinct from p_balance_date then
+      raise exception 'This request was already used for another account.';
+    end if;
+    return existing.id;
+  end if;
+  if p_currency is null or not(p_currency=w.currency or p_currency=any(w.additional_currencies)) then
+    raise exception 'Choose an enabled workspace currency.';
+  end if;
+  insert into public.accounts(id,workspace_id,name,kind,currency,opening,balance_date)
+    values(p_request_id,w.id,trim(p_name),p_kind,p_currency,p_opening,p_balance_date);
+  return p_request_id;
+end;
+$$;
+revoke all on function public.create_cashbook_account(uuid,uuid,text,text,text,numeric,date) from public,anon,authenticated;
+grant execute on function public.create_cashbook_account(uuid,uuid,text,text,text,numeric,date) to authenticated;
+
 create function public.archive_cashbook_account(p_account uuid) returns void
 language plpgsql security definer set search_path='' as $$
 begin
@@ -134,7 +166,9 @@ begin
     order by m.id for update;
   update public.movements m set reversal=trim(p_reason) where m.workspace_id=entry.workspace_id and m.reversal is null
     and (m.id=entry.id or m.transfer_id=entry.transfer_id);
-  if not found then raise exception 'This Cashbook entry is already reversed.'; end if;
+  if not found and not exists(select from public.movements m where m.id=entry.id and m.reversal=trim(p_reason)) then
+    raise exception 'This Cashbook entry was already reversed with a different reason.';
+  end if;
 end;
 $$;
 

@@ -1,10 +1,12 @@
+begin;
+
 -- One Personal budget per customer, independent purchases for shared workspaces.
 alter table public.workspaces drop constraint workspaces_owner_id_kind_key;
 create unique index personal_workspace_per_owner on public.workspaces(owner_id,kind) where kind='Personal';
 create index shared_workspaces_by_owner on public.workspaces(owner_id,kind) where kind<>'Personal';
 alter table public.workspaces
   add column billing_cycle text check (billing_cycle in ('Monthly','Annual')),
-  add column billing_currency text,
+  add column billing_currency text check(billing_currency is null or public.currency_scale(billing_currency) is not null),
   add column term_started_at timestamptz,
   add column suspended boolean not null default false,
   add column next_seats integer check (next_seats between 1 and 100),
@@ -54,8 +56,12 @@ alter table public.invoices
   add column seats integer check(seats between 1 and 100),
   add column workspace_name text, add column method text, add column payment_date date,
   add column notes text, add column proof_path text, add column review_reason text,
+  add column reviewed_by uuid references auth.users on delete set null,
   add column term_start timestamptz, add column term_end timestamptz,
   add column quote_snapshot jsonb;
+create policy current_billing_access on public.invoices as restrictive for select to authenticated
+  using(exists(select from public.users where user_id=(select auth.uid())) or
+        exists(select from public.staff where user_id=(select auth.uid()) and role in('Finance','Super Admin')));
 create index invoices_workspace_history on public.invoices(workspace_id,created_at desc);
 create index invoices_source_history on public.invoices(source_workspace_id,created_at desc) where source_workspace_id is not null;
 create index invoices_pending on public.invoices(user_id,plan) where status='In review';
@@ -350,11 +356,13 @@ begin
   if length(coalesce(p_reason,''))>2000 then raise exception 'Review reason exceeds 2000 characters'; end if;
   if not p_approve then
     if nullif(trim(p_reason),'') is null then raise exception 'Enter a reason for declining this payment'; end if;
-    update public.invoices set status='Declined',review_reason=nullif(trim(p_reason),''),reviewed_at=now() where id=p_id;
+    update public.invoices set status='Declined',review_reason=nullif(trim(p_reason),''),reviewed_by=auth.uid(),reviewed_at=now() where id=p_id;
     return;
   end if;
 
   perform from auth.users where id=i.user_id for update;
+  if i.quote_snapshot is not null and not exists(select from public.users where user_id=i.user_id) then
+    raise exception 'The purchasing account no longer has customer access'; end if;
   select currency into preferred from public.workspaces where owner_id=i.user_id and kind='Personal';
   cycle_months:=case when i.cycle='Annual' then 12 else 1 end;
   target:=i.workspace_id;
@@ -414,7 +422,7 @@ begin
         billing_currency=i.currency,seats=total_seats where id=target;
     end if;
   end if;
-  update public.invoices set status='Approved',receipt=gen_random_uuid(),reviewed_at=now(),review_reason=nullif(trim(p_reason),''),
+  update public.invoices set status='Approved',receipt=gen_random_uuid(),reviewed_by=auth.uid(),reviewed_at=now(),review_reason=nullif(trim(p_reason),''),
     workspace_id=target,workspace_name=coalesce(workspace_name,w.name,i.plan||' workspace'),purchase_type=action,
     term_start=started,term_end=ending,seats=total_seats where id=p_id;
   insert into mushavo_internal.billing_history(workspace_id,invoice_id,plan,cycle,seats,started_at,paid_through,amount,currency,purchase_type)
@@ -501,6 +509,7 @@ begin
   perform from public.workspaces where id=p_workspace and owner_id=auth.uid() and kind='Personal'
     and not suspended and (plan='Free' or paid_through<=now()) and exists(select from public.users where user_id=auth.uid()) for update;
   if not found then raise insufficient_privilege; end if;
+  if exists(select from public.bills where id=p_bill and workspace_id=p_workspace and paused) then return; end if;
   if not exists(select from mushavo_internal.free_items(p_workspace) f where f.id=p_bill and not f.active) then
     raise exception 'Select a payment paused by the plan limit'; end if;
   update public.bills set paused=true where workspace_id=p_workspace and id=p_bill;
@@ -542,7 +551,7 @@ begin
   end if;
   endpoint:=trim(both '/' from coalesce(current_setting('request.path',true),''));
   if endpoint not in('rpc/app_access','staff','prices','billing_catalog','enquiries','tickets','ticket_messages',
-     'invoices','rpc/platform_directory','rpc/staff_grant','rpc/review_invoice','rpc/billing_review','rpc/customer_access_directory')
+     'invoices','rpc/platform_directory','rpc/staff_grant','rpc/review_invoice','rpc/billing_review','rpc/staff_family_allowance','rpc/customer_access_directory')
     then raise sqlstate 'PT403' using message='This account has staff access. Open the staff console.'; end if;
 end $$;
 
@@ -560,7 +569,6 @@ grant execute on function public.workspace_writable(uuid),public.free_payment_st
   public.billing_quote(uuid,uuid,text,int,text),public.billing_review(uuid,boolean,text),
   public.billing_submit(uuid,uuid,uuid,text,int,text,jsonb,text,date,text,text,text)
   to authenticated;
-notify pgrst,'reload schema';
 
 -- Legacy clients submit a reference against an invoice draft. Bind future drafts to exactly one workspace.
 create or replace function public.quote(p_price uuid,p_id uuid)
@@ -616,3 +624,6 @@ begin
     term_start=coalesce((updated_quote->>'term_start')::timestamptz,term_start),
     term_end=coalesce((updated_quote->>'term_end')::timestamptz,term_end) where id=p_id;
 end $$;
+
+notify pgrst,'reload schema';
+commit;

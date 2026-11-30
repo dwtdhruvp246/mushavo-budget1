@@ -76,4 +76,70 @@ assert.equal(run('cashAccount().id'),'old');
 fixture.accounts=[];
 assert.match(run('cashbook()'),/No Cashbook account/);
 assert.match(run('cashReports()'),/Choose a report period/);
-console.log('Cashbook ledger balances, date boundaries, filters, reports, account persistence and installment history passed.');
+// Delayed refreshes must not replace newer money or render over another workspace.
+async function checkDelayedNavigation() {
+  fixture.accounts=accounts;
+  fixture.pending=new Map();
+  fixture.userId='owner';
+  ctx.pendingReads=[];
+  ctx.rendered=[];
+  ctx.targetSpace='personal';
+  run("wantedWorkspaceId=()=>targetSpace;freshWorkspace=()=>true;notify=()=>{};cashShow=()=>rendered.push(data.w.id);readWorkspaceResource=()=>new Promise(resolve=>pendingReads.push(resolve))");
+  const save=()=>run("cashSaved(data,{},'movements','Saved')");
+  const slow=save();
+  await Promise.resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  const recent=save();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ctx.pendingReads.length,2);
+  const expected=[{id:'latest'}];
+  ctx.pendingReads[1](expected);
+  await recent;
+  ctx.pendingReads[0]([{id:'earlier'}]);
+  await slow;
+  assert.equal(fixture.movements,expected);
+  assert.deepEqual(ctx.rendered,['personal']);
+
+  const background=save();
+  await new Promise(resolve=>setImmediate(resolve));
+  // The router changes the URL before it replaces data with the new authorized workspace.
+  ctx.targetSpace='family';
+  ctx.pendingReads[2]([{id:'personal-only'}]);
+  await background;
+  assert.deepEqual(ctx.rendered,['personal']);
+  const active={w:{id:'family'},userId:'owner',movements:[{id:'untouched'}]};
+  ctx.next=active;
+  run('data=next');
+  await run("cashSaved(fixture,{},'movements','Saved')");
+  assert.equal(ctx.pendingReads.length,3);
+  assert.equal(active.movements[0].id,'untouched');
+  ctx.targetSpace='personal';
+  run('data=fixture');
+}
+// Exercise the actual dialog submit handler through the transport, including a lost response.
+async function checkSubmission() {
+  fixture.accounts=accounts;
+  fixture.movements=[manual];
+  const calls=[];
+  ctx.fetch=async(url,opts)=>{
+    const body=JSON.parse(opts.body);
+    calls.push({url,body});
+    if(calls.length===1)throw Error('Interrupted acknowledgement');
+    return {ok:true,status:200,text:async()=>''};
+  };
+  run("config.url='https://fixture.invalid';config.key='fixture';cashSaved=async()=>{}");
+  const values={kind:'Cash Out',key:'stable-request',account:'wallet',payment:first.id,convert:manual.id,notes:'Matched'};
+  ctx.submission=values;
+  const submit=()=>run("pageForms.get('cash-movement')('cash-movement',submission,{})");
+  await assert.rejects(submit(),/Confirm conversion/);
+  assert.equal(calls.length,0);
+  values.conversion='on';
+  await assert.rejects(submit(),/Interrupted acknowledgement/);
+  await submit();
+  assert.equal(calls[0].url,'https://fixture.invalid/rest/v1/rpc/save_cashbook_entry');
+  assert.deepEqual(calls[0],calls[1]);
+  assert.deepEqual(calls[0].body,{p_request_id:'stable-request',p_account:'wallet',p_kind:'Cash Out',
+    p_amount:null,p_date:null,p_label:null,p_payment:first.id,p_target:null,p_received:null,p_notes:'Matched',p_category:null,p_convert:manual.id});
+}
+checkDelayedNavigation().then(checkSubmission).then(()=>console.log('Cashbook balances, filters, reports, installments, delayed navigation and retry transport passed.'))
+  .catch(err=>{console.error(err);process.exitCode=1;});

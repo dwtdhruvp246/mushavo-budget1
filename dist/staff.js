@@ -250,7 +250,8 @@ async function staffSection(tab,role,now,recentDashboard) {
     case 'Users': {
       const users=await staffRows('rpc/customer_access_directory',{select:'user_id,email,confirmed',order:'email.asc,user_id.asc'});
       return {body:sectionRows('Customer accounts',users.map(user=>line(user.email,
-        user.confirmed?'Email confirmed':'Email confirmation pending')),'No customer accounts yet.')};
+        user.confirmed?'Email confirmed':'Email confirmation pending',
+        role==='Super Admin'?action('Family ownership allowance','family-allowance',user.user_id):'')),'No customer accounts yet.')};
     }
     case 'Plans': {
       const prices=await staffRows('prices',{select:'id,plan,cycle,currency,amount:amount::text,included_seats,monthly_seat_price:monthly_seat_price::text,term_seat_price:term_seat_price::text,payment_instructions',active:'eq.true',order:'plan.asc,cycle.asc,currency.asc'});
@@ -258,7 +259,7 @@ async function staffSection(tab,role,now,recentDashboard) {
         'No paid prices have been published.',action('Add price','price'))};
     }
     case 'Finance': {
-      const invoices=await staffRows('invoices',{select:'id,plan,workspace_name,currency,amount:amount::text,status,reference,purchase_type,seats,cycle,method,payment_date,notes,proof_path,term_start,term_end,review_reason,receipt',order:'created_at.desc,id.desc'});
+      const invoices=await staffRows('invoices',{select:'id,plan,workspace_name,currency,amount:amount::text,status,reference',order:'created_at.desc,id.desc'});
       return {invoices,body:sectionRows('Subscription invoices',invoices.map(i=>line(i.plan+' · '+money(i.amount,i.currency),
         [i.workspace_name,i.status,i.reference || i.id].filter(Boolean).join(' · '),action(i.status==='In review'?'Review payment':'View invoice','staff-invoice',i.id))),
         'New subscription invoices will appear here.')};
@@ -458,6 +459,15 @@ document.addEventListener('click',async event=>{
     } catch(error){popup.close();notify(error.message);}
     return;
   }
+  const view=adminData;
+  button.disabled=true;
+  try {
+    const [record]=await api(staffQuery('invoices',{select:'id,plan,workspace_name,currency,amount:amount::text,status,reference,purchase_type,seats,cycle,method,payment_date,notes,proof_path,term_start,term_end,review_reason,receipt',id:'eq.'+i.id,limit:1}));
+    if(adminData!==view || !button.isConnected)return;
+    if(!record)throw Error('This invoice is no longer available.');
+    Object.assign(i,record);
+  } catch(error){notify(error.message);return;}
+  finally {button.disabled=false;}
   const facts=[['Invoice',i.id],['Workspace',i.workspace_name],['Plan',i.plan],['Purchase',i.purchase_type],
     ['Seats',i.seats],['Billing period',i.cycle],['Amount',money(i.amount,i.currency)],['Status',i.status],
     ['Method',i.method],['Payment date',i.payment_date],['Reference',i.reference],['Notes',i.notes],
@@ -492,9 +502,9 @@ function staffPriceForm(priceId) {
   const identity=price?hidden('id',price.id)+line(price.plan,price.cycle+' · '+code):
     select('Plan','plan',names)+select('Cycle','cycle',['Monthly','Annual'])+currencyPicker('Billing currency','currency',code);
   const seatPrice=(label,key)=>'<label>'+label+'<input type="number" name="'+key+'" min="0" step="'+safe(currencyStep(code))+'" data-seat-price value="'+safe(price?.[key]??'')+'"></label>';
-  const controls='<label>Included people<input type="number" name="included_seats" min="1" max="100" step="1" value="'+safe(price?.included_seats??'')+'"><small>Leave blank to use the plan catalogue allowance.</small></label>'+
+  const controls='<div data-shared-seat-fields'+((price?.plan || 'Personal')==='Personal'?' hidden':'')+'><label>Included people<input type="number" name="included_seats" min="1" max="100" step="1" value="'+safe(price?.included_seats??'')+'"><small>Leave blank to use the plan catalogue allowance.</small></label>'+
     seatPrice('Monthly price per additional person','monthly_seat_price')+
-    '<div data-business-seat-rate'+((price?.plan || 'Personal')==='Business'?'':' hidden')+'>'+seatPrice('Business price per additional seat for this billing period','term_seat_price')+'</div>'+
+    '<div data-business-seat-rate'+((price?.plan || 'Personal')==='Business'?'':' hidden')+'>'+seatPrice('Business price per additional seat for this billing period','term_seat_price')+'</div></div>'+
     '<label>Manual payment instructions<textarea name="payment_instructions" maxlength="5000">'+safe(price?.payment_instructions || '')+'</textarea></label>';
   modal(price?'Edit plan price':'Publish a plan price',form('price',identity+amountInput('Price','amount',code,{value:price?.amount || ''})+controls,price?'Save price':'Publish price'));
 }
@@ -502,7 +512,10 @@ document.addEventListener('change',event=>{
   const el=event.target, f=el.form;
   if(f?.dataset.form!=='price')return;
   if(el.name==='currency' && currencies.has(el.value))for(const rate of f.querySelectorAll('[data-seat-price]'))rate.step=currencyStep(el.value);
-  if(el.name==='plan')f.querySelector('[data-business-seat-rate]').hidden=el.value!=='Business';
+  if(el.name==='plan') {
+    f.querySelector('[data-shared-seat-fields]').hidden=el.value==='Personal';
+    f.querySelector('[data-business-seat-rate]').hidden=el.value!=='Business';
+  }
 });
 async function writeStaffPrice(values) {
   if(adminData?.role!=='Super Admin')throw Error('Administrator access required.');
@@ -516,10 +529,35 @@ async function writeStaffPrice(values) {
     if(units<0n)throw Error('Prices must be zero or greater.');
     return decimalAmount(units,code);
   };
-  const fields={amount:decimal(values.amount),included_seats:values.included_seats?Number(values.included_seats):null,
-    monthly_seat_price:decimal(values.monthly_seat_price),term_seat_price:plan==='Business'?decimal(values.term_seat_price):null,
+  const fields={amount:decimal(values.amount),included_seats:plan==='Personal'?1:values.included_seats?Number(values.included_seats):null,
+    monthly_seat_price:plan==='Personal'?null:decimal(values.monthly_seat_price),term_seat_price:plan==='Business'?decimal(values.term_seat_price):null,
     payment_instructions:values.payment_instructions.trim()};
   if(!existing)return post(q('prices'),{...fields,plan,currency:code,cycle:values.cycle});
   const rows=await api(q('prices?id=eq.'+encodeURIComponent(existing.id)+'&select=id'),{method:'PATCH',body:fields,headers:{Prefer:'return=representation'}});
   if(rows.length!==1)throw Error('The price changed or is unavailable. Refresh and try again.');
 }
+
+
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-family-allowance]');
+  if (!button || button.disabled || adminData?.role!=='Super Admin') return;
+  button.disabled=true;
+  try {
+    const account=await rpc('staff_family_allowance',{p_user_id:button.dataset.familyAllowance,p_limit:null});
+    if (!button.isConnected || adminData?.role!=='Super Admin') return;
+    modal('Family ownership allowance','<p>'+safe(account.email)+' currently owns '+safe(account.owned)+' family workspaces.</p>'+
+      form('staff-family-allowance','<input type="hidden" name="user_id" value="'+safe(account.user_id)+'">'+
+        field('Allowed family workspaces','limit','number','min="0" max="2147483647" step="1" value="'+safe(account.allowance)+'"')+
+        '<p>Customers with an active Family subscription can create families up to this allowance. Lowering it keeps their existing families.</p>','Save allowance'));
+    dlg.querySelector('[name=limit]').focus();
+  } catch(error) {notify(error.message||'The allowance could not be loaded.');}
+  finally {button.disabled=false;}
+});
+pageForms.set('staff-family-allowance',async (_type,values)=>{
+  if (adminData?.role!=='Super Admin') throw Error('Super Admin access required.');
+  const limit=Number(values.limit);
+  if (!Number.isInteger(limit) || limit<0 || limit>2147483647) throw Error('Enter a nonnegative whole number.');
+  await rpc('staff_family_allowance',{p_user_id:values.user_id,p_limit:limit});
+  dlg.close();
+  notify('Family ownership allowance saved.');
+});

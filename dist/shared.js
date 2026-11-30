@@ -44,7 +44,7 @@ function readWorkspaceResource(name, scope) {
     case 'businessBook': return ensureWorkspaceFeature('business-ledger').then(()=>businessLedger.read(name,scope));
     case 'billing': return ensureWorkspaceFeature('workspace-billing').then(()=>readWorkspaceBilling(id));
     case 'role': return rpc('member_role',{w:id});
-    case 'roster': return rpc('roster',{p_workspace:id});
+    case 'roster': return rpc(scope.w.kind==='Family'?'command_roster':'roster',{p_workspace:id});
     case 'payments': return read(name,'&bills.workspace_id=eq.'+id+'&order=paid_date.desc',',bills!inner(workspace_id)',true);
     case 'bills': {
       const rows=read(name,scoped+'&order=due_date','',true);
@@ -59,7 +59,7 @@ function readWorkspaceResource(name, scope) {
     case 'accounts': return read(name,scoped+'&order=name','',true);
     case 'tickets': return read(name,scoped+'&order=created_at.desc');
     case 'invoices': return read(name,'&user_id=eq.'+scope.userId);
-    case 'invites':
+    case 'invites': return read(name,scoped+'&order=created_at.desc.nullslast','',true);
     case 'prices': return read(name);
     case 'requests':
     case 'budgets': return read(name,scoped);
@@ -80,14 +80,45 @@ function loadWorkspaceResource(name, scope) {
 function extraBody(section,body) {
   if(section==='Settings' && data.staff?.length)return body+box(btn('Open platform console','/admin'));
   if(section!=='Team')return body;
-  const invites=data.invites.filter(row=>row.workspace_id===data.w.id);
-  const invitation=form('invite',field('Registered email','email','email')+
+  const w=data.w;
+  if(w.kind!=='Business' || w.owner_id!==session.user.id || workspaceAccessLabel(w)!=='Active')
+    return box(heading('Team')+workspaceEmpty('Company team management requires an active workspace and owner access.'));
+  const invites=data.invites.filter(row=>row.workspace_id===w.id);
+  const active=data.roster.length,pending=invites.filter(row=>row.status==='Pending').length;
+  const effective=w.next_seats_at && Date.parse(w.next_seats_at)<=Date.now()?w.next_seats:w.seats;
+  const places=Math.min(effective||1,w.next_seats||100)-active-pending;
+  const invitation=form('invite',field('Email address','email','email','maxlength="254"')+
     select('Role','role',['Member','Viewer','Reviewer']),'Send workspace invitation');
-  return box(heading('Invite a member')+invitation)+
+  const people=data.roster.map(member=>line(member.name,member.role,member.id!==w.owner_id?
+    action('Change role','company-role',member.id)+action('Remove','company-remove',member.id):'')).join('');
+  return box(heading('Company team')+'<p>'+active+' active · '+pending+' invited · '+Math.max(0,places)+' available places</p>')+
+    box(heading('Invite a member')+(places>0?'<p>The invitation appears in Notifications when the recipient signs in or creates an account with this email.</p>'+invitation:
+      workspaceEmpty('All available places are in use.')))+
     box(heading('Company invitations')+(invites.map(row=>line(row.email,row.role+' · '+row.status,
       row.status==='Pending'?action('Cancel','cancel-invite',row.id):'')).join('')||workspaceEmpty('No company invitations.')))+
-    box(heading('Members')+data.roster.map(member=>line(member.name,member.role)).join(''));
+    box(heading('Members')+people);
 }
+document.addEventListener('click',event=>{
+  const button=event.target.closest?.('[data-company-role],[data-company-remove]');
+  if(!button || data?.w.kind!=='Business' || data.w.owner_id!==session.user.id)return;
+  const remove=button.hasAttribute('data-company-remove');
+  const member=data.roster?.find(row=>row.id===(button.dataset.companyRemove || button.dataset.companyRole));
+  if(!member || member.id===data.w.owner_id)return;
+  const target=hidden('workspace',data.w.id)+hidden('member',member.id);
+  modal(remove?'Remove team member?':'Change company role',
+    '<p>'+safe(member.name)+(remove?' will lose access to this company. Their finance history will be retained.':'')+'</p>'+
+    form(remove?'company-remove':'company-role',target+(remove?'':select('Role','role',['Member','Viewer','Reviewer'],member.role)),
+      remove?'Remove member':'Save role'));
+});
+for(const operation of ['company-role','company-remove'])pageForms.set(operation,async(_,v)=>{
+  const scope=data;
+  if(scope?.w.id!==v.workspace || scope.w.kind!=='Business')throw Error('Reopen this company before managing its team.');
+  if(operation==='company-remove')await rpc('remove_member',{p_workspace:v.workspace,p_member:v.member});
+  else await rpc('company_member_role',{p_workspace:v.workspace,p_member:v.member,p_role:v.role});
+  if(data!==scope)return;
+  if(dlg.open)dlg.close();
+  await workspace();notify('Company team updated.');
+});
 function proofButton(p){return p.proof_path?action('View proof','proof',p.id):p.recorder===session.user.id && workspaceCanRecord(data.bills.find(b=>b.id===p.bill_id))?action('Attach proof','attach',p.id):''}
 async function handleExtra(type,v,f){const jobs={
 'account-currencies':async()=>{

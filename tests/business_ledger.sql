@@ -54,4 +54,26 @@ select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000003'
 do $$begin
   if public.business_book('ed020000-0000-4000-8000-000000000001') is not null then raise exception 'Unrelated user has company access';end if;
 end$$;
+select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000001',true);
+insert into public.invites(workspace_id,email,role) values('ed020000-0000-4000-8000-000000000001','new-company-member@example.invalid','Member');
+reset role;
+insert into auth.users(id,email) values('ed010000-0000-4000-8000-000000000004','new-company-member@example.invalid');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000004',true);
+do $$declare invite jsonb; w uuid:='ed020000-0000-4000-8000-000000000001';
+begin
+  invite:=public.family_notifications()->0;
+  if invite->>'kind' is distinct from 'Business' or invite->>'workspace_name' is distinct from 'Warehouse' then raise exception 'Missing company invitation';end if;
+  if public.business_book(w) is not null then raise exception 'Invitation exposed financial activity before acceptance';end if;
+  perform public.accept_invite((invite->>'id')::uuid);
+  perform public.accept_invite((invite->>'id')::uuid);
+  if public.member_role(w) is distinct from 'Member' or jsonb_array_length(public.family_notifications())<>0 then raise exception 'Invitation acceptance failed';end if;
+end$$;
+select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000001',true);
+select public.company_member_role('ed020000-0000-4000-8000-000000000001','ed010000-0000-4000-8000-000000000004','Viewer');
+select public.remove_member('ed020000-0000-4000-8000-000000000001','ed010000-0000-4000-8000-000000000004');
+select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000004',true);
+do $$begin
+  if public.business_book('ed020000-0000-4000-8000-000000000001') is not null then raise exception 'Removed member retained company access';end if;
+end$$;
 rollback;

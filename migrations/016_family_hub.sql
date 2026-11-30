@@ -78,14 +78,18 @@ declare i public.invites; w public.workspaces;
 begin
   if not exists(select 1 from public.users where user_id=auth.uid()) then raise exception 'Customer access required'; end if;
   select w0.* into strict w from public.invites i0 join public.workspaces w0 on w0.id=i0.workspace_id where i0.id=p_id and
-    ((w0.kind='Family' and i0.recipient_id=auth.uid()) or (w0.kind='Business' and lower(i0.email)=lower(auth.jwt()->>'email'))) for update of w0;
+    (i0.recipient_id=auth.uid() or (w0.kind='Business' and i0.recipient_id is null and
+      lower(i0.email)=(select lower(u.email) from auth.users u where u.id=auth.uid()))) for update of w0;
   select * into strict i from public.invites where id=p_id for update;
   if i.status='Accepted' then return; end if;
   if i.status<>'Pending' then raise exception 'Invitation unavailable'; end if;
-  if w.kind='Family' and not mushavo_internal.family_writable(w.id) then raise exception 'This family is unavailable'; end if;
+  if not mushavo_internal.workspace_writable(w.id) then raise exception 'This workspace is unavailable'; end if;
+  if mushavo_internal.used_workspace_seats(w.id)>least(mushavo_internal.effective_workspace_seats(w.id),coalesce(w.next_seats,100)) then
+    raise exception 'This workspace has reached its reserved place limit';
+  end if;
   insert into public.members(workspace_id,user_id,role,relationship_role) values(w.id,auth.uid(),i.role,i.relationship_role) on conflict do nothing;
   delete from mushavo_internal.removed_family_members where workspace_id=w.id and user_id=auth.uid();
-  update public.invites set status='Accepted' where id=p_id;
+  update public.invites set status='Accepted',recipient_id=auth.uid() where id=p_id;
 end$$;
 
 create or replace function public.manage_invite(p_id uuid,p_status text) returns void language plpgsql security definer set search_path='' as $$
@@ -94,7 +98,8 @@ begin
   if not exists(select 1 from public.users where user_id=auth.uid()) then raise exception 'Customer access required'; end if;
   select i0.* into strict i from public.invites i0 join public.workspaces w on w.id=i0.workspace_id where i0.id=p_id and
     ((p_status='Cancelled' and public.member_role(w.id)='Owner' and (w.kind<>'Family' or mushavo_internal.family_writable(w.id)))
-      or (p_status='Declined' and ((w.kind='Family' and i0.recipient_id=auth.uid()) or (w.kind='Business' and lower(i0.email)=lower(auth.jwt()->>'email')))))
+      or (p_status='Declined' and (i0.recipient_id=auth.uid() or (w.kind='Business' and i0.recipient_id is null and
+        lower(i0.email)=(select lower(u.email) from auth.users u where u.id=auth.uid())))))
     for update of i0;
   if i.status=p_status then return; end if;
   if i.status<>'Pending' then raise exception 'Invitation unavailable'; end if;
@@ -120,7 +125,6 @@ begin
     end if;
   else
     delete from public.members where workspace_id=w.id and user_id=p_member;
-    update public.bills set responsible=auth.uid() where workspace_id=w.id and responsible=p_member;
   end if;
 end$$;
 
@@ -266,3 +270,43 @@ revoke all on function public.family_hub(uuid),public.family_notifications(),pub
 grant execute on function public.family_hub(uuid),public.family_notifications(),public.family_invite(uuid,uuid,text,text),
   public.family_create(uuid,text,numeric,text),public.family_rename(uuid,text),public.family_delete(uuid,text),
   public.family_cleanup_permitted(text),public.family_cleanup_paths() to authenticated;
+
+
+-- Staff can inspect the current allowance before granting or reducing future creation capacity.
+-- The account lock is also taken during creation, so a simultaneous grant change takes effect atomically.
+create function public.staff_family_allowance(p_user_id uuid,p_limit integer default null) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare allowed integer; owned integer; address text;
+begin
+  if not exists(select 1 from public.staff where user_id=auth.uid() and role='Super Admin') then
+    raise insufficient_privilege using message='Super Admin access required.';
+  end if;
+  select c.family_workspace_allowance,u.email into strict allowed,address
+    from public.users c join auth.users u on u.id=c.user_id where c.user_id=p_user_id for update of c;
+  if p_limit is not null then
+    if p_limit<0 then raise exception 'Enter a nonnegative family ownership allowance'; end if;
+    update public.users set family_workspace_allowance=p_limit where user_id=p_user_id;
+    allowed:=p_limit;
+  end if;
+  select count(*) into owned from public.workspaces where owner_id=p_user_id and kind='Family';
+  return jsonb_build_object('user_id',p_user_id,'email',address,'allowance',allowed,'owned',owned,'limit',greatest(allowed,owned));
+end$$;
+revoke all on function public.staff_family_allowance(uuid,integer) from public,anon,authenticated;
+grant execute on function public.staff_family_allowance(uuid,integer) to authenticated;
+
+
+-- Display-only relationship and avatar fields for active Personal/Family dashboard records.
+create function public.command_roster(p_workspace uuid) returns table(id uuid,name text,role text,relationship text,colour text)
+language sql stable security definer set search_path='' as $$
+  with permitted as (
+    select w.* from public.workspaces w where w.id=p_workspace and w.kind in ('Personal','Family') and public.member_role(w.id) is not null
+  ), people as (
+    select w.owner_id uid,'Owner'::text access_role,'Owner'::text family_role from permitted w
+    union all select m.user_id,m.role,m.relationship_role from permitted w join public.members m on m.workspace_id=w.id
+  )
+  select u.id,coalesce(nullif(trim(u.raw_user_meta_data->>'full_name'),''),nullif(trim(u.raw_user_meta_data->>'name'),''),u.email,'Member'),
+    p.access_role,p.family_role,coalesce(u.raw_user_meta_data->>'colour',u.raw_user_meta_data->>'color')
+    from people p join auth.users u on u.id=p.uid order by (p.access_role='Owner') desc,u.id;
+$$;
+revoke all on function public.command_roster(uuid) from public,anon,authenticated;
+grant execute on function public.command_roster(uuid) to authenticated;

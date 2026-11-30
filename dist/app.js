@@ -52,7 +52,7 @@ function myBudgetingCurrencies() {
 }
 function workspaceCurrencies() {
   const codes = new Set([data.w.currency, ...myBudgetingCurrencies()]);
-  for (const bill of data.commandPersonal?.bills || []) if (currencies.has(bill.currency)) codes.add(bill.currency);
+  for (const bill of tab()==='Dashboard' ? (data.commandPersonal?.bills || []) : []) if (currencies.has(bill.currency)) codes.add(bill.currency);
   for (const group of ['bills','accounts','movements','budgets','requests']) {
     for (const row of data[group] || []) if (currencies.has(row.currency)) codes.add(row.currency);
   }
@@ -302,7 +302,9 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     const showsTotals = scope.w.kind!=='Business' && (section === 'Dashboard' || section === 'Reports');
     if (showsTotals && !workspaceCurrencies().includes(currency)) currency = scope.w.currency;
-    if (showsTotals || (section === 'Cashbook' && scope.accounts.some(a => a.currency !== myBudgetingCurrencies()[0]))) {
+    const dashboardFx = section==='Dashboard' && [scope.bills,scope.commandPersonal?.bills].some(rows=>
+      rows?.some(bill=>bill.currency!==currency && !bill.paused && !bill.plan_paused));
+    if (showsTotals && (section==='Reports' || dashboardFx) || (section === 'Cashbook' && scope.accounts.some(a => a.currency !== myBudgetingCurrencies()[0]))) {
       // An added or removed currency needs a matching exchange-rate response.
       const codes = workspaceCurrencies().join(',');
       if (codes !== scope.rateCodes) {
@@ -361,6 +363,7 @@ document.addEventListener('click', event => {
   const url = workspaceLink(event);
   if (!url) return;
   event.preventDefault();
+  if(!url.searchParams.has('workspace'))url.searchParams.set('workspace',data.w.id);
   setWorkspaceDrawer(false);
   if (url.href !== location.href) history.pushState(null,'',url.href);
   void showWorkspaceSection({navigation:true,scrollTop:true});

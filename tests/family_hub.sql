@@ -4,12 +4,26 @@ set constraints all immediate;
 insert into auth.users(id,email) values
  ('fa100000-0000-4000-a000-000000000001','family-owner@example.invalid'),
  ('fa100000-0000-4000-a000-000000000002','family-member@example.invalid'),
- ('fa100000-0000-4000-a000-000000000003','family-other@example.invalid');
+ ('fa100000-0000-4000-a000-000000000003','family-other@example.invalid'),
+ ('fa100000-0000-4000-a000-000000000004','family-admin@example.invalid'),
+ ('fa100000-0000-4000-a000-000000000005','family-finance@example.invalid');
+insert into public.staff(user_id,role) values
+ ('fa100000-0000-4000-a000-000000000004','Super Admin'),('fa100000-0000-4000-a000-000000000005','Finance');
 insert into public.workspaces(id,owner_id,name,kind,plan,currency,seats,term_started_at,paid_through)
   values('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000001','Green family','Family','Family','USD',2,now(),now()+interval '1 year'),
         ('fa200000-0000-4000-a000-000000000002','fa100000-0000-4000-a000-000000000003','Blue family','Family','Family','USD',5,now(),now()+interval '1 year');
-update public.users set family_workspace_allowance=2 where user_id='fa100000-0000-4000-a000-000000000001';
 set local role authenticated;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000005',true);
+do $$begin
+  begin perform public.staff_family_allowance('fa100000-0000-4000-a000-000000000001',99);raise exception 'Finance changed a family allowance'; exception when insufficient_privilege then null;end;
+end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000004',true);
+do $$declare result jsonb; begin
+  result:=public.staff_family_allowance('fa100000-0000-4000-a000-000000000001',null);
+  assert result->>'owned'='1' and result->>'allowance'='0';
+  result:=public.staff_family_allowance('fa100000-0000-4000-a000-000000000001',2);
+  assert result->>'limit'='2' and result->>'allowance'='2';
+end$$;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
 select public.family_invite('fa200000-0000-4000-a000-000000000001','fa300000-0000-4000-a000-000000000001','Family-Member@example.invalid','Teen');
 select public.family_invite('fa200000-0000-4000-a000-000000000001','fa300000-0000-4000-a000-000000000001','Family-Member@example.invalid','Teen');
@@ -23,6 +37,8 @@ end$$;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000003',true);
 do $$begin
   assert public.family_notifications()='[]'::jsonb;
+  assert not exists(select 1 from public.command_roster('fa200000-0000-4000-a000-000000000001'));
+  begin perform public.staff_family_allowance('fa100000-0000-4000-a000-000000000001',2);raise exception 'Customer changed an allowance'; exception when insufficient_privilege then null;end;
   begin perform public.family_hub('fa200000-0000-4000-a000-000000000001'); raise exception 'Outsider saw Family'; exception when no_data_found then null; end;
   begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Outsider accepted'; exception when no_data_found then null; end;
   begin perform public.family_delete('fa200000-0000-4000-a000-000000000001','Green family'); raise exception 'Outsider deleted'; exception when no_data_found then null; end;
@@ -38,6 +54,7 @@ select public.accept_invite('fa300000-0000-4000-a000-000000000001');
 do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');begin
   assert h->>'active'='2' and h->>'pending'='0' and h->>'editable'='false';
   assert h->'people'->1->>'role'='Teen';
+  assert exists(select 1 from public.command_roster('fa200000-0000-4000-a000-000000000001') where id=auth.uid() and relationship='Teen' and role='Member');
   assert public.family_notifications()='[]'::jsonb;
 end$$;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);

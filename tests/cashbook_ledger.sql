@@ -18,6 +18,23 @@ select public.record_purchase('14000000-0000-4000-c000-000000000001',
  (select id from public.workspaces where kind='Personal'),'Fixture water',40,'USD','Utilities',current_date,'Cash','','',null);
 do $$
 declare
+ workspace_id uuid:=(select id from public.workspaces where kind='Personal');
+ intent uuid:=gen_random_uuid();
+begin
+ perform public.create_cashbook_account(intent,workspace_id,'New cash','Other','USD',-10,current_date);
+ perform public.create_cashbook_account(intent,workspace_id,'New cash','Other','USD',-10,current_date);
+ if (select count(*) from public.accounts where id=intent and opening=-10)<>1 then raise exception 'account creation replay';end if;
+ begin
+  perform public.create_cashbook_account(intent,workspace_id,'Changed','Other','USD',-10,current_date);
+  raise exception 'expected account intent check';
+ exception when others then if sqlerrm<>'This request was already used for another account.' then raise;end if;end;
+ begin
+  perform public.create_cashbook_account(gen_random_uuid(),workspace_id,'Unsupported','Cash','EUR',0,current_date);
+  raise exception 'expected enabled currency check';
+ exception when others then if sqlerrm<>'Choose an enabled workspace currency.' then raise;end if;end;
+end;$$;
+do $$
+declare
  wallet uuid:='14000000-0000-4000-b000-000000000001';
  bank uuid:='14000000-0000-4000-b000-000000000002';
  kwd uuid:='14000000-0000-4000-b000-000000000003';

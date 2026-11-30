@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 
-const context=vm.createContext({Intl,URLSearchParams,Date,document:{addEventListener(){}},q:path=>'/rest/v1/'+path});
+const context=vm.createContext({Intl,URLSearchParams,Date,pageForms:new Map(),document:{addEventListener(){}},q:path=>'/rest/v1/'+path});
 const run=source=>vm.runInContext(source,context);
 run(fs.readFileSync('dist/staff.js','utf8'));
 const json=source=>JSON.parse(run(`JSON.stringify(${source})`));
@@ -40,6 +40,7 @@ async function test(){
   const entries=[];
   context.line=(...args)=>{entries.push(args);return args.join(' ');};
   context.heading=title=>title;
+  context.action=(label,attr,id)=>label+' '+attr+' '+id;
   context.box=content=>content;
   context.api=async url=>{
     const path=new URL(url,'https://fixture.invalid');
@@ -50,7 +51,8 @@ async function test(){
   };
   const directory=await run("staffSection('Users','Super Admin',now)");
   assert.match(directory.body,/Customer accounts/);
-  assert.deepEqual(entries,[['one@example.invalid','Email confirmation pending'],['two@example.invalid','Email confirmed']]);
+  assert.deepEqual(entries,[['one@example.invalid','Email confirmation pending','Family ownership allowance family-allowance one'],
+    ['two@example.invalid','Email confirmed','Family ownership allowance family-allowance two']]);
   const opened=new Date('2026-10-31T23:59:40.000Z');
   const pages=new Map([['Users',{result:directory,fetchedAt:opened}]]);
   context.pages=pages;
@@ -102,6 +104,16 @@ async function test(){
     const scale=run(`chartScale(${max})`);
     assert.ok(scale>=max && Number.isInteger(scale/2));
   }
+  const allowance=context.pageForms.get('staff-family-allowance'),writes=[];
+  Object.assign(context,{adminData:{role:'Finance'},rpc:async(name,args)=>writes.push([name,args]),notify(){}});
+  await assert.rejects(allowance(null,{user_id:'account',limit:'3'}),/Super Admin/);
+  context.adminData.role='Super Admin';
+  await assert.rejects(allowance(null,{user_id:'account',limit:'-1'}),/whole number/);
+  await allowance(null,{user_id:'account',limit:'3'});
+  assert.equal(writes.length,1);
+  assert.equal(writes[0][0],'staff_family_allowance');
+  assert.equal(writes[0][1].p_user_id,'account');
+  assert.equal(writes[0][1].p_limit,3);
   console.log('Staff analytics: exact paginated totals, role-specific views and UTC activity periods passed.');
 }
 test().catch(error=>{console.error(error.message);process.exitCode=1;});

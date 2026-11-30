@@ -108,7 +108,7 @@ async function openFamilyNotifications() {
     const rows=await refreshFamilyNotifications(familyNoticeRequest?.user!==user);
     if (user!==session?.user?.id) return;
     if (dlg.open) dlg.close();
-    modal('Notifications','<section class="fh-list fh-notifications">'+(rows.map(familyInviteRow).join('')||familyEmpty('No family invitations','Pending invitations appear here.'))+'</section>');
+    modal('Notifications','<section class="fh-list fh-notifications">'+(rows.map(familyInviteRow).join('')||familyEmpty('No workspace invitations','Pending invitations appear here.'))+'</section>');
   } catch(error) {notify(error.message||'Notifications could not be loaded.');}
 }
 
@@ -182,7 +182,7 @@ document.addEventListener('click',async event=>{
           await rpc('accept_invite',{p_id:id});
           if (dlg.open) dlg.close();
           void refreshFamilyNotifications(true).catch(()=>{});
-          await switchToWorkspaceScreen(row.workspace_id,'Family & Members',{refresh:true});
+          await switchToWorkspaceScreen(row.workspace_id,row.kind==='Business'?'Overview':'Family & Members',{refresh:true});
           notify('Invitation accepted.');
         } else {
           await rpc('manage_invite',{p_id:id,p_status:'Declined'});

@@ -85,7 +85,10 @@ function commandTotals(items) {
     const {code,totals:original} = rows[0], due=minorUnits(original.due,code);
     if (due) percent = Math.min(100,Number((minorUnits(original.paid,code)*100n+due/2n)/due));
   } else if (items.length) percent = Math.round(100*items.filter(item => item.status === 'Paid').length/items.length);
-  return {display,percent,remaining:totals.remaining,foreign:rows.some(row => row.code!==target)};
+  const originals = rows.filter(row=>minorUnits(row.totals.remaining,row.code)>0n);
+  const compareCode = totals.remaining!==null ? target : originals.length===1 ? originals[0].code : null;
+  const compareUnits = compareCode ? minorUnits(totals.remaining??originals[0].totals.remaining,compareCode) : null;
+  return {display,percent,remaining:totals.remaining,foreign:rows.some(row=>row.code!==target),compareCode,compareUnits};
 }
 
 function commandCanWrite(space) {
@@ -158,8 +161,8 @@ function commandWorkload(view) {
   });
   members.sort((a,b)=>{
     if(a.rank!==b.rank)return a.rank-b.rank;
-    if(a.totals.remaining!==null && b.totals.remaining!==null) {
-      const av=minorUnits(a.totals.remaining,currency), bv=minorUnits(b.totals.remaining,currency);
+    if(a.totals.compareCode && a.totals.compareCode===b.totals.compareCode) {
+      const av=a.totals.compareUnits,bv=b.totals.compareUnits;
       if(av!==bv)return av>bv?-1:1;
     }
     return a.member.name.localeCompare(b.member.name);
@@ -167,8 +170,10 @@ function commandWorkload(view) {
   return members.map(({id,items,member,rank,totals})=>{
     const next=items.find(item=>item.status!=='Paid'), overdue=items.filter(item=>item.status==='Overdue').length;
     const color = [...id].reduce((total,char)=>total+char.codePointAt(0),0)%5;
-    return `<article class="cc-member"><header><span class="cc-avatar cc-avatar-${color}">${safe(accountInitials(member.name))}</span>
-      <span><strong>${safe(member.name)}</strong><small>${safe(member.role)}</small></span>${commandTag(['Overdue','Partial','Due soon','On track','Paid'][rank])}</header>
+    const tint=/^#[a-f0-9]{6}$/i.test(member.colour) ? member.colour : '';
+    const avatarStyle=tint ? ' style="background:color-mix(in srgb,'+tint+' 25%,white);border:2px solid '+tint+';color:#152a2a"' : '';
+    return `<article class="cc-member"><header><span class="cc-avatar cc-avatar-${color}"${avatarStyle}>${safe(accountInitials(member.name))}</span>
+      <span><strong>${safe(member.name)}</strong><small>${safe(member.relationship || member.role)}</small></span>${commandTag(['Overdue','Partial','Due soon','On track','Paid'][rank])}</header>
       ${commandFacts([['Assigned',items.length],['Total due',totals.display('due')],['Paid',totals.display('paid')],['Outstanding',totals.display('remaining')]])}
       ${commandMeter(totals.percent,'Assigned payments paid')}<small>${totals.percent}% paid${overdue?' · '+overdue+' overdue':''}</small>
       <p>${next?'<b>Next</b> · '+safe(next.b.name)+' · '+commandDateFormat.format(new Date(next.d)):'All assigned payments are paid'}</p>

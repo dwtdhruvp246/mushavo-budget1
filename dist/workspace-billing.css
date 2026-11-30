@@ -104,3 +104,11 @@
 @media(max-width:1050px){.bl-business-grid{grid-template-columns:1fr}}
 @media(max-width:570px){.bl-fields{grid-template-columns:1fr}.bl-page{justify-content:start}.bl-actions>button{min-height:44px}}
 .bl-check>label {display:flex;align-items:center;gap:.6rem}
+.bl-print {margin:0;background:white;color:#162b22;font:1rem/1.45 system-ui,sans-serif}
+.bl-print main {max-width:44rem;margin:2rem auto;padding:1.6rem;border:1px solid #233b2b;border-radius:12px}
+.bl-print h1 {font:700 .8rem/1.5 system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#1b5d46}
+.bl-print h2 {margin:.45rem 0;font-size:2rem}
+.bl-print dl {margin:1rem 0 0;border-top:2px solid #243a30}
+.bl-print .bl-fact {display:grid;grid-template-columns:minmax(7rem,1fr) 2fr;border-bottom:1px solid #beccc1;padding:.45rem 0}
+.bl-print dd {margin:0;overflow-wrap:anywhere}
+@media print {.bl-print main{margin:0;padding:0;border:0}.bl-print .bl-fact{break-inside:avoid}}

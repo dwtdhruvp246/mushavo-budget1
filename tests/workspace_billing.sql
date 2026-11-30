@@ -21,6 +21,12 @@ begin
     perform public.billing_submit(request_id,p,(q->>'price_id')::uuid,'new',4,'Home',q||'{"amount":"1.00"}','Cash',current_date,'Ref',null,null);
   exception when others then blocked:=true; end;
   if not blocked then raise exception 'Altered quote accepted'; end if;
+  blocked:=false;
+  begin
+    perform public.billing_submit(request_id,p,(q->>'price_id')::uuid,'new',4,'Home',q,'Cash',current_date,'Ref',null,
+      '77000000-0000-4000-a000-000000000002/'||request_id||'/proof.pdf');
+  exception when others then blocked:=true; end;
+  if not blocked then raise exception 'A proof belonging to another subject was accepted'; end if;
   perform public.billing_submit(request_id,p,(q->>'price_id')::uuid,'new',4,'Home',q,'Cash',current_date,'Ref',null,null);
   perform public.billing_submit(request_id,p,(q->>'price_id')::uuid,'new',4,'Home',q,'Cash',current_date,'Ref',null,null);
   if exists(select from public.workspaces where kind='Family') or not (public.billing_summary(p)->>'pending_new_family')::boolean then
@@ -121,5 +127,21 @@ begin
   perform public.billing_review(req,true,null);
   if not exists(select from public.workspaces where id=business and seats=3 and next_seats=2 and next_seats_at>now())
      or exists(select from public.movements where workspace_id=business) then raise exception 'Scheduled renewal or billing isolation failed'; end if;
+end $$;
+reset role;
+update public.workspaces set paid_through=now()-interval '1 hour' where kind='Family' and name='Home';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','77000000-0000-4000-a000-000000000002',true);
+do $$
+declare family uuid; blocked boolean:=false;
+begin
+  select id into strict family from public.workspaces where kind='Family';
+  if public.workspace_writable(family) or public.member_role(family)<>'Viewer' or public.billing_summary(family)->>'status'<>'Expired'
+    then raise exception 'Family expiry did not preserve read-only access'; end if;
+  begin
+    insert into public.bills(workspace_id,name,amount,currency,category,due_date,recurrence,responsible)
+      values(family,'Unauthorized',1,'USD','Other',current_date,'Monthly',auth.uid());
+  exception when others then blocked:=true; end;
+  if not blocked then raise exception 'Expired Family accepted an operational write'; end if;
 end $$;
 rollback;

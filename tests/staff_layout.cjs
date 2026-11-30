@@ -438,6 +438,7 @@ async function run() {
   const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD',additional_currencies:['EUR']};
   const business={id:'design-business',owner_id:'currency-owner',kind:'Business',name:'Studio budget',business_setup_complete:true,paid_through:'2099-12-31T00:00:00Z',plan:'Business',currency:'USD',additional_currencies:[]};
   const family={id:'design-family',owner_id:'family-head',kind:'Family',name:'Mokoena household',plan:'Family',currency:'USD',paid_through:'2099-12-31T00:00:00Z'};
+  const ownedFamily={...family,id:'owned-family',name:'Mokoena family',owner_id:personal.owner_id};
   const bill={workspace_id:personal.id,recurrence:'Once-off',category:'Other',due_date:'2025-06-12'};
   const customerRecords={
     bills:[{...bill,id:'dollar-bill',name:'USD bill',currency:'USD',decimal_value:'10.00'},
@@ -503,14 +504,17 @@ async function run() {
           const chunks=[];
           for await(const chunk of req) chunks.push(chunk);
           const params=JSON.parse(Buffer.concat(chunks).toString() || '{}');
-          const selected=[personal,family,business].find(w=>w.id===(params.p_workspace || params.w)) || personal;
+          const selected=[personal,family,ownedFamily,business].find(w=>w.id===(params.p_workspace || params.w)) || personal;
           const owner=selected.owner_id===personal.owner_id,role=owner?'Owner':'Member';
           const replies={
-            member_role:role,free_payment_states:[],roster:[],family_notifications:[],family_cleanup_paths:[],
-            family_hub:{owned:0,limit:1,subscribed:false,editable:false,owner:false,people:[],invitations:[],active:2,pending:1,paid:4},
+            member_role:role,free_payment_states:[],command_roster:[],roster:[],family_notifications:[],family_cleanup_paths:[],
+            family_hub:{owned:1,limit:1,subscribed:true,editable:selected.id===ownedFamily.id,owner:selected.id===ownedFamily.id,
+              people:selected.kind==='Family'?[{id:selected.owner_id,name:'Jamie Mokoena',role:'Owner',status:'Active',assigned:1},
+                {id:'m2',name:'Alex Mokoena',role:'Member',status:'Active',assigned:0}]:[],invitations:[],active:2,pending:1,paid:4,available:1,payments:1,started:'2026-11-01',paid_through:selected.paid_through},
             billing_summary:{status:'Active',plan:selected.plan,owner,role,active:2,pending:1,seats:4,used:3,
               active_items:0,history:[],catalog:[{plan:'Free',item_limit:5}],paid_through:selected.paid_through},
-            business_book:{bills:[],payments:[],requests:[],income:[],budgets:[],setup:null}
+            business_book:{bills:[],payments:[],requests:[],income:[{id:'design-income',title:'Design services',currency:'USD',amount:'125.00',
+              value_date:'2026-11-16',party:'Example customer',source:'Bank transfer'}],budgets:[],setup:null}
           };
           const method=url.pathname.split('/').pop();
           if(Object.hasOwn(replies,method)) return send('application/json',JSON.stringify(replies[method]));
@@ -530,7 +534,7 @@ async function run() {
             personal.currency=body.currency;
             personal.additional_currencies=body.additional_currencies;
           }
-          const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,family,business];
+          const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,family,ownedFamily,business];
           return send('application/json', JSON.stringify(accounts));
         }
         if (url.pathname==='/api/exchange-rates') {
