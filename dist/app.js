@@ -178,7 +178,8 @@ function beginWorkspaceRead(section) {
   openingWorkspace = stage;
   stage.request = (async () => {
     const accessRequest = checkAccess();
-    const spaceRequest = provisional ? readSpaces().then(rows => ({rows}),error => ({error})) : null;
+    const knownCustomer = session.appAccess?.customer === true && !session.appAccess?.staff_role;
+    const spaceRequest = provisional || knownCustomer ? readSpaces().then(rows => ({rows}),error => ({error})) : null;
     prefetchSection(provisional,section);
     const access = await accessRequest;
     if (generation !== loadGeneration || userId !== session?.user?.id) return;
@@ -294,7 +295,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     localStorage.setItem('mb.workspace.'+session.user.id,scope.w.id);
     const feature=workspaceFeature(section,scope.w.kind);
     const missing = workspaceResources(section,scope.w.kind).filter(name => !Object.hasOwn(scope,name));
-    if (missing.length || feature && !workspaceFeatures[feature]()) {
+    if (missing.length || feature && !loadedWorkspaceFeatures.has(feature)) {
       writeWorkspaceScreen(section,workspaceLoading(section),false);
       if (navigation) focusWorkspaceSection(scrollTop);
       await Promise.all([ensureWorkspaceFeature(feature),...missing.map(name => loadWorkspaceResource(name,scope))]);

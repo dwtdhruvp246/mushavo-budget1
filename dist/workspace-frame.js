@@ -9,6 +9,7 @@ const workspaceIcons = {
 };
 
 const featureAssets = new Map();
+const loadedWorkspaceFeatures = new Set();
 const workspaceFeatures = {
   'command-center': () => typeof commandCenter === 'function',
   cashbook: () => typeof cashbook === 'function',
@@ -33,7 +34,7 @@ function ensureWorkspaceFeature(feature) {
   };
   const style='/'+feature+'.css',script='/'+feature+'.js';
   return Promise.all([asset('link',style,{rel:'stylesheet',href:style}),
-    workspaceFeatures[feature]() ? Promise.resolve() : asset('script',script,{src:script})]);
+    workspaceFeatures[feature]() ? Promise.resolve() : asset('script',script,{src:script})]).then(()=>loadedWorkspaceFeatures.add(feature));
 }
 
 function workspaceFeature(section,kind) {

@@ -392,8 +392,10 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
-  'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
+  'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
+  'company-overview-desktop':[1440,924], 'company-overview-mobile':[390,900],
+  'family-members-desktop':[1440,924], 'family-members-mobile':[390,900], 'family-subscription-desktop':[1440,924],
   'public-home-desktop':[1536,924], 'customer-dashboard-desktop':[1536,924],
   'customer-dashboard-mobile':[390,900], 'customer-menu-mobile':[390,900], 'customer-reports-desktop':[1536,924]
 };

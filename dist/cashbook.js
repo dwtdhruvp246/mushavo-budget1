@@ -368,29 +368,30 @@ pageForms.set('cash-report',async(type,v)=>{
 const cashRefreshes=new WeakMap();
 async function cashSaved(scope,currentForm,resource,message,selectedAccount,openLedger=false) {
   const current=data;
-  const isSelected=()=>current===data && current?.w.id===scope.w.id && current.userId===scope.userId &&
-    (!wantedWorkspaceId() || wantedWorkspaceId()===scope.w.id);
-  if(!isSelected())return;
-  if(selectedAccount)selectCashAccount(selectedAccount);
-  if(openLedger)cashState().section='Ledger';
-  if(dlg.open && dlg.contains(currentForm))dlg.close();
-  notify(message);
+  if(!current || current.w.id!==scope.w.id || current.userId!==scope.userId)return;
+  const isSelected=()=>current===data && (!wantedWorkspaceId() || wantedWorkspaceId()===scope.w.id);
+  if(isSelected()) {
+    if(selectedAccount)selectCashAccount(selectedAccount);
+    if(openLedger)cashState().section='Ledger';
+    if(dlg.open && dlg.contains(currentForm))dlg.close();
+    notify(message);
+  }
   // Only the changed table needs a fresh read. An older response cannot replace
   // a newer write's snapshot or render over another workspace during navigation.
   if(!cashRefreshes.has(current))cashRefreshes.set(current,new Map());
   const revisions=cashRefreshes.get(current),revision=Symbol(resource);
   revisions.set(resource,revision);
   try {
-    if(!freshWorkspace())return await showWorkspaceSection();
+    if(isSelected() && !freshWorkspace())return await showWorkspaceSection({refresh:true});
     await current.pending.get(resource)?.catch(()=>{});
     const rows=await readWorkspaceResource(resource,current);
     if(revisions.get(resource)!==revision)return;
     current[resource]=rows;
     if(isSelected() && tab()==='Cashbook')cashShow();
   } catch(error) {
-    if(revisions.get(resource)!==revision || !isSelected() || redirectSessionError(error))return;
+    if(revisions.get(resource)!==revision || current!==data)return;
     delete current[resource];
-    await showWorkspaceSection();
+    if(isSelected() && !redirectSessionError(error))await showWorkspaceSection();
   }
 }
 pageForms.set('cash-account',async(type,v,f)=>{

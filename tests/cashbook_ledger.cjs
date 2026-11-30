@@ -107,11 +107,17 @@ async function checkDelayedNavigation() {
   ctx.pendingReads[2]([{id:'personal-only'}]);
   await background;
   assert.deepEqual(ctx.rendered,['personal']);
+  const acknowledgedWhileLeaving=save();
+  await new Promise(resolve=>setImmediate(resolve));
+  ctx.pendingReads[3]([{id:'last-personal'}]);
+  await acknowledgedWhileLeaving;
+  assert.equal(fixture.movements[0].id,'last-personal');
+  assert.deepEqual(ctx.rendered,['personal']);
   const active={w:{id:'family'},userId:'owner',movements:[{id:'untouched'}]};
   ctx.next=active;
   run('data=next');
   await run("cashSaved(fixture,{},'movements','Saved')");
-  assert.equal(ctx.pendingReads.length,3);
+  assert.equal(ctx.pendingReads.length,4);
   assert.equal(active.movements[0].id,'untouched');
   ctx.targetSpace='personal';
   run('data=fixture');
