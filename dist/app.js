@@ -17,7 +17,7 @@ const area=(label,name,min=1)=>`<label>${label}<textarea name="${name}" required
 const form=(id,inner,action)=>`<form class="fields" data-form="${id}">${inner}<p role="alert" class="error" hidden></p><button type="submit" class="dark">${action}</button></form>`;
 const pagehead=(title,sub='')=>`<div class="pagehead"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
 function authPage(mode){const requestedCurrency=new URLSearchParams(location.search).get('currency');let signup=mode==='signup',login=mode==='login',reset=mode==='reset', title={signup:'Create account',login:'Sign in',forgot:'Reset your password',resend:'Resend confirmation',reset:'Choose a new password'}[mode];
-return `<section class="auth">${pagehead(title, signup ? 'Confirm your email and wait for customer approval before signing in.' : '')}<div class="panel">${login && new URLSearchParams(location.search).get('access') === 'pending' ? '<p role="status">Your account is waiting for access approval. Once approved, use your confirmation email if prompted.</p>' : ''}${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?currencyPreferencesFields(requestedCurrency,[]):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
+return `<section class="auth">${pagehead(title)}<div class="panel">${login && new URLSearchParams(location.search).get('access') === 'unavailable' ? '<p role="status">'+accountUnavailable+'</p>' : ''}${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?currencyPreferencesFields(requestedCurrency,[]):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
 function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
 function modal(title,body){dlg.innerHTML=`<div class="between"><h2>${title}</h2><button aria-label="Close" data-close>×</button></div>${body}`;dlg.showModal()}
 function setSession(next) {
@@ -30,7 +30,7 @@ function setSession(next) {
   if (next) localStorage.setItem('mb.session', JSON.stringify(next));
   else localStorage.removeItem('mb.session');
 }
-const approvalMessage = 'Your account is waiting for access approval.';
+const accountUnavailable = 'Access to this account is unavailable.';
 const emailVerifierKey = 'mb.email-verifier';
 const emailRetryWindows = new WeakMap();
 function emailRetryTime(header, message) {
@@ -58,6 +58,13 @@ function emailRedirect(endpoint, path) {
 function base64Url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+async function submitSignup(fields) {
+  const settings = await api('/auth/v1/settings', {token:null});
+  if (settings.mailer_autoconfirm) {
+    return api(emailRedirect('signup','/confirm-email/'), {method:'POST', token:null, body:fields});
+  }
+  return sendConfirmationEmail('signup', fields);
+}
 async function sendConfirmationEmail(endpoint, fields) {
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -70,9 +77,9 @@ function sessionError(message, code) {
   return Object.assign(new Error(message), {code});
 }
 function redirectSessionError(error) {
-  if (!['approval_required', 'session_expired'].includes(error.code)) return false;
+  if (!['account_unavailable', 'session_expired'].includes(error.code)) return false;
   setSession(null);
-  location.replace(error.code === 'approval_required' ? '/app.html?access=pending' : '/app.html');
+  location.replace(error.code === 'account_unavailable' ? '/app.html?access=unavailable' : '/app.html');
   return true;
 }
 function backendUrl(path) {
@@ -89,7 +96,7 @@ async function refreshSession() {
       refreshed = await api('/auth/v1/token?grant_type=refresh_token',
         {method:'POST', token:null, body:{refresh_token:previous.refresh_token}}, false);
     } catch (error) {
-      if ([400,401,403].includes(error.status) && error.code !== 'approval_required') {
+      if ([400,401,403].includes(error.status) && error.code !== 'account_unavailable') {
         throw sessionError('Please sign in again.', 'session_expired');
       }
       throw error;
@@ -116,7 +123,7 @@ async function api(path, opts = {}, retry = true) {
   }
   if (!res.ok) {
     const message = value?.message || value?.msg || value?.error_description || 'The request failed. Please retry.';
-    const code = message.includes(approvalMessage) ? 'approval_required' : value?.error_code || value?.code;
+    const code = message.includes(accountUnavailable) ? 'account_unavailable' : value?.error_code || value?.code;
     if (/^\/auth\/v1\/(signup|resend|recover)\?/.test(path) && (res.status === 429 || code === 'over_email_send_rate_limit')) {
       const retryAt = emailRetryTime(res.headers?.get('Retry-After'), message);
       throw Object.assign(new Error(emailLimitMessage(retryAt)), {code, status:res.status, retryAt});
@@ -137,7 +144,7 @@ async function checkAccess(candidate) {
   if (candidate) opts.token = candidate.access_token;
   const access = await api('/rest/v1/rpc/app_access', opts, !candidate);
   if (access?.customer !== true && !['Super Admin','Finance','Support'].includes(access?.staff_role)) {
-    throw sessionError(approvalMessage, 'approval_required');
+    throw sessionError(accountUnavailable, 'account_unavailable');
   }
   if (!candidate && current.user?.id !== session?.user?.id) throw sessionError('Please sign in again.', 'session_expired');
   setSession({...(candidate || session), appAccess:access});
@@ -275,12 +282,12 @@ try{if(v.confirm&&v.password!==v.confirm)throw Error('The passwords must match.'
 if (type === 'signup') {
   const price = new URLSearchParams(location.search).get('price');
   if (price) sessionStorage.setItem('mb.intent', price);
-  const signup = await sendConfirmationEmail('signup',{email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies)}});
+  const signup = await submitSignup({email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies)}});
   if (signup?.access_token) {
     const access = await checkAccess(signup);
     location.assign(landingPath(access));
   } else {
-    f.innerHTML = '<p>Check your inbox for the confirmation email. You can sign in once the Mushavo team approves your account.</p>' + btn('Back to sign in','/app.html');
+    f.innerHTML = '<p>Check your inbox and open the confirmation link to finish creating your account.</p>' + btn('Back to sign in','/app.html');
   }
   return;
 }
@@ -315,7 +322,7 @@ if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')
   if(type!=='login'&&type!=='signup'&&redirectSessionError(ex))return;
   if(ex.retryAt>Date.now())emailRetryWindows.set(f,{email:emailKey,until:ex.retryAt});
   err.hidden=false;
-  err.textContent=ex.code==='approval_required'?approvalMessage:ex.message||'Check your connection and retry.';
+  err.textContent=ex.code==='account_unavailable'?accountUnavailable:ex.message||'Check your connection and retry.';
 }finally{button.disabled=false}});
 function linkMessage(title, message, actions) {
   document.title=title+' | Mushavo Budget';
@@ -323,21 +330,16 @@ function linkMessage(title, message, actions) {
     '</p><div class="actions">'+actions+'</div></div></section>';
 }
 function confirmedEmail(access) {
-  if (!access) {
-    setSession(null);
-    return linkMessage('Email confirmed','Your email address is verified. Your account is waiting for access approval. You can sign in once the Mushavo team approves it.',
-      btn('Back to sign in','/app.html'));
-  }
   return linkMessage('Email confirmed','Your email address is verified and your account is ready.',
     btn(access.staff_role?'Continue to staff console':'Continue to workspace',landingPath(access),'primary'));
 }
 function otherBrowserConfirmation() {
-  return linkMessage('Confirmation link received','If you followed the link from your email, your address was verified before you reached this page. You can sign in with your password once your account is approved.',
+  return linkMessage('Confirmation link received','If you followed the link from your email, your address was verified before you reached this page. Sign in with your email address and password to continue.',
     btn('Sign in','/app.html','primary')+btn('Request a new confirmation email','/resend'));
 }
 function unavailableAccountLink(recovery=false, unknownType=false) {
   const freshLink=recovery?btn('Request a new password reset','/forgot-password','primary'):btn('Request a new confirmation email','/resend','primary');
-  return linkMessage('Account link unavailable','This link may have expired or already been used. If you already confirmed your email, you can sign in after approval.',
+  return linkMessage('Account link unavailable','This link may have expired or already been used. If you already confirmed your email, sign in with your password.',
     freshLink+(unknownType?btn('Request a new password reset','/forgot-password'):'')+btn('Back to sign in','/app.html'));
 }
 async function accountLinkPage(path,query,fragment) {
@@ -354,17 +356,14 @@ async function accountLinkPage(path,query,fragment) {
   if ((signup || signupFallback) && code && !recovery) {
     if (!verifier) return otherBrowserConfirmation();
     try {
-      // Supabase verifies the address before issuing this single-use code. Admission is checked during exchange.
+      // Supabase verifies the address before issuing this single-use code.
       const candidate=await api('/auth/v1/token?grant_type=pkce',{method:'POST',token:null,
         body:{auth_code:code,code_verifier:verifier}},false);
       if (!candidate?.user?.email_confirmed_at || !candidate.access_token) return unavailableAccountLink();
       if(localStorage.getItem(emailVerifierKey)===verifier)localStorage.removeItem(emailVerifierKey);
       return confirmedEmail(await checkAccess(candidate));
     } catch(error) {
-      if (error.code==='approval_required') {
-        if(localStorage.getItem(emailVerifierKey)===verifier)localStorage.removeItem(emailVerifierKey);
-        return confirmedEmail(null);
-      }
+      if(redirectSessionError(error))return '';
       if(error.code==='bad_code_verifier')return otherBrowserConfirmation();
       return unavailableAccountLink();
     }
@@ -382,7 +381,6 @@ async function accountLinkPage(path,query,fragment) {
       location.replace(landingPath(access));
       return '';
     } catch(error) {
-      if(!recovery && emailLink && error.code==='approval_required')return confirmedEmail(null);
       if(redirectSessionError(error))return '';
       throw error;
     }

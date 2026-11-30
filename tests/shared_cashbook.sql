@@ -1,6 +1,7 @@
 begin;
+-- Exercise signup and workspace access in the same rollback-only test transaction.
+set constraints all immediate;
 insert into auth.users(id,email) values ('10000000-0000-4000-a000-000000000001','fixture-owner@example.invalid'),('10000000-0000-4000-a000-000000000002','fixture-other@example.invalid');
-insert into public.users(user_id) values ('10000000-0000-4000-a000-000000000001'),('10000000-0000-4000-a000-000000000002');
 insert into public.workspaces(owner_id,kind,name,plan,paid_through) values('10000000-0000-4000-a000-000000000001','Business','Fixture business','Business',now()+interval '1 year');
 insert into public.members select id,'10000000-0000-4000-a000-000000000002','Member' from public.workspaces where kind='Business' and owner_id='10000000-0000-4000-a000-000000000001';
 set local role authenticated;

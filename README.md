@@ -4,7 +4,7 @@ Buildless web client with Supabase Auth, Postgres and private receipt storage. T
 
 ## Setup
 
-Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh`, then `python3 -m http.server 8080 --directory dist`. The route build renders Home, About, Pricing and Contact into HTML from `dist/public-content.js`. Their interactive behaviour lives in `dist/public-ui.js`. Apply migrations/ in numeric order to an empty Supabase project. Set its URL and publishable key in config/production.json. Set the Auth Site URL to https://mushavo-budget1.pages.dev. Allow https://mushavo-budget1.pages.dev/confirm-email/ for signup and resend, and https://mushavo-budget1.pages.dev/account-link/ for password recovery. Keep the original /account-link destination for older emails. Use Supabase’s verification link ({{ .ConfirmationURL }}) in the signup email template. Set up the approved sender and email delivery in Supabase Auth. Enable email confirmation and configure the Custom Access Token Auth Hook to run public.mushavo_access_token_hook after applying migration 008. Set the first staff account's Auth UID and role in public.staff using a database administrator account. Publish actual prices in Admin → Plans before selling paid subscriptions. An authorized Super Admin can grant eligible shared workspaces to verified users.
+Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh`, then `python3 -m http.server 8080 --directory dist`. The route build renders Home, About, Pricing and Contact into HTML from `dist/public-content.js`. Their interactive behaviour lives in `dist/public-ui.js`. Apply migrations/ in numeric order to an empty Supabase project. Set its URL and publishable key in config/production.json. Set the Auth Site URL to https://mushavo-budget1.pages.dev. Allow https://mushavo-budget1.pages.dev/confirm-email/ for signup and resend, and https://mushavo-budget1.pages.dev/account-link/ for password recovery. Keep the original /account-link destination for older emails. Use Supabase’s verification link ({{ .ConfirmationURL }}) in the signup email template. Set up the approved sender and email delivery in Supabase Auth. Set email confirmation according to your sign-in policy. Configure the Custom Access Token Auth Hook to run public.mushavo_access_token_hook and apply the migrations through 012 for self-service signup. Set the first staff account's Auth UID and role in public.staff using a database administrator account. Publish actual prices in Admin → Plans before selling paid subscriptions. An authorized Super Admin can grant eligible shared workspaces to verified users.
 
 ## Routes, records and checks
 
@@ -14,8 +14,8 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | /about | Read the payment model and workspace options | Public. Follow the plans link. |
 | /pricing | Choose cycle, currency and available plan | Published prices. Signup and Subscription carry purchase intent. |
 | /contact | Submit name, email, country, topic and message | Public. New record enters Admin Enquiries. |
-| /sign-in, /app.html | Submit credentials | Approved staff open the staff console. Approved customers open their workspace. |
-| /create-account, /signup.html | Submit name, email, currency and password | Email confirmation and explicit customer approval are required. Approval provisions the Personal workspace. |
+| /sign-in, /app.html | Submit credentials | Staff open the staff console. Customers open their workspace. |
+| /create-account, /signup.html | Submit name, email, currency and password | Signup creates a Personal workspace. When email confirmation is enabled, follow the confirmation link to sign in. |
 | /forgot-password, /resend, /account-link | Request and consume Auth email links | Verified session for recovery and account access. |
 | /workspace, /v1 | Select accessible workspace and navigation tab | Refresh and switch requery the selected records. |
 | Dashboard, Payments | Schedule a bill, record a dated installment or purchase, attach proof | Workspace membership. Due date and bill link records to History and Reports. |
@@ -25,13 +25,15 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | Subscription | Quote configured price, submit payment reference, staff review | Invoice snapshot. Approval creates receipt identifier and entitlement. |
 | Requests & Approvals, Budgets | Request spend, review another member's request, set monthly amount | Business. Approved request links one bill to settlement and budget totals. |
 | Settings, Support | Request recovery, open a ticket, read and reply in thread | Authenticated workspace. Staff queue retains conversation. |
-| /admin | Review directory, prices, entitlements, finance, enquiries and tickets | Granted staff role only. A Super Admin can open Users to approve pending customer accounts. |
+| /admin | Review directory, prices, entitlements, finance, enquiries and tickets | Granted staff role only. A Super Admin can view customer accounts in Users. |
 
 See [Budgeting currencies](docs/currencies.md) for the worldwide catalogue, workspace preferences, billing currencies and transfer behavior.
 
-## Account approval
+## Customer and staff access
 
-A public signup or a user created in Supabase Auth starts pending. To approve a customer, use **Platform Admin → Users → Approve customer**, or add the Auth UID to `public.users.user_id` in the Table Editor. For staff, use `public.staff.user_id` and the exact role `Super Admin`, `Finance` or `Support`. Staff assignments take priority at sign-in. Removing the last assignment blocks new and refreshed sessions and access to private app data. Existing workspace records are retained if the account is approved again.
+Creating a customer account automatically provisions one Personal workspace with the selected currencies. With email confirmation off, signup opens that workspace immediately. With confirmation on, Supabase requires email verification before issuing the customer session. Migration 012 also provisions customers who were waiting for staff approval.
+
+Staff console access requires a separate assignment in `public.staff` with the role `Super Admin`, `Finance` or `Support`. To create a staff-only identity, set `app_metadata.staff_only` to `true` through the Auth Admin API when creating it, then assign its staff role. Staff assignments take priority at sign-in. Removing a customer’s access preserves their workspace records.
 
 ## Tests
 

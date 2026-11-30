@@ -1,10 +1,11 @@
 begin;
-insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
- ('51000000-0000-4000-a000-000000000001','world-owner@example.invalid',now(),'{"currency":"KWD"}'),
- ('51000000-0000-4000-a000-000000000002','world-other@example.invalid',now(),'{"currency":"JPY"}'),
- ('51000000-0000-4000-a000-000000000003','world-admin@example.invalid',now(),'{}'),
- ('51000000-0000-4000-a000-000000000004','world-no-personal@example.invalid',now(),'{}');
-insert into public.users(user_id) select id from auth.users where email in ('world-owner@example.invalid','world-other@example.invalid');
+-- Exercise signup and workspace access in the same rollback-only test transaction.
+set constraints all immediate;
+insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data,raw_app_meta_data) values
+ ('51000000-0000-4000-a000-000000000001','world-owner@example.invalid',now(),'{"currency":"KWD"}','{}'),
+ ('51000000-0000-4000-a000-000000000002','world-other@example.invalid',now(),'{"currency":"JPY"}','{}'),
+ ('51000000-0000-4000-a000-000000000003','world-admin@example.invalid',now(),'{}','{"staff_only":true}'),
+ ('51000000-0000-4000-a000-000000000004','world-no-personal@example.invalid',now(),'{}','{"staff_only":true}');
 insert into public.staff(user_id,role) values ('51000000-0000-4000-a000-000000000003','Super Admin');
 with price as (
   insert into public.prices(plan,cycle,currency,amount) values ('Business','Annual','ZAR',1200) returning *

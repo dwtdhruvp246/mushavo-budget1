@@ -54,12 +54,12 @@ const exchange = (authCode, verifier) => call('/auth/v1/token?grant_type=pkce', 
 const login = user => call('/auth/v1/token?grant_type=password', {method:'POST',body:user});
 const grant = (table, row) => call('/rest/v1/' + table, {token:service,method:'POST',body:row});
 const rpc = (fn, token, body = {}) => call('/rest/v1/rpc/' + fn, {token,method:'POST',body});
-async function confirmed(user) {
-  return success(await call('/auth/v1/admin/users', {token:service,method:'POST',body:{...user,email_confirm:true}}), 'Create confirmed fixture');
+async function createStaffIdentity(user) {
+  return success(await call('/auth/v1/admin/users', {token:service,method:'POST',body:{...user,email_confirm:true,app_metadata:{staff_only:true}}}), 'Create confirmed fixture');
 }
 function denied(result, label) {
   assert.ok(result.status >= 400 && !result.value?.access_token, `${label} must issue no session (${result.status})`);
-  assert.match(String(result.value?.msg || result.value?.message || result.value?.error_description), /waiting for access approval/i, label);
+  assert.match(String(result.value?.msg || result.value?.message || result.value?.error_description), /access to this account is unavailable/i, label);
 }
 async function confirmationLink(email, previousMail) {
   const mailbox = localUrl(status.MAILPIT_URL || status.INBUCKET_URL || 'http://127.0.0.1:54324');
@@ -94,31 +94,80 @@ async function staffCount(path, token) {
   const response=await fetch(new URL('/rest/v1/'+path,origin),{
     headers:{apikey:anon,Authorization:'Bearer '+token,Prefer:'count=exact'}
   });
-  assert.equal(response.ok,true,'Staff count must use an approved read route: '+response.status);
+  assert.equal(response.ok,true,'Staff count failed: '+response.status);
   const range=/\/(\d+)$/.exec(response.headers.get('Content-Range')||'');
   assert.ok(range,'Exact staff count missing');
   assert.deepEqual(await response.json(),[],'Counting must not return customer records');
   return Number(range[1]);
 }
-async function run() {
-  const consoleUser = credentials('staff');
-  const staff = await confirmed(consoleUser);
-  denied(await login(consoleUser), 'Confirmed Auth-only identity');
-  assert.equal(success(await call('/rest/v1/workspaces?select=id&owner_id=eq.' + staff.id, {token:service}), 'Read fixture workspaces').length, 0);
-  success(await grant('staff', {user_id:staff.id,role:'Super Admin'}), 'Assign staff');
-  const staffSession = success(await login(consoleUser), 'Staff sign-in');
-  const admin = staffSession.access_token;
-  assert.deepEqual(success(await rpc('app_access', admin), 'Staff role'), {customer:false,staff_role:'Super Admin'});
-  assert.equal((await call('/rest/v1/workspaces?select=id', {token:admin})).status, 403, 'Staff-only account uses the staff console');
+async function signupForMode(customer, data, immediate) {
+  const settings = success(await call('/auth/v1/settings'), 'Read signup settings');
+  assert.equal(settings.mailer_autoconfirm, immediate, 'Local email confirmation configuration');
+  const flow = immediate ? {body:{}} : confirmationRequest();
+  const signup = success(await sendSignup(customer, flow, data), 'Public signup');
+  if (immediate) {
+    assert.ok(signup.access_token && signup.user.id, 'Public signup must immediately return a usable session');
+    return signup;
+  }
+  assert.ok(signup.id && !signup.access_token, 'An unconfirmed email has no session');
+  const before = await login(customer);
+  assert.equal(before.code,'email_not_confirmed', 'Email verification is still enforced when enabled');
+  const mail = await confirmationLink(customer.email);
+  const code = await verifyConfirmation(mail.url);
+  const session = success(await exchange(code, flow.verifier), 'Sign in from the confirmation link');
+  assert.equal(session.user.id, signup.id);
+  await verifyConfirmation(mail.url, true);
+  return session;
+}
 
-  const customer = credentials('customer');
-  const approvedFlow = confirmationRequest();
-  const signup = success(await sendSignup(customer, approvedFlow, {currency:'KWD',currencies:['KWD','EUR','JPY']}), 'Public sign-up');
-  assert.ok(signup.id && !signup.access_token, 'Sign-up is pending');
-  const directory = success(await rpc('customer_access_directory', admin), 'Pending list');
-  assert.ok(directory.some(u => u.user_id === signup.id && !u.approved), 'Super Admin can find the pending customer');
-  assert.equal(await staffCount('rpc/customer_access_directory?select=user_id&approved=eq.false&limit=0',admin),
-    directory.filter(u=>!u.approved).length,'Analytics pending total agrees with the directory');
+async function checkCustomer(immediate) {
+  const customer = credentials(immediate ? 'immediate' : 'customer');
+  const data = {currency:'KWD',currencies:['KWD','EUR','JPY'],staff_only:true,role:'Super Admin'};
+  const signup = await signupForMode(customer, data, immediate);
+  const access = signup.access_token;
+  const id = signup.user.id;
+  assert.deepEqual(success(await rpc('app_access',access), 'Customer access'), {customer:true,staff_role:null});
+  const spaces = success(await call('/rest/v1/workspaces?select=id,owner_id,kind,currency,additional_currencies',
+    {token:access}), 'Personal workspace from signup');
+  assert.equal(spaces.length, 1);
+  assert.equal(spaces[0].owner_id, id);
+  assert.equal(spaces[0].kind, 'Personal');
+  assert.equal(spaces[0].currency, 'KWD');
+  assert.deepEqual(spaces[0].additional_currencies,['EUR','JPY']);
+  assert.equal((await rpc('customer_access_directory',access)).status, 403, 'Customer cannot read the staff directory');
+  assert.equal((await call('/rest/v1/users', {token:access,method:'POST',body:{user_id:id}})).status, 403,
+    'Customers cannot change membership directly');
+  success(await call('/rest/v1/workspaces?id=eq.'+spaces[0].id,{
+    token:access,method:'PATCH',body:{currency:'USD',additional_currencies:['KWD','JPY']}
+  }), 'Update my budgeting currencies');
+  success(await call('/rest/v1/accounts',{token:access,method:'POST',body:{
+    workspace_id:spaces[0].id,name:'Exact dinar account',kind:'Bank',currency:'KWD',
+    opening:'99999999999999.999',balance_date:'2026-01-01'
+  }}),'Save exact currency amount');
+  const exact = success(await call('/rest/v1/accounts?select=*,decimal_value:opening::text',{token:access}),'Read own account');
+  assert.equal(exact.length,1);
+  assert.equal(exact[0].decimal_value,'99999999999999.999','API must retain all digits at the ledger limit');
+  const session = success(await login(customer), 'Password sign-in with no staff intervention');
+  const saved = success(await call('/rest/v1/workspaces?select=id,currency,additional_currencies',
+    {token:session.access_token}), 'Open original workspace again');
+  assert.deepEqual(saved,[{id:spaces[0].id,currency:'USD',additional_currencies:['KWD','JPY']}]);
+  return {customer,id,session,workspace:spaces[0].id};
+}
+
+async function checkStaff(id) {
+  const consoleUser = credentials('staff');
+  const staff = await createStaffIdentity(consoleUser);
+  denied(await login(consoleUser), 'Unassigned staff-only identity');
+  const own = success(await call('/rest/v1/workspaces?select=id&owner_id=eq.' + staff.id,
+    {token:service}), 'Staff personal workspaces');
+  assert.equal(own.length, 0);
+  success(await grant('staff', {user_id:staff.id,role:'Super Admin'}), 'Assign staff');
+  const admin = success(await login(consoleUser), 'Staff sign-in').access_token;
+  assert.deepEqual(success(await rpc('app_access', admin), 'Staff role'), {customer:false,staff_role:'Super Admin'});
+  assert.equal((await call('/rest/v1/workspaces?select=id', {token:admin})).status, 403);
+  const directory = success(await rpc('customer_access_directory',admin), 'Customer directory');
+  assert.ok(directory.some(u=>u.user_id===id && u.approved && u.confirmed), 'New customer appears in the staff directory');
+  assert.equal(await staffCount('rpc/customer_access_directory?select=user_id&limit=0',admin),directory.length);
   const workspaces=success(await rpc('platform_directory',admin),'Staff workspace directory');
   for(const kind of ['Personal','Family','Business']){
     assert.equal(await staffCount('rpc/platform_directory?select=wid&kind=eq.'+kind+'&limit=0',admin),
@@ -129,63 +178,30 @@ async function run() {
   const activity=new URLSearchParams({select:'id,created_at',created_at:'gte.'+windowStart,
     and:'(created_at.lte.'+until+')',order:'created_at.desc,id.desc',limit:'250',offset:'0'});
   success(await call('/rest/v1/tickets?'+activity,{token:admin}),'Staff activity date window');
-  assert.equal(success(await call('/rest/v1/workspaces?select=id&owner_id=eq.' + signup.id, {token:service}), 'Pending workspaces').length, 0);
-
   for (const role of ['Finance','Support']) {
     const account = credentials(role.toLowerCase());
-    const identity = await confirmed(account);
+    const identity = await createStaffIdentity(account);
     success(await grant('staff', {user_id:identity.id,role}), 'Assign limited staff');
     const session = success(await login(account), 'Limited staff login');
     assert.deepEqual(success(await rpc('app_access',session.access_token), 'Limited staff role'), {customer:false,staff_role:role});
-    assert.equal((await rpc('approve_customer',session.access_token,{p_user_id:signup.id})).status, 403, 'Customer approval belongs to Super Admin');
     assert.equal((await rpc('customer_access_directory',session.access_token)).status, 403);
   }
-  success(await rpc('approve_customer',admin,{p_user_id:signup.id}), 'Customer approval');
-  success(await rpc('approve_customer',admin,{p_user_id:signup.id}), 'Repeat approval');
-  const approvedCode = await verifyConfirmation((await confirmationLink(customer.email)).url);
-  const approvedSession = success(await exchange(approvedCode,approvedFlow.verifier), 'Redeem approved confirmation');
-  assert.equal(approvedSession.user.id, signup.id);
-  const session = success(await login(customer), 'Approved customer login');
-  const access = session.access_token;
-  assert.deepEqual(success(await rpc('app_access',access), 'Customer access'), {customer:true,staff_role:null});
-  const spaces = success(await call('/rest/v1/workspaces?select=id,currency,additional_currencies', {token:access}), 'Personal workspace');
-  assert.equal(spaces.length, 1);
-  assert.equal(spaces[0].currency, 'KWD');
-  assert.deepEqual(spaces[0].additional_currencies,['EUR','JPY'], 'Confirmation and approval must preserve signup currencies');
-  success(await call('/rest/v1/workspaces?id=eq.'+spaces[0].id,{
-    token:access,method:'PATCH',body:{currency:'USD',additional_currencies:['KWD','JPY']}
-  }), 'Update my budgeting currencies');
-  const savedSettings=success(await call('/rest/v1/workspaces?id=eq.'+spaces[0].id+'&select=currency,additional_currencies',{token:access}), 'Reopen budgeting settings');
-  assert.deepEqual(savedSettings,[{currency:'USD',additional_currencies:['KWD','JPY']}]);
-  success(await call('/rest/v1/accounts',{token:access,method:'POST',body:{
-    workspace_id:spaces[0].id,name:'Exact dinar account',kind:'Bank',currency:'KWD',
-    opening:'99999999999999.999',balance_date:'2026-01-01'
-  }}),'Save exact currency amount');
-  const exact = success(await call('/rest/v1/accounts?select=*,decimal_value:opening::text',{token:access}),'Read amount as decimal text');
-  assert.equal(exact[0].decimal_value,'99999999999999.999','API must retain all digits at the ledger limit');
-  assert.equal((await rpc('customer_access_directory',access)).status, 403, 'Customer cannot list other identities');
-  assert.equal((await call('/rest/v1/users', {token:access,method:'POST',body:{user_id:staff.id}})).status, 403, 'Customer cannot approve another account');
-  success(await call('/rest/v1/users?user_id=eq.'+signup.id, {token:service,method:'DELETE'}), 'Remove approval');
-  denied(await login(customer), 'Password after approval removal');
-  denied(await call('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}}), 'Refresh after approval removal');
-  denied(await call('/rest/v1/workspaces?select=id',{token:access}), 'Previously issued access token');
-  success(await rpc('approve_customer',admin,{p_user_id:signup.id}), 'Restore approval');
-  const again = success(await login(customer), 'Reapproved customer');
-  assert.equal(success(await call('/rest/v1/workspaces?select=id',{token:again.access_token}), 'Existing workspace')[0].id, spaces[0].id);
+  success(await grant('users',{user_id:staff.id}), 'Explicit dual membership');
+  assert.deepEqual(success(await rpc('app_access',admin),'Current dual membership'), {customer:true,staff_role:'Super Admin'});
+}
 
-  const early = credentials('early-confirmation');
-  const pendingFlow = confirmationRequest();
-  const earlyUser = success(await sendSignup(early,pendingFlow), 'Second public signup');
-  const earlyLink = await confirmationLink(early.email);
-  const earlyCode = await verifyConfirmation(earlyLink.url);
-  denied(await exchange(earlyCode,pendingFlow.verifier), 'Email verified before approval');
-  const state = success(await call('/auth/v1/admin/users/'+earlyUser.id,{token:service}), 'Check verified email status');
-  assert.ok(state.email_confirmed_at, 'The first confirmation persists before approval, even after a denied exchange');
-  denied(await login(early), 'Confirmed account still requires staff approval');
-  await verifyConfirmation(earlyLink.url, true);
-  success(await rpc('approve_customer', admin, {p_user_id:earlyUser.id}), 'Approve following an early email click');
-  success(await login(early), 'Sign in after an early confirmation and explicit approval');
+async function checkRevocation({customer,id,session,workspace}) {
+  success(await call('/rest/v1/users?user_id=eq.'+id, {token:service,method:'DELETE'}), 'Revoke account access');
+  denied(await login(customer), 'Password after revocation');
+  denied(await call('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}}),
+    'Refresh after revocation');
+  denied(await call('/rest/v1/workspaces?select=id',{token:session.access_token}), 'Previously issued access token');
+  success(await grant('users',{user_id:id}), 'Restore customer access');
+  const again = success(await login(customer), 'Restored customer login');
+  assert.deepEqual(success(await call('/rest/v1/workspaces?select=id',{token:again.access_token}), 'Retained workspace'), [{id:workspace}]);
+}
 
+async function checkResend() {
   const existing = credentials('resend');
   const initial = success(await call('/auth/v1/signup',{method:'POST',body:existing}), 'Existing unconfirmed signup');
   const originalMail = await confirmationLink(existing.email);
@@ -196,15 +212,44 @@ async function run() {
   }), 'Request a fresh confirmation');
   const replacement = await confirmationLink(existing.email,originalMail.mailId);
   const replacementCode = await verifyConfirmation(replacement.url);
-  denied(await exchange(replacementCode,resendFlow.verifier), 'Resent link still needs customer approval');
-  const updated = success(await call('/auth/v1/admin/users/'+initial.id,{token:service}), 'Check resent confirmation');
-  assert.ok(updated.email_confirmed_at, 'A fresh email must confirm an earlier signup before approval');
-  success(await rpc('approve_customer',admin,{p_user_id:initial.id}), 'Approve a confirmed resend');
-  success(await login(existing), 'Sign in with original credentials after a resent confirmation');
+  const confirmed = success(await exchange(replacementCode,resendFlow.verifier), 'Sign in from a resent confirmation link');
+  assert.equal(confirmed.user.id,initial.id);
+  assert.ok(confirmed.user.email_confirmed_at);
+  const owned = success(await call('/rest/v1/workspaces?select=owner_id',{token:confirmed.access_token}),'Use a resent confirmation');
+  assert.deepEqual(owned,[{owner_id:initial.id}]);
+}
 
-  success(await grant('users',{user_id:staff.id}), 'Explicit dual membership');
-  assert.deepEqual(success(await rpc('app_access',admin),'Current dual membership'), {customer:true,staff_role:'Super Admin'});
-  console.log('First and resent email links verified the address before approval and returned to the confirmation page. Pending accounts received no session. Approved users could sign in.');
-  console.log('Auth-only login denied. Public signup, explicit approval, email confirmation, all staff roles, stale sessions, revocation and reapproval passed.');
+async function checkWaitingUpgrade(mode, fixtureFile) {
+  if (mode === 'before-upgrade') {
+    const customer = credentials('waiting-before-upgrade');
+    const identity = success(await call('/auth/v1/admin/users',{token:service,method:'POST',
+      body:{...customer,email_confirm:true,user_metadata:{currency:'EUR'}}}), 'Prepare a previously waiting customer');
+    const blocked = await login(customer);
+    assert.ok(blocked.status >= 400 && !blocked.value?.access_token, 'Previously waiting customer has no session yet');
+    fs.writeFileSync(fixtureFile,JSON.stringify({customer,id:identity.id}),{mode:0o600});
+    return;
+  }
+  const {customer,id} = JSON.parse(fs.readFileSync(fixtureFile,'utf8'));
+  const {access_token:access,user} = success(await login(customer), 'Original password works after upgrade');
+  assert.equal(user.id,id);
+  assert.deepEqual(success(await rpc('app_access',access), 'Previously waiting customer'),{customer:true,staff_role:null});
+  assert.deepEqual(success(await call('/rest/v1/workspaces?select=owner_id,currency',{token:access}),
+    'Previously waiting customer opens workspace'),[{owner_id:id,currency:'EUR'}]);
+  fs.unlinkSync(fixtureFile);
+}
+
+async function run() {
+  const mode = process.argv[3];
+  if (mode === 'before-upgrade' || mode === 'after-upgrade') return checkWaitingUpgrade(mode,process.argv[4]);
+  assert.ok(['confirm-email','immediate'].includes(mode), 'Pass the email confirmation test mode');
+  const immediate = mode === 'immediate';
+  const customer = await checkCustomer(immediate);
+  if (!immediate) {
+    await checkStaff(customer.id);
+    await checkRevocation(customer);
+    await checkResend();
+  }
+  console.log(immediate ? 'With email confirmation disabled, public signup immediately opened its own workspace.'
+    : 'Signup confirmation, resend, isolated customer workspaces, staff permissions and revocation passed.');
 }
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

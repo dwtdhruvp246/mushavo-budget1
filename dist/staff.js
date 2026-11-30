@@ -97,14 +97,13 @@ async function serviceOverview(source, now, includeTitles) {
   return {...source,count,records};
 }
 async function workspaceOverview() {
-  const [mix,approved,pending,prices,directory]=await Promise.all([
+  const [mix,customers,prices,directory]=await Promise.all([
     Promise.all(names.map(async kind=>({kind,count:await staffCount('rpc/platform_directory','wid',{kind:'eq.'+kind})}))),
-    staffCount('rpc/customer_access_directory','user_id',{approved:'eq.true'}),
-    staffCount('rpc/customer_access_directory','user_id',{approved:'eq.false'}),
+    staffCount('rpc/customer_access_directory','user_id'),
     staffCount('prices','id',{active:'eq.true'}),
     api(staffQuery('rpc/platform_directory',{select:'wid,workspace,kind,plan',order:'workspace.asc,wid.asc',limit:'4'}))
   ]);
-  return {mix,total:mix.reduce((n,row)=>n+row.count,0),approved,pending,prices,directory};
+  return {mix,total:mix.reduce((n,row)=>n+row.count,0),customers,prices,directory};
 }
 async function loadStaffOverview(allowed, tab, now) {
   const sources=serviceSources.filter(source=>allowed.includes(source.tab));
@@ -114,9 +113,9 @@ async function loadStaffOverview(allowed, tab, now) {
   ]);
   return {now,services,workspaces};
 }
-function staffMetric(label,count,tab,tone,icon=tab,hash='') {
-  return `<a class="card staff-metric" data-tone="${tone}" href="${staffHref(tab)+hash}">
-    <span class="staff-metric-top"><span class="staff-metric-icon">${staffIcon(icon)}</span>
+function staffMetric(label,count,tab,tone) {
+  return `<a class="card staff-metric" data-tone="${tone}" href="${staffHref(tab)}">
+    <span class="staff-metric-top"><span class="staff-metric-icon">${staffIcon(tab)}</span>
       <span class="staff-metric-label">${safe(label)}</span></span>
     <strong class="staff-value">${staffNumber.format(count)}</strong></a>`;
 }
@@ -124,8 +123,7 @@ function overviewMetrics(data) {
   const w=data.workspaces;
   const cards=w ? [
     staffMetric('Total workspaces',w.total,'Workspaces','navy'),
-    staffMetric('Approved customers',w.approved,'Users','mint','Users','#approved'),
-    staffMetric('Awaiting approval',w.pending,'Users','amber','clock','#waiting'),
+    staffMetric('Customer accounts',w.customers,'Users','mint'),
     staffMetric('Published prices',w.prices,'Plans','blue')
   ] : data.services.map(s=>staffMetric(s.queue,s.count,s.tab,s.tone));
   return `<div class="staff-metrics">${cards.join('')}</div>`;
@@ -246,14 +244,9 @@ async function staffSection(tab,role,now) {
         'No workspaces have been created.',action('Grant plan','grant'))};
     }
     case 'Users': {
-      const users=await staffRows('rpc/customer_access_directory',{select:'user_id,email,approved,confirmed',order:'approved.asc,email.asc,user_id.asc'});
-      const groups=[{id:'waiting',title:'Awaiting customer approval',approved:false,empty:'No accounts are waiting for approval.'},
-        {id:'approved',title:'Approved customers',approved:true,empty:'No approved customers yet.'}];
-      return {body:`<div class="staff-users-grid">${groups.map(group=>{
-        const entries=users.filter(user=>user.approved===group.approved).map(user=>line(user.email,
-          user.confirmed?'Email confirmed':'Email confirmation pending',group.approved?'':action('Approve customer','approve-customer',user.user_id)));
-        return `<section class="panel section" id="${group.id}">${heading(group.title)}${entries.join('')||`<p class="staff-empty">${group.empty}</p>`}</section>`;
-      }).join('')}</div>`};
+      const users=await staffRows('rpc/customer_access_directory',{select:'user_id,email,confirmed',order:'email.asc,user_id.asc'});
+      return {body:sectionRows('Customer accounts',users.map(user=>line(user.email,
+        user.confirmed?'Email confirmed':'Email confirmation pending')),'No customer accounts yet.')};
     }
     case 'Plans': {
       const prices=await staffRows('prices',{select:'plan,cycle,currency,amount:amount::text',active:'eq.true',order:'plan.asc,cycle.asc,currency.asc'});
@@ -303,9 +296,6 @@ async function adminPage(restoreFocus=false) {
     root.innerHTML=staffLayout(role,allowed,tab,result.body,now);
     document.title=tab+' · Platform Admin | Mushavo Budget';
     if(restoreFocus)root.querySelector('[data-staff-refresh]')?.focus({preventScroll:true});
-    else if(tab==='Users'&&['#waiting','#approved'].includes(location.hash)) {
-      document.getElementById(location.hash.slice(1))?.scrollIntoView({block:'start'});
-    }
   } catch(error) {
     if(!current()||redirectSessionError(error))return;
     adminData=null;

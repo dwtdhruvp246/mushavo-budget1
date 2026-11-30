@@ -220,7 +220,7 @@ const publicSite = (() => {
     <section class="pub-section faq-layout"><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as one of my five free schedules?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
-        <details><summary>When does a paid plan start?</summary><p>Once your customer account is approved, open <strong>Subscription</strong> to choose a published price and create an invoice. After paying externally, submit the payment reference. Approval activates the plan and adds a receipt to your invoice history.</p></details>
+        <details><summary>When does a paid plan start?</summary><p>After signing up, open <strong>Subscription</strong> to choose a published price and create an invoice. After paying externally, submit the payment reference. Approval activates the plan and adds a receipt to your invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
       </div>
     </section>`;

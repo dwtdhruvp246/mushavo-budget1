@@ -130,7 +130,7 @@ async function exerciseConsole() {
   }
 
   await go('/admin?tab=Analytics','Analytics');
-  checkAnalyticsMetrics({'Total workspaces':1,'Approved customers':0,'Awaiting approval':1,'Published prices':0});
+  checkAnalyticsMetrics({'Total workspaces':1,'Customer accounts':1,'Published prices':0});
   checkMix({personal:1,family:0,business:0});
   expect(activityTotal() === 0, 'An empty service history must show zero activity');
   for (const heading of ['Service activity','Workspace mix','Work queues','Workspace directory']) {
@@ -145,7 +145,7 @@ async function exerciseConsole() {
 
   document.cookie = 'analytics_fixture=mixed; path=/';
   await go('/admin?tab=Analytics','Analytics');
-  checkAnalyticsMetrics({'Total workspaces':5,'Approved customers':2,'Awaiting approval':1,'Published prices':3});
+  checkAnalyticsMetrics({'Total workspaces':5,'Customer accounts':3,'Published prices':3});
   checkMix({personal:2,family:1,business:2});
   const period = q('select[data-period]');
   expect(period?.value==='7' && activityTotal()===3,'Incorrect seven-day activity window');
@@ -170,7 +170,10 @@ async function exerciseConsole() {
   q('.staff-menu-toggle').click();
   q('a[href="/admin?tab=Users"]').click();
   await until(() => q('main h1')?.textContent === 'Users', 'Users navigation failed');
-  expect(q('[data-approve-customer]')?.textContent === 'Approve customer', 'Missing customer approval');
+  expect(q('main h2')?.textContent === 'Customer accounts' && q('.panel .entry')?.textContent.includes('Email confirmation pending'),
+    'An account awaiting email confirmation should appear in the customer directory');
+  expect(!q('[data-approve-customer]') && !q('main').textContent.includes('Awaiting customer approval'),
+    'The customer directory must not require staff approval');
   expect(fits(320), 'A long customer email overflows on mobile');
   expect([...doc().querySelectorAll('.staff-content .panel')].every(hasBorder), 'Users panels lost their borders');
 
@@ -269,7 +272,7 @@ async function exerciseConsole() {
   localStorage.setItem('mb.session',JSON.stringify({user:{id:'currency-owner',email:'owner@example.invalid'},access_token:'currency-customer',refresh_token:'fixture-refresh'}));
   frame.src='/workspace?tab=Settings';
   const settingsSelector='form[data-form=account-currencies]';
-  await until(()=>q(settingsSelector),'Approved customer could not open currency Settings');
+  await until(()=>q(settingsSelector),'Customer could not open currency Settings');
   const settings=q(settingsSelector);
   expect(selected()==='USD,EUR','Settings did not load the persisted selections');
   selectCurrency(settings.querySelector('[data-selected]'),'Japan');
@@ -304,7 +307,7 @@ async function exerciseConsole() {
 
 function staffFixtures(mixed) {
   const workspace = (wid,workspace,kind,plan) => ({wid,workspace,kind,plan});
-  const customer = (user_id,email,approved) => ({user_id,email,approved,confirmed:true});
+  const customer = (user_id,email,confirmed) => ({user_id,email,confirmed});
   const stamp = daysAgo => {
     const date = new Date();
     date.setUTCDate(date.getUTCDate()-daysAgo);
@@ -334,7 +337,7 @@ function staffFixtures(mixed) {
 function sendStaffRows(req,res,url,rows) {
   const parameters=url.searchParams;
   let selected=rows.slice();
-  for(const key of ['approved','active','kind','status','created_at']) {
+  for(const key of ['active','kind','status','created_at']) {
     for(const constraint of parameters.getAll(key)) {
       const dot=constraint.indexOf('.');
       const operator=constraint.slice(0,dot);
@@ -446,6 +449,7 @@ async function run() {
       if (url.pathname==='/fixture/unauthorized-requests') return send('application/json',JSON.stringify(forbiddenRequests));
       if (url.pathname==='/fixture/signup-currencies') return send('application/json',JSON.stringify(signupCurrencies||{}));
       if (url.pathname === '/config.js') return send('text/javascript','window.MUSHAVO_CONFIG='+JSON.stringify({url:origin,key:'local-test'})+';');
+      if (url.pathname==='/auth/v1/settings') return send('application/json',JSON.stringify({mailer_autoconfirm:false}));
       if (url.pathname==='/auth/v1/signup' && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req) chunks.push(chunk);

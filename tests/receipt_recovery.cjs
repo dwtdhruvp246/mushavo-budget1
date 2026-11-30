@@ -60,7 +60,7 @@ async function run() {
   if (mode === 'backup') {
     const credentials = { email:'fixture-owner@example.com', password:randomBytes(24).toString('base64url') };
     const adminKey = status.SERVICE_ROLE_KEY;
-    assert.ok(adminKey, 'The disposable Auth admin key is required for fixture approval');
+    assert.ok(adminKey, 'The disposable Auth admin key is required to create an email-confirmed recovery owner');
     async function provision(route, body) {
       const result = await fetch(new URL(route, origin), {
         method:'POST', redirect:'error',
@@ -71,11 +71,10 @@ async function run() {
       const raw = await result.text();
       return raw ? JSON.parse(raw) : null;
     }
-    const owner = await provision('/auth/v1/admin/users', {...credentials,email_confirm:true});
-    await provision('/rest/v1/users', {user_id:owner.id});
+    await provision('/auth/v1/admin/users', {...credentials,email_confirm:true});
     const signedIn = await request('/auth/v1/token?grant_type=password', {method:'POST', body:credentials});
     token = signedIn.access_token;
-    assert.ok(token, 'The approved fixture owner can sign in');
+    assert.ok(token, 'The fixture owner can sign in');
     const spaces = await request('/rest/v1/workspaces?select=id&kind=eq.Personal');
     assert.equal(spaces.length, 1);
     const payment = randomUUID();

@@ -17,6 +17,7 @@ cleanup() { finish_stack; rm -rf -- "$sandbox"; }
 trap cleanup EXIT
 start_stack() {
   active=$1
+  local confirm_email=$2
   mkdir "$sandbox/$active"
   (
     cd "$sandbox/$active"
@@ -26,7 +27,7 @@ start_stack() {
     printf '%s' 'v2.199.0' >supabase/.temp/gotrue-version
     sed -i 's|^additional_redirect_urls = .*|additional_redirect_urls = ["http://127.0.0.1:3000/confirm-email/", "http://127.0.0.1:3000/account-link/"]|' supabase/config.toml
     sed -i '/^\[auth.rate_limit\]$/,/^\[/s/^email_sent = .*/email_sent = 8/' supabase/config.toml
-    sed -i '/^\[auth.email\]$/,/^\[/s/^enable_confirmations = false/enable_confirmations = true/' supabase/config.toml
+    sed -i "/^\\[auth.email\\]$/,/^\\[/s/^enable_confirmations = .*/enable_confirmations = $confirm_email/" supabase/config.toml
     cat >>supabase/config.toml <<'HOOK'
 
 [auth.hook.custom_access_token]
@@ -54,6 +55,12 @@ migrate() {
       db <"$migration"
       db -v before_upgrade=false <"$repo/tests/currency_upgrade.sql"
       echo "Currency upgrade preserved original USD and ZAR history."
+    elif [[ "$active" == "$source_project" && "${migration##*/}" == 012_self_service_signup.sql ]]; then
+      node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" before-upgrade "$sandbox/waiting.json"
+      db -v before_upgrade=true <"$repo/tests/self_service_upgrade.sql"
+      db <"$migration"
+      db -v before_upgrade=false <"$repo/tests/self_service_upgrade.sql"
+      echo "Self-service upgrade admitted waiting customers and preserved staff and revoked accounts."
     else
       db <"$migration"
     fi
@@ -62,13 +69,14 @@ migrate() {
 }
 recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$active.json"; }
 
-start_stack "$source_project"
+start_stack "$source_project" true
 migrate
+node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 for suite in financial_flow shared_cashbook world_currencies currency_preferences; do
   db <"$repo/tests/$suite.sql" >/dev/null
   echo "$suite SQL checks passed on the fresh local schema."
 done
-node "$repo/tests/account_admission.cjs" "$sandbox/$active.json"
+node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" confirm-email
 recovery backup
 in_db pg_dump -h 127.0.0.1 -U supabase_admin -d postgres --data-only --disable-triggers \
   --no-owner --no-privileges --table=auth.users --table=auth.identities \
@@ -77,9 +85,10 @@ backup_time=$(date +%s)
 finish_stack
 
 restore_start=$(date +%s)
-start_stack "$restore_project"
+start_stack "$restore_project" false
 migrate
 db <"$sandbox/fixture.sql" >/dev/null
 recovery restore
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."
+node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" immediate
