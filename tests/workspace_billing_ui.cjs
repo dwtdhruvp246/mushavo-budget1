@@ -1,0 +1,130 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {pathToFileURL} = require('node:url');
+const {spawnSync} = require('node:child_process');
+
+async function examples() {
+  const check = (truth,message) => { if(!truth)throw Error(message); };
+  const select = selector => document.querySelector(selector);
+  const change = (node,value) => {node.value=value;node.dispatchEvent(new Event('change',{bubbles:true}));};
+  const flush = () => new Promise(r=>setTimeout(r,20));
+  const choose = plan => select('.bl-plan [data-plan="'+plan+'"]');
+  const home={id:'personal',kind:'Personal',name:'My budget',plan:'Free',currency:'USD',owner_id:'alice'};
+  const family={id:'family',kind:'Family',name:'Family fixture',plan:'Family',currency:'USD',billing_cycle:'Annual',owner_id:'alice',paid_through:'2099-02-01T00:00:00Z'};
+  const company={...family,id:'business',kind:'Business',plan:'Business',name:'Business fixture'};
+  const foreign={...family,id:'joined',owner_id:'bob',name:'Invited family'};
+  const spaces=[home,family,foreign,company];
+  const catalog=['Free','Personal','Family','Business'].map(plan=>({plan,title:plan,description:'Test offer',included_seats:plan==='Family'?4:1,item_limit:plan==='Free'?5:null,features:['Finance analytics'],available:plan!=='Business'}));
+  const prices=[{id:'p',plan:'Personal',cycle:'Monthly',currency:'USD',amount:'11.21'},
+    {id:'f',plan:'Family',cycle:'Annual',currency:'USD',amount:'90.00',included_seats:null,monthly_seat_price:'2.00'},
+    {id:'fy',plan:'Family',cycle:'Annual',currency:'JPY',amount:'15000',included_seats:4,monthly_seat_price:'700'},
+    {id:'b',plan:'Business',cycle:'Annual',currency:'USD',amount:'1000.00',included_seats:3,term_seat_price:'150.00',monthly_seat_price:null}];
+  const bills=Array.from({length:6},(_,i)=>({id:'bill-'+i,name:'Payment '+i,active:i<5}));
+  function scope(w) {
+    return {w,spaces,billing:{catalog,prices,free_items:w===home?bills:[],plan:w.plan,status:'Active',cycle:w.billing_cycle,
+      currency:'USD',seats:4,active:2,pending:1,used:3,history:[],active_items:5,pending_plans:[],paid_through:w.paid_through,
+      started_at:w===home?null:'2098-02-01T00:00:00Z',role:w===foreign?'Member':'Owner',instructions:'Fixture payment instructions'}};
+  }
+  function paint(w) {data=scope(w);document.querySelector('main').innerHTML=renderWorkspaceBilling(data);}
+  switchToWorkspaceScreen=async id=>paint(spaces.find(s=>s.id===id));
+  const calls=[];
+  let charged='1.00', simulateLoss=false;
+  rpc=async (name,args)=>{
+    calls.push({name,args});
+    if(name==='billing_submit' && simulateLoss){simulateLoss=false;throw Error('Connection lost');}
+    if(name!=='billing_quote')return;
+    const price=prices.find(p=>p.id===args.p_price),extra=args.p_purchase==='seats';
+    return {workspace_id:args.p_workspace,price_id:price.id,plan:price.plan,name:args.p_name || data.w.name,
+      currency:price.currency,cycle:price.cycle,purchase_type:args.p_purchase,amount:extra?charged:price.amount,
+      base_amount:price.amount,included_seats:price.included_seats || 4,seats:extra?4+args.p_seats:args.p_seats,
+      current_seats:4,full_months:0,term_start:'2098-02-01T00:00:00Z',term_end:'2099-02-01T00:00:00Z',
+      billing_month_start:'2098-03-01T00:00:00Z',billing_month_end:'2098-04-01T00:00:00Z',monthly_seat_price:price.monthly_seat_price,
+      term_seat_price:price.term_seat_price,instructions:'Fixture details',expires_at:'2098-03-01T00:15:00Z'};
+  };
+  api=async url=> {
+    const params=new URL(url,'https://fixture.invalid').searchParams;
+    check(params.get('user_id')==='eq.alice','Owner filter missing on billing history.');
+    const page=Number(params.get('offset'));
+    const invoices=Array.from({length:21},(_,idx)=>({id:'invoice-'+idx,status:'Approved',amount:'2.00',currency:'USD',receipt:'receipt-'+idx,plan:'Family',cycle:'Annual'}));
+    return {rows:invoices.slice(page,page+20),total:21};
+  };
+  paint(home);
+  check(select('[data-billing-root=personal]') && select('[data-billing-action=pay]'),'Owner should have billing controls.');
+  const freeForm=select('[data-billing-free]');
+  const boxes=freeForm.querySelectorAll('input');
+  boxes[0].click();
+  check(freeForm.querySelector('[type=submit]').disabled,'Four selections must not save.');
+  boxes[5].click();
+  freeForm.requestSubmit();
+  await flush();
+  check(calls.find(c=>c.name==='save_free_payments').args.p_bills.length===5,'Five-payment selector did not save exact selection.');
+  select('[data-billing-action=cycle][data-cycle=Annual]').click();
+  change(select('[data-billing-currency]'),'JPY');
+  check(choose('Personal').disabled && !choose('Family').disabled,'Missing price must disable only the unavailable plan.');
+  choose('Family').click();await flush();
+  check(select('dialog [name=cycle]').value==='Annual' && select('dialog [name=currency]').value==='JPY','Catalogue filters must carry into the purchase.');
+  check(select('[name=seats]').value==='4','Purchase default must use the catalogue seat allowance.');
+  change(select('[name=workspaceName]'),'New family');await flush();
+  check(!select('dialog [type=submit]').hidden,'A valid shared-workspace name should produce a quote.');
+  select('[name=reference]').value='paid-123';
+  simulateLoss=true;
+  select('dialog form').requestSubmit();await flush();
+  check(select('[data-billing-error]').textContent==='Connection lost','Lost response should keep the original purchase available for retry.');
+  select('dialog form').requestSubmit();await flush();
+  const writes=calls.filter(c=>c.name==='billing_submit');
+  check(writes.length===2 && JSON.stringify(writes[0].args)===JSON.stringify(writes[1].args),'A lost response must replay the same request.');
+  check(writes[0].args.p_workspace==='personal' && writes[0].args.p_purchase==='new','New Family must be a new shared workspace from Personal.');
+  paint(foreign);
+  check(!select('[data-billing-action=pay]') && !select('[data-billing-history]') && select('main').textContent.includes('Plan managed and paid for by the family owner'),'Member must see owner-managed summary and no private review history.');
+  paint(family);await openWorkspaceBilling('seats','family');
+  check(select('[name=seats]').value==='1' && !select('dialog [type=submit]').hidden,'Family seat quote must begin at one additional place.');
+  check(select('[data-billing-details]').textContent.includes('4 → 5'),'Quote must show the actual prospective capacity.');
+  charged='0.00';
+  select('[name=reference]').value='changed';
+  select('dialog form').requestSubmit();await flush();
+  check(select('[data-billing-error]').textContent.includes('updated') && !select('[name=method]'),'Changed quote must ask for a second review, hiding payment details on zero.');
+  check(select('dialog [type=submit]').textContent==='Request free remaining days','No-charge request label mismatch.');
+  select('dialog form').requestSubmit();await flush();
+  const seat=calls.filter(c=>c.name==='billing_submit').at(-1).args;
+  check(seat.p_workspace==='family' && seat.p_seats===1 && seat.p_method===null && seat.p_ref===null,'A seat request must keep the selected Family and omit payment fields when free.');
+  paint(company);await flush();
+  check(!select('[data-billing-action=seats]').disabled,'A Business cycle-specific seat price must be available without a monthly rate.');
+  check(select('[data-invoice-list]').textContent.includes('1–20 of 21'),'Business history did not page at 20 invoices.');
+  select('[data-page="1"]').click();await flush();
+  check(select('[data-invoice-list]').textContent.includes('21–21 of 21'),'Last invoice page is incorrect.');
+  select('[data-billing-action=seats]').click();await flush();
+  select('[data-billing-action=quote]').click();await flush();
+  check(!select('[data-billing-error]').textContent && select('[data-billing-details]').textContent.includes('Full-term price per seat'),'Business must present cycle-specific quote details.');
+  dlg.close();delete data.billing.invoices;data.billing.has_pending=true;
+  select('main').innerHTML=renderWorkspaceBilling(data);
+  check(select('[data-billing-action=renew]').disabled && select('[data-billing-action=seats]').disabled,'A pending review must lock overlapping changes.');
+  return 'billing-ui-passed';
+}
+const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p && fs.existsSync(p));
+assert.ok(chrome,'Set CHROME_BIN to an installed Chrome or Chromium executable.');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'billing-ui-'));
+try {
+  const asset=filename=>pathToFileURL(path.join(__dirname,'../dist',filename)).href;
+  const js=name=>'<script src="'+asset(name)+'"></script>';
+  const css=name=>'<link rel="stylesheet" href="'+asset(name)+'">';
+  const fixture=path.join(tmp,'index.html');
+  fs.writeFileSync(fixture,'<!doctype html><html lang="en"><title>Billing fixture</title>'+css('style.css')+css('workspace-billing.css')+'<main></main><dialog id="dialog"></dialog><output id="result"></output>'+
+    js('currency-data.js')+js('currency-core.js')+'<script>let data;const session={user:{id:"alice"}},dlg=document.querySelector("dialog"),money=formattedAmount;'+
+    'const safe=s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll(\'"\',"&quot;");'+
+    'const today=()=>new Date().toISOString().slice(0,10),q=x=>x,notify=()=>{},workspace=async()=>{};let rpc,api,switchToWorkspaceScreen;'+
+    'function modal(title,body){dlg.innerHTML="<header><h2>"+title+"</h2><button data-close>Close</button></header>"+body;dlg.showModal();}'+
+    'document.addEventListener("click",e=>{if(e.target.hasAttribute("data-close"))dlg.close()});</script>'+js('workspace-billing.js')+
+    '<script>('+examples.toString()+')().then(r=>document.querySelector("#result").textContent=r).catch(e=>document.querySelector("#result").textContent="FAILED "+e.stack);</script></html>');
+  const result=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--allow-file-access-from-files',
+    '--user-data-dir='+path.join(tmp,'profile'),'--virtual-time-budget=4000','--dump-dom',pathToFileURL(fixture).href],{encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+  assert.equal(result.status,0,result.error?.message || result.stderr);
+  const output=/<output id="result">([^<]*)<\/output>/.exec(result.stdout)?.[1];
+  assert.equal(output,'billing-ui-passed',output);
+  console.log('Billing catalogue, Family owner/member access, exact quotes, retry, historical invoices, zero-charge capacity and Business billing controls passed in Chrome.');
+} finally {
+  fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

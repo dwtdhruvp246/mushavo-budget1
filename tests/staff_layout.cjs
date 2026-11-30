@@ -468,10 +468,10 @@ async function run() {
       }
       if (url.pathname === '/check') {
         if (performanceRun) {
-          const harness = '('+checkSitePerformance.toString()+')('+baseline+').then(message => ({message}), error => ({error:error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
+          const harness = '('+checkSitePerformance.toString()+')('+baseline+').then(message => ({message}), error => ({error:error.stack || error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
           return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
         }
-        const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+';(' + exerciseConsole.toString() + ')().then(message => ({message}), error => ({error:error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
+        const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+';(' + exerciseConsole.toString() + ')().then(message => ({message}), error => ({error:error.stack || error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
         return send('text/html', '<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0;height:850px}</style><iframe></iframe><script>'+harness+'</script>');
       }
       if (process.env.STAFF_PREVIEW_DIR && req.method==='POST' && url.pathname.startsWith('/fixture/capture/') && Object.hasOwn(previewSizes,url.pathname.slice('/fixture/capture/'.length))) {

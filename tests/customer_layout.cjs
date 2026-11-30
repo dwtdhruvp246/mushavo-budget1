@@ -98,7 +98,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   q('[data-workspace-menu]').click();
   await preview('customer-menu-mobile',390,900);
   q('#workspace-navigation a[href$=Reports]').click();
-  await until(()=>q('#workspace-content h1')?.textContent.trim()==='Reports','Menu did not navigate to Reports');
+  await until(()=>q('#workspace-content h1')?.textContent.trim()==='Reports' && q('.month-bills'),'Menu did not navigate to Reports');
   expect(!menuOpen() && !visible(q('#workspace-navigation')),'The mobile menu should close after navigation');
   chooseMonth();
   await preview('customer-reports-desktop',1536,924);

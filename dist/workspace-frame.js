@@ -49,7 +49,7 @@ const workspaceUrl = (section,id = data?.w.id) => '/workspace?' +
 
 function workspaceAccessLabel(space) {
   if (space.suspended) return 'Suspended';
-  if (space.kind==='Business' && !space.paid_through || space.paid_through && Date.parse(space.paid_through)<=Date.now()) return 'Expired';
+  if (space.kind!=='Personal' && !space.paid_through || space.paid_through && Date.parse(space.paid_through)<=Date.now()) return 'Expired';
   return 'Active';
 }
 

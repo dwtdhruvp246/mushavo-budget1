@@ -184,14 +184,14 @@ const businessLedger = (() => {
   }
   function overview(m) {
     const acts=`<div class="biz-desktop-actions"><time>${safe(labelDate(m.asOf,{weekday:'short',day:'numeric',month:'short'}))}</time>${operationOptions().length?button('+ Add','add','','biz-primary'):''}</div>`;
-    const attention=(label,value,screen)=>`<a class="biz-attention" href="${safe(workspaceUrl(screen))}"><span>${safe(label)}</span><strong>${safe(value)}</strong></a>`;
+    const attention=(label,value,screen,focus)=>`<a class="biz-attention" href="${safe(workspaceUrl(screen)+'&focus='+focus)}"><span>${safe(label)}</span><strong>${safe(value)}</strong></a>`;
     const draft=owner()&&book().setup?.draft?.draft_title;
     const recent=(draft?`<div class="biz-draft"><div>${badge('Setup draft')} <b>${safe(draft)}</b></div>${button('Open draft','draft')}</div>`:'')+rowList(m.activity.slice(0,5));
     const count=finance()?book().requests.filter(r=>r.status==='Pending' && r.creator!==session.user.id).length:0;
     return panelHeading('Business overview','Business overview','A clear view of your company’s financial activity.',acts)+metrics(m)+
       `<div class="biz-overview-grid">${group('Company activity','Recent transactions',recent,link('View activity','Activity & Transactions'))}${group('Attention','Needs action',
-        attention('Approvals waiting',count,'Requests & Approvals')+attention('Bills due soon or overdue',m.due.length,'Bills & Recurring')+
-        attention('Budget warnings',finance()?m.budgets.filter(b=>b.warn).length:'Private','Budgets')+link('Open requests & approvals →','Requests & Approvals'))}</div>`;
+        attention('Approvals waiting',count,'Requests & Approvals','waiting')+attention('Bills due soon or overdue',m.due.length,'Bills & Recurring','due')+
+        attention('Budget warnings',finance()?m.budgets.filter(b=>b.warn).length:'Private','Budgets','warnings')+link('Open requests & approvals →','Requests & Approvals'))}</div>`;
   }
   const filtersByScreen=new Map();
   const filterKey = screen => [session.user.id,data.w.id,screen].join('/');
@@ -213,18 +213,21 @@ const businessLedger = (() => {
     const paging=pages>1?`<div class="biz-page">${page>1?button('Previous','prev',screen):''} Page ${page} of ${pages} ${page<pages?button('Next','next',screen):''}</div>`:'';
     return controls+`<p class="biz-count">${all.length} ${all.length===1?'record':'records'}</p>`+rowList(all.slice((page-1)*50,page*50),'No matching records.')+paging;
   }
+  const focus = () => new URLSearchParams(location.search).get('focus');
   function budgetView(m) {
     if(!finance())return group('Budgets','Monthly budgets',empty('Company budget figures are private.'));
-    const rows=m.budgets.map(b=>`<article class="biz-row"><div><b>${safe(labelDate(b.month,{month:'long',year:'numeric'}))}</b>
+    const warnings=focus()==='warnings';
+    const rows=m.budgets.filter(b=>!warnings||b.warn).map(b=>`<article class="biz-row"><div><b>${safe(labelDate(b.month,{month:'long',year:'numeric'}))}</b>
       <div class="biz-meta">Paid ${safe(money(decimalAmount(b.paid,b.currency),b.currency))} · Committed ${safe(money(decimalAmount(b.committed,b.currency),b.currency))}</div></div>
       <div class="biz-value">${badge(b.warn?'Budget warning':'On track')}<b>${safe(money(decimalAmount(b.available,b.currency),b.currency))} available</b><small>Target ${safe(money(b.amount,b.currency))}</small></div></article>`);
-    return group('Company planning','Monthly budgets',rows.join('')||empty('No budgets set.'),owner()?button('Add budget','budget','','biz-primary'):'');
+    return group('Company planning',warnings?'Budget warnings':'Monthly budgets',rows.join('')||empty(warnings?'No budget warnings.':'No budgets set.'),warnings?link('All budgets','Budgets'):owner()?button('Add budget','budget','','biz-primary'):'');
   }
   function billsView(m) {
     const due=m.due,late=due.filter(r=>r.date<m.asOf),soon=due.length-late.length;
     const summary=`<div class="biz-mini">${[['Due in 30 days',soon],['Overdue',late.length],['Outstanding',finance()?(total(m.liabilities,data.w.currency)??'Rate unavailable'):'Private']].map(([k,v])=>`<div><small>${k}</small><strong>${safe(v)}</strong></div>`).join('')}</div>`;
-    const openBills=m.liabilities.filter(r=>r.bill);
-    return summary+group('Upcoming and overdue','Outstanding bills',rowList(openBills,'No outstanding bills.'),finance()?button('Add supplier bill','new','Supplier bill','biz-primary'):'')+
+    const onlyDue=focus()==='due';
+    const openBills=onlyDue?m.due:m.liabilities.filter(r=>r.bill);
+    return summary+group('Upcoming and overdue',onlyDue?'Bills due soon or overdue':'Outstanding bills',rowList(openBills,'No outstanding bills.'),onlyDue?link('All bills','Bills & Recurring'):finance()?button('Add supplier bill','new','Supplier bill','biz-primary'):'')+
       group('Company records','Supplier bills and recurring schedules',listScreen('Bills & Recurring',m.activity.filter(r=>r.type==='Supplier bill')));
   }
   function reportView(m) {
@@ -356,7 +359,7 @@ const businessLedger = (() => {
         case 'Overview': html=overview(m);break;
         case 'Activity & Transactions':html=panelHeading('Company activity',tab,'',operationOptions().length?button('+ Add','add','','biz-primary'):'')+group('Activity register','Transactions',listScreen(tab,m.activity));break;
         case 'Bills & Recurring':html=panelHeading('Company payables',tab,'')+billsView(m);break;
-        case 'Requests & Approvals':html=panelHeading('Company workflow',tab,'',operationOptions().length?button('+ Add','add','','biz-primary'):'')+group('Review queue','Spending requests and claims',listScreen(tab,m.activity.filter(r=>r.key.startsWith('request/'))));break;
+        case 'Requests & Approvals':html=panelHeading('Company workflow',tab,'',operationOptions().length?button('+ Add','add','','biz-primary'):'')+group('Review queue','Spending requests and claims',listScreen(tab,m.activity.filter(r=>r.key.startsWith('request/') && (focus()!=='waiting'||finance()&&r.status==='Pending'&&r.raw.creator!==session.user.id))),focus()==='waiting'?link('All requests','Requests & Approvals'):'');break;
         case 'Budgets':html=panelHeading('Company planning',tab,'')+budgetView(m);break;
         case 'Reports':html=panelHeading('Company finance',tab,'')+reportView(m);break;
       }

@@ -104,7 +104,9 @@ async function refreshFamilyNotifications(force=false) {
 }
 async function openFamilyNotifications() {
   try {
-    const rows=await refreshFamilyNotifications();
+    const user=session?.user?.id;
+    const rows=await refreshFamilyNotifications(familyNoticeRequest?.user!==user);
+    if (user!==session?.user?.id) return;
     if (dlg.open) dlg.close();
     modal('Notifications','<section class="fh-list fh-notifications">'+(rows.map(familyInviteRow).join('')||familyEmpty('No family invitations','Pending invitations appear here.'))+'</section>');
   } catch(error) {notify(error.message||'Notifications could not be loaded.');}

@@ -63,6 +63,9 @@ create index invoices_pending on public.invoices(user_id,plan) where status='In 
 -- Old invoices predate multiple shared workspaces. Capture their unambiguous association now.
 update public.invoices i set workspace_id=w.id,workspace_name=w.name,purchase_type='renew'
   from public.workspaces w where i.user_id=w.owner_id and i.plan=w.kind;
+update public.invoices i set source_workspace_id=w.id,purchase_type='new',workspace_name=i.plan||' workspace'
+  from public.workspaces w where i.workspace_id is null and w.owner_id=i.user_id and w.kind='Personal'
+    and i.status in('Awaiting payment','In review');
 with latest as (
   select distinct on(workspace_id) workspace_id,cycle,currency from public.invoices
   where status='Approved' and workspace_id is not null order by workspace_id,reviewed_at desc nulls last,created_at desc
@@ -220,7 +223,7 @@ begin
     and i.purchase_type='new' and i.status='In review') then raise exception 'A new workspace payment awaits review'; end if;
   months:=case price.cycle when 'Annual' then 12 else 1 end;
   included:=coalesce(price.included_seats,catalog.included_seats);
-  current_seats:=mushavo_internal.effective_workspace_seats(w.id);
+  current_seats:=case when w.kind='Personal' then 1 else mushavo_internal.effective_workspace_seats(w.id) end;
   current_cycle:=case when w.next_seats_at<=p_clock then w.next_cycle else w.billing_cycle end;
   current_currency:=case when w.next_seats_at<=p_clock then w.next_currency else w.billing_currency end;
   term_rate:=case when price.plan='Business' then coalesce(price.term_seat_price,price.monthly_seat_price*months)
@@ -264,7 +267,7 @@ begin
     'purchase_type',p_purchase,'name',case when p_purchase='new' then trim(p_name) else w.name end,
     'seats',target_seats,'included_seats',included,'current_seats',case when p_purchase='new' then 0 else current_seats end,
     'extra_seats',extra,'requested_seats',p_seats,'base_amount',price.amount::text,'monthly_seat_price',price.monthly_seat_price::text,
-    'term_seat_price',term_rate::text,'amount',total::text,'full_months',full_months,'current_fraction',fraction,
+    'term_seat_price',term_rate::text,'amount',total::text,'full_months',full_months,'current_fraction',fraction::text,
     'term_start',started,'term_end',ending,'billing_month_start',m_start,'billing_month_end',m_end,
     'instructions',price.payment_instructions,'quoted_at',p_clock,'expires_at',least(p_clock+interval '15 minutes',
       case when p_purchase='seats' then ending else 'infinity'::timestamptz end));
@@ -346,6 +349,7 @@ begin
   if i.status<>'In review' then raise exception 'This invoice is not awaiting review'; end if;
   if length(coalesce(p_reason,''))>2000 then raise exception 'Review reason exceeds 2000 characters'; end if;
   if not p_approve then
+    if nullif(trim(p_reason),'') is null then raise exception 'Enter a reason for declining this payment'; end if;
     update public.invoices set status='Declined',review_reason=nullif(trim(p_reason),''),reviewed_at=now() where id=p_id;
     return;
   end if;
@@ -357,7 +361,11 @@ begin
   action:=i.purchase_type;
   if i.quote_snapshot is null then
     -- A legacy invoice has no shared-workspace selector. Resolve only an unambiguous existing term.
-    if target is null then
+    if action='new' then
+      if i.source_workspace_id is null or not exists(select from public.workspaces where id=i.source_workspace_id and owner_id=i.user_id and not suspended)
+        then raise exception 'Source workspace no longer available'; end if;
+    elsif target is null then
+      if action='renew' then raise exception 'Purchased workspace no longer available'; end if;
       if (select count(*) from public.workspaces where owner_id=i.user_id and kind=i.plan)>1 then
         raise exception 'Legacy invoice has multiple possible workspaces. Reissue it for the selected workspace.';
       end if;
@@ -413,7 +421,7 @@ begin
   values(target,i.id,i.plan,i.cycle,total_seats,case when action='seats' then now() else started end,ending,i.amount,i.currency,action);
 end $$;
 create or replace function public.review_invoice(p_id uuid,p_approve boolean)
-returns void language sql security definer set search_path='' as $$select public.billing_review(p_id,p_approve,null)$$;
+returns void language sql security definer set search_path='' as $$select public.billing_review(p_id,p_approve,case when not p_approve then 'Declined in legacy review' end)$$;
 
 create or replace function public.staff_grant(p_email text,p_kind text,p_name text,p_until date,p_seats int)
 returns void language plpgsql security definer set search_path='' as $$
@@ -503,6 +511,10 @@ returns boolean language sql stable security definer set search_path='' as $$
   select public.member_role(p_workspace) is not null and mushavo_internal.workspace_writable(p_workspace)
 $$;
 
+alter policy change_workspace_currency on public.workspaces
+  using(owner_id=(select auth.uid()) and not suspended and (kind='Personal' or paid_through>now()))
+  with check(owner_id=(select auth.uid()) and not suspended and (kind='Personal' or paid_through>now()));
+
 -- Older RPCs and direct table inserts share these checks, including imports from previously deployed clients.
 create function mushavo_internal.guard_workspace_change() returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -549,3 +561,58 @@ grant execute on function public.workspace_writable(uuid),public.free_payment_st
   public.billing_submit(uuid,uuid,uuid,text,int,text,jsonb,text,date,text,text,text)
   to authenticated;
 notify pgrst,'reload schema';
+
+-- Legacy clients submit a reference against an invoice draft. Bind future drafts to exactly one workspace.
+create or replace function public.quote(p_price uuid,p_id uuid)
+returns void language plpgsql security definer set search_path='' as $$
+declare p public.prices; target public.workspaces; action text; qty int; q jsonb; i public.invoices;
+begin
+  perform from public.users where user_id=auth.uid() for update;
+  if not found then raise insufficient_privilege; end if;
+  select * into i from public.invoices where id=p_id;
+  if found then
+    if i.user_id=auth.uid() and i.price_id=p_price then return; end if;
+    raise exception 'Request identifier already used';
+  end if;
+  select * into strict p from public.prices where id=p_price and active and plan<>'Business';
+  if (select count(*) from public.workspaces where owner_id=auth.uid() and kind=p.plan)>1 then
+    raise exception 'Choose which workspace to renew'; end if;
+  select * into target from public.workspaces where owner_id=auth.uid() and kind=p.plan for update;
+  action:='renew';
+  if not found and p.plan='Family' then
+    select * into strict target from public.workspaces where owner_id=auth.uid() and kind='Personal' for update;
+    action:='new';
+  end if;
+  select coalesce(p.included_seats,c.included_seats) into qty from public.billing_catalog c where c.plan=p.plan;
+  if action='renew' and p.plan<>'Personal' then qty:=greatest(qty,mushavo_internal.effective_workspace_seats(target.id)); end if;
+  q:=mushavo_internal.quote_values(target.id,p.id,action,qty,p.plan||' workspace',now());
+  insert into public.invoices(id,user_id,price_id,plan,cycle,currency,amount,workspace_id,source_workspace_id,purchase_type,
+    seats,workspace_name,term_start,term_end,quote_snapshot)
+  values(p_id,auth.uid(),p.id,p.plan,p.cycle,p.currency,(q->>'amount')::numeric,case when action='renew' then target.id end,
+    target.id,action,qty,q->>'name',(q->>'term_start')::timestamptz,(q->>'term_end')::timestamptz,q);
+end $$;
+create or replace function public.submit_invoice(p_id uuid,p_ref text)
+returns void language plpgsql security definer set search_path='' as $$
+declare i public.invoices; updated_quote jsonb;
+begin
+  perform from public.users where user_id=auth.uid() for update;
+  if not found then raise insufficient_privilege; end if;
+  if length(trim(coalesce(p_ref,''))) not between 2 and 240 then raise exception 'Enter the payment reference'; end if;
+  select * into strict i from public.invoices where id=p_id and user_id=auth.uid() for update;
+  if i.status='In review' and i.reference=trim(p_ref) then return; end if;
+  if i.status<>'Awaiting payment' then raise exception 'Invoice unavailable'; end if;
+  if i.quote_snapshot is not null then
+    perform from public.workspaces where id=i.source_workspace_id and owner_id=auth.uid() for update;
+    updated_quote:=mushavo_internal.quote_values(i.source_workspace_id,i.price_id,i.purchase_type,
+      (i.quote_snapshot->>'requested_seats')::int,i.workspace_name,now());
+    if (updated_quote - array['quoted_at','expires_at','term_start','term_end']) <>
+        (i.quote_snapshot - array['quoted_at','expires_at','term_start','term_end'])
+      then raise exception 'Price or entitlement changed. Request a fresh invoice.'; end if;
+  else
+    perform from public.workspaces where id=coalesce(i.workspace_id,i.source_workspace_id) and owner_id=auth.uid() and not suspended for update;
+    if not found then raise exception 'Workspace unavailable'; end if;
+  end if;
+  update public.invoices set reference=trim(p_ref),status='In review',quote_snapshot=coalesce(updated_quote,quote_snapshot),
+    term_start=coalesce((updated_quote->>'term_start')::timestamptz,term_start),
+    term_end=coalesce((updated_quote->>'term_end')::timestamptz,term_end) where id=p_id;
+end $$;

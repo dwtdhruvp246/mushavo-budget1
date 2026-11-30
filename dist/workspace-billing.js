@@ -16,7 +16,7 @@ const workspaceBilling = (() => {
   const fact = (label,value,hint='') => '<div class="bl-fact"><dt>'+safe(label)+'</dt><dd>'+safe(value)+'</dd>'+(hint?'<small>'+safe(hint)+'</small>':'')+'</div>';
   const activeStatus = w => w.suspended?'Suspended':w.paid_through && Date.parse(w.paid_through)<=Date.now()?'Expired':'Active';
   const heading = (tag,title,sub,level='h2') => '<div>'+eyebrow(tag)+'<'+level+'>'+safe(title)+'</'+level+'><p>'+safe(sub)+'</p></div>';
-  const purchaseName = type => ({new:'New workspace',seats:'Additional places',renew:'Subscription term'})[type] || 'Plan payment';
+  const purchaseName = type => ({new:'New workspace',seats:'Additional places',renew:'Subscription term'})[type] || type || 'Plan payment';
   const owned = w => w && w.owner_id === session.user.id;
   const personal = d => d.spaces.find(w=>w.kind==='Personal' && owned(w));
   const rowsFor = (b,plan,cycle,currency) => b.prices.filter(p=>(!plan || p.plan===plan) && (!cycle || p.cycle===cycle) && (!currency || p.currency===currency));
@@ -86,22 +86,23 @@ const workspaceBilling = (() => {
     const b=d.billing, limit=b.catalog?.find(p=>p.plan==='Free')?.item_limit;
     if(!owned(d.w) || d.w.kind!=='Personal' || !(b.plan==='Free' || b.status==='Expired') || !limit || (b.free_items?.length||0)<=limit || b.status==='Suspended')return '';
     const count=b.free_items.filter(p=>p.active).length;
-    return '<section class="bl-card"><h2>Choose your five Free payments</h2><p>Paused payments keep their history and can be deleted. Editing, recording and reminders pause.</p><form data-billing-free data-limit="'+safe(limit)+'">'+b.free_items.map(p=>'<label class="bl-check"><input type="checkbox" name="payment" value="'+safe(p.id)+'"'+(p.active?' checked':'')+'><span>'+safe(p.name)+'</span><small>'+safe(p.active?'Active':'Paused by plan limit')+'</small></label>').join('')+'<footer class="bl-split"><output aria-live="polite">'+count+' of '+limit+' selected</output><button class="primary"'+(count!==limit?' disabled':'')+'>Save my five payments</button></footer></form></section>';
+    return '<section class="bl-card"><h2>Choose your five Free payments</h2><p>Paused payments keep their history and can be deleted. Editing, recording and reminders pause.</p><form data-billing-free data-limit="'+safe(limit)+'">'+b.free_items.map(p=>'<div class="bl-check"><label><input type="checkbox" name="payment" value="'+safe(p.id)+'"'+(p.active?' checked':'')+'><span>'+safe(p.name)+'</span></label><small>'+safe(p.active?'Active':'Paused by plan limit')+'</small>'+(!p.active?button('Delete','remove-item','data-id="'+safe(p.id)+'"'):'')+'</div>').join('')+'<footer class="bl-split"><output aria-live="polite">'+count+' of '+limit+' selected</output><button type="submit" class="primary"'+(count!==limit?' disabled':'')+'>Save my five payments</button></footer></form></section>';
   }
   function comparisonTarget(d) { return owned(d.w)?d.w:personal(d); }
   function activeBusinesses(d) {return d.spaces.filter(w=>w.kind==='Business' && owned(w) && activeStatus(w)==='Active');}
   function planCard(d,plan,choice) {
     const b=d.billing,target=comparisonTarget(d),price=rowsFor(b,plan.plan,choice.cycle,choice.currency)[0];
     const free=plan.plan==='Free',business=plan.plan==='Business',isCurrent=target && (target.plan===plan.plan && activeStatus(target)==='Active' || free && target.kind==='Personal' && activeStatus(target)==='Expired') &&
-      (free || (target.billing_cycle || (target.id===d.w.id && b.cycle))===choice.cycle);
+      (free || (target.id===d.w.id?b.cycle:target.next_seats_at && Date.parse(target.next_seats_at)<=Date.now()?target.next_cycle:target.billing_cycle)===choice.cycle);
     const awaiting=target?.id===d.w.id && (b.pending_plans || []).includes(plan.plan) || (target?.kind==='Personal' && plan.plan==='Family' && b.pending_new_family);
     const closed=business && !plan.available,unavailable=!free && !price;
     const tag=awaiting?'Awaiting approval':isCurrent?'Current plan':closed?'Coming soon':'';
     const canBuy=!free && plan.available && !unavailable && target && !target.suspended && !awaiting;
     const label=awaiting?'Awaiting approval':free?isCurrent?'Current plan':'Included on Personal':closed?'Coming soon':unavailable?'Price unavailable':target?.kind===plan.plan?'Renew plan':plan.plan==='Family'?'Start Family plan':'Choose plan';
     const included=price?.included_seats ?? plan.included_seats;
+    const extraPrice=business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
     const features=new Set(plan.features || []);
-    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(price?.monthly_seat_price!=null?fact('Extra person',money(price.monthly_seat_price,choice.currency)+' / month'):'')+'</dl><ul class="bl-features">'+featureLabels.map(f=>'<li><span class="'+(features.has(f)?'yes':'no')+'" aria-label="'+(features.has(f)?'Included':'Unavailable')+'">'+(features.has(f)?'✓':'×')+'</span> '+safe(f)+'</li>').join('')+'</ul><footer>'+button(label,'choose','data-plan="'+safe(plan.plan)+'"',!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
+    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+featureLabels.map(f=>'<li><span class="'+(features.has(f)?'yes':'no')+'" aria-label="'+(features.has(f)?'Included':'Unavailable')+'">'+(features.has(f)?'✓':'×')+'</span> '+safe(f)+'</li>').join('')+'</ul><footer>'+button(label,'choose','data-plan="'+safe(plan.plan)+'"',!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
   }
   function catalogue(d) {
     const options=optionsFor(d),b=d.billing,target=comparisonTarget(d);
@@ -127,6 +128,7 @@ const workspaceBilling = (() => {
     const start=b.invoicePage*invoicePageSize+1;
     return b.invoices.map(i=>'<article class="bl-invoice"><header class="bl-split"><strong>'+safe(i.plan)+' · '+safe(money(i.amount,i.currency))+'</strong>'+badge(i.status,i.status==='Approved')+'</header><dl class="bl-invoice-facts">'+invoiceFacts(i)+'</dl><div class="bl-actions">'+
       (i.receipt && i.status==='Approved'?button('Print / Save receipt PDF','receipt','data-id="'+safe(i.id)+'"'):'')+
+      (i.status==='Awaiting payment'?'<button type="button" data-invoice="'+safe(i.id)+'">Submit payment reference</button>':'')+
       (i.proof_path?button('View proof','proof','data-id="'+safe(i.id)+'"'):'')+'</div></article>').join('')+
       '<nav class="bl-page" aria-label="Billing history pages">'+button('Previous','page','data-page="'+(b.invoicePage-1)+'"',b.invoicePage===0)+'<span>'+start+'–'+(start+b.invoices.length-1)+' of '+b.invoiceTotal+'</span>'+button('Next','page','data-page="'+(b.invoicePage+1)+'"',start+b.invoices.length>b.invoiceTotal)+'</nav>';
   }
@@ -381,6 +383,18 @@ const workspaceBilling = (() => {
       optionsFor(d).cycle=a.dataset.cycle;redrawCatalog(d);
       document.querySelector('.bl-toggle [aria-pressed="true"]')?.focus({preventScroll:true});return;
     }
+    if(action==='remove-item' || action==='confirm-remove') {
+      const bill=d.billing.free_items?.find(p=>p.id===a.dataset.id && !p.active);
+      if(!bill || !owned(d.w) || d.w.kind!=='Personal' || a.dataset.workspaceId && a.dataset.workspaceId!==d.w.id)return;
+      if(action==='remove-item') {
+        showDialog('Delete '+safe(bill.name)+'?','<p>This removes the payment from your schedules. Previous installments stay in your payment history.</p><div class="bl-actions">'+button('Delete payment','confirm-remove','data-workspace-id="'+safe(d.w.id)+'" data-id="'+safe(bill.id)+'"')+'<button type="button" data-close>Cancel</button></div>');
+      } else {
+        a.disabled=true;
+        try {await rpc('remove_free_payment',{p_workspace:d.w.id,p_bill:bill.id});if(data===d){dlg.close();notify('Payment removed from your schedules.');await workspace();}}
+        finally {a.disabled=false;}
+      }
+      return;
+    }
     if(action==='refresh')return workspace();
     if(action==='page')return loadInvoices(d,Math.max(0,Number(a.dataset.page)||0));
     if(action==='receipt' || action==='proof') {
@@ -413,7 +427,9 @@ const workspaceBilling = (() => {
     if(action==='switch-business') {
       if(activeBusinesses(d).some(w=>w.id===a.dataset.id)){dlg.close();await switchToWorkspaceScreen(a.dataset.id,'Overview');}return;
     }
-    return open(action,a.dataset.workspaceId || d.w.id,a.dataset.plan);
+    const choice=action==='choose'?optionsFor(d):null;
+    const selectedPrice=choice && rowsFor(d.billing,a.dataset.plan,choice.cycle,choice.currency)[0];
+    return open(action,a.dataset.workspaceId || d.w.id,a.dataset.plan,selectedPrice?.id);
   }
   document.addEventListener('click',async event=>{
     const a=event.target.closest?.('[data-billing-action]');
@@ -433,7 +449,7 @@ const workspaceBilling = (() => {
     if(freeForm) {
       const size=freeForm.querySelectorAll(':checked').length,limit=Number(freeForm.dataset.limit);
       freeForm.querySelector('output').textContent=size+' of '+limit+' selected';
-      freeForm.querySelector('button').disabled=size!==limit;return;
+      freeForm.querySelector('[type=submit]').disabled=size!==limit;return;
     }
     const controls=el.closest('[data-billing-controls]'),f=el.form;
     if(!controls || !intent || intent.busy)return;
@@ -456,7 +472,7 @@ const workspaceBilling = (() => {
       if(f.matches('[data-billing-free]')) {
         const ids=new FormData(f).getAll('payment'),id=data.w.id,limit=Number(f.dataset.limit);
         if(!owned(data.w) || ids.length!==limit)return;
-        const save=f.querySelector('button');if(save.disabled)return;
+        const save=f.querySelector('[type=submit]');if(save.disabled)return;
         save.disabled=true;
         try {await rpc('save_free_payments',{p_workspace:id,p_bills:ids});if(data?.w.id===id){notify('Your five payments have been saved.');await workspace();}}
         finally {save.disabled=false;}

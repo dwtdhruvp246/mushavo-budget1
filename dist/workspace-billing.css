@@ -103,3 +103,4 @@
 @container billing (max-width:570px){.bl-ownership,.bl-heading,.bl-card>header.bl-split{align-items:start;flex-direction:column}.bl-plan-tag{justify-items:start;text-align:left}.bl-disclosures,.bl-invoice-facts{grid-template-columns:1fr}.bl-controls{align-items:start;flex-direction:column}.bl-controls p{margin:0}.bl-ownership>button{align-self:start}.bl-facts{gap:.6rem .7rem}.bl-check{align-items:start}.bl-fact dd{font-size:.91rem}}
 @media(max-width:1050px){.bl-business-grid{grid-template-columns:1fr}}
 @media(max-width:570px){.bl-fields{grid-template-columns:1fr}.bl-page{justify-content:start}.bl-actions>button{min-height:44px}}
+.bl-check>label {display:flex;align-items:center;gap:.6rem}

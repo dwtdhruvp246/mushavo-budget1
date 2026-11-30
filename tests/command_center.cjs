@@ -4,8 +4,13 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const callbacks={};
+const dialog={
+  innerHTML:'',open:false,showModal(){this.open=true},close(){this.open=false},
+  classList:{add(){},remove(){}},addEventListener(){},
+  querySelector(){return {insertAdjacentHTML(){},textContent:''}}
+};
 const ctx=vm.createContext({navigator:{language:'en-GB'},Intl,Date,URL,URLSearchParams,
-  document:{querySelector:()=>({}),addEventListener:(event,handler)=>{(callbacks[event]||=[]).push(handler)}},
+  document:{querySelector:selector=>selector==='#dialog'?dialog:{},addEventListener:(event,handler)=>{(callbacks[event]||=[]).push(handler)}},
   window:{MUSHAVO_CONFIG:{}},location:{pathname:'/workspace',search:''},
   localStorage:{getItem:()=>null},crypto:{randomUUID:()=>'fixture-key'}});
 const run=source=>vm.runInContext(source,ctx);
@@ -51,6 +56,9 @@ assert.match(run("commandWorkload(model)"),/Next.*rent/);
 assert.equal(view('Paid').attention.length,2,'A status filter leaves previous unpaid actionable');
 scope.payments.push(pay('rent','2026-10-01','10.50'));
 assert.equal(view('Paid').previous.length,0,'Recording an installment clears the fully paid earlier occurrence');
+w.paid_through=null;
+assert.equal(run('commandCanWrite(data.w)'),false,'A shared workspace without a current term is read-only');
+w.paid_through='2099-01-01';
 scope.role='Viewer';
 assert.doesNotMatch(run("commandDueDetails(model.groups[0][0])"),/data-cc-(edit|record)/);
 assert.match(run("commandDueDetails(model.groups[0][2])"),/data-cc-record/,'Personal owner may still record their own payment');
@@ -75,6 +83,15 @@ model=view();ctx.model=model;
 assert.equal(model.workloads.size,0);
 assert.match(run('commandWorkload(model)'),/No assigned dues/);
 assert.match(run('commandMetrics(model)'),/Assigned to me<\/span><strong>1/);
+run('commandChoices()');
+assert.match(dialog.innerHTML,/What would you like to record/);
+assert.equal((dialog.innerHTML.match(/>Continue<\/button>/g)||[]).length,2);
+run('commandSchedule()');
+for(const label of ['Show this payment in','Amount due','Schedule starts','Due day','Remind days before','Notes']) assert.ok(dialog.innerHTML.includes(label));
+run('commandPurchase()');
+for(const label of ['Payment name','Paid by','Payment date','Receipt or proof (optional)','Save completed payment']) assert.ok(dialog.innerHTML.includes(label));
+run('commandRecord(model.groups[0][0])');
+for(const label of ['Pay in full','Partial payment','Save payment','readonly data-money']) assert.ok(dialog.innerHTML.includes(label));
 const apiCalls=[];
 ctx.window.MUSHAVO_CONFIG.url='https://fixture.invalid';
 ctx.window.MUSHAVO_CONFIG.key='public';
@@ -98,9 +115,28 @@ async function submit(name,v){
   assert.ok(apiCalls.every(([url])=>!url.includes('cash')),'Recording a purchase never writes a movement');
   form.dataset={}; await submit('cc-schedule',{...record,edit:'no',name:'Fare',start:'2026-11',day:5,recurrence:'Monthly',reminder:3});
   assert.equal(apiCalls[2][1].p_due,'2026-11-05');
-  await assert.rejects(submit('cc-schedule',{...record,start:'2026-02',day:31}),/starting month/);
+  await assert.rejects(submit('cc-schedule',{...record,recurrence:'Every N days',start:'2026-02',day:31}),/starting month/);
+  await submit('cc-schedule',{...record,recurrence:'Monthly',start:'2026-02',day:31});
+  assert.equal(apiCalls.at(-1)[1].p_due,'2026-02-28');
+  assert.equal(apiCalls.at(-1)[1].p_day,31);
+  assert.equal(run("monthDates({due_date:'2026-02-28',schedule_day:31,recurrence:'Monthly'},'2026-03')[0]"),'2026-03-31');
   form.elements.file.files=[{size:10485761,type:'image/jpeg'}];form.dataset={};
   await assert.rejects(submit('cc-purchase',record),/10 MiB/);
-  assert.equal(apiCalls.length,3,'An invalid receipt must not commit a payment');
+  assert.equal(apiCalls.length,4,'An invalid receipt must not commit a payment');
+  form.elements.file.files=[{size:15,type:'image/jpeg'}];form.dataset={};
+  form.querySelectorAll=()=>[];
+  form.querySelector=()=>({});
+  const recovery=[];
+  let attachFailures=1;
+  ctx.fetch=async(url,opts)=>{
+    const pathname=new URL(url).pathname;
+    recovery.push(pathname);
+    if(pathname.endsWith('/attach_proof') && attachFailures-->0)throw Error('Interrupted response');
+    return new Response(null,{status:204});
+  };
+  await assert.rejects(submit('cc-purchase',record),/payment was saved/);
+  await submit('cc-purchase',record);
+  assert.deepEqual(recovery,['/rest/v1/rpc/record_purchase','/storage/v1/object/payment-proofs/key/fixture-key','/rest/v1/rpc/attach_proof','/rest/v1/rpc/attach_proof'],
+    'A failed receipt link reuses the uploaded proof without repeating the financial write');
   console.log('Dashboard months, multi-currency totals, Family privacy, workload, due statuses and payment form writes passed.');
 })().catch(error=>{console.error(error);process.exitCode=1});

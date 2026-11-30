@@ -47,7 +47,6 @@ function commandData(scope, userId, period, status, day) {
           const item = occurrence(bill,date,byDate.get(bill.id+'/'+date) || [],asOf);
           const daysLeft = (Date.parse(date)-asOf)/86400000;
           item.reminder = daysLeft <= (bill.reminder ?? 3);
-          if (daysLeft >= 0 && ['Upcoming','Due soon'].includes(item.status)) item.status = item.reminder ? 'Due soon' : 'Upcoming';
           item.space = source.w;
           item.member = source.w.kind === 'Family' ? members.get(bill.responsible) || fallback : null;
           if (m < period) {
@@ -93,7 +92,7 @@ function commandCanWrite(space) {
   if (!space || space.suspended) return false;
   if (space.kind === 'Personal') return space.owner_id === session.user.id;
   return space?.id === data.w.id && space.kind === 'Family' && ['Owner','Member','Reviewer'].includes(data.role) &&
-    (!space.paid_through || Date.parse(space.paid_through)>Date.now());
+    Date.parse(space.paid_through)>Date.now();
 }
 const commandMeter = (percent,label) => `<progress max="100" value="${percent}" aria-label="${safe(label)}">${percent}%</progress>`;
 const commandTag = (name,style='') => `<span class="cc-tag ${safe(style)}">${safe(name)}</span>`;
@@ -134,7 +133,7 @@ function commandDueDetails(item) {
   const payers=[...new Set(rows.map(row=>row.payer_name).filter(Boolean))].join(', ');
   return `${commandFacts([['Responsible',member?.name || accountDisplayName(session.user)],['Category',b.category],['Paid',money(item.paid,b.currency)],['Outstanding',money(item.left,b.currency)]])}
     <div class="cc-tags">${commandTag(item.status)}${payers?commandTag('Paid by '+payers):''}${!b.purchase ? commandTag('Daily reminder from '+(b.reminder ?? 3)+' days before') : ''}</div>
-    ${rows.length ? '<ul class="cc-history" aria-label="Payment history">'+rows.map(p=>`<li><span>${safe(p.paid_date)} · ${money(p.amount,b.currency)} · ${safe(p.method)}${p.reference?' · '+safe(p.reference):''}${p.notes?' · '+safe(p.notes):''}</span>${p.proof_path ? commandAction('View proof','proof',p.id) : ''}</li>`).join('')+'</ul>' : ''}
+    ${rows.length ? '<ul class="cc-history" aria-label="Payment history">'+rows.map(p=>`<li><span>${safe(p.paid_date)} · ${money(p.amount,b.currency)} · ${safe(p.method)}${p.payer_name?' · Paid by '+safe(p.payer_name):''}${p.recorder_name?' · Recorded by '+safe(p.recorder_name):''}${p.reference?' · '+safe(p.reference):''}${p.notes?' · '+safe(p.notes):''}</span>${p.proof_path ? commandAction('View proof','proof',p.id) : ''}</li>`).join('')+'</ul>' : ''}
     <div class="cc-actions">${paid ? commandTag('Paid in full','cc-family') : commandCanWrite(space) ? commandAction('Edit','edit',key)+commandAction('Record payment','record',key) : ''}</div>`;
 }
 const commandEmpty = (heading,description) => `<div class="cc-empty"><strong>${heading}</strong><p>${description}</p></div>`;
@@ -270,7 +269,7 @@ function commandSchedule(item) {
   const key=b?.id||crypto.randomUUID();
   const start=b?.due_date || (month===today().slice(0,7)?today():month+'-01');
   const spaces = b ? [w] : (data.spaces||[w]).filter(space=>
-    !space.suspended && (space.kind==='Personal' ? space.owner_id===session.user.id : space.kind==='Family' && (!space.paid_through || Date.parse(space.paid_through)>Date.now())));
+    !space.suspended && (space.kind==='Personal' ? space.owner_id===session.user.id : space.kind==='Family' && Date.parse(space.paid_through)>Date.now()));
   const historic = !!b && [data,...(data.commandPersonal ? [data.commandPersonal] : [])].some(src=>src.payments?.some(p=>p.bill_id===b.id));
   const cadence = b?.recurrence||'Monthly';
   commandDialog('Payment details',b?'Edit payment':'Add payment',form('cc-schedule',
@@ -284,7 +283,7 @@ function commandSchedule(item) {
     '<div data-cc-responsible '+(w.kind!=='Family'?'hidden':'')+'>'+(w.kind==='Family'?commandResponsible(data.roster,b?.responsible):'')+'</div>'+
     select('Repeats','recurrence',commandCadences,cadence)+
     '<div data-cc-interval '+(!cadence.startsWith('Every N')?'hidden':'')+'>'+field('Interval','interval_count','number',`min="1" max="${cadence==='Every N months'?120:3650}" value="${safe(b?.interval_count||1)}"`)+'</div>'+
-    field('Due day','day','number',`min="1" max="31" value="${Number(start.slice(8))}"`)+field('Schedule starts','start','month',`value="${safe(start.slice(0,7))}"`)+
+    field('Due day','day','number',`min="1" max="31" value="${b?.schedule_day ?? Number(start.slice(8))}"`)+field('Schedule starts','start','month',`value="${safe(start.slice(0,7))}"`)+
     field('Remind days before (daily until due date)','reminder','number',`min="0" max="30" value="${b?.reminder??3}"`)+commandNote('Notes','notes',b?.notes),b?'Save changes':'Add payment'));
   if (historic) {
     const f=dlg.querySelector('form');
@@ -359,13 +358,16 @@ document.addEventListener('click',async event=>{
 async function commandSave(type,v,f) {
   if (commandView?.scope!==data || data?.userId!==session?.user?.id) throw Error('Open this form again in the current workspace.');
   if (type==='cc-schedule') {
-    const due=v.start+'-'+String(v.day).padStart(2,'0');
-    if (!/^\d{4}-\d\d-\d\d$/.test(due) || Number.isNaN(Date.parse(due)) || new Date(due).toISOString().slice(0,10)!==due) {
-      throw Error('Choose a due day that exists in the starting month.');
-    }
+    const startDate = new Date(v.start + '-01T00:00:00Z'), day = Number(v.day);
+    if (!/^\d{4}-\d\d$/.test(v.start) || !Number.isFinite(+startDate) || !Number.isInteger(day) || day<1 || day>31) throw Error('Choose a valid starting month and due day.');
+    const last = new Date(+startDate);
+    last.setUTCMonth(last.getUTCMonth()+1,0);
+    const monthly = !['Once-off','Every N days'].includes(v.recurrence);
+    if (!monthly && day>last.getUTCDate()) throw Error('Choose a due day that exists in the starting month.');
+    const due=v.start+'-'+String(Math.min(day,last.getUTCDate())).padStart(2,'0');
     await rpc('save_dashboard_schedule',{p_id:v.key,p_edit:v.edit==='yes',p_workspace:v.workspace,p_name:v.name,
       p_amount:v.amount,p_currency:v.currency,p_category:v.category,p_responsible:v.responsible||null,
-      p_recurrence:v.recurrence,p_interval:Number(v.interval_count||1),p_due:due,p_reminder:Number(v.reminder),p_notes:v.notes||''});
+      p_recurrence:v.recurrence,p_interval:Number(v.interval_count||1),p_due:due,p_day:monthly?day:null,p_reminder:Number(v.reminder),p_notes:v.notes||''});
   } else {
     const file=f.elements.file.files[0];
     if (file && (file.size>10485760 || !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))) {

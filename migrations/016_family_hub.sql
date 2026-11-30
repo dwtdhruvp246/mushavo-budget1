@@ -24,7 +24,8 @@ alter table public.workspaces add column monthly_expected_payments numeric not n
   check(monthly_expected_payments between 0 and 99999999999999.99 and monthly_expected_payments=trunc(monthly_expected_payments,2));
 create table mushavo_internal.removed_family_members(
   workspace_id uuid not null references public.workspaces on delete cascade,
-  user_id uuid not null references auth.users on delete cascade,
+  user_id uuid not null,
+  display_name text not null, email text, phone text, colour text,
   relationship_role text not null, joined_at timestamptz, removed_at timestamptz not null default now(),
   primary key(workspace_id,user_id)
 );
@@ -108,9 +109,15 @@ begin
   if w.kind='Family' then
     if not mushavo_internal.family_writable(w.id) then raise exception 'Member management is locked'; end if;
     delete from public.members where workspace_id=w.id and user_id=p_member returning * into m;
-    if found then insert into mushavo_internal.removed_family_members(workspace_id,user_id,relationship_role,joined_at)
-      values(w.id,m.user_id,m.relationship_role,m.joined_at) on conflict(workspace_id,user_id)
-      do update set relationship_role=excluded.relationship_role,joined_at=excluded.joined_at,removed_at=now(); end if;
+    if found then
+      insert into mushavo_internal.removed_family_members(workspace_id,user_id,relationship_role,joined_at,display_name,email,phone,colour)
+      select w.id,m.user_id,m.relationship_role,m.joined_at,
+        coalesce(nullif(trim(u.raw_user_meta_data->>'full_name'),''),nullif(trim(u.raw_user_meta_data->>'name'),''),u.email,'Family member'),
+        u.email,coalesce(nullif(u.phone,''),u.raw_user_meta_data->>'phone'),coalesce(u.raw_user_meta_data->>'colour',u.raw_user_meta_data->>'color')
+      from auth.users u where u.id=m.user_id
+      on conflict(workspace_id,user_id) do update set relationship_role=excluded.relationship_role,joined_at=excluded.joined_at,
+        removed_at=now(),display_name=excluded.display_name,email=excluded.email,phone=excluded.phone,colour=excluded.colour;
+    end if;
   else
     delete from public.members where workspace_id=w.id and user_id=p_member;
     update public.bills set responsible=auth.uid() where workspace_id=w.id and responsible=p_member;
@@ -155,25 +162,29 @@ begin
     select count(*) into pending_count from public.invites where workspace_id=w.id and status='Pending';
     place_count:=mushavo_internal.effective_workspace_seats(w.id);
     select count(*) into total from public.bills where workspace_id=w.id and not paused;
-    with roster_rows as (
-      select w.owner_id id,'Owner'::text role,'Active'::text status,'-infinity'::timestamptz joined_at
-      union all select user_id,relationship_role,'Active',joined_at from public.members where workspace_id=w.id
-      union all select user_id,relationship_role,'Removed',joined_at from mushavo_internal.removed_family_members where workspace_id=w.id
+    with active_rows as (
+      select w.owner_id id,'Owner'::text role,'-infinity'::timestamptz joined_at
+      union all select user_id,relationship_role,joined_at from public.members where workspace_id=w.id
+    ), roster_rows as (
+      select r.id,r.role,r.joined_at,'Active'::text status,
+        coalesce(nullif(trim(u.raw_user_meta_data->>'full_name'),''),nullif(trim(u.raw_user_meta_data->>'name'),''),u.email,'Family member') display_name,
+        u.email,coalesce(nullif(u.phone,''),u.raw_user_meta_data->>'phone') phone,coalesce(u.raw_user_meta_data->>'colour',u.raw_user_meta_data->>'color') colour
+      from active_rows r join auth.users u on u.id=r.id
+      union all select user_id,relationship_role,joined_at,'Removed',display_name,email,phone,colour
+        from mushavo_internal.removed_family_members where workspace_id=w.id
     ), workload as (
       select responsible,count(*) assigned from public.bills where workspace_id=w.id and not paused group by responsible
     )
-    select coalesce(jsonb_agg(jsonb_build_object('id',r.id,'role',r.role,'status',r.status,
-        'name',coalesce(nullif(trim(u.raw_user_meta_data->>'full_name'),''),nullif(trim(u.raw_user_meta_data->>'name'),''),u.email,'Family member'),
-        'email',u.email,'phone',coalesce(nullif(u.phone,''),u.raw_user_meta_data->>'phone'),
-        'colour',coalesce(u.raw_user_meta_data->>'colour',u.raw_user_meta_data->>'color'),'assigned',coalesce(a.assigned,0)
+    select coalesce(jsonb_agg(jsonb_build_object('id',r.id,'role',r.role,'status',r.status,'name',r.display_name,
+        'email',r.email,'phone',r.phone,'colour',r.colour,'assigned',coalesce(a.assigned,0)
       ) order by (r.role='Owner') desc,r.joined_at nulls first,r.id),'[]'::jsonb) into people
-    from roster_rows r join auth.users u on u.id=r.id left join workload a on a.responsible=r.id;
+    from roster_rows r left join workload a on a.responsible=r.id;
   end if;
   return jsonb_build_object('owner',owns,'editable',editable,'owned',owned,'limit',allowance,'subscribed',subscribed,
     'can_create',subscribed and owned<allowance,'paid',place_count,'active',active_count,'pending',pending_count,
     'available',greatest(0,place_count-active_count-pending_count),'payments',total,
-    'started',w.term_started_at,'paid_through',w.paid_through,
-    'pending_seats',owns and exists(select 1 from public.invoices where workspace_id=w.id and purchase_type='seats' and status='In review'),
+    'started',case when w.next_seats_at<=now() then w.next_seats_at else w.term_started_at end,'paid_through',w.paid_through,
+    'pending_seats',owns and exists(select 1 from public.invoices where workspace_id=w.id and purchase_type in('seats','renew') and status='In review'),
     'pending_new',exists(select 1 from public.invoices where user_id=auth.uid() and plan='Family' and purchase_type='new' and status='In review'),
     'people',people,'invitations',mushavo_internal.family_invitations(case when owns then w.id end,false),
     'pending_cleanup',exists(select 1 from mushavo_internal.family_receipt_cleanup where owner_id=auth.uid()));

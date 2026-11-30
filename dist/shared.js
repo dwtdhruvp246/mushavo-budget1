@@ -4,6 +4,13 @@ const action=(label,attr,id='')=>`<button data-${attr}="${safe(id)}">${label}</b
 const heading=(title,action='')=>`<div class="between"><h2>${title}</h2>${action}</div>`;
 const box=content=>`<div class="panel section">${content}</div>`;
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${safe(value)}">`;
+function choice(label,name,items) {
+  return '<label>'+safe(label)+'<select required name="'+safe(name)+'">'+
+    items.map(([id,text])=>'<option value="'+safe(id)+'">'+safe(text)+'</option>').join('')+'</select></label>';
+}
+document.addEventListener('click',event=>{
+  if(event.target.closest?.('button')?.hasAttribute('data-print'))window.print();
+});
 const payerSelect=()=>data.w.kind==='Family'?choice('Paid by','payer',[...data.roster].sort((a,b)=>Number(b.id===session.user.id)-Number(a.id===session.user.id)).map(m=>[m.id,m.name])):'';
 const selectedTab=()=>new URLSearchParams(location.search).get('tab');
 function workspaceSections(kind=data.w.kind,role=data?.role,w=data?.w) {
@@ -18,8 +25,8 @@ function workspaceResources(section,kind) {
   if(kind==='Business')return section==='Team'?['role','invites','roster']:['role','businessBook'];
   switch(section) {
     case 'Dashboard': return kind==='Family'?['bills','payments','roster','role','commandPersonal']:['bills','payments'];
-    case 'Reports': return ['bills','payments','movements',...(kind==='Personal'?['accounts']:['roster'])];
-    case 'Payments': return kind==='Family'?['bills','payments','roster']:['bills','payments'];
+    case 'Reports': return ['bills','payments','movements',...(kind==='Personal'?['accounts']:['roster','role'])];
+    case 'Payments': return kind==='Family'?['bills','payments','roster','role']:['bills','payments'];
     case 'Cashbook': return ['bills','payments','accounts','movements'];
     case 'Family & Members': return ['familyHub'];
     case 'Support': return ['tickets'];
@@ -70,30 +77,18 @@ function loadWorkspaceResource(name, scope) {
   return scope.pending.get(name);
 }
 
-function extraBody(t,body,lookup){let d=data;
-if(t==='Settings'&&d.staff.length)body+=box(btn('Open platform console','/admin'));
-if(t==='Settings'&&d.w.kind==='Business')body+=box('Powered by Mushavo Budget');
-if(t==='Subscription'){
-  const selectedPriceId=new URLSearchParams(location.search).get('price');
-  const eligiblePrices=d.prices.filter(price=>price.plan!=='Business');
-  const selectedPrice=eligiblePrices.find(price=>price.id===selectedPriceId);
-  if(selectedPrice)eligiblePrices.sort((a,b)=>Number(b.id===selectedPriceId)-Number(a.id===selectedPriceId));
-  body=box(heading('Workspace subscription')+`<p>${safe(d.w.plan)} · ${safe(d.w.paid_through?.slice(0,10)||'Free access')}</p>`+eligiblePrices.map(p=>line(p.plan,(p===selectedPrice?'Your selected plan · ':'')+p.cycle+' · '+money(p.amount,p.currency),action('Create invoice','quote',p.id))).join('')+(!d.prices.length?'<p>Paid pricing is available by enquiry.</p>'+btn('Contact sales','/contact?topic=Sales'):''))
-+box(heading('Invoices and receipts')+(d.invoices.map(i=>line(i.plan+' · '+money(i.amount,i.currency),i.status+(i.receipt?' · Receipt '+i.receipt:''),i.status==='Awaiting payment'?action('Submit payment reference','invoice',i.id):'')).join('')||workspaceEmpty('No invoices yet.')))}
-if(t==='Family & Members'||t==='Team'){const pending=d.invites.filter(i=>i.status==='Pending'&&i.email.toLowerCase()===session.user.email.toLowerCase());body=box(heading('Workspace invitations')+(pending.map(i=>line(i.role,'Invitation for '+i.email,action('Accept invitation','accept',i.id)+action('Decline','decline-invite',i.id))).join('')||workspaceEmpty('You have no pending invitations.')));if(d.w.kind!=='Personal'&&d.role==='Owner')body+=box(heading('Invite a member')+form('invite',field('Registered email','email','email')+select('Role','role',d.w.kind==='Business'?['Member','Viewer','Reviewer']:['Member']),'Send workspace invitation')+d.invites.filter(i=>i.workspace_id===d.w.id).map(i=>line(i.email,i.role+' · '+i.status,i.status==='Pending'?action('Cancel','cancel-invite',i.id):'')).join(''));else if(d.w.kind==='Personal')body+=box('<h2>Family plans</h2><p>Family plans include a shared workspace and invitations.</p>'+btn('View plans','/pricing'))}
-if(t==='Requests & Approvals'){body=box(heading('Company requests',d.role!=='Viewer'?action('New request','request'):'')+(d.requests.map(r=>line(r.title,money(r.amount,r.currency)+' · '+r.status,(r.status==='Pending'&&r.creator!==session.user.id&&['Owner','Reviewer'].includes(d.role))?action('Approve','approve-request',r.id)+action('Decline','decline-request',r.id):'')).join('')||workspaceEmpty('No requests yet.')))}
-if (t === 'Budgets') {
-  const budgets = d.budgets.map(budget => {
-    const budgetMonth = budget.month.slice(0, 7);
-    const { paid, remaining } = monthlyTotals(monthOccurrences(budgetMonth, budget.currency,lookup),budget.currency);
-    const available = decimalAmount(minorUnits(budget.amount,budget.currency) - minorUnits(paid,budget.currency) - minorUnits(remaining,budget.currency),budget.currency);
-    return line(budgetMonth + ' · ' + money(budget.amount, budget.currency),
-      'Paid ' + money(paid, budget.currency) + ' · Committed ' + money(remaining, budget.currency) + ' · Available ' + money(available, budget.currency));
-  });
-  body = box(heading('Monthly budgets', d.role === 'Owner' ? action('Add budget', 'budget') : '') + (budgets.join('') || workspaceEmpty('No budgets set.')));
+function extraBody(section,body) {
+  if(section==='Settings' && data.staff?.length)return body+box(btn('Open platform console','/admin'));
+  if(section!=='Team')return body;
+  const invites=data.invites.filter(row=>row.workspace_id===data.w.id);
+  const invitation=form('invite',field('Registered email','email','email')+
+    select('Role','role',['Member','Viewer','Reviewer']),'Send workspace invitation');
+  return box(heading('Invite a member')+invitation)+
+    box(heading('Company invitations')+(invites.map(row=>line(row.email,row.role+' · '+row.status,
+      row.status==='Pending'?action('Cancel','cancel-invite',row.id):'')).join('')||workspaceEmpty('No company invitations.')))+
+    box(heading('Members')+data.roster.map(member=>line(member.name,member.role)).join(''));
 }
-if(t==='Cashbook')body=cashbook();if((t==='Team'||t==='Family & Members')&&d.w.kind!=='Personal')body+=box(heading('Members')+d.roster.map(m=>line(m.name,m.role)).join(''));return body}
-function proofButton(p){return p.proof_path?action('View proof','proof',p.id):p.recorder===session.user.id?action('Attach proof','attach',p.id):''}
+function proofButton(p){return p.proof_path?action('View proof','proof',p.id):p.recorder===session.user.id && workspaceCanRecord(data.bills.find(b=>b.id===p.bill_id))?action('Attach proof','attach',p.id):''}
 async function handleExtra(type,v,f){const jobs={
 'account-currencies':async()=>{
   const home=personalCurrencyWorkspace();
@@ -123,7 +118,7 @@ request:()=>post(q('requests'),{workspace_id:data.w.id,...v}),
 budget:()=>post(q('budgets'),{workspace_id:data.w.id,...v,month:v.month+'-01'}),
 invoice:()=>rpc('submit_invoice',{p_id:v.id,p_ref:v.reference}),
 grant:()=>rpc('staff_grant',{p_email:v.email,p_kind:v.kind,p_name:v.name,p_until:v.until,p_seats:v.seats}),
-price:()=>post(q('prices'),v),
+price:()=>writeStaffPrice(v),
 reply:async()=>{await post(q('ticket_messages'),{ticket_id:v.id,body:v.body});if(v.status)await api(q('tickets?id=eq.'+v.id),{method:'PATCH',body:{status:v.status}})},
 proof:async()=>{let file=f.elements.file.files[0];if(!file||file.size>10485760||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');let path=v.id+'/'+crypto.randomUUID();let response=await fetch(backendUrl('/storage/v1/object/payment-proofs/'+path),{method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});if(!response.ok)throw Error('Upload failed. Please retry.');await rpc('attach_proof',{p_id:v.id,p_path:path})}};
 if(!jobs[type])return false;await jobs[type]();if(dlg.open)dlg.close();await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.');return true}
@@ -134,7 +129,7 @@ if('budget'in a)modal('Add a monthly budget',form('budget',field('Month','month'
 if('request'in a)modal('New company request',form('request',field('Description','title')+currencyPicker('Request currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency),'Submit request'));
 if('invoice'in a)modal('Submit a subscription payment',form('invoice',hidden('id',a.invoice)+field('External payment reference','reference','text','minlength="2"'),'Submit for review'));
 if('grant'in a)modal('Grant a workspace plan',form('grant',field('Verified owner email','email','email')+select('Workspace type','kind',names)+field('Workspace name','name')+field('Paid through','until','date')+field('Total places','seats','number','min="1" max="100" value="5"'),'Grant plan'));
-if('price'in a)modal('Publish a plan price',form('price',select('Plan','plan',names)+select('Cycle','cycle',['Monthly','Annual'])+currencyPicker('Billing currency','currency','USD')+amountInput('Price','amount','USD'),'Publish price'));
+if('price'in a && typeof staffPriceForm==='function')staffPriceForm(a.price);
 if('attach'in a){dlg.close();modal('Attach proof',form('proof',hidden('id',a.attach)+field('Receipt (up to 10 MiB)','file','file','accept="image/jpeg,image/png,image/webp,application/pdf"'),'Upload proof'))}
 if('proof'in a){let p=data.payments.find(p=>p.id===a.proof),v=await post('/storage/v1/object/sign/payment-proofs/'+p.proof_path,{expiresIn:60});let link=document.createElement('a');link.href=config.url+'/storage/v1'+v.signedURL;link.target='_blank';link.rel='noopener';link.click()}
 if ('thread' in a) {

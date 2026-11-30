@@ -253,8 +253,8 @@ async function staffSection(tab,role,now,recentDashboard) {
         user.confirmed?'Email confirmed':'Email confirmation pending')),'No customer accounts yet.')};
     }
     case 'Plans': {
-      const prices=await staffRows('prices',{select:'plan,cycle,currency,amount:amount::text',active:'eq.true',order:'plan.asc,cycle.asc,currency.asc'});
-      return {body:sectionRows('Published prices',prices.map(p=>line(p.plan,p.cycle+' · '+money(p.amount,p.currency))),
+      const prices=await staffRows('prices',{select:'id,plan,cycle,currency,amount:amount::text,included_seats,monthly_seat_price:monthly_seat_price::text,term_seat_price:term_seat_price::text,payment_instructions',active:'eq.true',order:'plan.asc,cycle.asc,currency.asc'});
+      return {prices,body:sectionRows('Published prices',prices.map(p=>line(p.plan,p.cycle+' · '+money(p.amount,p.currency),action('Edit price','price',p.id))),
         'No paid prices have been published.',action('Add price','price'))};
     }
     case 'Finance': {
@@ -482,3 +482,44 @@ document.addEventListener('submit',async event=>{
   } catch(e){error.hidden=false;error.textContent=e.message;}
   finally {delete f.dataset.saving;buttons.forEach(b=>b.disabled=false);}
 });
+
+
+function staffPriceForm(priceId) {
+  if(adminData?.role!=='Super Admin')return;
+  const price=priceId?adminData.prices?.find(p=>p.id===priceId):null;
+  if(priceId && !price)throw Error('Refresh the price catalogue.');
+  const code=price?.currency || 'USD';
+  const identity=price?hidden('id',price.id)+line(price.plan,price.cycle+' · '+code):
+    select('Plan','plan',names)+select('Cycle','cycle',['Monthly','Annual'])+currencyPicker('Billing currency','currency',code);
+  const seatPrice=(label,key)=>'<label>'+label+'<input type="number" name="'+key+'" min="0" step="'+safe(currencyStep(code))+'" data-seat-price value="'+safe(price?.[key]??'')+'"></label>';
+  const controls='<label>Included people<input type="number" name="included_seats" min="1" max="100" step="1" value="'+safe(price?.included_seats??'')+'"><small>Leave blank to use the plan catalogue allowance.</small></label>'+
+    seatPrice('Monthly price per additional person','monthly_seat_price')+
+    '<div data-business-seat-rate'+((price?.plan || 'Personal')==='Business'?'':' hidden')+'>'+seatPrice('Business price per additional seat for this billing period','term_seat_price')+'</div>'+
+    '<label>Manual payment instructions<textarea name="payment_instructions" maxlength="5000">'+safe(price?.payment_instructions || '')+'</textarea></label>';
+  modal(price?'Edit plan price':'Publish a plan price',form('price',identity+amountInput('Price','amount',code,{value:price?.amount || ''})+controls,price?'Save price':'Publish price'));
+}
+document.addEventListener('change',event=>{
+  const el=event.target, f=el.form;
+  if(f?.dataset.form!=='price')return;
+  if(el.name==='currency' && currencies.has(el.value))for(const rate of f.querySelectorAll('[data-seat-price]'))rate.step=currencyStep(el.value);
+  if(el.name==='plan')f.querySelector('[data-business-seat-rate]').hidden=el.value!=='Business';
+});
+async function writeStaffPrice(values) {
+  if(adminData?.role!=='Super Admin')throw Error('Administrator access required.');
+  const existing=values.id && adminData.prices?.find(p=>p.id===values.id);
+  if(values.id && !existing)throw Error('Refresh the price catalogue.');
+  const plan=existing?.plan || values.plan,code=existing?.currency || values.currency;
+  if(!currencies.has(code))throw Error('Select a billing currency.');
+  const decimal=value=>{
+    if(!value)return null;
+    const units=minorUnits(value,code);
+    if(units<0n)throw Error('Prices must be zero or greater.');
+    return decimalAmount(units,code);
+  };
+  const fields={amount:decimal(values.amount),included_seats:values.included_seats?Number(values.included_seats):null,
+    monthly_seat_price:decimal(values.monthly_seat_price),term_seat_price:plan==='Business'?decimal(values.term_seat_price):null,
+    payment_instructions:values.payment_instructions.trim()};
+  if(!existing)return post(q('prices'),{...fields,plan,currency:code,cycle:values.cycle});
+  const rows=await api(q('prices?id=eq.'+encodeURIComponent(existing.id)+'&select=id'),{method:'PATCH',body:fields,headers:{Prefer:'return=representation'}});
+  if(rows.length!==1)throw Error('The price changed or is unavailable. Refresh and try again.');
+}

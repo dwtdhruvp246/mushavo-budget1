@@ -1,9 +1,5 @@
 'use strict';
 
-function choiceOptions(items) {
-  return items.map(([id,label])=>`<option value="${safe(id)}">${safe(label)}</option>`).join('');
-}
-const choice=(label,name,items)=>`<label>${label}<select required name="${name}">${choiceOptions(items)}</select></label>`;
 const accountChoices=accounts=>accounts.map(a=>[a.id,a.name+' · '+a.currency]);
 
 function accountBalance(account, movements, asOf = today()) {
@@ -218,7 +214,11 @@ function cashDialog(eyebrow,title,body) {
 }
 function cashShow() {
   const shell=document.getElementById('cashbook-ledger');
-  if(shell)shell.outerHTML=cashbook();
+  if(!shell)return;
+  const active=document.activeElement;
+  const attribute=active && shell.contains(active) && [...active.attributes].find(a=>a.name.startsWith('data-cb-'));
+  shell.outerHTML=cashbook();
+  if(attribute)document.getElementById('cashbook-ledger')?.querySelector('['+attribute.name+'="'+CSS.escape(attribute.value)+'"]')?.focus({preventScroll:true});
 }
 function cashOpenAccount() {
   const codes=myBudgetingCurrencies();
@@ -330,7 +330,6 @@ document.addEventListener('click',async e=>{
   const button=e.target.closest('button');
   if(!button)return;
   const a=button.dataset;
-  if('print' in a)return window.print();
   if('account' in a)return cashOpenAccount();
   if('cash' in a)return openCashForm(a.cash);
   if('cbMode' in a)return openCashForm(a.cbMode,dlg.querySelector('form').elements.account.value);
@@ -362,34 +361,48 @@ pageForms.set('cash-report',async(type,v)=>{
   Object.assign(cashState(),{from:v.from,to:v.to,report:{from:v.from,to:v.to}});
   cashShow();
 });
-async function cashSaved(message) {
-  dlg.close();
+async function cashSaved(scope,resource,message,selectedAccount,openLedger=false) {
+  if(!data || data.w.id!==scope.w.id || data.userId!==scope.userId)return;
+  const current=data;
+  if(selectedAccount)selectCashAccount(selectedAccount);
+  if(openLedger)cashState().section='Ledger';
+  if(dlg.open)dlg.close();
   notify(message);
-  await workspace();
+  // Only this table changed. Keep the frame and the rest of the authorized snapshot visible.
+  try {
+    if(!freshWorkspace())return await showWorkspaceSection();
+    await current.pending.get(resource)?.catch(()=>{});
+    await loadWorkspaceResource(resource,current);
+    if(current===data)drawWorkspace();
+  } catch(error) {
+    if(current!==data || redirectSessionError(error))return;
+    delete current[resource];
+    await showWorkspaceSection();
+  }
 }
 pageForms.set('cash-account',async(type,v)=>{
-  const name=v.name.trim();
+  const name=v.name.trim(),scope=data;
   if(!name)throw Error('Enter an account name.');
   if(!myBudgetingCurrencies().includes(v.currency))throw Error('Choose an enabled workspace currency.');
   const [account]=await api(q('accounts?select=id'),{method:'POST',headers:{Prefer:'return=representation'},
-    body:{workspace_id:data.w.id,name,kind:v.kind,currency:v.currency,opening:v.opening,balance_date:v.balance_date}});
-  selectCashAccount(account.id);
-  cashState().section='Ledger';
-  await cashSaved('Cashbook account created.');
+    body:{workspace_id:scope.w.id,name,kind:v.kind,currency:v.currency,opening:v.opening,balance_date:v.balance_date}});
+  await cashSaved(scope,'accounts','Cashbook account created.',account.id,true);
 });
 pageForms.set('cash-movement',async(type,v)=>{
+  const scope=data;
   if(v.convert&&!v.conversion)throw Error('Confirm conversion of the existing Cash Out.');
   await rpc('save_cashbook_entry',{p_request_id:v.key,p_account:v.account,p_kind:v.kind,p_amount:v.amount||null,p_date:v.date||null,
     p_label:v.label?.trim()||null,p_payment:v.payment||null,p_target:v.target||null,p_received:v.received||null,
     p_notes:v.notes?.trim()||null,p_category:v.category?.trim()||null,p_convert:v.convert||null});
-  selectCashAccount(v.account);
-  await cashSaved(v.kind+' saved.');
+  await cashSaved(scope,'movements',v.kind+' saved.',v.account);
 });
 pageForms.set('cash-archive',async(type,v)=>{
+  const scope=data;
   await rpc('archive_cashbook_account',{p_account:v.account});
-  await cashSaved('Cashbook account archived.');
+  await cashSaved(scope,'accounts','Cashbook account archived.');
 });
 pageForms.set('cash-reverse',async(type,v)=>{
+  const scope=data;
   await rpc('reverse_cash',{p_id:v.id,p_reason:v.reason.trim()});
-  await cashSaved('Cashbook entry reversed.');
+  await cashSaved(scope,'movements','Cashbook entry reversed.');
 });

@@ -63,6 +63,18 @@ do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');
   assert h->>'owned'='2' and h->>'can_create'='false' and h->>'available'='1';
   assert jsonb_array_length(h->'invitations')=3;
 end$$;
+reset role;
+update public.workspaces set suspended=true where id='fa200000-0000-4000-a000-000000000001';
+set local role authenticated;
+do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');begin
+  assert h->>'owner'='true' and h->>'editable'='false' and jsonb_array_length(h->'people')=2;
+  begin perform public.family_rename('fa200000-0000-4000-a000-000000000001','Invalid rename');
+    raise exception 'Suspended Family accepted edit';
+  exception when raise_exception then if sqlerrm='Suspended Family accepted edit' then raise; end if; end;
+end$$;
+reset role;
+update public.workspaces set suspended=false where id='fa200000-0000-4000-a000-000000000001';
+set local role authenticated;
 select public.family_delete('fa200000-0000-4000-a000-000000000001','Green family');
 do $$begin
   assert not exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000001');
