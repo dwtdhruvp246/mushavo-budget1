@@ -307,6 +307,7 @@ const workspaceBilling = (() => {
     const locked=Array.from(f.elements).filter(field=>!field.disabled && !field.matches('[data-close]'));
     const file=f.elements.proof?.files[0];
     locked.forEach(field=>field.disabled=true);
+    const finish=globalThis.unsavedWork?.begin(f);
     try {
       let payload=sent;
       if(!payload) {
@@ -324,6 +325,7 @@ const workspaceBilling = (() => {
         i.payload=payload;
       }
       await rpc('billing_submit',payload);
+      finish?.(true);
       if(!current(i,f))return;
       dlg.close();
       notify('Payment request submitted for review.');
@@ -333,6 +335,7 @@ const workspaceBilling = (() => {
       if(error.status && error.status<500)i.payload=null;
       throw error;
     } finally {
+      finish?.();
       i.busy=false;
       f.removeAttribute('aria-busy');
       for(const field of locked)if(!i.payload || field.type==='submit')field.disabled=false;
@@ -393,8 +396,9 @@ const workspaceBilling = (() => {
         showDialog('Delete '+displayText(bill.name)+'?','<p>This removes the payment from your schedules. Previous installments stay in your payment history.</p><div class="bl-actions">'+button('Delete payment','confirm-remove','data-workspace-id="'+safe(d.w.id)+'" data-id="'+safe(bill.id)+'"')+'<button type="button" data-close>Cancel</button></div>');
       } else {
         a.disabled=true;
+        const finish=globalThis.unsavedWork?.begin();
         try {await rpc('remove_free_payment',{p_workspace:d.w.id,p_bill:bill.id});if(data===d){dlg.close();notify('Payment removed from your schedules.');await workspace();}}
-        finally {a.disabled=false;}
+        finally {finish?.();a.disabled=false;}
       }
       return;
     }
@@ -422,9 +426,18 @@ const workspaceBilling = (() => {
         popup.document.body.className='bl-print';
         const styles=popup.document.createElement('link');
         styles.rel='stylesheet';styles.href=new URL('/workspace-billing.css',location.href).href;
-        const print=()=>{if(!popup.closed){popup.focus();popup.print();}};
-        styles.addEventListener('load',print,{once:true});styles.addEventListener('error',print,{once:true});
-        popup.document.head.append(styles);
+        const finish=globalThis.unsavedWork?.begin();
+        try {
+          const ready=await new Promise(resolve=>{
+            const closed=()=>resolve(false);
+            const loaded=()=>{popup.removeEventListener('pagehide',closed);resolve(true);};
+            popup.addEventListener('pagehide',closed,{once:true});
+            styles.addEventListener('load',loaded,{once:true});
+            styles.addEventListener('error',loaded,{once:true});
+            popup.document.head.append(styles);
+          });
+          if(ready && !popup.closed){popup.focus();popup.print();}
+        } finally {finish?.();}
       }
       return;
     }
@@ -483,8 +496,12 @@ const workspaceBilling = (() => {
         if(!owned(data.w) || ids.length!==limit)return;
         const save=f.querySelector('[type=submit]');if(save.disabled)return;
         save.disabled=true;
-        try {await rpc('save_free_payments',{p_workspace:id,p_bills:ids});if(data?.w.id===id){notify('Your five payments have been saved.');await workspace();}}
-        finally {save.disabled=false;}
+        const finish=globalThis.unsavedWork?.begin(f);
+        try {
+          await rpc('save_free_payments',{p_workspace:id,p_bills:ids});
+          finish?.(true);
+          if(data?.w.id===id){notify('Your five payments have been saved.');await workspace();}
+        } finally {finish?.();save.disabled=false;}
       } else await submit(intent,f);
     } catch(e) {
       if(f.querySelector('[data-billing-error]'))f.querySelector('[data-billing-error]').textContent=e.message;

@@ -19,7 +19,10 @@ function writePage(file, scripts, styles, {page, route, callback = false} = {}) 
   const html = shell
     .replace('{{metadata}}', () => (callback ? '<meta name="referrer" content="no-referrer">' : '') + metadata)
     .replace('{{styles}}', () => ['style', ...styles].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
-    .replace('{{scripts}}', () => ['config','runtime', ...scripts,'boot'].map(name => '<script src="/' + name + '.js"></script>').join(''))
+    .replace('{{scripts}}', () => [
+      'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, 'boot',
+      ...(callback ? [] : ['release-update'])
+    ].map(name => '<script src="/' + name + '.js"></script>').join(''))
     .replace('{{content}}', () => page ? site.render(route) : '');
   fs.writeFileSync(path.join(dist,file), html);
 }

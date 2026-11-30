@@ -337,15 +337,21 @@ function workspace() {
   return showWorkspaceSection({refresh:true});
 }
 
-async function switchToWorkspaceScreen(id, section, {refresh=false}={}) {
+async function switchToWorkspaceScreen(id, section, {refresh=false, userNavigation=false}={}) {
   const target=data?.spaces?.find(space=>space.id===id);
   if (!section) {
     const sameShell=target && (target.kind==='Business')===(data.w.kind==='Business');
     section=sameShell && workspaceSections(target.kind,undefined,target).includes(tab()) ? tab() : workspaceHome(target?.kind);
   }
+  const url=workspaceUrl(section,id);
+  if (userNavigation && globalThis.unsavedWork?.hasPending()) {
+    const picker=document.querySelector('[data-space]');
+    if(picker) picker.value=data.w.id;
+    if(location.pathname+location.search!==url) location.assign(url);
+    return;
+  }
   setWorkspaceDrawer(false);
   if(dlg.open)dlg.close();
-  const url=workspaceUrl(section,id);
   if(location.pathname+location.search!==url)history.pushState(null,'',url);
   return showWorkspaceSection({refresh,navigation:true,scrollTop:true});
 }
@@ -365,6 +371,10 @@ document.addEventListener('click', event => {
   if (!url) return;
   event.preventDefault();
   if(!url.searchParams.has('workspace'))url.searchParams.set('workspace',data.w.id);
+  if (globalThis.unsavedWork?.hasPending()) {
+    if(url.href!==location.href) location.assign(url.href);
+    return;
+  }
   setWorkspaceDrawer(false);
   if (url.href !== location.href) history.pushState(null,'',url.href);
   void showWorkspaceSection({navigation:true,scrollTop:true});
@@ -462,22 +472,25 @@ if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text'
 if('detail'in a)showDetail(a.detail,a.date);
 if('movement'in a)modal('Cashbook movement',form('movement',field('Description','label')+select('Direction','direction',['Cash In','Cash Out'])+currencyPicker('Currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency)+field('Value date','date','date',`value="${today()}"`),'Save movement'));
 if ('export' in a) {
-  const rows = [['Name', 'Due date', 'Currency', 'Due', 'Recorded', 'Remaining']];
-  for (const item of monthOccurrences(month, currency)) {
-    rows.push([item.b.name, item.d, currency, decimalAmount(minorUnits(item.b.amount,currency),currency), item.paid, item.left]);
-  }
-  const cell = value => {
-    const text = String(value);
-    const guarded = /^[\t\r\n]|^\s*[=+@＝＋－＠-]/u.test(text) ? "'" + text : text;
-    return '"' + guarded.replaceAll('"', '""') + '"';
-  };
-  const csv = rows.map(row => row.map(cell).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'mushavo-' + month + '.csv';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const finish = globalThis.unsavedWork?.begin();
+  try {
+    const rows = [['Name', 'Due date', 'Currency', 'Due', 'Recorded', 'Remaining']];
+    for (const item of monthOccurrences(month, currency)) {
+      rows.push([item.b.name, item.d, currency, decimalAmount(minorUnits(item.b.amount,currency),currency), item.paid, item.left]);
+    }
+    const cell = value => {
+      const text = String(value);
+      const guarded = /^[\t\r\n]|^\s*[=+@＝＋－＠-]/u.test(text) ? "'" + text : text;
+      return '"' + guarded.replaceAll('"', '""') + '"';
+    };
+    const csv = rows.map(row => row.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'mushavo-' + month + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } finally { finish?.(); }
 }
 });
 document.addEventListener('input',e=>{if(e.target.hasAttribute('data-search')){search=e.target.value;document.querySelector('#bill-list').innerHTML=paymentList()}});

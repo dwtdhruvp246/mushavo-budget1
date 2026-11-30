@@ -129,7 +129,7 @@ if (type === 'signup') {
   const signup = await submitSignup({email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies)}});
   if (signup?.access_token) {
     const access = await checkAccess(signup);
-    location.assign(landingPath(access));
+    return {redirectTo:landingPath(access)};
   } else {
     f.innerHTML = '<p>Check your inbox and open the confirmation link to finish creating your account.</p>' + btn('Back to sign in','/app.html');
   }
@@ -138,8 +138,7 @@ if (type === 'signup') {
 if (type === 'login') {
   const signedIn = await api('/auth/v1/token?grant_type=password', {method:'POST', token:null, body:{email:v.email,password:v.password}});
   const access = await checkAccess(signedIn);
-  location.assign(landingPath(access, new URLSearchParams(location.search).get('next')));
-  return;
+  return {redirectTo:landingPath(access, new URLSearchParams(location.search).get('next'))};
 }
 if(type==='forgot'||type==='resend'){
   if(type==='forgot')await api(emailRedirect('recover','/account-link/'),{method:'POST',token:null,body:{email:v.email}});
@@ -147,6 +146,6 @@ if(type==='forgot'||type==='resend'){
   f.innerHTML='<p role="status">If the address is eligible, check your inbox and open the newest email.</p>';
   return;
 }
-if(type==='reset'){await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});location.assign(landingPath(await checkAccess()));return}
+if(type==='reset'){await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});return {redirectTo:landingPath(await checkAccess())}}
 }
 for (const type of ['signup','login','forgot','resend','reset']) pageForms.set(type,saveAuthForm);

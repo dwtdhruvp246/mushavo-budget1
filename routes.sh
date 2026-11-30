@@ -2,6 +2,7 @@
 set -eu
 node scripts/pages-config.cjs
 node scripts/build-routes.cjs
+node scripts/build-worker.cjs
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
@@ -13,3 +14,5 @@ for suite in command_center cashbook_ledger family_hub business_ledger; do
   node "tests/$suite.cjs"
 done
 node tests/release_config.cjs
+node tests/service_worker.cjs
+node tests/release_update.cjs

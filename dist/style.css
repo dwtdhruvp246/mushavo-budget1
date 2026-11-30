@@ -193,3 +193,66 @@
 :where(button, .btn, .chip, .fields > *, .dialog-heading h2) { max-inline-size: 100%; }
 :where(h1, h2, h3) { text-wrap: balance; }
 :where(p, .entry .muted, .error, #toast) { text-wrap: pretty; }
+
+#release-update-notice {
+  --notice-right: max(18px, env(safe-area-inset-right, 0px));
+  --notice-left: max(18px, env(safe-area-inset-left, 0px));
+  position: fixed;
+  z-index: 1000;
+  inset: auto var(--notice-right) max(18px, env(safe-area-inset-bottom, 0px)) auto;
+  width: min(620px, calc(100% - var(--notice-left) - var(--notice-right)));
+  max-width: none;
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  margin: 0;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  color: #1e293b;
+  background: rgb(255 255 255 / 98%);
+  border: 1px solid rgb(0 0 0 / 75%);
+  border-radius: 22px;
+  box-shadow: 0 12px 36px rgb(15 23 42 / 18%), 0 2px 8px rgb(15 23 42 / 8%);
+  font-family: "DM Sans", system-ui, sans-serif;
+  text-align: start;
+}
+#release-update-notice[popover]:not(:popover-open) { display: none; }
+#release-update-notice .release-update-copy { flex: 1; min-width: 0; }
+#release-update-notice h2 { margin: 0; color: #1e293b; font-size: 1.16rem; font-weight: 750; line-height: 1.3; }
+#release-update-notice p { margin: .25rem 0 0; color: #475569; font-size: .95rem; line-height: 1.45; }
+#release-update-notice button {
+  flex: none; min-height: 42px; padding: .55rem 1.12rem; border: 0; border-radius: 999px;
+  color: #fff; background: #059669; font: 700 1.19rem/1.25 "DM Sans", system-ui, sans-serif;
+}
+#release-update-notice button:hover { background: #047857; }
+#release-update-notice button:focus-visible { outline: 3px solid #164b83; outline-offset: 3px; }
+@media (max-width: 640px) {
+  #release-update-notice {
+    right: max(14px, env(safe-area-inset-right, 0px)); left: max(14px, env(safe-area-inset-left, 0px));
+    bottom: max(14px, env(safe-area-inset-bottom, 0px)); width: auto; max-height: calc(100dvh - 28px);
+    flex-direction: column; align-items: stretch; gap: 14px; padding: 17px; border-radius: 20px;
+  }
+  #release-update-notice button { width: 100%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #release-update-notice { animation: release-notice-in 180ms ease-out; }
+  @keyframes release-notice-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+}
+/* Leave scroll room for the last action while the persistent notice is overlaid. */
+html:has(#release-update-notice) {
+  --release-notice-room: calc(var(--release-notice-height, 11rem) + max(18px, env(safe-area-inset-bottom, 0px)) + 8px);
+  scroll-padding-block-end: var(--release-notice-room);
+}
+body:has(#release-update-notice)::after { content: ""; display: block; height: var(--release-notice-room); }
+#dialog[open]:has(#release-update-notice) {
+  bottom: var(--release-notice-room);
+  max-height: min(89dvh, 54rem, calc(100dvh - var(--release-notice-room) - .5rem));
+}
+@media (max-width: 760px) {
+  body:has(#release-update-notice) .business-bottom { bottom: var(--release-notice-room); }
+}
+@media print {
+  #release-update-notice, body:has(#release-update-notice)::after { display: none; }
+}

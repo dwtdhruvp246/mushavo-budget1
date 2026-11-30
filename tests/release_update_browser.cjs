@@ -1,0 +1,253 @@
+'use strict';
+
+// Exercise two independent, authenticated documents across an actual Chrome worker update.
+const assert = require('node:assert/strict');
+const {spawn} = require('node:child_process');
+const fs = require('node:fs');
+const {mkdtemp,readFile,rm} = require('node:fs/promises');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const {setTimeout:delay} = require('node:timers/promises');
+
+const dist = path.resolve(__dirname,'../dist');
+const personalPath = '/workspace?workspace=fixture-personal&tab=Payments';
+const businessPath = '/workspace?workspace=fixture-business&tab=Team';
+const notice = '#release-update-notice';
+const nameInput = 'dialog[open] form[data-form=bill] input[name=name]';
+const inviteInput = 'form[data-form=invite] input[name=email]';
+const draftName = 'Update test electricity';
+const session = {user:{id:'fixture-owner',email:'owner@example.invalid'},access_token:'fixture-token',refresh_token:'fixture-refresh'};
+
+async function until(check, label, timeout=12000) {
+  const deadline=Date.now()+timeout;
+  do {
+    const result=await check();
+    if (result) return result;
+    await delay(80);
+  } while (Date.now()<deadline);
+  throw Error('Timed out: '+label);
+}
+
+function serve() {
+  let release=1, accessChecks=0;
+  const bills=[];
+  const personal={id:'fixture-personal',owner_id:session.user.id,kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD'};
+  const business={id:'fixture-business',owner_id:session.user.id,kind:'Business',name:'Studio',plan:'Business',currency:'USD',
+    seats:5,paid_through:'2099-12-31T00:00:00Z',business_setup_complete:true};
+  const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png','.svg':'image/svg+xml',
+    '.woff2':'font/woff2','.webmanifest':'application/manifest+json'};
+  const server=http.createServer(async (req,res)=>{
+    const url=new URL(req.url,'http://localhost');
+    const send=(body,type,status=200,headers={})=>res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-cache',...headers}).end(body);
+    const json=(body,status=200,headers={})=>send(JSON.stringify(body),'application/json',status,headers);
+    try {
+      if (url.pathname==='/seed') return send('<!doctype html><title>Test setup</title>','text/html');
+      if (url.pathname==='/config.js') return send('window.MUSHAVO_CONFIG={url:location.origin,key:"local-test"};','text/javascript');
+      if (url.pathname.startsWith('/rest/v1/')) {
+        if (req.headers.authorization!=='Bearer '+session.access_token) return json({},403);
+        if (url.pathname.endsWith('/rpc/app_access')) { accessChecks++; return json({customer:true,staff_role:null}); }
+        if (url.pathname.endsWith('/rpc/member_role')) return json('Owner');
+        if (url.pathname.endsWith('/workspaces')) return json([personal,business]);
+        if (url.pathname.endsWith('/bills') && req.method==='POST') {
+          const chunks=[];
+          for await (const chunk of req) chunks.push(chunk);
+          const bill=JSON.parse(Buffer.concat(chunks));
+          bills.push({...bill,id:'fixture-bill-'+bills.length,decimal_value:bill.amount});
+          return json(null,201);
+        }
+        const rows=url.pathname.endsWith('/bills')?bills:[];
+        return json(rows,200,{'Content-Range':rows.length?'0-'+(rows.length-1)+'/'+rows.length:'*/0'});
+      }
+      const relative=url.pathname.replace(/^\/+/, '');
+      const filename=path.resolve(dist, relative=== '' || url.pathname.endsWith('/') || !path.extname(relative) ? path.join(relative,'index.html') : relative);
+      if (!filename.startsWith(dist+path.sep)) return send('','text/plain',404);
+      let contents=await readFile(filename);
+      if (relative==='sw.js' && release===2) {
+        const revised=contents.toString().replace(/mushavo-shell-[0-9a-f]{20}/,'mushavo-shell-11111111111111111111');
+        assert.notEqual(revised,contents.toString(),'Missing production cache build ID');
+        contents=revised;
+      }
+      if (path.extname(filename)==='.html') contents=contents.toString().replace('<html lang="en">','<html lang="en" data-test-release="'+release+'">');
+      send(contents,mime[path.extname(filename)] || 'application/octet-stream');
+    } catch { send('','text/plain',404); }
+  });
+  return {server, bills, switchRelease:()=>{release=2;}, accessChecks:()=>accessChecks};
+}
+
+async function connectTab(port, onDialog) {
+  const target=await (await fetch('http://127.0.0.1:'+port+'/json/new?about:blank',{method:'PUT'})).json();
+  const socket=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
+  let seq=0;
+  const pending=new Map();
+  const command=(method,params={})=>new Promise((resolve,reject)=>{
+    const id=++seq;
+    const timer=setTimeout(()=>{pending.delete(id);reject(Error('Chrome timed out: '+method));},10000);
+    pending.set(id,message=>{clearTimeout(timer);if(message.error)reject(Error(message.error.message));else resolve(message.result);});
+    socket.send(JSON.stringify({id,method,params}));
+  });
+  socket.addEventListener('message',({data})=>{
+    const message=JSON.parse(data);
+    if (pending.has(message.id)) {
+      const finish=pending.get(message.id);
+      pending.delete(message.id); finish(message);
+    } else if (message.method==='Page.javascriptDialogOpening') {
+      command('Page.handleJavaScriptDialog',{accept:onDialog(message.params.type)}).catch(()=>{});
+    }
+  });
+  await command('Page.enable');
+  async function evaluate(expression) {
+    const reply=await command('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture:true});
+    if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+    return reply.result.value;
+  }
+  const wait=(expression,label,timeout)=>until(async()=>{
+    try { return await evaluate(expression); }
+    catch (error) { if (/context (?:was destroyed|with specified id)|Cannot find context/i.test(error.message)) return false; throw error; }
+  },label,timeout);
+  async function click(selector) {
+    const center=await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)return null;
+      el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+      return {x,y,reachable:el.contains(document.elementFromPoint(x,y))};})()`);
+    assert.ok(center?.reachable,'Control is covered or missing: '+selector);
+    for (const type of ['mousePressed','mouseReleased']) {
+      await command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:center.x,y:center.y});
+    }
+  }
+  async function type(selector,text) {
+    await evaluate('document.querySelector('+JSON.stringify(selector)+').focus()');
+    await command('Input.insertText',{text});
+  }
+  return {command, evaluate, wait, click, type, navigate:url=>command('Page.navigate',{url}), close:()=>socket.close()};
+}
+
+async function run() {
+  const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
+    .find(bin=>bin && fs.existsSync(bin));
+  assert.ok(chrome,'Chrome is required for the release update check');
+  const profile=await mkdtemp(path.join(os.tmpdir(),'mushavo-update-'));
+  const mock=serve();
+  await new Promise(resolve=>mock.server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+mock.server.address().port;
+  const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+    '--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0',
+    '--window-size=1280,900','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+  const ended=new Promise(resolve=>child.once('close',resolve));
+  const tabs=[];
+  let expectedCancel=false;
+  const dialogs=[];
+  try {
+    const port=await until(async()=>{
+      if (child.exitCode!==null) throw Error('Chrome exited with '+child.exitCode);
+      try {return (await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];}
+      catch { return false; }
+    },'Chrome startup');
+    const personal=await connectTab(port,type=>{
+      dialogs.push(type);
+      const accept=!expectedCancel;
+      expectedCancel=false;
+      return accept;
+    });
+    tabs.push(personal);
+    await personal.navigate(origin+'/seed');
+    await personal.wait('location.pathname==="/seed"','seed page');
+    await personal.evaluate('localStorage.setItem("mb.session",'+JSON.stringify(JSON.stringify(session))+')');
+    await personal.navigate(origin+personalPath);
+    await personal.wait('document.querySelector("[data-add]") && !!navigator.serviceWorker.controller','first install and Payments');
+    assert.equal(await personal.evaluate('!!document.querySelector('+JSON.stringify(notice)+')'),false,'First installation should not offer an update');
+    const registration=await personal.evaluate('(async()=>{const r=await navigator.serviceWorker.getRegistration();return [r.scope,r.updateViaCache]})()');
+    assert.deepEqual(registration,[origin+'/','none']);
+
+    const company=await connectTab(port,type=>{dialogs.push(type);return true;});
+    tabs.push(company);
+    await company.navigate(origin+businessPath);
+    await company.wait('!!document.querySelector('+JSON.stringify(inviteInput)+') && !!navigator.serviceWorker.controller','company Team form');
+    await company.type(inviteInput,'colleague@example.invalid');
+    await company.evaluate('window.testDocument="original-business"');
+    await personal.command('Page.bringToFront');
+    await personal.click('[data-add]');
+    await personal.type(nameInput,draftName);
+    await personal.evaluate(`window.testDocument='original-personal';
+      const promotion=document.createElement('aside');promotion.setAttribute('data-install-promotion','');document.body.append(promotion)`);
+    assert.equal(await personal.evaluate('document.visibilityState'),'visible');
+    mock.switchRelease();
+    await personal.wait('!!document.querySelector('+JSON.stringify(notice+' button')+')','visible tab detects next worker on its scheduled check',42000);
+    await company.wait('!!document.querySelector('+JSON.stringify(notice)+')','other tab sees takeover');
+    assert.equal(await personal.evaluate('document.activeElement===document.querySelector('+JSON.stringify(nameInput)+')'),true,'Notice must preserve typing focus');
+    assert.equal(await personal.evaluate('document.querySelector('+JSON.stringify(nameInput)+').value'),draftName);
+    assert.equal(await personal.evaluate('window.testDocument'),'original-personal');
+    assert.equal(await company.evaluate('window.testDocument'),'original-business');
+    const presentation=await personal.evaluate(`(()=>{const n=document.querySelector('${notice}'); return {
+      heading:n.querySelector('h2')?.textContent, message:n.querySelector('p')?.textContent,
+      actions:[...n.querySelectorAll('button,a[href]')].map(el=>el.textContent.trim()),
+      role:n.getAttribute('role'), live:n.getAttribute('aria-live'),count:document.querySelectorAll('${notice}').length};})()`);
+    assert.deepEqual(presentation,{heading:'A new version is ready',message:'Refresh the page to use the latest version. This notice will remain until you refresh.',
+      actions:['Refresh page'],role:'status',live:'polite',count:1});
+
+    const button=notice+' button';
+    const desktop=await personal.evaluate(`(()=>{const n=document.querySelector('${notice}'), box=n.getBoundingClientRect();
+      return {width:box.width,right:innerWidth-box.right,bottom:innerHeight-box.bottom,
+        horizontal:n.querySelector('p').getBoundingClientRect().right<=n.querySelector('button').getBoundingClientRect().left,
+        promotionHidden:document.querySelector('[data-install-promotion]').hidden};})()`);
+    assert.ok(Math.abs(desktop.width-620)<1 && desktop.right>=18 && desktop.bottom>=18 && desktop.horizontal &&
+      desktop.promotionHidden,'Desktop release notice '+JSON.stringify(desktop));
+    await personal.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await personal.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    const mobile=await personal.evaluate(`(()=>{const n=document.querySelector('${notice}'), b=n.querySelector('button');
+      const box=n.getBoundingClientRect(), button=b.getBoundingClientRect();b.focus();
+      return {left:Math.round(box.left),right:Math.round(innerWidth-box.right),bottom:Math.round(innerHeight-box.bottom),
+        above:button.top>=n.querySelector('p').getBoundingClientRect().bottom,width:button.width,height:button.height,
+        animation:getComputedStyle(n).animationName,focus:document.activeElement===b};})()`);
+    assert.ok(mobile.left>=14 && mobile.right>=14 && mobile.bottom>=14 && mobile.above && mobile.width>=320 && mobile.height>=42,
+      'Phone update notice/button geometry '+JSON.stringify(mobile));
+    assert.equal(mobile.animation,'none');
+    assert.equal(mobile.focus,true,'Update button must be keyboard reachable with the payment dialog open');
+    await personal.evaluate('document.querySelector("dialog[open] button[type=submit]").focus()');
+    for (const type of ['keyDown','keyUp']) {
+      await personal.command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    }
+    assert.equal(await personal.evaluate('document.activeElement===document.querySelector('+JSON.stringify(button)+')'),
+      true,'Tab from the payment form must reach the update action');
+    expectedCancel=true;
+    await personal.click(button);
+    await until(()=>dialogs.includes('beforeunload'),'native dirty-form warning');
+    assert.equal(await personal.evaluate('window.testDocument'),'original-personal');
+    assert.equal(await personal.evaluate('document.querySelector('+JSON.stringify(nameInput)+').value'),draftName);
+    await personal.type(nameInput,' saved');
+    await personal.type('dialog[open] input[name=amount]','45');
+    await personal.evaluate('document.querySelector("dialog[open] form[data-form=bill]").requestSubmit()');
+    await personal.wait('!document.querySelector("dialog[open]") && document.querySelector("#bill-list")?.textContent.includes('+JSON.stringify(draftName+' saved')+')','saved bill with open notice');
+    assert.equal(mock.bills.length,1);
+    assert.equal(await personal.evaluate('window.testDocument'),'original-personal','Saving must not consume the refresh action');
+    assert.equal(await personal.evaluate('document.querySelectorAll('+JSON.stringify(notice)+').length'),1);
+    const accessBefore=mock.accessChecks();
+    await personal.click(button);
+    await personal.wait('document.documentElement.dataset.testRelease==="2" && document.querySelector("#bill-list")?.textContent.includes('+JSON.stringify(draftName+' saved')+')','fresh checked workspace with saved bill');
+    assert.equal(await personal.evaluate('location.pathname+location.search'),personalPath);
+    assert.equal(await personal.evaluate('!!document.querySelector('+JSON.stringify(notice)+')'),false);
+    assert.ok(mock.accessChecks()>accessBefore,'Reload must run the usual account check');
+    assert.equal(await personal.evaluate('JSON.parse(localStorage.getItem("mb.session")).user.id'),session.user.id);
+    assert.equal(dialogs.length,1,'Saved form should no longer warn');
+
+    await company.command('Page.bringToFront');
+    assert.equal(await company.evaluate('window.testDocument'),'original-business','Personal reload must not reload Business');
+    assert.equal(await company.evaluate('document.querySelector('+JSON.stringify(inviteInput)+').value'),'colleague@example.invalid');
+    assert.equal(await company.evaluate('document.querySelectorAll('+JSON.stringify(notice)+').length'),1);
+    await company.evaluate('document.querySelector("form[data-form=invite]").reset()');
+    await company.click(button);
+    await company.wait('document.documentElement.dataset.testRelease==="2" && !!document.querySelector('+JSON.stringify(inviteInput)+')','Business opt-in reload');
+    assert.equal(await company.evaluate('location.pathname+location.search'),businessPath);
+    assert.equal(await company.evaluate('!!document.querySelector('+JSON.stringify(notice)+')'),false);
+    assert.equal(dialogs.length,1,'Reset form should no longer warn');
+    console.log('Chrome discovered a new worker, preserved both signed-in tabs and an open payment draft, and refreshed each tab only on request.');
+  } finally {
+    for(const tab of tabs) tab.close();
+    if (child.exitCode===null) child.kill();
+    await ended;
+    mock.server.closeAllConnections();
+    await new Promise(resolve=>mock.server.close(resolve));
+    await rm(profile,{recursive:true,force:true,maxRetries:4});
+  }
+}
+run().catch(err=>{console.error(err);process.exitCode=1;});

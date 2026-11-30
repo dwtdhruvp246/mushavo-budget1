@@ -1,33 +1,56 @@
 'use strict';
 
-const cacheName = 'mushavo-shell-v14';
+// scripts/build-worker.cjs stamps this line from the built frontend.
+const cacheName = 'mushavo-shell-8c98d0bc23f3adb34b0d';
 const publicPages = ['/', '/about/', '/pricing/', '/contact/'];
 const shellPages = new Set([...publicPages, '/app.html', '/signup.html',
-  ...['sign-in','create-account','forgot-password','resend','account-link','confirm-email','workspace','v1','admin'].map(path => '/' + path + '/')]);
+  ...['sign-in','create-account','forgot-password','resend','workspace','v1','admin'].map(path => '/' + path + '/')]);
 const publicAssets = ['/style.css','/public.css','/config.js','/runtime.js','/plan-comparison.js','/public-content.js','/public-ui.js',
-  '/currency-data.js','/currency-core.js','/boot.js','/assets/dm-sans-latin.woff2','/assets/mushavo-budget.png'];
+  '/currency-data.js','/currency-core.js','/boot.js','/release-update.js','/unsaved-work.js','/assets/dm-sans-latin.woff2','/assets/mushavo-budget.png'];
 const staticAssets = new Set([...publicAssets, '/currencies.js','/auth.js','/app.js','/cashbook.js','/staff.js',
   '/workspace-frame.js', ...['command-center','business-ledger','workspace-billing','cashbook','family-hub'].flatMap(name=>['/'+name+'.js','/'+name+'.css']),
   '/exchange.js','/shared.js','/staff.css','/exchange.css','/workspace-nav.css','/workspace-content.css',
-  '/assets/mushavo-m-budget.png','/assets/dm-sans-variable.woff2','/assets/mushavo-app-192.png',
+  '/assets/mushavo-m-budget.png','/assets/mushavo-budget-wb2.png','/assets/dm-sans-variable.woff2','/assets/mushavo-app-192.png',
   '/assets/mushavo-app-512.png','/manifest.webmanifest','/mark.svg']);
 
-// Install after the first page is interactive. Only the public, readable site is primed.
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll([...publicPages, ...publicAssets])));
+function pageKey(path) {
+  const clean = path.replace(/\/index\.html$|\/$/, '');
+  if (clean === '/app' || clean === '/signup') return clean + '.html';
+  return clean.endsWith('.html') ? clean : clean + '/';
+}
+
+function cacheable(response, key) {
+  if (!response.ok || response.type !== 'basic' || /\b(?:no-store|private)\b/i.test(response.headers.get('Cache-Control') || '')) return false;
+  const url = new URL(response.url);
+  return url.origin === self.location.origin && !url.search &&
+    (shellPages.has(key) ? pageKey(url.pathname) : url.pathname) === key;
+}
+
+async function installShell() {
+  const cache = await caches.open(cacheName);
+  async function prime(key) {
+    const url = new URL(key, self.location.origin);
+    const response = await fetch(url, {cache:'reload', credentials:'omit'});
+    if (!cacheable(response, key)) throw Error('Could not cache ' + key);
+    await cache.put(key, response);
+  }
+  // Keep the last working offline shell if the home document itself cannot be fetched.
+  // Individual fonts, scripts or secondary pages can be filled by later requests.
+  await Promise.all([prime('/'), Promise.allSettled([...publicPages.slice(1), ...publicAssets].map(prime))]);
+  await self.skipWaiting();
+}
+
+self.addEventListener('install', event => event.waitUntil(installShell()));
+self.addEventListener('message', event => {
+  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(Promise.all([
-    caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('mushavo-shell-') && key !== cacheName)
-      .map(key => caches.delete(key)))),
-    self.clients.claim()
-  ]));
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(key => key.startsWith('mushavo-shell-') && key !== cacheName).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
-function pageKey(path) {
-  const clean = path.replace(/\/$/, '');
-  if (clean === '/app' || clean === '/signup') return clean + '.html';
-  return path.endsWith('.html') ? path : clean + '/';
-}
 
 self.addEventListener('fetch', event => {
   const {request} = event;
@@ -37,10 +60,11 @@ self.addEventListener('fetch', event => {
   const key = navigation ? pageKey(url.pathname) : url.pathname;
   if (navigation ? !shellPages.has(key) : !staticAssets.has(key)) return;
 
-  // Keep callback parameters and arbitrary query strings out of persistent storage.
-  const network = fetch(request);
+  // The allowlisted entry documents and frontend assets are public static files. Account API
+  // requests bypass this worker, and URLs containing query parameters never enter CacheStorage.
+  const network = fetch(request, navigation ? {credentials:'omit', cache:'no-store'} : {credentials:'omit'});
   if (!url.search) event.waitUntil(network.then(response => {
-    if (!response.ok || response.type !== 'basic' || /\b(?:no-store|private)\b/i.test(response.headers.get('Cache-Control') || '')) return;
+    if (!cacheable(response, key)) return;
     const copy = response.clone();
     return caches.open(cacheName).then(cache => cache.put(key, copy));
   }).catch(() => {}));

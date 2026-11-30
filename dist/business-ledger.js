@@ -209,7 +209,7 @@ const businessLedger = (() => {
     const filtersHtml=fieldValue('Search','search',f.search,'search','',false)+
       ['type','status','currency','category','tag','source'].map((k,i)=>choices(['Type','Status','Currency','Category','Organisation tag','Payment source'][i],k,vals(k),f[k],'All')).join('')+
       fieldValue('From','from',f.from,'date','',false)+fieldValue('To','to',f.to,'date','',false);
-    const controls=`<details class="biz-filters" ${Object.keys(f).some(k=>k!=='page'&&f[k])?'open':''}><summary>Search and filter</summary><form data-form="biz-filter" class="biz-filter-form">${hidden('screen',screen)}${filtersHtml}<p class="error" hidden></p><div><button type="submit">Apply</button> ${button('Reset','reset',screen)}</div></form></details>`;
+    const controls=`<details class="biz-filters" ${Object.keys(f).some(k=>k!=='page'&&f[k])?'open':''}><summary>Search and filter</summary><form data-form="biz-filter" data-filter-form class="biz-filter-form">${hidden('screen',screen)}${filtersHtml}<p class="error" hidden></p><div><button type="submit">Apply</button> ${button('Reset','reset',screen)}</div></form></details>`;
     const paging=pages>1?`<div class="biz-page">${page>1?button('Previous','prev',screen):''} Page ${page} of ${pages} ${page<pages?button('Next','next',screen):''}</div>`:'';
     return controls+`<p class="biz-count">${all.length} ${all.length===1?'record':'records'}</p>`+rowList(all.slice((page-1)*50,page*50),'No matching records.')+paging;
   }
@@ -422,7 +422,12 @@ const businessLedger = (() => {
         if(op==='reset')filtersByScreen.delete(key);else filtersByScreen.set(key,{...f,page:Math.max(1,(Number(f.page)||1)+(op==='next'?1:-1))});
         drawWorkspace();
       }
-      if(op.startsWith('setup-')){el.disabled=true;await saveSetup(el.form,op.slice(6));}
+      if(op.startsWith('setup-')) {
+        el.disabled=true;
+        const finish=globalThis.unsavedWork?.begin(el.form);
+        try {await saveSetup(el.form,op.slice(6));finish?.(true);}
+        finally {finish?.();}
+      }
       if(op==='renew') {await ensureWorkspaceFeature('workspace-billing');await openWorkspaceBilling('renew',data.w.id);}
     } catch(error) {notify(error.message);} finally {el.disabled=false;}
   });

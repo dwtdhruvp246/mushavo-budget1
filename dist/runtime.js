@@ -30,7 +30,7 @@ let session = JSON.parse(localStorage.getItem('mb.session') || 'null'), data, ad
 const field=(label,name,type='text',extra='')=>`<label>${label}<input type="${type}" name="${name}" required ${extra}></label>`;
 const select=(label,name,opts,val='')=>`<label>${label}<select name="${name}">${opts.map(o=>`<option ${o===val?'selected':''}>${safe(o)}</option>`).join('')}</select></label>`;
 const area=(label,name,min=1)=>`<label>${label}<textarea name="${name}" required minlength="${min}" maxlength="5000"></textarea></label>`;
-const form=(id,inner,action)=>`<form class="fields" data-form="${id}">${inner}<p role="alert" class="error" hidden></p><button type="submit" class="dark">${action}</button></form>`;
+const form=(id,inner,action,filter=false)=>`<form class="fields" data-form="${id}"${filter?' data-filter-form':''}>${inner}<p role="alert" class="error" hidden></p><button type="submit" class="dark">${action}</button></form>`;
 const pagehead=(title,sub='')=>`<div class="pagehead"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
 
 function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
@@ -230,13 +230,16 @@ document.addEventListener('submit', async event => {
   }
   button.disabled = true;
   error.hidden = true;
+  const finish = globalThis.unsavedWork?.begin(currentForm);
   try {
     if (values.confirm && values.password !== values.confirm) throw Error('The passwords must match.');
-    await save(type, values, currentForm);
+    const result = await save(type, values, currentForm);
+    finish?.(true);
+    if (result?.redirectTo) location.assign(result.redirectTo);
   } catch (ex) {
     if (type !== 'login' && type !== 'signup' && redirectSessionError(ex)) return;
     if (ex.retryAt > Date.now()) emailRetryWindows.set(currentForm, {email, until:ex.retryAt});
     error.hidden = false;
     error.textContent = ex.code === 'account_unavailable' ? accountUnavailable : ex.message || 'Check your connection and retry.';
-  } finally { button.disabled = false; }
+  } finally { finish?.(); button.disabled = false; }
 });

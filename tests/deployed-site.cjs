@@ -43,6 +43,11 @@ async function verify() {
   const homepage = await get('/');
   assert.match(homepage, /<h1>/);
   assert.match(homepage, /Mushavo Budget/i);
+  assert.ok(homepage.includes('<script src="/release-update.js"></script>'), 'The deployed home page must check for updates');
+  const worker = await fetch(origin+'/sw.js', {cache:'no-store',signal:AbortSignal.timeout(12000)});
+  assert.equal(worker.status,200);
+  assert.match(worker.headers.get('Cache-Control') || '', /\b(?:no-cache|no-store|max-age=0)\b/i,
+    'The release worker must revalidate');
   const pricing = await get('/pricing/');
   assert.equal(pricing, fs.readFileSync('dist/pricing/index.html', 'utf8'), 'Waiting for the current pricing comparison');
   if (production) {

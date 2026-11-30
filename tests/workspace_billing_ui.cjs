@@ -11,6 +11,7 @@ async function examples() {
   const check = (truth,message) => { if(!truth)throw Error(message); };
   const select = selector => document.querySelector(selector);
   const change = (node,value) => {node.value=value;node.dispatchEvent(new Event('change',{bubbles:true}));};
+  const warnsOnLeave = () => !window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
   const flush = () => new Promise(r=>setTimeout(r,20));
   const choose = plan => select('.bl-plan [data-plan="'+plan+'"]');
   const home={id:'personal',kind:'Personal',name:'My budget',plan:'Free',currency:'USD',owner_id:'alice'};
@@ -32,9 +33,10 @@ async function examples() {
   function paint(w) {data=scope(w);document.querySelector('main').innerHTML=renderWorkspaceBilling(data);}
   switchToWorkspaceScreen=async id=>paint(spaces.find(s=>s.id===id));
   const calls=[];
-  let charged='1.00', simulateLoss=false;
+  let charged='1.00', simulateLoss=false, releaseFreeSave;
   rpc=async (name,args)=>{
     calls.push({name,args});
+    if(name==='save_free_payments')await new Promise(resolve=>{releaseFreeSave=resolve;});
     if(name==='billing_submit' && simulateLoss){simulateLoss=false;throw Error('Connection lost');}
     if(name!=='billing_quote')return;
     const price=prices.find(p=>p.id===args.p_price),extra=args.p_purchase==='seats';
@@ -59,8 +61,15 @@ async function examples() {
   boxes[0].click();
   check(freeForm.querySelector('[type=submit]').disabled,'Four selections must not save.');
   boxes[5].click();
+  const finishOtherOperation=globalThis.unsavedWork.begin();
   freeForm.requestSubmit();
+  freeForm.hidden=true;
+  finishOtherOperation();
+  check(warnsOnLeave(),'The billing write must stay protected after another operation finishes.');
+  freeForm.hidden=false;
+  releaseFreeSave();
   await flush();
+  check(!warnsOnLeave(),'The saved five-payment selection must clear its navigation warning.');
   check(calls.find(c=>c.name==='save_free_payments').args.p_bills.length===5,'Five-payment selector did not save exact selection.');
   select('[data-billing-action=cycle][data-cycle=Annual]').click();
   change(select('[data-billing-currency]'),'JPY');
@@ -74,7 +83,9 @@ async function examples() {
   simulateLoss=true;
   select('dialog form').requestSubmit();await flush();
   check(select('[data-billing-error]').textContent==='Connection lost','Lost response should keep the original purchase available for retry.');
+  check(warnsOnLeave(),'The failed billing form must keep the edited quote protected.');
   select('dialog form').requestSubmit();await flush();
+  check(!warnsOnLeave(),'The successful retry must release its form and operation protection.');
   const writes=calls.filter(c=>c.name==='billing_submit');
   check(writes.length===2 && JSON.stringify(writes[0].args)===JSON.stringify(writes[1].args),'A lost response must replay the same request.');
   check(writes[0].args.p_workspace==='personal' && writes[0].args.p_purchase==='new','New Family must be a new shared workspace from Personal.');
@@ -113,7 +124,7 @@ try {
   const css=name=>'<link rel="stylesheet" href="'+asset(name)+'">';
   const fixture=path.join(tmp,'index.html');
   fs.writeFileSync(fixture,'<!doctype html><html lang="en"><title>Billing fixture</title>'+css('style.css')+css('workspace-billing.css')+'<main></main><dialog id="dialog"></dialog><output id="result"></output>'+
-    js('currency-data.js')+js('currency-core.js')+'<script>let data;const session={user:{id:"alice"}},dlg=document.querySelector("dialog"),money=formattedAmount;'+
+    js('unsaved-work.js')+js('currency-data.js')+js('currency-core.js')+'<script>let data;const session={user:{id:"alice"}},dlg=document.querySelector("dialog"),money=formattedAmount;'+
     'const safe=s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll(\'"\',"&quot;");'+
     'const displayText=safe,today=()=>new Date().toISOString().slice(0,10),q=x=>x,notify=()=>{},workspace=async()=>{};let rpc,api,switchToWorkspaceScreen;'+
     'function modal(title,body){dlg.innerHTML="<header><h2>"+title+"</h2><button data-close>Close</button></header>"+body;dlg.showModal();}'+

@@ -9,7 +9,9 @@ function choice(label,name,items) {
     items.map(([id,text])=>'<option value="'+safe(id)+'">'+safe(text)+'</option>').join('')+'</select></label>';
 }
 document.addEventListener('click',event=>{
-  if(event.target.closest?.('button')?.hasAttribute('data-print'))window.print();
+  if (!event.target.closest?.('button')?.hasAttribute('data-print')) return;
+  const finish = globalThis.unsavedWork?.begin();
+  try { window.print(); } finally { finish?.(); }
 });
 const payerSelect=()=>data.w.kind==='Family'?choice('Paid by','payer',[...data.roster].sort((a,b)=>Number(b.id===session.user.id)-Number(a.id===session.user.id)).map(m=>[m.id,m.name])):'';
 const selectedTab=()=>new URLSearchParams(location.search).get('tab');
@@ -153,8 +155,9 @@ price:()=>writeStaffPrice(v),
 reply:async()=>{await post(q('ticket_messages'),{ticket_id:v.id,body:v.body});if(v.status)await api(q('tickets?id=eq.'+v.id),{method:'PATCH',body:{status:v.status}})},
 proof:async()=>{let file=f.elements.file.files[0];if(!file||file.size>10485760||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');let path=v.id+'/'+crypto.randomUUID();let response=await fetch(backendUrl('/storage/v1/object/payment-proofs/'+path),{method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});if(!response.ok)throw Error('Upload failed. Please retry.');await rpc('attach_proof',{p_id:v.id,p_path:path})}};
 if(!jobs[type])return false;await jobs[type]();if(dlg.open)dlg.close();await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.');return true}
-document.addEventListener('change',e=>{if(e.target.hasAttribute('data-space'))void switchToWorkspaceScreen(e.target.value)});
+document.addEventListener('change',e=>{if(e.target.hasAttribute('data-space'))void switchToWorkspaceScreen(e.target.value,undefined,{userNavigation:true})});
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
+let finish;
 try{if('purchase'in a)modal('Record a payment already made',form('purchase',hidden('key',crypto.randomUUID())+field('Purchase name','name','text','maxlength="160"')+currencyPicker('Purchase currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount paid','amount',data.w.currency)+select('Category','category',['Groceries','Transport','Entertainment',...cats])+field('Paid date','date','date',`value="${today()}" max="${today()}"`)+select('Method','method',['Cash','EFT','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label><label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save purchase'));
 if('budget'in a)modal('Add a monthly budget',form('budget',field('Month','month','month',`value="${month}"`)+currencyPicker('Budget currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Planned amount','amount',data.w.currency),'Save budget'));
 if('request'in a)modal('New company request',form('request',field('Description','title')+currencyPicker('Request currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency),'Submit request'));
@@ -178,8 +181,12 @@ if ('thread' in a) {
       (staff ? select('Status','status',['Open','Waiting for customer','Closed'],ticket.status) : ''),'Send reply'));
 }
 let op='cancelInvite'in a||'declineInvite'in a?['manage_invite',{p_id:a.cancelInvite||a.declineInvite,p_status:a.cancelInvite?'Cancelled':'Declined'}]:'accept'in a?['accept_invite',{p_id:a.accept}]:'quote'in a?['quote',{p_price:a.quote,p_id:crypto.randomUUID()}]:'approveRequest'in a||'declineRequest'in a?['review_request',{p_id:a.approveRequest||a.declineRequest,p_approve:'approveRequest'in a}]:'approveInvoice'in a||'declineInvoice'in a?['review_invoice',{p_id:a.approveInvoice||a.declineInvoice,p_approve:'approveInvoice'in a}]:null;
-if(op||'closeEnquiry'in a){b.disabled=true;if(op)await rpc(...op);else await api(q('enquiries?id=eq.'+a.closeEnquiry),{method:'PATCH',body:{status:'Closed'}});await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.')}
-}catch(e){notify(e.message)}finally{b.disabled=false}});
+if(op||'closeEnquiry'in a){
+  b.disabled=true;finish=globalThis.unsavedWork?.begin();
+  if(op)await rpc(...op);else await api(q('enquiries?id=eq.'+a.closeEnquiry),{method:'PATCH',body:{status:'Closed'}});
+  await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.');
+}
+}catch(e){notify(e.message)}finally{finish?.();b.disabled=false}});
 
 pageForms.set('*', async (type,v,f) => {
 if(await handleExtra(type,v,f))return;

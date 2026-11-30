@@ -42,12 +42,3 @@ async function start() {
 }
 
 start();
-if ('serviceWorker' in navigator) {
-  const register = () => navigator.serviceWorker.register('/sw.js').catch(() => {});
-  const whenIdle = () => {
-    if (window.requestIdleCallback) window.requestIdleCallback(register, {timeout: 3000});
-    else setTimeout(register, 0);
-  };
-  if (document.readyState === 'complete') whenIdle();
-  else window.addEventListener('load', whenIdle, {once: true});
-}

@@ -117,6 +117,7 @@ function drainFamilyReceipts() {
   const user=session?.user?.id;
   if (!user) return Promise.resolve();
   if (familyCleanupTask?.user===user) return familyCleanupTask.promise;
+  const finish=globalThis.unsavedWork?.begin();
   const promise=(async()=>{
     let previous='';
     while (user===session?.user?.id) {
@@ -126,7 +127,7 @@ function drainFamilyReceipts() {
       previous=paths[0];
       await api('/storage/v1/object/payment-proofs',{method:'DELETE',body:{prefixes:paths}});
     }
-  })().finally(()=>{if(familyCleanupTask?.promise===promise)familyCleanupTask=null;});
+  })().finally(()=>{finish?.();if(familyCleanupTask?.promise===promise)familyCleanupTask=null;});
   familyCleanupTask={user,promise};
   return promise;
 }
@@ -171,6 +172,7 @@ document.addEventListener('click',async event=>{
       familyDialogForm(action,'',removing?'Remove from family':'Cancel invitation','Keep '+(removing?'member':'invitation'),true,selected+' data-id="'+safe(id)+'"'),'[data-close]');
   } else {
     button.disabled=true;
+    const finish=action==='accept' || action==='reject' ? globalThis.unsavedWork?.begin() : undefined;
     try {
       if (action==='seats' || action==='new-family') {
         await ensureWorkspaceFeature('workspace-billing');
@@ -190,7 +192,7 @@ document.addEventListener('click',async event=>{
         }
       }
     } catch(error) {notify(error.message||'Try again.');}
-    finally {button.disabled=false;}
+    finally {finish?.();button.disabled=false;}
   }
 });
 for (const action of ['invite','create','remove','rename','delete','cancel-invite']) {

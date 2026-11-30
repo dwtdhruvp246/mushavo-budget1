@@ -56,6 +56,19 @@ function auditDirectory(directory) {
   }
 }
 auditDirectory('dist');
+const updateScript = '<script src="/release-update.js"></script>';
+const guardScript = '<script src="/unsaved-work.js"></script>';
+for (const file of ['index.html','about/index.html','pricing/index.html','contact/index.html','signup.html',
+  'app.html',...['sign-in','create-account','forgot-password','resend','workspace','v1','admin'].map(route=>route+'/index.html')]) {
+  const page=fs.readFileSync('dist/'+file,'utf8');
+  assert.equal(page.split(updateScript).length,2,'Load the updater once on '+file);
+  assert.ok(page.includes(guardScript) && page.indexOf(guardScript)<page.indexOf('<script src="/runtime.js">'),
+    'Protect edits before installing form handlers on '+file);
+}
+for (const callback of ['confirm-email','account-link']) {
+  const page=fs.readFileSync('dist/'+callback+'/index.html','utf8');
+  assert.ok(!page.includes(guardScript) && !page.includes(updateScript),'Keep '+callback+' outside the release notice flow');
+}
 // Signed-in navigation uses the approved artwork; the compact mark serves as the favicon.
 assert.ok(fs.readFileSync('dist/assets/mushavo-budget-wb2.png').equals(fs.readFileSync('MUSHAVO BUDGET WB2.png')),
   'Serve the original WB2 logo in account navigation');

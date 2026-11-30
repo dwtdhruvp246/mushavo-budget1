@@ -374,6 +374,10 @@ function navigateStaffSection(event) {
   const target = new URL(link.href);
   if (target.origin !== location.origin || target.pathname.replace(/\/$/, '') !== '/admin') return;
   event.preventDefault();
+  if (globalThis.unsavedWork?.hasPending()) {
+    if(target.href!==location.href) location.assign(target.href);
+    return;
+  }
   if (target.href !== location.href) history.pushState(null, '', target.href);
   adminPage('navigate');
   window.scrollTo(0, 0);
@@ -499,11 +503,13 @@ document.addEventListener('submit',async event=>{
   if(!approved && !reason){error.hidden=false;error.textContent='Enter a reason for declining this payment.';f.elements.reason.focus();return;}
   f.dataset.saving='true';
   const buttons=f.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+  const finish=globalThis.unsavedWork?.begin(f);
   try {
     await rpc('billing_review',{p_id:f.dataset.staffPaymentReview,p_approve:approved,p_reason:reason || null});
+    finish?.(true);
     dlg.close();notify(approved?'Payment approved.':'Payment declined.');await adminPage();
   } catch(e){error.hidden=false;error.textContent=e.message;}
-  finally {delete f.dataset.saving;buttons.forEach(b=>b.disabled=false);}
+  finally {finish?.();delete f.dataset.saving;buttons.forEach(b=>b.disabled=false);}
 });
 
 

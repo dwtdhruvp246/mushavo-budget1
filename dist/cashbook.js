@@ -192,7 +192,7 @@ function cashReports() {
   const state=cashState(),period=state.report;
   const byAccount=groupRows(data.movements,m=>m.account_id);
   return `<section class="cb-panel"><span class="cb-kicker">Period report</span><h2>Cash flow by account</h2><p>Each account is shown in its own currency. Transfers are listed separately.</p>
-    ${form('cash-report',field('From','from','date',`value="${safe(state.from)}"`)+field('To','to','date',`value="${safe(state.to)}"`),'Run report')}
+    ${form('cash-report',field('From','from','date',`value="${safe(state.from)}"`)+field('To','to','date',`value="${safe(state.to)}"`),'Run report',true)}
     ${!period?cashEmpty('Choose a report period','Select your dates and run the report.'):`<div class="cb-grid">${data.accounts.map(a=>{
       const s=cashSummary(a,byAccount.get(a.id)||[],period.from,period.to);
       const labels=[['Opening','opening'],...(s.starting?[['Starting balance added','starting']]:[]),['Cash In','in'],['Cash Out','out'],['Transfers In','transferIn'],['Transfers Out','transferOut'],['Closing','closing']];
