@@ -85,6 +85,26 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     const metrics=q('.cc-metrics')?.querySelectorAll('.cc-metric');
     expect(metrics?.length===4,'Missing monthly summary cards');
     for (const metric of metrics) checkBorder(metric,'Monthly summary card');
+    if (width<=390) {
+      for (const card of [...metrics].slice(0,2)) {
+        const value=card.querySelector('strong'), text=value.firstChild;
+        const amount=/[0-9]+(?:,[0-9]{3})*\.[0-9]{2}/.exec(text.textContent);
+        expect(amount,'Missing a formatted monetary total at '+width);
+        const range=doc().createRange();
+        range.setStart(text,amount.index);
+        range.setEnd(text,amount.index+amount[0].length);
+        const rects=range.getClientRects(), box=value.getBoundingClientRect();
+        expect(rects.length===1 && rects[0].left>=box.left-1 && rects[0].right<=box.right+1,
+          'Dashboard split or clipped '+amount[0]+' at '+width);
+      }
+      const picker=q('.cc-controls input[type=month]'), probe=picker.cloneNode();
+      probe.removeAttribute('data-month');
+      probe.style.cssText='position:fixed;visibility:hidden;width:max-content;max-width:none;min-width:0';
+      picker.parentElement.append(probe);
+      const intrinsic=probe.getBoundingClientRect().width;
+      probe.remove();
+      expect(picker.getBoundingClientRect().width>=intrinsic-1,'Native month and year cannot fit at '+width);
+    }
     const first=metrics[0].getBoundingClientRect(), third=metrics[2].getBoundingClientRect();
     expect(mobile ? third.top>=first.bottom : third.top===first.top,'Incorrect summary card columns at '+width);
     const panels=[...doc().querySelectorAll('.cc-panel')].map(p=>p.getBoundingClientRect());
@@ -106,6 +126,56 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   for (const [section,selector] of [['Payments','#bill-list'],['Cashbook','#cashbook-ledger'],['Family & Members','.family-hub'],
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
+    if(section==='Cashbook') {
+      change(q('[data-cb-account]'),'ledger-wallet');
+      const rect=selector=>q(selector).getBoundingClientRect();
+      const cb='.cb-row',income='[data-cash="Cash In"]',expense='[data-cash="Cash Out"]';
+      expect(doc().querySelectorAll(cb).length===3,'Cashbook fixture entries were lost');
+      for(const width of [320,390,480,620,720,721,850,1440]) {
+        await resize(width);
+        const picker=rect('.cb-picker'),balance=rect('.cb-balance'),i=rect(income),o=rect(expense);
+        expect(width<=720 ? balance.top>=picker.bottom-1 : balance.left>=picker.right-1,'Cashbook account/balance layout at '+width);
+        expect(i.top===o.top && o.left>=i.right-1,'Cashbook entry controls separated at '+width);
+        if(width<=480)expect(Math.round(rect('.cb-row .cb-in').width)===78 && Math.round(rect('.cb-row .cb-out').width)===88,'Cashbook mobile amount columns changed');
+        checkFit('Populated Cashbook',width);
+      }
+      await preview('cashbook-desktop',1440,1000);
+      await preview('cashbook-mobile',390,900);
+      await resize(390);
+      const search=q('[data-cb-search]');
+      search.value='weekend';
+      search.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+      expect(doc().querySelectorAll(cb).length===1 && q('.cb-row .cb-details').textContent.includes('Market-day earnings'),'Cashbook notes search failed');
+      expect(q('.cb-totals').textContent.includes('410'),'Search changed Cashbook totals');
+      search.value='';
+      search.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+      q(income).click();
+      expect(q('form[data-form=cash-movement] [name=amount]') && q('#dialog[open]'),'Cash In dialog did not open');
+      checkFit('Cashbook entry dialog',390);
+      q('[data-cb-mode="Cash Out"]').click();
+      expect(q('[name=payment]') && ![...q('[name=payment]').options].some(o=>o.value==='electricity-1'),'Cash Out offered an already-linked payment');
+      q('#dialog [data-close]').click();
+      q('[data-cb-section=Accounts]').click();
+      for(const width of [620,850,851]) {
+        await resize(width);
+        const cards=[...doc().querySelectorAll('.cb-account')].map(e=>e.getBoundingClientRect());
+        expect(cards.length===2 && (width<=850 ? cards[1].top>=cards[0].bottom-1 : cards[1].top===cards[0].top),'Cashbook account columns at '+width);
+      }
+      q('[data-cb-section=Reports]').click();
+      const report=q('form[data-form=cash-report]');
+      report.elements.from.value='2026-11-01';
+      report.elements.to.value='2026-11-30';
+      report.requestSubmit();
+      await until(()=>q('.cb-report'),'Cashbook report did not render');
+      expect(doc().querySelectorAll('.cb-report').length===2 && q('.cb-report').textContent.includes('410'),'Cashbook report omitted an account or miscalculated closing');
+      q('[data-cb-section=Ledger]').click();
+      q('[data-cb-history="electricity-1"]').click();
+      await until(()=>q('#dialog[open] #dialog-title')?.textContent==='Electricity','Cashbook history did not open the original bill');
+      expect(doc().location.search.includes('tab=Payments') && q('#dialog').textContent.includes('2026-11-16'),'Cashbook history lost the due period');
+      q('#dialog [data-close]').click();
+      frame.contentWindow.history.back();
+      await until(()=>q('#cashbook-ledger'),'Back from Cashbook payment history failed');
+    }
     for(const width of [320,768,1440]) {
       await resize(width);
       checkFit(section,width);

@@ -392,6 +392,7 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
   'public-home-desktop':[1536,924], 'customer-dashboard-desktop':[1536,924],
   'customer-dashboard-mobile':[390,900], 'customer-menu-mobile':[390,900], 'customer-reports-desktop':[1536,924]
@@ -441,6 +442,16 @@ async function run() {
   const ownedFamily={...family,id:'owned-family',name:'Mokoena family',owner_id:personal.owner_id};
   const bill={workspace_id:personal.id,recurrence:'Once-off',category:'Other',due_date:'2025-06-12'};
   const customerRecords={
+    accounts:[
+      {id:'ledger-wallet',workspace_id:personal.id,name:'Everyday wallet',kind:'Cash',currency:'USD',decimal_value:'500.00',balance_date:'2026-10-01'},
+      {id:'ledger-savings',workspace_id:personal.id,name:'Savings account',kind:'Bank',currency:'USD',decimal_value:'0.00',balance_date:'2026-10-01'}
+    ],
+    movements:[
+      {id:'ledger-in',account_id:'ledger-wallet',workspace_id:personal.id,currency:'USD',label:'Market-day earnings',category:'Income',notes:'Weekend stall',decimal_value:'50.00',value_date:'2026-11-03',created_at:'2026-11-03T12:30:00Z'},
+      {id:'ledger-out',account_id:'ledger-wallet',workspace_id:personal.id,currency:'USD',label:'Electricity',category:'Utilities',payment_id:'electricity-1',source_name:'Electricity',source_due_date:'2026-11-16',decimal_value:'-40.00',value_date:'2026-11-10',created_at:'2026-11-10T09:25:00Z'},
+      {id:'ledger-send',account_id:'ledger-wallet',workspace_id:personal.id,currency:'USD',label:'Move to savings',transfer_id:'ledger-pair',decimal_value:'-100.00',value_date:'2026-11-12',created_at:'2026-11-12T15:10:00Z'},
+      {id:'ledger-receive',account_id:'ledger-savings',workspace_id:personal.id,currency:'USD',label:'Move to savings',transfer_id:'ledger-pair',decimal_value:'100.00',value_date:'2026-11-12',created_at:'2026-11-12T15:10:00Z'}
+    ],
     bills:[{...bill,id:'dollar-bill',name:'USD bill',currency:'USD',decimal_value:'10.00'},
       {...bill,id:'euro-bill',name:'EUR bill',currency:'EUR',decimal_value:'8.00'},
       {...bill,id:'rent',name:'Apartment rent',category:'Housing',due_date:'2026-11-01',currency:'USD',decimal_value:'950.00'},

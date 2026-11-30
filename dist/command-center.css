@@ -30,6 +30,7 @@
 .cc-metric:before {content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--cc-accent)}
 .cc-metric>span,.cc-metric footer,.cc-member small,.cc-item-name small,.cc-facts dt,.cc-group-total,.cc-empty p {font-size:.78rem;color:var(--cc-muted)}
 .cc-metric>strong {display:block;font-size:clamp(1.4rem,2vw,2.3rem);font-weight:760;line-height:1.12;letter-spacing:-.045em;margin:8px 0 12px;font-variant-numeric:tabular-nums}
+.cc-metric .cc-metric-money {word-break:normal;overflow-wrap:normal;overflow-x:auto;scrollbar-width:thin}
 .cc-metric footer {margin-top:auto;padding:0;background:transparent;border:0}
 .cc-screen progress {display:block;width:100%;height:5px;border:0;appearance:none;border-radius:10px;overflow:hidden;background:#e1eceb;margin:0 0 4px}
 .cc-screen progress::-webkit-progress-bar{background:#e1eceb;border-radius:10px}
@@ -99,8 +100,8 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
 .cc-pay-mode label {display:inline-flex;gap:7px;align-items:center}
 .cc-dialog .cc-pay-mode input {width:auto;min-height:0}
 @media(max-width:1180px){.cc-columns{grid-template-columns:minmax(0,1fr)}.cc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:760px){.cc-head{display:grid}.cc-controls{display:grid;grid-template-columns:1fr 1fr;width:100%}.cc-controls .cc-add{grid-column:1/-1}.cc-choices{grid-template-columns:1fr}.cc-dialog{padding:18px}.cc-controls input,.cc-controls select{width:100%}}
-@media(max-width:680px){.cc-screen{padding:18px;border-radius:20px}.cc-metrics{gap:8px;margin:16px 0}.cc-metric{padding:13px;min-height:112px;border-radius:14px}.cc-metric>span,.cc-metric footer{font-size:.69rem}.cc-metric>strong{font-size:1.38rem}.cc-columns{gap:14px}.cc-panel{padding:12px;border-radius:16px}.cc-item>summary{grid-template-columns:31px minmax(0,1fr) 8px;gap:3px 7px}.cc-item .cc-date{grid-row:1/3}.cc-item-amount{grid-column:2;grid-row:2}.cc-item summary>.cc-chevron{grid-column:3;grid-row:1/3}.cc-member .cc-facts{grid-template-columns:1fr 1fr}.cc-group>header,.cc-group>summary{padding:9px}.cc-group-total{font-size:.65rem}.cc-dialog form{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.cc-head{display:grid}.cc-controls{display:flex;flex-wrap:wrap;width:100%}.cc-controls .cc-add{flex:0 0 100%}.cc-controls label{flex:1 1 max-content;min-width:max-content}.cc-choices{grid-template-columns:1fr}.cc-dialog{padding:18px}.cc-controls input,.cc-controls select{width:auto;min-width:max-content;justify-self:stretch}}
+@media(max-width:680px){.cc-screen{padding:18px;border-radius:20px}.cc-metrics{gap:8px;margin:16px 0}.cc-metric{padding:13px;min-height:112px;border-radius:14px}.cc-metric>span,.cc-metric footer{font-size:.69rem}.cc-metric>strong{font-size:1.38rem}.cc-metric .cc-metric-money{font-size:clamp(1rem,4.5vw,1.38rem)}.cc-columns{gap:14px}.cc-panel{padding:12px;border-radius:16px}.cc-item>summary{grid-template-columns:31px minmax(0,1fr) 8px;gap:3px 7px}.cc-item .cc-date{grid-row:1/3}.cc-item-amount{grid-column:2;grid-row:2}.cc-item summary>.cc-chevron{grid-column:3;grid-row:1/3}.cc-member .cc-facts{grid-template-columns:1fr 1fr}.cc-group>header,.cc-group>summary{padding:9px}.cc-group-total{font-size:.65rem}.cc-dialog form{grid-template-columns:minmax(0,1fr)}}
 .workspace-content .cc-screen button.cc-add,#dialog.cc-dialog .fields>button[type=submit] {
   background:linear-gradient(135deg,#10b981,#059669);color:white;border-color:#075c47;
 }

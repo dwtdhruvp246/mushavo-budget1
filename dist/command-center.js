@@ -112,7 +112,14 @@ function commandMetrics(view) {
     ['Outstanding',all.display('remaining'),helper,''],['Overdue',late,late?'Needs follow-up':'No overdue dues',''],
     ['Assigned to me',assigned,'This month','']
   ];
-  return cards.map(([label,value,caption,meter]) => `<article class="cc-metric"><span>${label}</span><strong>${safe(value)}</strong><footer>${meter}${safe(caption)}</footer></article>`).join('');
+  return cards.map(([label,value,caption,meter]) => {
+    // Currency codes may wrap apart from their numbers. Keep locale-specific thousands separators intact.
+    const full=safe(value);
+    const amount=typeof value==='string'
+      ? `<strong class="cc-metric-money" title="${full}">${full.replace(/([A-Z]{3})[\u00a0\u202f]|[\u00a0\u202f]([A-Z]{3})/gu,(_,prefix,suffix)=>prefix?prefix+' ':' '+suffix)}</strong>`
+      : `<strong>${full}</strong>`;
+    return `<article class="cc-metric"><span>${label}</span>${amount}<footer>${meter}${safe(caption)}</footer></article>`;
+  }).join('');
 }
 
 function commandFacts(pairs) {

@@ -97,7 +97,7 @@
 .cb-dialog .cb-warning label:has([type=checkbox]) { display:flex; align-items:center; gap:7px; }
 .cb-dialog input[type=checkbox] { width:auto; }
 @media(max-width:850px){.cb-grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:720px){.cb-shell{border-radius:0}.cb-selection{grid-template-columns:1fr}.cb-balance{text-align:left}.cb-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.cb-count{grid-column:1/-1}}
+@media(max-width:720px){#cashbook-ledger{border-radius:0}.cb-selection{grid-template-columns:1fr}.cb-balance{text-align:left}.cb-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.cb-count{grid-column:1/-1}}
 @media(max-width:620px){.cb-account{display:grid}.cb-account>div+div{text-align:left}.cb-panel form[data-form=cash-report]{grid-template-columns:1fr 1fr}.cb-panel form[data-form=cash-report] button{grid-column:1/-1}}
 @media(max-width:480px){#cashbook-ledger .cb-bar,.cb-notice{display:grid}.cb-actions{display:grid;grid-template-columns:1fr 1fr}.cb-inner{padding:8px;gap:8px}.cb-panel,.cb-card,.cb-balance{padding:10px}.cb-filters{grid-template-columns:1fr}.cb-row,.cb-table-head{grid-template-columns:minmax(0,1fr) 78px 88px;gap:3px;padding-left:5px;padding-right:5px}.cb-row{font-size:.85rem}.cb-section-head{flex-wrap:wrap}.cb-periods{gap:4px}#cashbook-ledger .cb-periods button{padding:.35rem .6rem}.cb-entry-actions{gap:6px}.cb-totals b{font-size:.85rem}#dialog:has(.cb-dialog){width:97vw;max-height:95dvh}}
 .cb-legacy { margin-top:14px; border-top:1px solid var(--cb-edge); padding-top:.7rem; }
