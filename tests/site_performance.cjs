@@ -92,8 +92,9 @@ module.exports = async function checkSitePerformance(compareOnly) {
     check(!assetPaths().some(path => unnecessary.includes(path)), 'Public home loaded private workspace assets');
   }
   document.cookie = 'pricing_fixture=on; path=/';
-  await measure('Pricing, published offers', () => open('/pricing/'), () =>
+  const pricing=await measure('Pricing, published offers', () => open('/pricing/'), () =>
     find('[data-price-status]')?.textContent.includes('monthly prices'));
+  oneRequest(pricing,'/rest/v1/rpc/public_plan_comparison');
   document.cookie = 'pricing_fixture=off; path=/';
   await measure('Sign-in, cold', () => open('/sign-in/'), () => find('form[data-form=login]'));
   if (!compareOnly) check(!assetPaths().includes('/staff.js'), 'Sign-in downloaded the staff console');

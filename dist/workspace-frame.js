@@ -33,8 +33,12 @@ function ensureWorkspaceFeature(feature) {
     return featureAssets.get(path);
   };
   const style='/'+feature+'.css',script='/'+feature+'.js';
-  return Promise.all([asset('link',style,{rel:'stylesheet',href:style}),
-    workspaceFeatures[feature]() ? Promise.resolve() : asset('script',script,{src:script})]).then(()=>loadedWorkspaceFeatures.add(feature));
+  const assets = [asset('link',style,{rel:'stylesheet',href:style})];
+  if (feature==='workspace-billing' && typeof planComparison==='undefined') {
+    assets.push(asset('script','/plan-comparison.js',{src:'/plan-comparison.js'}));
+  }
+  if (!workspaceFeatures[feature]()) assets.push(asset('script',script,{src:script}));
+  return Promise.all(assets).then(()=>loadedWorkspaceFeatures.add(feature));
 }
 
 function workspaceFeature(section,kind) {

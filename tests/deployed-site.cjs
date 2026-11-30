@@ -43,6 +43,17 @@ async function verify() {
   const homepage = await get('/');
   assert.match(homepage, /<h1>/);
   assert.match(homepage, /Mushavo Budget/i);
+  const pricing = await get('/pricing/');
+  assert.equal(pricing, fs.readFileSync('dist/pricing/index.html', 'utf8'), 'Waiting for the current pricing comparison');
+  if (production) {
+    const result = await fetch(new URL('/rest/v1/rpc/public_plan_comparison', config.url), {
+      method:'POST', headers:{apikey:config.key,'Content-Type':'application/json'}, body:'{}',
+      signal:AbortSignal.timeout(12000)
+    });
+    assert.ok(result.ok, 'A visitor must be able to compare plans before signup');
+    const catalogue = await result.json();
+    assert.deepEqual(catalogue.plans.map(plan=>plan.plan), ['Free','Personal','Family','Business']);
+  }
   assert.match(await get('/app.html'), /id="app"/);
   const fx = await fetch(origin+'/api/exchange-rates?currencies=USD', {redirect:'error'});
   assert.equal(fx.status,401,'Exchange rates require an authenticated customer');

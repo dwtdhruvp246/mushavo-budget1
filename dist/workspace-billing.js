@@ -1,7 +1,6 @@
 'use strict';
 
 const workspaceBilling = (() => {
-  const featureLabels = ['Finance analytics','Recurring payment schedules','Receipt and proof uploads','Advanced reports','CSV export','Print and PDF reports','Member invitations','Approval controls','Full audit history'];
   const methods = ['EFT','Bank deposit','Cash','Card','Other'];
   const invoicePageSize = 20;
   const prefs = new Map();
@@ -102,7 +101,7 @@ const workspaceBilling = (() => {
     const included=price?.included_seats ?? plan.included_seats;
     const extraPrice=business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
     const features=new Set(plan.features || []);
-    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+featureLabels.map(f=>'<li><span class="'+(features.has(f)?'yes':'no')+'" aria-label="'+(features.has(f)?'Included':'Unavailable')+'">'+(features.has(f)?'✓':'×')+'</span> '+safe(f)+'</li>').join('')+'</ul><footer>'+button(label,'choose','data-plan="'+safe(plan.plan)+'"',!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
+    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+planComparison.labels.map(f=>'<li><span class="'+(features.has(f)?'yes':'no')+'" aria-label="'+(features.has(f)?'Included':'Unavailable')+'">'+(features.has(f)?'✓':'×')+'</span> '+safe(f)+'</li>').join('')+'</ul><footer>'+button(label,'choose','data-plan="'+safe(plan.plan)+'"',!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
   }
   function catalogue(d) {
     const options=optionsFor(d),b=d.billing,target=comparisonTarget(d);

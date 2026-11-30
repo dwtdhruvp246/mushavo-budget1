@@ -1,62 +1,185 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142c41"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Plans and pricing | Mushavo Budget</title><meta name="description" content="Compare Free, Personal and Family bill tracking. Check the five-schedule Free limit, monthly and annual prices, currency options and Business availability."><link rel="preload" href="/assets/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top pub-header"><div class="wrap nav"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142c41"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Plans and pricing | Mushavo Budget</title><meta name="description" content="Compare the features, schedule limits and included people on Free, Personal, Family and Business plans. See monthly and annual prices in your billing currency."><link rel="preload" href="/assets/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top pub-header"><div class="wrap nav"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
       <nav class="links" aria-label="Main navigation"><a href="/">Home</a><a href="/about">About</a><a href="/pricing" aria-current="page">Pricing</a><a href="/contact">Contact</a></nav>
       <div class="actions"><a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a></div>
     </div></header>
       <main class="wrap public-page" id="public-content" data-public-page="/pricing" tabindex="-1"><header class="public-heading"><h1>Plans and pricing</h1>
-      <p class="pub-lede">Track up to five active bills for free. Choose a paid Personal plan when you need more schedules, or Family when more than one person looks after the bills.</p>
+      <p class="pub-lede">Choose a workspace for your own bills, a shared household budget or company spending.</p>
     </header>
-    <section aria-label="Plan prices">
+    <section aria-label="Plan prices and features">
       <div class="price-controls"><div class="period-choices"><fieldset><legend>Billing period</legend>
         <div class="segmented"><label><input type="radio" name="cycle" value="Monthly" checked><span>Monthly</span></label>
         <label><input type="radio" name="cycle" value="Annual"><span>Annual</span></label></div></fieldset></div>
         <label data-billing-currency hidden>Billing currency<select name="currency" disabled></select></label>
       </div>
-      <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
+      <div class="plan-comparison-tools">
+        <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
+        <div class="feature-key" aria-label="Feature symbols"><span><i class="feature-symbol" aria-hidden="true">✓</i> Included</span><span><i class="feature-symbol" data-excluded aria-hidden="true">×</i> Not included</span></div>
+      </div>
       <div class="plan-grid">
-        <article class="plan-card plan-free" id="free" data-plan="Free">
-      <h2>Free</h2><p class="plan-description">For your first few bills.</p>
-      <div class="plan-amount" data-price>Free</div>
-      <p class="plan-term" data-term>No subscription payment</p>
-      <p class="plan-detail">Up to five active schedules in your own Personal workspace. Keep payment history and attach receipts.</p>
+        <article class="plan-card plan-free" id="free" data-plan="Free" aria-labelledby="plan-title-Free">
+      <header><h2 id="plan-title-Free">Free</h2><p class="plan-description">Track rent and utilities, record payments and keep the receipts together in your Personal workspace.</p></header>
+      <div class="plan-quote"><div class="plan-amount" data-price>Free</div><p class="plan-term" data-term>No subscription payment</p></div>
       <a class="btn dark" data-plan-cta href="/signup.html?plan=Free">Start tracking for free</a>
+      <dl class="plan-limits">
+        <div><dt>Active schedules</dt><dd data-plan-limit>5</dd></div>
+        <div><dt>Included people</dt><dd data-plan-seats>1</dd></div>
+      </dl>
+      <div><ul class="plan-features" aria-label="Free plan features" data-plan-features="Free" aria-describedby="free-export-note"><li data-feature="Finance analytics" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Finance analytics</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Recurring payment schedules" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Recurring payment schedules</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Receipt and proof uploads" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Receipt and proof uploads</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Advanced reports" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Advanced reports</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="CSV export" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">CSV export</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="Print and PDF reports" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Print and PDF reports</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="Member invitations" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Member invitations</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="Approval controls" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Approval controls</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="Full audit history" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Full audit history</span><span class="pub-sr-only"> — Not included</span>
+      </li></ul>
+        <p class="plan-feature-note" id="free-export-note"><span aria-hidden="true">*</span> On Free, you can export the monthly bill breakdown to CSV, print it or save it as a PDF.</p>
+      </div>
     </article>
-        <article class="plan-card" id="personal" data-plan="Personal">
-      <h2>Personal</h2><p class="plan-description">For a longer list of your own bills.</p>
-      <div class="plan-amount" data-price>Ask for a price</div>
-      <p class="plan-term" data-term>Enquire about a monthly or annual term.</p>
-      <p class="plan-detail">Track more than five active schedules during a paid term. Your bills, receipts and Cashbook stay in your Personal workspace.</p>
+        <article class="plan-card" id="personal" data-plan="Personal" aria-labelledby="plan-title-Personal">
+      <header><h2 id="plan-title-Personal">Personal</h2><p class="plan-description">Track a longer list of bills, review spending in your Cashbook and prepare reports for your records.</p></header>
+      <div class="plan-quote"><div class="plan-amount" data-price>Ask for a price</div><p class="plan-term" data-term>Monthly and annual billing</p></div>
       <a class="btn " data-plan-cta href="/contact?topic=Sales&amp;plan=Personal">Ask about Personal</a>
+      <dl class="plan-limits">
+        <div><dt>Active schedules</dt><dd data-plan-limit>Unlimited</dd></div>
+        <div><dt>Included people</dt><dd data-plan-seats>1</dd></div>
+      </dl>
+      <div><ul class="plan-features" aria-label="Personal plan features" data-plan-features="Personal"><li data-feature="Finance analytics" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Finance analytics</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Recurring payment schedules" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Recurring payment schedules</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Receipt and proof uploads" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Receipt and proof uploads</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Advanced reports" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Advanced reports</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="CSV export" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">CSV export</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Print and PDF reports" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Print and PDF reports</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Member invitations" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Member invitations</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="Approval controls" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Approval controls</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="Full audit history" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Full audit history</span><span class="pub-sr-only"> — Not included</span>
+      </li></ul>
+        
+      </div>
     </article>
-        <article class="plan-card" id="family" data-plan="Family">
-      <h2>Family</h2><p class="plan-description">For bills a household manages together.</p>
-      <div class="plan-amount" data-price>Ask for a price</div>
-      <p class="plan-term" data-term>Enquire about a monthly or annual term.</p>
-      <p class="plan-detail">Invite members into a separate Family workspace. Assign bills and record which member paid each installment.</p>
+        <article class="plan-card" id="family" data-plan="Family" aria-labelledby="plan-title-Family">
+      <header><h2 id="plan-title-Family">Family</h2><p class="plan-description">Assign household bills to family members and record who paid. Each person keeps a separate Personal Cashbook.</p></header>
+      <div class="plan-quote"><div class="plan-amount" data-price>Ask for a price</div><p class="plan-term" data-term>Monthly and annual billing</p></div>
       <a class="btn " data-plan-cta href="/contact?topic=Sales&amp;plan=Family">Ask about Family</a>
+      <dl class="plan-limits">
+        <div><dt>Active schedules</dt><dd data-plan-limit>Unlimited</dd></div>
+        <div><dt>Included people</dt><dd data-plan-seats>5</dd></div>
+      </dl>
+      <div><ul class="plan-features" aria-label="Family plan features" data-plan-features="Family"><li data-feature="Finance analytics" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Finance analytics</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Recurring payment schedules" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Recurring payment schedules</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Receipt and proof uploads" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Receipt and proof uploads</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Advanced reports" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Advanced reports</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="CSV export" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">CSV export</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Print and PDF reports" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Print and PDF reports</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Member invitations" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Member invitations</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Approval controls" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Approval controls</span><span class="pub-sr-only"> — Not included</span>
+      </li><li data-feature="Full audit history" data-included="false">
+        <span class="feature-symbol" aria-hidden="true">×</span>
+        <span class="plan-feature-label">Full audit history</span><span class="pub-sr-only"> — Not included</span>
+      </li></ul>
+        
+      </div>
+    </article>
+        <article class="plan-card" id="business" data-plan="Business" aria-labelledby="plan-title-Business">
+      <header><h2 id="plan-title-Business">Business</h2><p class="plan-description">Manage supplier bills, review team spending requests and follow each approval through to payment.</p></header>
+      <div class="plan-quote"><div class="plan-amount" data-price>Coming soon</div><p class="plan-term" data-term>Enquire about access for your company.</p></div>
+      <a class="btn " data-plan-cta href="/contact?topic=Sales&amp;plan=Business">Ask about Business</a>
+      <dl class="plan-limits">
+        <div><dt>Active schedules</dt><dd data-plan-limit>Unlimited</dd></div>
+        <div><dt>Included people</dt><dd data-plan-seats>5</dd></div>
+      </dl>
+      <div><ul class="plan-features" aria-label="Business plan features" data-plan-features="Business"><li data-feature="Finance analytics" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Finance analytics</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Recurring payment schedules" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Recurring payment schedules</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Receipt and proof uploads" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Receipt and proof uploads</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Advanced reports" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Advanced reports</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="CSV export" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">CSV export</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Print and PDF reports" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Print and PDF reports</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Member invitations" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Member invitations</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Approval controls" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Approval controls</span><span class="pub-sr-only"> — Included</span>
+      </li><li data-feature="Full audit history" data-included="true">
+        <span class="feature-symbol" aria-hidden="true">✓</span>
+        <span class="plan-feature-label">Full audit history</span><span class="pub-sr-only"> — Included</span>
+      </li></ul>
+        
+      </div>
     </article>
       </div>
     </section>
-    <aside class="business-strip" id="business" data-plan="Business">
-      <span class="pub-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V4h8v3M2 12q10 6 20 0m-10 0v4"/></svg></span><div><h2>Business <span class="availability">Coming soon</span></h2>
-      <p>For spending requests, approvals, supplier bills and monthly team budgets. Ask the team about availability for your company.</p></div>
-      <a class="btn" data-plan-cta href="/contact?topic=Sales&amp;plan=Business">Ask about Business</a>
-    </aside>
-    <section class="pub-section comparison"><h2>Compare everyday use</h2>
-      <table><caption class="pub-sr-only">Tracking bills in Free, Personal and Family workspaces</caption>
-        <thead><tr><th scope="col">When you need to…</th><th scope="col">Free</th><th scope="col">Personal</th><th scope="col">Family</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Add a sixth active bill</th><td><span aria-hidden="true">Free</span>Move to a paid plan</td><td><span aria-hidden="true">Personal</span>Included during the paid term</td><td><span aria-hidden="true">Family</span>Add a shared Family bill</td></tr>
-          <tr><th scope="row">Record who paid</th><td><span aria-hidden="true">Free</span>Your own payments</td><td><span aria-hidden="true">Personal</span>Your own payments</td><td><span aria-hidden="true">Family</span>Select an active member as payer</td></tr>
-          <tr><th scope="row">Track cash coming in or out</th><td><span aria-hidden="true">Free</span>Personal Cashbook</td><td><span aria-hidden="true">Personal</span>Personal Cashbook</td><td><span aria-hidden="true">Family</span>Each member’s separate Personal Cashbook</td></tr>
-        </tbody>
-      </table>
-    </section>
     <section class="pub-section faq-layout"><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
-        <details open><summary>What counts as one of my five free schedules?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
+        <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
         <details><summary>When does a paid plan start?</summary><p>After signing up, open <strong>Subscription</strong> to choose a published price and create an invoice. After paying externally, submit the payment reference. Approval activates the plan and adds a receipt to your invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
       </div>
     </section></main><footer class="wrap foot pub-footer"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
       <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a></nav>
-    </footer></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/runtime.js"></script><script src="/public-content.js"></script><script src="/currency-data.js"></script><script src="/currency-core.js"></script><script src="/public-ui.js"></script><script src="/boot.js"></script></body></html>
+    </footer></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/runtime.js"></script><script src="/plan-comparison.js"></script><script src="/public-content.js"></script><script src="/currency-data.js"></script><script src="/currency-core.js"></script><script src="/public-ui.js"></script><script src="/boot.js"></script></body></html>

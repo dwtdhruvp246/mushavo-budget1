@@ -40,3 +40,5 @@ Admin page navigation checks cover controls 15, 18, 24, 79 and 80. On a first vi
 Text layout checks cover controls 23–28, 44–47 and 65–73. The browser suite measures fictional account addresses, workspace names and record text in narrow and wide layouts. The offline UI checks preserve escaped text, punctuation and exact currency values when the display includes optional line breaks.
 
 For signed-in branding, release controls 44–47 and 65–73 verify the WB2 artwork against the original PNG, exercise its desktop and mobile navigation placement with fictional accounts, and compare the published bytes with the tested asset.
+
+Public plan comparison checks cover controls 23–28, 36, 44–47 and 83–84. Validate the prerendered plan cards without scripts, then compare each feature and seat allowance after a live catalogue update. The isolated database checks public output fields, active offers and decimal precision. The production check opens the deployed pricing page and retrieves the catalogue with a public key.

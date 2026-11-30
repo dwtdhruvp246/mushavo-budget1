@@ -1,0 +1,47 @@
+'use strict';
+
+const features = ['Finance analytics','Recurring payment schedules','Receipt and proof uploads','Advanced reports',
+  'CSV export','Print and PDF reports','Member invitations','Approval controls','Full audit history'];
+const publishedPlans = ['Free','Personal','Family','Business'].map((plan, i) => ({
+  plan, features:features.slice(0,[3,6,7,9][i]), included_seats:i<2?1:5, item_limit:i===0?5:null
+}));
+// A changed entitlement distinguishes a real catalogue refresh from the pre-rendered defaults.
+const livePlans = publishedPlans.map(row => row.plan==='Family'
+  ? {...row,features:row.features.filter(feature => feature!=='CSV export')} : row);
+
+function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
+  function expect(ok, msg) { if (!ok) throw Error(msg); }
+  const cards = [...page.querySelectorAll('article[data-plan]')];
+  expect(cards.length===plans.length, 'The public comparison should show four plan cards');
+  for (const plan of plans) {
+    const card = cards.find(el=>el.dataset.plan===plan.plan);
+    const rows = [...(card?.querySelectorAll('[data-plan-features] [data-feature]') || [])];
+    const allFeatures = plans.find(p=>p.plan==='Business').features;
+    expect(rows.length===allFeatures.length, plan.plan+' is missing its complete feature list');
+    for (const name of allFeatures) {
+      const row = rows.find(el=>el.dataset.feature===name);
+      const included = plan.features.includes(name);
+      expect(row?.dataset.included===String(included), 'Wrong public availability for '+name+' on '+plan.plan);
+      const label = row.querySelector('.plan-feature-label');
+      expect(label?.textContent.trim()===name, 'Missing visible feature label for '+name);
+      const status = [...row.children].find(el=>el.textContent.trim().replace(/^—\s*/,'')===(included?'Included':'Not included'));
+      expect(status && !status.closest('[hidden],[aria-hidden=true]'), 'Missing accessible status for '+name);
+      if (measureLayout) {
+        const range=page.createRange();
+        range.selectNodeContents(label);
+        const box=card.getBoundingClientRect();
+        const lines=[...range.getClientRects()];
+        expect(lines.length>0 && lines.every(rect=>rect.width>0 && rect.left>=box.left-1 && rect.right<=box.right+1 &&
+          rect.top>=box.top-1 && rect.bottom<=box.bottom+1), name+' is clipped on '+plan.plan);
+      }
+    }
+    const seats = plan.plan==='Family'?familySeats:plan.included_seats;
+    expect(card.querySelector('[data-plan-seats]')?.textContent.match(/\d+/)?.[0]===String(seats), 'Wrong included people on '+plan.plan);
+    const limit=card.querySelector('[data-plan-limit]')?.textContent || '';
+    expect(plan.item_limit===null?/unlimited/i.test(limit):limit.includes(String(plan.item_limit)), 'Wrong payment limit on '+plan.plan);
+  }
+  const business=page.querySelector('#business');
+  expect(/coming soon/i.test(business.textContent) && business.querySelector('[data-plan-cta]')?.getAttribute('href').startsWith('/contact?'),
+    'Business should show its features and use the availability enquiry');
+}
+module.exports = {publishedPlans,livePlans,checkPublicPlans};

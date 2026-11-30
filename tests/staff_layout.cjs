@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
+const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
 const checkSitePerformance = require('./site_performance.cjs');
 const performanceRun = process.argv.includes('--performance');
@@ -296,16 +297,37 @@ async function exerciseConsole() {
   const planCurrency=()=>new URL(q('#family [data-plan-cta]').href).searchParams.get('currency');
   expect(planCurrency()==='KWD','Signup should retain an explicitly requested currency');
   expect(q('#family [data-price]').textContent.includes('9.995'),'Three-place plan price was rounded');
+  const staticPage = new DOMParser().parseFromString(await (await fetch('/pricing/')).text(),'text/html');
+  checkPublicPlans(staticPage, publishedPlans, 5);
+  for (const width of [320,768,1440]) {
+    await resize(width);
+    checkPublicPlans(doc(), livePlans, 4, true);
+    expect(fits(width),'The public pricing comparison overflows at '+width);
+  }
+  billing.value='USD';
+  billing.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+  await until(()=>q('[data-price-status]').textContent.includes('monthly prices in USD'),'Monthly currency change failed');
+  checkPublicPlans(doc(), livePlans, 5);
   q('.price-controls input[value=Annual]').click();
   await until(()=>q('[data-price-status]').textContent.includes('annual prices in JPY'),'Annual price selection failed');
   expect(billing.options.length===1 && billing.value==='JPY','Annual selection mixed currencies');
   expect(!planCurrency(),'An automatic billing fallback must leave signup at its own USD default');
   expect(!q('#family [data-price]').textContent.match(/[.,]00$/),'Yen subscription showed fractions');
+  checkPublicPlans(doc(), livePlans, 8);
   document.cookie='pricing_fixture=off; path=/';
   frame.src='/pricing/?currency=KES';
   await until(()=>q('[data-price-status]')?.textContent.includes('Contact the team for monthly pricing.'),'Empty pricing state failed');
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
+  document.cookie='pricing_fixture=error; path=/';
+  frame.src='/pricing/?currency=USD';
+  await until(()=>visible(q('[data-retry-prices]')), 'Failed public catalogue must show the retry control');
+  checkPublicPlans(doc(), publishedPlans, 5);
+  document.cookie='pricing_fixture=on; path=/';
+  q('[data-retry-prices]').click();
+  await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in USD'), 'Public comparison could not retry');
+  checkPublicPlans(doc(), livePlans, 5);
+  document.cookie='pricing_fixture=off; path=/';
 
   await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand});
   frame.src='/workspace?tab=Settings';
@@ -586,7 +608,9 @@ async function run() {
           return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
         }
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
-          ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+';('+
+          ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
+          ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
+          ';const livePlans='+JSON.stringify(livePlans)+';('+
           exerciseConsole.toString()+')().then(message => ({message}), error => ({error:error.stack || error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
         return send('text/html', '<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0;height:850px}</style><iframe></iframe><script>'+harness+'</script>');
       }
@@ -679,13 +703,19 @@ async function run() {
       if (url.pathname === '/rest/v1/rpc/app_access') {
         return send('application/json', JSON.stringify({customer:false,staff_role:role}));
       }
-      if (url.pathname==='/rest/v1/prices' && /pricing_fixture=on/.test(req.headers.cookie || '')) {
-        return send('application/json',JSON.stringify([
-          {plan:'Family',cycle:'Monthly',currency:'KWD',amount:9.995,decimal_value:'9.995',id:'dinar'},
+      const publicComparison = url.pathname==='/rest/v1/rpc/public_plan_comparison';
+      if (publicComparison || url.pathname==='/rest/v1/prices' && /pricing_fixture=on/.test(req.headers.cookie || '')) {
+        if (publicComparison && (!['Bearer local-test',undefined].includes(req.headers.authorization) || req.method!=='POST'))
+          return send('application/json',JSON.stringify({message:'Expected a public catalogue request'}),403);
+        if (publicComparison && /pricing_fixture=error/.test(req.headers.cookie || ''))
+          return send('application/json',JSON.stringify({message:'Catalogue temporarily unavailable'}),503);
+        const prices=/pricing_fixture=on/.test(req.headers.cookie || '')?[
+          {plan:'Family',cycle:'Monthly',currency:'KWD',amount:9.995,decimal_value:'9.995',id:'dinar',included_seats:4},
           {plan:'Personal',cycle:'Monthly',currency:'USD',amount:textLayout?Number(specimens.amount):5,decimal_value:textLayout?specimens.amount:'5.00',id:'dollar'},
-          {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen'},
+          {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen',included_seats:8},
           {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'}
-        ]));
+        ]:[];
+        return send('application/json',JSON.stringify(publicComparison?{plans:livePlans,prices}:prices));
       }
       if (url.pathname.startsWith('/rest/v1/')) {
         const resource=url.pathname.split('/').pop();

@@ -25,7 +25,8 @@ function writePage(file, scripts, styles, {page, route, callback = false} = {}) 
 }
 
 for (const [route, page] of Object.entries(site.pages)) {
-  const scripts = ['public-content', ...(route === '/about' ? [] : currencyCore), 'public-ui'];
+  const scripts = [...(route === '/pricing' ? ['plan-comparison'] : []),
+    'public-content', ...(route === '/about' ? [] : currencyCore), 'public-ui'];
   writePage(path.join(route.slice(1),'index.html'), scripts, ['public'], {page, route});
 }
 

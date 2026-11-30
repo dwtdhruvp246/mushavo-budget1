@@ -18,7 +18,7 @@ const publicSite = (() => {
     '/pricing': {
       label: 'Pricing',
       title: 'Plans and pricing | Mushavo Budget',
-      description: 'Compare Free, Personal and Family bill tracking. Check the five-schedule Free limit, monthly and annual prices, currency options and Business availability.',
+      description: 'Compare the features, schedule limits and included people on Free, Personal, Family and Business plans. See monthly and annual prices in your billing currency.',
       content: pricing
     },
     '/contact': {
@@ -173,53 +173,70 @@ const publicSite = (() => {
     </section>`;
   }
 
-  function planCard(name, description, detail, signedIn) {
-    const free = name === 'Free';
-    const id = name.toLowerCase();
-    return `<article class="plan-card${free ? ' plan-free' : ''}" id="${id}" data-plan="${name}">
-      <h2>${name}</h2><p class="plan-description">${description}</p>
-      <div class="plan-amount" data-price>${free ? 'Free' : 'Ask for a price'}</div>
-      <p class="plan-term" data-term>${free ? 'No subscription payment' : 'Enquire about a monthly or annual term.'}</p>
-      <p class="plan-detail">${detail}</p>
-      <a class="btn ${free ? 'dark' : ''}" data-plan-cta href="${free ? (signedIn ? '/workspace' : '/signup.html?plan=Free') : '/contact?topic=Sales&amp;plan=' + name}">${free ? (signedIn ? 'Open my workspace' : 'Start tracking for free') : 'Ask about ' + name}</a>
+  function comparisonData() {
+    return typeof module !== 'undefined' && module.exports ? require('./plan-comparison.js') : planComparison;
+  }
+
+  function planFeatures(features) {
+    const included = new Set(features);
+    return comparisonData().labels.map(label => {
+      const hasFeature = included.has(label);
+      return `<li data-feature="${label}" data-included="${hasFeature}">
+        <span class="feature-symbol" aria-hidden="true">${hasFeature ? '✓' : '×'}</span>
+        <span class="plan-feature-label">${label}</span><span class="pub-sr-only"> — ${hasFeature ? 'Included' : 'Not included'}</span>
+      </li>`;
+    }).join('');
+  }
+
+  function planLimit(limit) {
+    return limit === null ? 'Unlimited' : String(limit);
+  }
+
+  function planCard(name, description, signedIn) {
+    const plan = comparisonData().plans[name];
+    const free = name === 'Free', business = name === 'Business';
+    const price = free ? 'Free' : business ? 'Coming soon' : 'Ask for a price';
+    const term = free ? 'No subscription payment' : business ? 'Enquire about access for your company.' : 'Monthly and annual billing';
+    const href = free ? (signedIn ? '/workspace' : '/signup.html?plan=Free') : '/contact?topic=Sales&amp;plan=' + name;
+    const cta = free ? (signedIn ? 'Open my workspace' : 'Start tracking for free') : 'Ask about ' + name;
+    return `<article class="plan-card${free ? ' plan-free' : ''}" id="${name.toLowerCase()}" data-plan="${name}" aria-labelledby="plan-title-${name}">
+      <header><h2 id="plan-title-${name}">${name}</h2><p class="plan-description">${description}</p></header>
+      <div class="plan-quote"><div class="plan-amount" data-price>${price}</div><p class="plan-term" data-term>${term}</p></div>
+      <a class="btn ${free ? 'dark' : ''}" data-plan-cta href="${href}">${cta}</a>
+      <dl class="plan-limits">
+        <div><dt>Active schedules</dt><dd data-plan-limit>${planLimit(plan.item_limit)}</dd></div>
+        <div><dt>Included people</dt><dd data-plan-seats>${plan.included_seats}</dd></div>
+      </dl>
+      <div><ul class="plan-features" aria-label="${name} plan features" data-plan-features="${name}"${free ? ' aria-describedby="free-export-note"' : ''}>${planFeatures(plan.features)}</ul>
+        ${free ? '<p class="plan-feature-note" id="free-export-note"><span aria-hidden="true">*</span> On Free, you can export the monthly bill breakdown to CSV, print it or save it as a PDF.</p>' : ''}
+      </div>
     </article>`;
   }
 
   function pricing(signedIn) {
     return `<header class="public-heading"><h1>Plans and pricing</h1>
-      <p class="pub-lede">Track up to five active bills for free. Choose a paid Personal plan when you need more schedules, or Family when more than one person looks after the bills.</p>
+      <p class="pub-lede">Choose a workspace for your own bills, a shared household budget or company spending.</p>
     </header>
-    <section aria-label="Plan prices">
+    <section aria-label="Plan prices and features">
       <div class="price-controls"><div class="period-choices"><fieldset><legend>Billing period</legend>
         <div class="segmented"><label><input type="radio" name="cycle" value="Monthly" checked><span>Monthly</span></label>
         <label><input type="radio" name="cycle" value="Annual"><span>Annual</span></label></div></fieldset></div>
         <label data-billing-currency hidden>Billing currency<select name="currency" disabled></select></label>
       </div>
-      <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
-      <div class="plan-grid">
-        ${planCard('Free', 'For your first few bills.', 'Up to five active schedules in your own Personal workspace. Keep payment history and attach receipts.', signedIn)}
-        ${planCard('Personal', 'For a longer list of your own bills.', 'Track more than five active schedules during a paid term. Your bills, receipts and Cashbook stay in your Personal workspace.', signedIn)}
-        ${planCard('Family', 'For bills a household manages together.', 'Invite members into a separate Family workspace. Assign bills and record which member paid each installment.', signedIn)}
+      <div class="plan-comparison-tools">
+        <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
+        <div class="feature-key" aria-label="Feature symbols"><span><i class="feature-symbol" aria-hidden="true">✓</i> Included</span><span><i class="feature-symbol" data-excluded aria-hidden="true">×</i> Not included</span></div>
       </div>
-    </section>
-    <aside class="business-strip" id="business" data-plan="Business">
-      ${icon('business')}<div><h2>Business <span class="availability">Coming soon</span></h2>
-      <p>For spending requests, approvals, supplier bills and monthly team budgets. Ask the team about availability for your company.</p></div>
-      <a class="btn" data-plan-cta href="/contact?topic=Sales&amp;plan=Business">Ask about Business</a>
-    </aside>
-    <section class="pub-section comparison"><h2>Compare everyday use</h2>
-      <table><caption class="pub-sr-only">Tracking bills in Free, Personal and Family workspaces</caption>
-        <thead><tr><th scope="col">When you need to…</th><th scope="col">Free</th><th scope="col">Personal</th><th scope="col">Family</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Add a sixth active bill</th><td><span aria-hidden="true">Free</span>Move to a paid plan</td><td><span aria-hidden="true">Personal</span>Included during the paid term</td><td><span aria-hidden="true">Family</span>Add a shared Family bill</td></tr>
-          <tr><th scope="row">Record who paid</th><td><span aria-hidden="true">Free</span>Your own payments</td><td><span aria-hidden="true">Personal</span>Your own payments</td><td><span aria-hidden="true">Family</span>Select an active member as payer</td></tr>
-          <tr><th scope="row">Track cash coming in or out</th><td><span aria-hidden="true">Free</span>Personal Cashbook</td><td><span aria-hidden="true">Personal</span>Personal Cashbook</td><td><span aria-hidden="true">Family</span>Each member’s separate Personal Cashbook</td></tr>
-        </tbody>
-      </table>
+      <div class="plan-grid">
+        ${planCard('Free', 'Track rent and utilities, record payments and keep the receipts together in your Personal workspace.', signedIn)}
+        ${planCard('Personal', 'Track a longer list of bills, review spending in your Cashbook and prepare reports for your records.', signedIn)}
+        ${planCard('Family', 'Assign household bills to family members and record who paid. Each person keeps a separate Personal Cashbook.', signedIn)}
+        ${planCard('Business', 'Manage supplier bills, review team spending requests and follow each approval through to payment.', signedIn)}
+      </div>
     </section>
     <section class="pub-section faq-layout"><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
-        <details open><summary>What counts as one of my five free schedules?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
+        <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
         <details><summary>When does a paid plan start?</summary><p>After signing up, open <strong>Subscription</strong> to choose a published price and create an invoice. After paying externally, submit the payment reference. Approval activates the plan and adds a receipt to your invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
       </div>
@@ -260,7 +277,7 @@ const publicSite = (() => {
       <main class="wrap public-page" id="public-content" data-public-page="${path}" tabindex="-1">${pages[path].content(signedIn)}</main>${footer()}`;
   }
 
-  return {pages, header, footer, render, demoDue, demoSteps, usd, topics};
+  return {pages, header, footer, render, planFeatures, planLimit, demoDue, demoSteps, usd, topics};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = publicSite;

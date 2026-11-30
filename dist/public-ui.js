@@ -2,6 +2,7 @@
 
 const publicPlans = ['Free', 'Personal', 'Family', 'Business'];
 let publicCatalogue = null;
+let publicPlanDetails = new Map();
 let publicPriceState = 'idle';
 let preferredBillingCurrency = 'USD';
 let demoStep = 0;
@@ -63,8 +64,14 @@ function updatePricingView() {
   const rows = publicCatalogue || [];
   const selection = selectedPricing(rows);
   document.querySelectorAll('[data-plan]').forEach(card => {
-    const offer = planOffer(card.dataset.plan, selection, rows, Boolean(session));
-    if (card.dataset.plan !== 'Business') {
+    const name = card.dataset.plan;
+    const detail = publicPlanDetails.get(name);
+    if (detail) {
+      const price = rows.find(p=>p.plan===name && p.cycle===selection.cycle && p.currency===selection.currency);
+      card.querySelector('[data-plan-seats]').textContent = String(price?.included_seats ?? detail.included_seats);
+    }
+    const offer = planOffer(name, selection, rows, Boolean(session));
+    if (name !== 'Business') {
       const price = card.querySelector('[data-price]');
       price.textContent = offer.price;
       price.style.setProperty('--price-characters', /\d/.test(offer.price) ? String(offer.price.length) : '1');
@@ -79,7 +86,7 @@ function updatePricingView() {
   if (publicPriceState === 'loading') {
     feedback.textContent = 'Checking published prices…';
   } else if (publicPriceState === 'error') {
-    feedback.textContent = 'Prices couldn’t load. Retry or ask the team for a quote.';
+    feedback.textContent = 'Showing standard plan features. Live prices and limits couldn’t load.';
   } else {
     const published = rows.some(row => row.plan !== 'Business' && row.currency === selection.currency && row.cycle === selection.cycle);
     feedback.textContent = published
@@ -107,7 +114,19 @@ async function loadPublicCatalogue() {
   publicPriceState = 'loading';
   if (loc() === '/pricing') updatePricingView();
   try {
-    publicCatalogue = await read('prices', '&active=eq.true');
+    if (loc() === '/pricing') {
+      const catalogue = await api(q('rpc/public_plan_comparison'), {method:'POST', token:null, body:{}});
+      publicCatalogue = catalogue.prices.map(price=>({...price, amount:price.decimal_value ?? price.amount}));
+      publicPlanDetails = new Map(catalogue.plans.map(plan=>[plan.plan,plan]));
+      for (const card of document.querySelectorAll('[data-plan]')) {
+        const plan = publicPlanDetails.get(card.dataset.plan);
+        if (!plan) continue;
+        card.querySelector('[data-plan-features]').innerHTML = publicSite.planFeatures(plan.features);
+        card.querySelector('[data-plan-limit]').textContent = publicSite.planLimit(plan.item_limit);
+      }
+    } else {
+      publicCatalogue = await read('prices', '&active=eq.true');
+    }
     publicPriceState = 'ready';
   } catch {
     publicPriceState = 'error';

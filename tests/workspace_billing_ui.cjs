@@ -117,7 +117,7 @@ try {
     'const safe=s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll(\'"\',"&quot;");'+
     'const displayText=safe,today=()=>new Date().toISOString().slice(0,10),q=x=>x,notify=()=>{},workspace=async()=>{};let rpc,api,switchToWorkspaceScreen;'+
     'function modal(title,body){dlg.innerHTML="<header><h2>"+title+"</h2><button data-close>Close</button></header>"+body;dlg.showModal();}'+
-    'document.addEventListener("click",e=>{if(e.target.hasAttribute("data-close"))dlg.close()});</script>'+js('workspace-billing.js')+
+    'document.addEventListener("click",e=>{if(e.target.hasAttribute("data-close"))dlg.close()});</script>'+js('plan-comparison.js')+js('workspace-billing.js')+
     '<script>('+examples.toString()+')().then(r=>document.querySelector("#result").textContent=r).catch(e=>document.querySelector("#result").textContent="FAILED "+e.stack);</script></html>');
   const result=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--allow-file-access-from-files',
     '--user-data-dir='+path.join(tmp,'profile'),'--virtual-time-budget=4000','--dump-dom',pathToFileURL(fixture).href],{encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
