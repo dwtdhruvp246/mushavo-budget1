@@ -56,4 +56,6 @@ function auditDirectory(directory) {
   }
 }
 auditDirectory('dist');
+// The compact navigation mark also serves as the favicon on every route.
+assert.ok(fs.statSync('dist/assets/mushavo-m-budget.png').size < 8192, 'Serve the small browser logo');
 console.log('Browser credential and production/preview configuration checks passed.');
