@@ -34,6 +34,23 @@ async function test(){
   const all=await run("staffRows('tickets',{select:'id',order:'id.asc'})");
   assert.deepEqual(Array.from(all),items);
   assert.deepEqual(offsets,[0,2,4],'Use server page size and finish reading every matching row');
+
+  const users=[{user_id:'one',email:'one@example.invalid',confirmed:false},
+    {user_id:'two',email:'two@example.invalid',confirmed:true}];
+  const entries=[];
+  context.line=(...args)=>{entries.push(args);return args.join(' ');};
+  context.heading=title=>title;
+  context.box=content=>content;
+  context.api=async url=>{
+    const path=new URL(url,'https://fixture.invalid');
+    assert.equal(path.pathname,'/rest/v1/rpc/customer_access_directory');
+    assert.equal(path.searchParams.get('order'),'email.asc,user_id.asc');
+    assert.equal(path.searchParams.has('approved'),false);
+    return {rows:users.slice(),total:users.length};
+  };
+  const directory=await run("staffSection('Users','Super Admin',now)");
+  assert.match(directory.body,/Customer accounts/);
+  assert.deepEqual(entries,[['one@example.invalid','Email confirmation pending'],['two@example.invalid','Email confirmed']]);
   for(const max of [0,1,3,5,9,11,51,111,999]){
     const scale=run(`chartScale(${max})`);
     assert.ok(scale>=max && Number.isInteger(scale/2));
