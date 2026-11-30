@@ -73,7 +73,7 @@ assert.equal(rounded.remaining, '0.01');
 const recordsBefore = JSON.stringify(fixture);
 let html = panel();
 assert.ok(html.includes('Monthly estimate in KWD') && html.includes('November 2026'));
-assert.match(html, /<time datetime="2026-11-30T00:00:00\+00:00">30 Nov 2026 UTC<\/time>/);
+assert.match(html, /<time datetime="2026-11-30T00:00:00\+00:00">30 Nov 2026,? 00:00 UTC<\/time>/);
 assert.doesNotMatch(html, /Stale rates|Unavailable/);
 for (const [label, amount] of [['Due','6.250'], ['Recorded','1.250'], ['Remaining','5.000']]) {
   assert.ok(html.includes(metric(label, money(amount, 'KWD'))), label);
@@ -89,7 +89,7 @@ assert.equal(panel(), html, 'the transaction filter does not change the estimate
 assert.equal(JSON.stringify(fixture), recordsBefore, 'no changes to any financial record');
 
 html = panel({...snapshot, as_of:'2026-11-28T11:59:59Z'});
-assert.match(html, /28 Nov 2026 UTC/);
+assert.match(html, /28 Nov 2026,? \d{2}:\d{2} UTC/);
 assert.match(html, /Stale rates/);
 assert.ok(html.includes(metric('Due', money('6.250','KWD'))), 'keep the dated, last available estimate');
 assert.doesNotMatch(panel({...snapshot, as_of:'2026-11-28T12:00:00Z'}), /Stale rates/);

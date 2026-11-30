@@ -48,7 +48,7 @@ function supportedCurrencyCodes(value) {
   return [...new Set(codes.filter(code => currencies.has(code)))];
 }
 function budgetingCurrencyCodes(defaultCode, selectedCodes) {
-  const primary = currencies.has(defaultCode) ? defaultCode : 'USD';
+  const [primary = 'USD'] = supportedCurrencyCodes([defaultCode]);
   return [primary, ...supportedCurrencyCodes(selectedCodes).filter(code => code !== primary).sort()];
 }
 function currencySearchField(label, attributes, valueField, hint) {
@@ -63,7 +63,7 @@ function currencySearchField(label, attributes, valueField, hint) {
     <small class="currency-feedback" role="status"></small></div>`;
 }
 function currencyPicker(label, name, selected, preferredCodes) {
-  const code = currencies.has(selected) ? selected : 'USD';
+  const [code = 'USD'] = supportedCurrencyCodes([selected]);
   const preferred = supportedCurrencyCodes(preferredCodes).join(',');
   return currencySearchField(label,
     `data-initial="${code}" data-selected="${code}" data-preferred="${preferred}" value="${safe(currencyLabel(code))}" required`,
@@ -136,6 +136,7 @@ function closeCurrencies(input) {
   input.parentElement.querySelector('[role=listbox]').hidden = true;
 }
 function chooseCurrency(input, code) {
+  if (!currencies.has(code)) return;
   const picker = input.parentElement;
   input.setCustomValidity('');
   picker.querySelector('[role=status]').textContent = '';
@@ -176,7 +177,7 @@ document.addEventListener('input', e=>{
   showCurrencies(input,input.value);
 });
 document.addEventListener('pointerdown', e=>{
-  if (e.target.closest('[data-code][role=option]')) e.preventDefault();
+  if (e.target.closest('.currency-options [data-code][role=option]')) e.preventDefault();
 });
 document.addEventListener('click', e=>{
   const remove = e.target.closest('[data-remove-currency]');
@@ -191,7 +192,7 @@ document.addEventListener('click', e=>{
     group.querySelector('.currency-announcement').textContent = `${code} removed.`;
     return;
   }
-  const option=e.target.closest('[data-code][role=option]');
+  const option=e.target.closest('.currency-options [data-code][role=option]');
   if (option?.dataset.code) chooseCurrency(option.closest('.currency-picker').querySelector('.currency-query'),option.dataset.code);
   else if(e.target.matches?.('.currency-query') && e.target.getAttribute('aria-expanded') === 'false') {
     const committed = e.target.parentElement.querySelector('input[type=hidden]')?.value;

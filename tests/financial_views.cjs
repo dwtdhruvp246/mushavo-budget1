@@ -143,6 +143,28 @@ async function test() {
   await click('cash','Transfer');
   assert.match(dialog.innerHTML,/name="amount"[^>]+step="0\.001"/);
   assert.match(dialog.innerHTML,/name="received"[^>]+step="1"/);
+  fixture.accounts=[{id:'wallet',name:'Dinar wallet',currency:'KWD',kind:'Bank',balance_date:'2024-01-01',opening:'12.345'}];
+  fixture.bills=[];
+  fixture.payments=[];
+  fixture.movements=[{id:'debit',label:'Debit',currency:'KWD',account_id:'wallet',amount:'-2.345',value_date:'2024-01-01'}];
+  fixture.rateSnapshot={base:'USD',as_of:'2026-01-01T00:00:00Z',rates:{KWD:'0.25'}};
+  assert.ok(page('Cashbook').includes(format(10,'KWD')+' · Estimated '+format(40,'USD')), 'Cash balances show the dated equivalent beside the exact original');
+  fixture.rateSnapshot=null;
+  assert.ok(page('Cashbook').includes(format(10,'KWD')+' · USD estimate unavailable'));
+  const ledgerRows=[1,2,3].map(id=>({id,amount:10,decimal_value:'99999999999999.999'}));
+  const loadLedger=()=>run("read('bills','&order=due_date','',true)");
+  let changeDuringRead=false;
+  ctx.fetch=async(url,options)=>{
+    const params=new URL(url).searchParams;
+    assert.equal(params.get('order'),'due_date,id');
+    const offset=Number(params.get('offset')||0);
+    if(!offset)assert.equal(options.headers.Prefer,'count=exact');
+    const page=offset && changeDuringRead ? [ledgerRows[1]] : ledgerRows.slice(offset,offset+2);
+    return new Response(JSON.stringify(page),{headers:{'Content-Range':offset+'-'+(offset+page.length-1)+'/3'}});
+  };
+  assert.deepEqual(Array.from(await loadLedger(),r=>r.amount),Array(3).fill('99999999999999.999'));
+  changeDuringRead=true;
+  await assert.rejects(loadLedger(),/records changed/);
   console.log('Dashboard, Budgets, Reports, print and CSV agree on USD, ZAR and KWD installments and exact large balances.');
 }
 test().catch(error => { console.error(error.message); process.exitCode = 1; });

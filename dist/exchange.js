@@ -2,7 +2,7 @@
 
 const exchangeColumns = [['due', 'Due'], ['paid', 'Recorded'], ['remaining', 'Remaining']];
 const exchangeMonthFormat = new Intl.DateTimeFormat('en', {month:'long', year:'numeric', timeZone:'UTC'});
-const exchangeDateFormat = new Intl.DateTimeFormat('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+const exchangeDateFormat = new Intl.DateTimeFormat('en-GB', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23', timeZone:'UTC'});
 const exchangeDecimal = new Intl.NumberFormat(currencyLocale).formatToParts(1.1).find(part => part.type === 'decimal').value;
 
 // A dated USD snapshot quotes units of each currency for one USD. Its base is exactly one.
@@ -111,7 +111,7 @@ function exchangeBreakdown(rows) {
       `<td><span class="exchange-cell-label" aria-hidden="true">${label}</span>${safe(formattedAmount(totals[key], code))}</td>`).join('');
     return `<tr><th scope="row">${safe(code)}<small>${safe(currencies.get(code).name)}</small>${selected ? '' : '<small>From workspace bills</small>'}</th>${cells}</tr>`;
   }).join('');
-  return `<details class="exchange-breakdown" open><summary>Amounts by original currency</summary>
+  return `<details class="exchange-breakdown"${rows.length<=5?' open':''}><summary>Amounts by original currency (${rows.length})</summary>
     <table aria-label="Amounts by original currency"><thead><tr><th scope="col">Currency</th>${head}</tr></thead><tbody>${body}</tbody></table></details>`;
 }
 

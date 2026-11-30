@@ -11,9 +11,13 @@ async function read(table, query='', embed='', allPages=false) {
     const ordered=path+',id&limit=500';
     const first=await api(ordered,{headers:{Prefer:'count=exact'},withTotal:true});
     rows=first.rows;
+    const ids=new Set(rows.map(row=>row.id));
     while(rows.length<first.total) {
       const next=await api(ordered+'&offset='+rows.length);
-      if(!next.length)throw Error('The records changed during loading. Please retry.');
+      if(!next.length || rows.length+next.length>first.total || next.some(row=>ids.has(row.id))) {
+        throw Error('The records changed during loading. Please retry.');
+      }
+      for(const row of next)ids.add(row.id);
       rows.push(...next);
     }
   } else rows=await api(path);
@@ -32,7 +36,7 @@ const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${safe(va
 const payerSelect=()=>data.w.kind==='Family'?choice('Paid by','payer',[...data.roster].sort((a,b)=>Number(b.id===session.user.id)-Number(a.id===session.user.id)).map(m=>[m.id,m.name])):'';
 const selectedTab=()=>new URLSearchParams(location.search).get('tab');
 function workspaceSections(){if(data.w.kind==='Business')return ['Dashboard','Payments','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription','Support'];return sections.filter(n=>data.w.kind==='Personal'||n!=='Cashbook')}
-async function extraData(w){const scoped='&workspace_id=eq.'+w.id;let [invites,invoices,prices,staff,requests,budgets,role]=await Promise.all([read('invites'),read('invoices','&user_id=eq.'+session.user.id),read('prices'),read('staff'),w.kind==='Business'?read('requests',scoped):[],w.kind==='Business'?read('budgets',scoped):[],rpc('member_role',{w:w.id})]);const accounts=w.kind==='Personal'?await read('accounts',scoped):[];const roster=w.kind==='Personal'?[]:await rpc('roster',{p_workspace:w.id});return {invites,invoices,prices,staff,requests,budgets,role,accounts,roster}}
+async function extraData(w){const scoped='&workspace_id=eq.'+w.id;let [invites,invoices,prices,staff,requests,budgets,role]=await Promise.all([read('invites'),read('invoices','&user_id=eq.'+session.user.id),read('prices'),read('staff'),w.kind==='Business'?read('requests',scoped):[],w.kind==='Business'?read('budgets',scoped):[],rpc('member_role',{w:w.id})]);const accounts=w.kind==='Personal'?await read('accounts',scoped+'&order=name', '', true):[];const roster=w.kind==='Personal'?[]:await rpc('roster',{p_workspace:w.id});return {invites,invoices,prices,staff,requests,budgets,role,accounts,roster}}
 function extraBody(t,body){let d=data;
 if(t==='Settings'&&d.staff.length)body+=box(btn('Open platform console','/admin'));
 if(t==='Settings'&&d.w.kind==='Business')body+=box('Powered by Mushavo Budget');

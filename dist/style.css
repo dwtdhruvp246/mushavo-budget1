@@ -686,7 +686,7 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
 .currency-selection { display:grid; min-width:0; gap:.35rem; }
 .currency-selection > span { font-size:.9rem; font-weight:630; }
 .currency-chips {
-  display:flex; flex-wrap:wrap; align-content:start; gap:.4rem; max-height:min(12rem,40dvh);
+  display:flex; flex-wrap:wrap; align-content:start; gap:.4rem; max-height:12rem; max-height:min(12rem,40dvh);
   margin:0; padding:.25rem; overflow:auto; overscroll-behavior:contain; list-style:none;
 }
 .currency-chips li {

@@ -12,16 +12,32 @@ function accountBalance(account, movements) {
     .reduce((sum,m)=>sum+minorUnits(m.amount,account.currency),opening);
   return decimalAmount(total,account.currency);
 }
+function cashBalances() {
+  const {accounts,movements,rateSnapshot,ratesLoading}=data;
+  if(!accounts.length)return '<p>Add your first cash, bank or mobile money account.</p>';
+  const target=myBudgetingCurrencies()[0];
+  const rows=accounts.map(account=>{
+    const balance=accountBalance(account,movements);
+    let detail=money(balance,account.currency);
+    if(account.currency!==target && !ratesLoading) {
+      const estimate=exchangeValue(balance,account.currency,target,rateSnapshot);
+      detail+=' · '+(estimate===null?target+' estimate unavailable':'Estimated '+money(estimate,target));
+    }
+    return line(account.name+' · '+account.kind,detail);
+  });
+  if(accounts.some(a=>a.currency!==target))rows.push(ratesLoading
+    ? '<p role="status">Loading exchange rates…</p>' : exchangeRateNote(rateSnapshot,exchangeDate(rateSnapshot)));
+  return rows.join('');
+}
 function cashbook() {
   const {accounts,movements}=data;
-  const balances=accounts.map(a=>line(a.name+' · '+a.kind,money(accountBalance(a,movements),a.currency)));
   const buttons=accounts.some(a=>!a.archived)?['Cash In','Cash Out','Transfer'].map(t=>action(t,'cash',t)).join(''):'';
   const ledger=movements.map(m=>{
     const account=accounts.find(a=>a.id===m.account_id);
     const details=m.reversal?' · Reversed: '+m.reversal:m.transfer_id?' · Transfer':m.payment_id?' · Linked payment':'';
     return line(m.label+' · '+money(m.amount,m.currency),m.value_date+' · '+(account?.name||'')+details,m.reversal?'':action('Reverse','reverse',m.id));
   });
-  return box(heading('Accounts',action('Add account','account'))+(balances.join('')||'Add your first cash, bank or mobile money account.'))
+  return box(heading('Accounts',action('Add account','account'))+'<div id="workspace-exchange">'+cashBalances()+'</div>')
     +box(heading('Ledger',buttons)+(ledger.join('')||'No movements recorded.'));
 }
 function unlinkedPayments() {
