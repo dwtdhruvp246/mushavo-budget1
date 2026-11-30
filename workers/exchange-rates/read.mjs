@@ -13,7 +13,7 @@ export async function readRates({request,env}, production) {
   try {
     const auth = await fetch(production.url+'/rest/v1/rpc/app_access',{
       method:'POST',headers:{apikey:production.key,Authorization:authorization,'Content-Type':'application/json'},
-      body:'{}',redirect:'error',signal:AbortSignal.timeout(5000)
+      body:'{}',redirect:'manual',signal:AbortSignal.timeout(5000)
     });
     if (!auth.ok) return json({error:'Exchange rates are unavailable for this account.'},
       [401,403].includes(auth.status) ? auth.status : 503);

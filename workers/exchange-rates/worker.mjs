@@ -33,16 +33,29 @@ export function parseSnapshot(text, now) {
 
 export async function refresh(env, now = Date.now(), request = fetch) {
   if (!env.CURRENCYAPI_KEY) throw Error('Missing exchange-rate credential');
-  const slot = Math.floor(now / interval);
+  let slot = Math.floor(now / interval);
   const db = env.FX_RATES;
-  const claim = await db.prepare(
-    "UPDATE exchange_cache SET last_slot=?, checked_at=?, outcome='started' WHERE id=1 AND last_slot < ?"
-  ).bind(slot,new Date(now).toISOString(),slot).run();
-  if (!claim.meta.changes) return;
+  const checkedAt = new Date(now).toISOString();
+  let reservedEvening = false;
+  // An operator can bring this evening's attempt forward once to recover an empty first-install cache.
+  if (env.FX_INITIAL_RECOVERY_SLOT === String(slot) && slot % 2 === 0) {
+    const reservation = await db.prepare(
+      "UPDATE exchange_cache SET last_slot=?, checked_at=?, outcome='started' WHERE id=1 AND last_slot=? AND snapshot IS NULL AND outcome='provider_unavailable'"
+    ).bind(slot + 1,checkedAt,slot).run();
+    reservedEvening = Boolean(reservation.meta.changes);
+  }
+  if (reservedEvening) {
+    slot += 1;
+  } else {
+    const claim = await db.prepare(
+      "UPDATE exchange_cache SET last_slot=?, checked_at=?, outcome='started' WHERE id=1 AND last_slot < ?"
+    ).bind(slot,checkedAt,slot).run();
+    if (!claim.meta.changes) return;
+  }
   // A failed attempt still consumes its slot so retries and overlapping jobs cannot spend another request.
   let outcome = 'provider_unavailable';
   try {
-    const response = await request(endpoint, {headers:{apikey:env.CURRENCYAPI_KEY},redirect:'error',
+    const response = await request(endpoint, {headers:{apikey:env.CURRENCYAPI_KEY},redirect:'manual',
       signal:AbortSignal.timeout(12000)});
     if (!response.ok) { outcome = 'http_' + response.status; throw Error('Provider rejected request'); }
     outcome = 'invalid_snapshot';

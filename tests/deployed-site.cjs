@@ -45,6 +45,12 @@ async function verify() {
   assert.match(await get('/app.html'), /id="app"/);
   const fx = await fetch(origin+'/api/exchange-rates?currencies=USD', {redirect:'error'});
   assert.equal(fx.status,401,'Exchange rates require an authenticated customer');
+  if (production) {
+    const denied = await fetch(origin+'/api/exchange-rates?currencies=USD',{
+      headers:{Authorization:'Bearer mushavo-release-check-invalid'},redirect:'error'
+    });
+    assert.ok([401,403].includes(denied.status),'Exchange rates must reach hosted Auth and reject an invalid session');
+  }
   assert.match(await get('/confirm-email/'), /id="app"/, 'The direct confirmation link must open the app');
   const analytics = await get('/admin?tab=Analytics');
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');

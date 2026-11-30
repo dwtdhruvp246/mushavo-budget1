@@ -37,6 +37,7 @@ const provider=async(url,options)=>{
   calls++;
   assert.equal(url,'https://api.currencyapi.com/v3/latest?base_currency=USD');
   assert.deepEqual(options.headers,{apikey:env.CURRENCYAPI_KEY});
+  assert.equal(options.redirect,'manual');
   return new Response(sample);
 };
 try {
@@ -57,6 +58,9 @@ try {
   await refresh(env,tick+3*twelve,async()=>new Response(sample.replace('2026-01-07','2026-01-06')));
   assert.equal(read().outcome,'older_snapshot');
   assert.deepEqual(JSON.parse(read().snapshot),snap);
+  await assert.rejects(refresh(env,tick+4*twelve,async()=>new Response(null,{status:302,
+    headers:{Location:'https://other.example.invalid'}})),/http_302/);
+  assert.deepEqual(JSON.parse(read().snapshot),snap);
   const realFetch=globalThis.fetch;
   const cache={prepare:query=>({first:()=>sql(query).rows[0]})};
   const getRates=(token,codes='EUR,JPY',env={FX_RATES:cache})=>readRates({
@@ -68,6 +72,7 @@ try {
     globalThis.fetch=async(url,options)=>{
       authCalls++;
       assert.ok(url.endsWith('/rest/v1/rpc/app_access'));
+      assert.equal(options.redirect,'manual');
       return Response.json({customer:options.headers.Authorization==='Bearer customer-fixture'});
     };
     assert.equal((await getRates(null)).status,401);
@@ -81,5 +86,17 @@ try {
     assert.deepEqual(await reply.json(),{base:'USD',as_of:snap.as_of,rates:{EUR:snap.rates.EUR,JPY:snap.rates.JPY}});
     assert.equal(authCalls,2);
   } finally { globalThis.fetch=realFetch; }
-  console.log('Rate cache uses one request per shared half-day slot and retains the last valid dated rates.');
+  const newMorning=tick+6*twelve;
+  const oneTime={...env,FX_INITIAL_RECOVERY_SLOT:String(Math.floor(newMorning/twelve))};
+  sql("UPDATE exchange_cache SET last_slot=-1, snapshot=NULL, as_of=NULL, outcome=NULL");
+  let recoveryCalls=0;
+  await assert.rejects(refresh(env,newMorning,async()=>{recoveryCalls++;throw Error('network');}),/provider_unavailable/);
+  const recovered=async()=>{recoveryCalls++;return new Response(sample);};
+  await Promise.all([refresh(oneTime,newMorning+1000,recovered),refresh(oneTime,newMorning+2000,recovered)]);
+  await refresh(env,newMorning+twelve,recovered);
+  assert.equal(recoveryCalls,2);
+  assert.deepEqual(JSON.parse(read().snapshot),snap);
+  await refresh(env,newMorning+2*twelve,recovered);
+  assert.equal(recoveryCalls,3);
+  console.log('Shared rate cache caps requests at two per day, handles first-install recovery and retains dated rates.');
 } finally { rmSync(temp,{recursive:true,force:true}); }
