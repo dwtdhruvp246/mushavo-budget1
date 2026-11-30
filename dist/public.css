@@ -13,10 +13,13 @@
 }
 body:has(.pub-header) { background: #eef3f5; }
 .pub-header { border-bottom: 2px solid var(--deep); background: var(--paper); }
-.pub-header .nav { min-height: 4.5rem; flex-wrap: nowrap; padding-block: .65rem; gap: 1.1rem; }
-.pub-brand { color: var(--ink); flex-wrap: nowrap; gap: .52rem; font-size: 1.32rem; letter-spacing: -.05em; }
+.pub-header .nav { min-height: 4.5rem; flex-wrap: wrap; padding-block: .65rem; gap: 1.1rem; }
+.pub-brand {
+  color: var(--ink); flex-wrap: nowrap; gap: .52rem; font-size: 1.32rem; letter-spacing: -.05em;
+  inline-size: max-content; max-inline-size: 100%; line-height: 1.35; overflow-wrap: normal;
+}
 .pub-brand strong { color: var(--green); font-weight: inherit; }
-.pub-brand-mark { position: relative; flex: 0 0 2.5rem; height: 2.5rem; display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: white; }
+.pub-brand-mark { position: relative; flex: none; inline-size: 2.5rem; height: 2.5rem; display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: white; }
 .pub-brand-mark img { position: absolute; width: 3.7rem; height: 3.7rem; max-width: none; top: -.19rem; left: 50%; transform: translateX(-50%); clip-path: inset(0 0 35%); }
 .pub-header .links { gap: .15rem; }
 .pub-header .links a { padding: .48rem .85rem; border: 1px solid transparent; border-radius: 7px; color: var(--ink); font-weight: 600; }
@@ -251,7 +254,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .auth .error:not([hidden]) { margin: 0; padding: .65rem .85rem; border: 1px solid #b76675; border-radius: 7px; background: #fff3f4; color: #82263b; }
 
 @media (max-width: 820px) {
-  .pub-header .nav { flex-wrap: wrap; gap: .5rem; }
+  .pub-header .nav { gap: .5rem; }
   .pub-header .links { flex-basis: 100%; order: 3; justify-content: flex-start; flex-wrap: wrap; padding: .5rem 0 0; border-top: 1px solid var(--rule); }
   .pub-header .links a { text-align: center; }
   .pub-brand { font-size: 1.12rem; }
@@ -260,7 +263,7 @@ body:has(.pub-header) { background: #eef3f5; }
 @media (max-width: 480px) {
   .pub-header .nav { gap: .4rem; }
   .pub-brand { gap: .38rem; }
-  .pub-brand-mark { height: 2.15rem; flex-basis: 2.15rem; }
+  .pub-brand-mark { height: 2.15rem; inline-size: 2.15rem; }
   .pub-brand-mark img { width: 3.2rem; height: 3.2rem; top: -.16rem; }
   .pub-header .links a { flex: 1 1 max-content; padding-inline: .25rem; }
   .pub-header .actions { gap: .3rem; }

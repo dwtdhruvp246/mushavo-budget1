@@ -49,8 +49,10 @@ async function checkTextLayout({frame, doc, q, resize, until, fits, expect}, sam
     }
     for (const {letter,box} of glyphs) {
       if (!letter.trim()) continue;
-      expect(box.width>0 && box.left>=left-1 && box.right<=right+1 && box.top>=bounds.top-2 && box.bottom<=bounds.bottom+2,
-        label+' clipped "'+letter+'" at '+frame.contentWindow.innerWidth+'px');
+      if (box.width>0 && box.left>=left-1 && box.right<=right+1 && box.top>=bounds.top-2 && box.bottom<=bounds.bottom+2) continue;
+      const coords = rect => [rect.left,rect.top,rect.right,rect.bottom].map(n=>Math.round(n*10)/10).join(',');
+      throw new Error(label+' clipped "'+letter+'" at '+frame.contentWindow.innerWidth+'px. Glyph ['+coords(box)+
+        '], container ['+coords(bounds)+'], horizontal clip ['+left.toFixed(1)+','+right.toFixed(1)+']');
     }
     return glyphs;
   }
