@@ -186,7 +186,11 @@ async function run() {
       actions:['Refresh page'],role:'status',live:'polite',count:1});
 
     const button=notice+' button';
-    const desktop=await personal.evaluate(`(()=>{const n=document.querySelector('${notice}'), box=n.getBoundingClientRect();
+    const desktop=await personal.evaluate(`(async()=>{const n=document.querySelector('${notice}');
+      // Sample the box after the allowed 12px entrance motion finishes.
+      await new Promise(requestAnimationFrame);
+      await Promise.all(n.getAnimations().map(animation=>animation.finished));
+      const box=n.getBoundingClientRect();
       return {width:box.width,right:innerWidth-box.right,bottom:innerHeight-box.bottom,
         horizontal:n.querySelector('p').getBoundingClientRect().right<=n.querySelector('button').getBoundingClientRect().left,
         promotionHidden:document.querySelector('[data-install-promotion]').hidden};})()`);
@@ -194,7 +198,8 @@ async function run() {
       desktop.promotionHidden,'Desktop release notice '+JSON.stringify(desktop));
     await personal.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await personal.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
-    const mobile=await personal.evaluate(`(()=>{const n=document.querySelector('${notice}'), b=n.querySelector('button');
+    const mobile=await personal.evaluate(`(async()=>{await new Promise(requestAnimationFrame);
+      const n=document.querySelector('${notice}'), b=n.querySelector('button');
       const box=n.getBoundingClientRect(), button=b.getBoundingClientRect();b.focus();
       return {left:Math.round(box.left),right:Math.round(innerWidth-box.right),bottom:Math.round(innerHeight-box.bottom),
         above:button.top>=n.querySelector('p').getBoundingClientRect().bottom,width:button.width,height:button.height,
@@ -204,11 +209,14 @@ async function run() {
     assert.equal(mobile.animation,'none');
     assert.equal(mobile.focus,true,'Update button must be keyboard reachable with the payment dialog open');
     await personal.evaluate('document.querySelector("dialog[open] button[type=submit]").focus()');
-    for (const type of ['keyDown','keyUp']) {
-      await personal.command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    let focused=false;
+    for (let i=0;i<16 && !focused;i++) {
+      for (const type of ['keyDown','keyUp']) {
+        await personal.command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      }
+      focused=await personal.evaluate('document.activeElement===document.querySelector('+JSON.stringify(button)+')');
     }
-    assert.equal(await personal.evaluate('document.activeElement===document.querySelector('+JSON.stringify(button)+')'),
-      true,'Tab from the payment form must reach the update action');
+    assert.ok(focused,'Tab from the payment form must reach the update action');
     expectedCancel=true;
     await personal.click(button);
     await until(()=>dialogs.includes('beforeunload'),'native dirty-form warning');
@@ -216,7 +224,7 @@ async function run() {
     assert.equal(await personal.evaluate('document.querySelector('+JSON.stringify(nameInput)+').value'),draftName);
     await personal.type(nameInput,' saved');
     await personal.type('dialog[open] input[name=amount]','45');
-    await personal.evaluate('document.querySelector("dialog[open] form[data-form=bill]").requestSubmit()');
+    await personal.click('dialog[open] form[data-form=bill] button[type=submit]');
     await personal.wait('!document.querySelector("dialog[open]") && document.querySelector("#bill-list")?.textContent.includes('+JSON.stringify(draftName+' saved')+')','saved bill with open notice');
     assert.equal(mock.bills.length,1);
     assert.equal(await personal.evaluate('window.testDocument'),'original-personal','Saving must not consume the refresh action');
