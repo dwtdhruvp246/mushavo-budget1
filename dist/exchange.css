@@ -17,6 +17,7 @@
 .exchange-totals dd { margin: .2rem 0 0; font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
 .exchange-missing { color: #714908; }
 .exchange-breakdown summary { width: fit-content; cursor: pointer; font-weight: 650; }
+.exchange-calculator + .exchange-breakdown { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid #d5e4dc; }
 .exchange-breakdown table { width: 100%; margin-top: .65rem; table-layout: fixed; border-collapse: collapse; }
 .exchange-breakdown th, .exchange-breakdown td {
   border-bottom: 1px solid #e2ece7;
@@ -33,6 +34,7 @@
 .exchange-calculator p { margin: 0 0 .75rem; }
 .exchange-calculator a { color: #006c4b; text-decoration: underline; }
 .exchange-inputs { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .85fr) minmax(0, 1fr); align-items: start; gap: .8rem; }
+.exchange-inputs > * { min-width: 0; }
 .exchange-output { display: grid; gap: .35rem; }
 .exchange-output span { font-size: .95rem; font-weight: 630; }
 .exchange-output output { padding: .73rem 0; font-weight: 700; }

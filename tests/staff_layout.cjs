@@ -203,22 +203,50 @@ async function exerciseConsole() {
   }
   localStorage.removeItem('mb.session');
   frame.src = '/signup.html';
-  await until(()=>q('form[data-form=signup] input[role=combobox]'),'Signup currency picker did not load');
-  const input=q('.currency-query');
-  const selectCountry = term => {
-    input.focus();
-    input.value=term;
-    input.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
-    input.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
-    input.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
-    return q('input[name=currency]').value;
-  };
-  expect(selectCountry('Botswana')==='BWP','Search by country failed');
-  expect(selectCountry('Kuwaiti dinar')==='KWD','Search by currency name failed');
-  expect(selectCountry('JPY')==='JPY','Search by code failed');
-  input.focus(); input.value='nonsense currency'; input.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
-  expect(q('input[name=currency]').value==='' && !input.validity.valid,'Invalid currency should block signup');
-  expect(fits(320),'Currency picker overflows on mobile');
+  await until(()=>q('form[data-form=signup] [data-add-currency]'),'Signup currency preferences did not load');
+  const signup=q('form[data-form=signup]');
+  const primary=signup.querySelector('[data-selected]');
+  const additional=signup.querySelector('[data-add-currency]');
+  const selected=()=>q('input[name=selected_currencies]').value;
+  const inputEvent = () => new frame.contentWindow.Event('input',{bubbles:true});
+  const key = (input, value) => input.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true}));
+  function searchCurrency(input, term) {
+    input.focus(); input.value=term; input.dispatchEvent(inputEvent());
+  }
+  function selectCurrency(input, term) {
+    searchCurrency(input,term); key(input,'ArrowDown'); key(input,'Enter');
+  }
+  expect(selected()==='ZAR' && additional.validity.valid && !additional.required,'The signup default should be valid with no additional currencies');
+  selectCurrency(primary,'Botswana');
+  expect(q('input[name=currency]').value==='BWP' && selected()==='BWP,ZAR','Search by country or retaining the previous default failed');
+  selectCurrency(additional,'Kuwaiti dinar');
+  expect(selected()==='BWP,KWD,ZAR' && !additional.value && additional.validity.valid,'Search by name should add once and leave the search ready for another currency');
+  selectCurrency(primary,'JPY');
+  expect(selected()==='JPY,BWP,KWD,ZAR' && !q('[data-remove-currency=JPY]'),'The chosen default must be included and permanent until another default is chosen');
+  searchCurrency(additional,'JPY');
+  expect(!additional.parentElement.querySelector('[role=option]') && additional.parentElement.textContent.includes('already selected'),'An already selected currency should not be added twice');
+  key(additional,'Escape');
+  q('[data-remove-currency=BWP]').click();
+  expect(selected()==='JPY,KWD,ZAR' && doc().activeElement===q('[data-remove-currency=KWD]'),'Removing a currency should keep the keyboard in the list');
+  searchCurrency(primary,'nonsense currency');
+  expect(q('input[name=currency]').value==='' && !primary.validity.valid,'Invalid default currency should block signup');
+  signup.reset();
+  expect(primary.validity.valid && q('input[name=currency]').value==='ZAR' && selected()==='ZAR' && !q('[data-remove-currency]'),'Form reset should restore the original currency and chips');
+  additional.focus();
+  const availableCodes=[...additional.parentElement.querySelectorAll('[role=option]')].map(option=>option.dataset.code);
+  expect(availableCodes.length===152,'Signup must offer all other currencies');
+  for (const code of availableCodes) selectCurrency(additional,code);
+  const chips=signup.querySelector('.currency-chips');
+  expect(chips.children.length===153 && chips.scrollHeight>chips.clientHeight && chips.clientHeight<=200 && chips.scrollWidth===chips.clientWidth && fits(320),'All 153 currencies must fit in a bounded list at 320px');
+  signup.reset();
+  selectCurrency(additional,'USD');
+  signup.elements.namedItem('name').value='Customer Fixture';
+  signup.elements.email.value='currency-fixture@example.invalid';
+  signup.elements.password.value='fictional-test-password'; signup.elements.confirm.value=signup.elements.password.value;
+  signup.requestSubmit();
+  await until(()=>signup.textContent.includes('Check your inbox'),'Signup with additional currencies did not submit');
+  const signupValues=await (await fetch('/fixture/signup-currencies')).json();
+  expect(signupValues.currency==='ZAR' && signupValues.currencies?.join(',')==='ZAR,USD','Signup metadata lost the selected currencies');
   document.cookie = 'pricing_fixture=on; path=/';
   frame.src='/pricing/?currency=KWD';
   await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in KWD'),'Published monthly price did not load');
@@ -234,9 +262,41 @@ async function exerciseConsole() {
   await until(()=>q('[data-price-status]')?.textContent.includes('Contact the team for monthly pricing.'),'Empty pricing state failed');
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
+
+  localStorage.setItem('mb.session',JSON.stringify({user:{id:'currency-owner',email:'owner@example.invalid'},access_token:'currency-customer',refresh_token:'fixture-refresh'}));
+  frame.src='/workspace?tab=Settings';
+  const settingsSelector='form[data-form=account-currencies]';
+  await until(()=>q(settingsSelector),'Approved customer could not open currency Settings');
+  const settings=q(settingsSelector);
+  expect(selected()==='USD,EUR','Settings did not load the persisted selections');
+  selectCurrency(settings.querySelector('[data-selected]'),'Japan');
+  selectCurrency(settings.querySelector('[data-add-currency]'),'South African Rand');
+  q('[data-remove-currency=EUR]').click();
+  settings.requestSubmit();
+  await until(()=>q(settingsSelector) && q(settingsSelector)!==settings && selected()==='JPY,USD,ZAR','Saving currency Settings did not persist the new default and selections');
+  const savedDocument=doc();
+  frame.contentWindow.location.reload();
+  await until(()=>doc()!==savedDocument && q(settingsSelector) && selected()==='JPY,USD,ZAR','Currency Settings did not survive a fresh page load');
+  expect(fits(320),'Customer currency Settings overflows at 320px');
+  q('a[href="/workspace?tab=Dashboard"]').click();
+  await until(()=>q('#exchange-month-title')?.textContent.includes('JPY'),'Dashboard did not use the saved default for the monthly estimate');
+  const month=q('[data-month]');
+  month.value='2025-06'; month.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+  const yen = value => new Intl.NumberFormat(frame.contentWindow.navigator.language,{style:'currency',currency:'JPY',currencyDisplay:'code'}).format(value);
+  await until(()=>q('.exchange-totals dd')?.textContent===yen(2000),'Monthly due estimate did not combine USD and EUR at the supplied rates');
+  const amounts=[...doc().querySelectorAll('.exchange-totals dd')].map(el=>el.textContent);
+  expect(amounts.join('|')===[2000,225,1775].map(yen).join('|'),'Recorded and remaining estimates did not reconcile to original payments');
+  const originalRows=[...doc().querySelectorAll('.exchange-breakdown tbody th')].map(el=>el.textContent.slice(0,3));
+  expect(originalRows.join(',')==='JPY,USD,ZAR,EUR','Original amounts must include the selected currencies and the previously used EUR');
+  const source=q('[data-exchange-source]');
+  expect([...source.options].map(option=>option.value).join(',')==='JPY,USD,ZAR','Converter should use the saved account currencies');
+  source.value='ZAR'; source.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+  const calculatorAmount=q('[data-exchange-amount]');
+  calculatorAmount.value='40'; calculatorAmount.dispatchEvent(inputEvent());
+  expect(q('#exchange-result').textContent===yen(200) && fits(320),'The converter should show 40 ZAR in JPY and fit at 320px');
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
-  return 'Staff dashboard and Analytics, truthful totals and activity windows, role scopes, published prices and currency search passed at '+widths.join(', ')+'px.';
+  return 'Staff dashboard and Analytics, role scopes, published prices, signup and saved currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -348,6 +408,14 @@ async function run() {
   let origin;
   const forbiddenRequests=[];
   const single=staffFixtures(false),mixed=staffFixtures(true);
+  let signupCurrencies;
+  const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Fixture budget',plan:'Free',currency:'USD',additional_currencies:['EUR']};
+  const bill={workspace_id:personal.id,recurrence:'Once-off',category:'Other',due_date:'2025-06-12'};
+  const customerRecords={
+    bills:[{...bill,id:'dollar-bill',name:'USD bill',currency:'USD',decimal_value:'10.00'},
+      {...bill,id:'euro-bill',name:'EUR bill',currency:'EUR',decimal_value:'8.00'}],
+    payments:[{id:'dollar-payment',bill_id:'dollar-bill',due_date:bill.due_date,paid_date:bill.due_date,decimal_value:'2.25'}]
+  };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -373,7 +441,45 @@ async function run() {
         return;
       }
       if (url.pathname==='/fixture/unauthorized-requests') return send('application/json',JSON.stringify(forbiddenRequests));
+      if (url.pathname==='/fixture/signup-currencies') return send('application/json',JSON.stringify(signupCurrencies||{}));
       if (url.pathname === '/config.js') return send('text/javascript','window.MUSHAVO_CONFIG='+JSON.stringify({url:origin,key:'local-test'})+';');
+      if (url.pathname==='/auth/v1/signup' && req.method==='POST') {
+        const chunks=[];
+        for await (const chunk of req) chunks.push(chunk);
+        const {data}=JSON.parse(Buffer.concat(chunks).toString());
+        signupCurrencies={currency:data.currency,currencies:data.currencies};
+        return send('application/json',JSON.stringify({user:{id:'signup-fixture'}}));
+      }
+      if (req.headers.authorization==='Bearer currency-customer') {
+        if (url.pathname==='/rest/v1/rpc/app_access') return send('application/json',JSON.stringify({customer:true,staff_role:null}));
+        if (url.pathname==='/rest/v1/rpc/member_role') return send('application/json',JSON.stringify('Owner'));
+        if (url.pathname==='/rest/v1/workspaces') {
+          if (req.method==='PATCH') {
+            const query=url.searchParams;
+            if (query.get('owner_id')!=='eq.'+personal.owner_id || query.get('kind')!=='eq.Personal' || (query.has('id') && query.get('id')!=='eq.'+personal.id)) {
+              return send('application/json','[]');
+            }
+            const chunks=[];
+            for await (const chunk of req) chunks.push(chunk);
+            const body=JSON.parse(Buffer.concat(chunks).toString());
+            if (!Array.isArray(body.additional_currencies) || body.additional_currencies.includes(body.currency)) {
+              return send('application/json',JSON.stringify({message:'Invalid budgeting currencies'}),400);
+            }
+            personal.currency=body.currency;
+            personal.additional_currencies=body.additional_currencies;
+          }
+          return send('application/json',JSON.stringify([personal]));
+        }
+        if (url.pathname==='/api/exchange-rates') {
+          const requested=url.searchParams.get('currencies')?.split(',') || [];
+          const allRates={USD:'1',EUR:'0.8',JPY:'100',ZAR:'20'};
+          const rates=Object.fromEntries(Object.entries(allRates).filter(([code])=>requested.includes(code)));
+          return send('application/json',JSON.stringify({base:'USD',as_of:new Date(Date.now()-60000).toISOString(),rates}));
+        }
+        if (url.pathname.startsWith('/rest/v1/') && req.method==='GET') {
+          return sendStaffRows(req,res,url,customerRecords[url.pathname.split('/').pop()]||[]);
+        }
+      }
       const role = /staff_fixture_role=(Finance|Support)/.exec(req.headers.cookie||'')?.[1] || 'Super Admin';
       if (url.pathname === '/rest/v1/rpc/app_access') {
         return send('application/json', JSON.stringify({customer:false,staff_role:role}));
@@ -399,7 +505,7 @@ async function run() {
       }
       if (url.pathname.startsWith('/rest/v1/')) return send('application/json','[]');
       if (url.pathname === '/sw.js') return send('text/plain','',404);
-      const relative = url.pathname === '/admin' ? 'admin/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
+      const relative = ['/admin','/workspace'].includes(url.pathname) ? url.pathname.slice(1)+'/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
       const file = path.resolve(dist, relative);
       if (!file.startsWith(dist + path.sep)) return send('text/plain','',404);
       return send(types[path.extname(file)] || 'application/octet-stream', await readFile(file));

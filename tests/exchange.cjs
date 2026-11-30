@@ -53,7 +53,7 @@ assert.equal(ctx.exchangeValue('10', 'ZAR', 'KWD', snapshot), '0.125');
 assert.equal(ctx.exchangeValue('1', 'USD', 'KWD', snapshot), '0.250', 'the snapshot base needs no separate quote');
 assert.equal(ctx.exchangeValue('1.020', 'KWD', 'KWD', null), '1.020');
 assert.throws(() => ctx.exchangeValue('1.5', 'JPY', 'USD', snapshot), /valid JPY amount/);
-for (const value of [null, {base:'EUR', ...{as_of:snapshot.as_of, rates:snapshot.rates}},
+for (const value of [null, {...snapshot, base:'EUR'},
   {...snapshot, as_of:'2026-02-30'}, {...snapshot, as_of:'2026-12-01'}, {...snapshot, as_of:'x'}, {...snapshot, rates:[]}]) {
   assert.equal(ctx.exchangeValue('1', 'USD', 'KWD', value), null, 'unusable snapshots return no foreign estimate');
 }

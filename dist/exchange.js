@@ -181,8 +181,9 @@ function exchangeMonthPanel(selectedMonth, selectedCodes, defaultCode, snapshot,
     ? `<p class="exchange-missing">Missing exchange rates for ${safe(missing.join(', '))}. Affected totals are unavailable.</p>` : '';
   return `<section class="panel section exchange-panel" aria-labelledby="exchange-month-title">
     <h2 id="exchange-month-title">Monthly estimate in ${safe(defaultCode)}</h2>
-    <p>All workspace bills due in ${safe(monthLabel)}.</p>${exchangeRateNote(snapshot, date)}
-    <dl class="exchange-totals">${metrics}</dl>${warning}${exchangeBreakdown(rows)}
+    <p>All workspace bills due in ${safe(monthLabel)}. Each total is rounded separately.</p>${exchangeRateNote(snapshot, date)}
+    <dl class="exchange-totals">${metrics}</dl>${warning}
     ${converter ? exchangeCalculator(selected, defaultCode, snapshot) : ''}
+    ${exchangeBreakdown(rows)}
     </section>`;
 }

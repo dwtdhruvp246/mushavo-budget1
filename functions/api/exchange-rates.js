@@ -1,4 +1,4 @@
-import production from '../../config/production.json';
+import production from '../../config/production.json' with { type: 'json' };
 
 const json = (data, status = 200) => Response.json(data, {status,headers:{'Cache-Control':'private, no-store'}});
 

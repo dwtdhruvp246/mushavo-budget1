@@ -3,6 +3,7 @@ import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {refresh,parseSnapshot} from '../workers/exchange-rates/worker.mjs';
+import {onRequestGet} from '../functions/api/exchange-rates.js';
 
 // D1 uses SQLite. Exercise the slot claim and last-good snapshot against a real temporary database.
 const temp=mkdtempSync(join(process.cwd(),'mushavo-rate-cache-'));
@@ -56,5 +57,29 @@ try {
   await refresh(env,tick+3*twelve,async()=>new Response(sample.replace('2026-01-07','2026-01-06')));
   assert.equal(read().outcome,'older_snapshot');
   assert.deepEqual(JSON.parse(read().snapshot),snap);
+  const realFetch=globalThis.fetch;
+  const cache={prepare:query=>({first:()=>sql(query).rows[0]})};
+  const getRates=(token,codes='EUR,JPY',env={FX_RATES:cache})=>onRequestGet({
+    request:new Request('https://app.example.invalid/api/exchange-rates?currencies='+encodeURIComponent(codes),
+      {headers:token?{Authorization:'Bearer '+token}:{}}),env
+  });
+  let authCalls=0;
+  try {
+    globalThis.fetch=async(url,options)=>{
+      authCalls++;
+      assert.ok(url.endsWith('/rest/v1/rpc/app_access'));
+      return Response.json({customer:options.headers.Authorization==='Bearer customer-fixture'});
+    };
+    assert.equal((await getRates(null)).status,401);
+    assert.equal((await getRates('customer-fixture','USD',{})).status,503);
+    assert.equal((await getRates('customer-fixture','bad')).status,400);
+    assert.equal(authCalls,0);
+    assert.equal((await getRates('staff-fixture')).status,403);
+    const reply=await getRates('customer-fixture');
+    assert.equal(reply.status,200);
+    assert.equal(reply.headers.get('Cache-Control'),'private, no-store');
+    assert.deepEqual(await reply.json(),{base:'USD',as_of:snap.as_of,rates:{EUR:snap.rates.EUR,JPY:snap.rates.JPY}});
+    assert.equal(authCalls,2);
+  } finally { globalThis.fetch=realFetch; }
   console.log('Rate cache uses one request per shared half-day slot and retains the last valid dated rates.');
 } finally { rmSync(temp,{recursive:true,force:true}); }
