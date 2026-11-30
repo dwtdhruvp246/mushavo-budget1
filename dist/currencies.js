@@ -2,6 +2,7 @@
 
 const currencies = new Map(currencyCatalogue.map(([code, digits, name, regions]) =>
   [code, {code, digits, name, regions:regions.split(' ')}]));
+const defaultBudgetingCurrency = 'USD';
 const currencyLocale = navigator.language || 'en-ZA';
 const regionNames = new Intl.DisplayNames('en', {type:'region'});
 const searchKey = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
@@ -48,7 +49,7 @@ function supportedCurrencyCodes(value) {
   return [...new Set(codes.filter(code => currencies.has(code)))];
 }
 function budgetingCurrencyCodes(defaultCode, selectedCodes) {
-  const [primary = 'USD'] = supportedCurrencyCodes([defaultCode]);
+  const [primary = defaultBudgetingCurrency] = supportedCurrencyCodes([defaultCode]);
   return [primary, ...supportedCurrencyCodes(selectedCodes).filter(code => code !== primary).sort()];
 }
 function currencySearchField(label, attributes, valueField, hint) {
@@ -63,7 +64,7 @@ function currencySearchField(label, attributes, valueField, hint) {
     <small class="currency-feedback" role="status"></small></div>`;
 }
 function currencyPicker(label, name, selected, preferredCodes) {
-  const [code = 'USD'] = supportedCurrencyCodes([selected]);
+  const [code = defaultBudgetingCurrency] = supportedCurrencyCodes([selected]);
   const preferred = supportedCurrencyCodes(preferredCodes).join(',');
   return currencySearchField(label,
     `data-initial="${code}" data-selected="${code}" data-preferred="${preferred}" value="${safe(currencyLabel(code))}" required`,

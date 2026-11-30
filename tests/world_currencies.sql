@@ -2,9 +2,16 @@ begin;
 insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
  ('51000000-0000-4000-a000-000000000001','world-owner@example.invalid',now(),'{"currency":"KWD"}'),
  ('51000000-0000-4000-a000-000000000002','world-other@example.invalid',now(),'{"currency":"JPY"}'),
- ('51000000-0000-4000-a000-000000000003','world-admin@example.invalid',now(),'{}');
+ ('51000000-0000-4000-a000-000000000003','world-admin@example.invalid',now(),'{}'),
+ ('51000000-0000-4000-a000-000000000004','world-no-personal@example.invalid',now(),'{}');
 insert into public.users(user_id) select id from auth.users where email in ('world-owner@example.invalid','world-other@example.invalid');
 insert into public.staff(user_id,role) values ('51000000-0000-4000-a000-000000000003','Super Admin');
+with price as (
+  insert into public.prices(plan,cycle,currency,amount) values ('Business','Annual','ZAR',1200) returning *
+)
+insert into public.invoices(id,user_id,price_id,plan,cycle,currency,amount,status)
+  select '51000000-0000-4000-a000-000000000089','51000000-0000-4000-a000-000000000004',
+    id,plan,cycle,currency,amount,'In review' from price;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','51000000-0000-4000-a000-000000000001',true);
@@ -82,6 +89,17 @@ do $$begin
   if (select count(*) from public.workspaces where currency='KES')<>3
      or (select currency from public.invoices where id='51000000-0000-4000-a000-000000000088')<>'USD' then
     raise exception 'Billing and budgeting currencies became coupled';
+  end if;
+end;$$;
+select set_config('request.jwt.claim.sub','51000000-0000-4000-a000-000000000003',true);
+select public.staff_grant('world-no-personal@example.invalid','Family','Family workspace',current_date+30,3);
+select public.review_invoice('51000000-0000-4000-a000-000000000089',true);
+reset role;
+do $$begin
+  if (select count(*) from public.workspaces where owner_id='51000000-0000-4000-a000-000000000004' and currency='USD')<>2
+    or not exists (select from public.invoices where id='51000000-0000-4000-a000-000000000089'
+      and status='Approved' and currency='ZAR') then
+    raise exception 'Staff grants and approved plans without a personal workspace must default to USD';
   end if;
 end;$$;
 rollback;

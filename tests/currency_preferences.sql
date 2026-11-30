@@ -1,8 +1,16 @@
 begin;
 insert into auth.users(id,email,raw_user_meta_data) values
  ('66000000-0000-4000-a000-000000000001','currencies-owner@example.invalid','{"currency":"JPY","currencies":["USD","KWD","JPY","USD","bad",null]}'),
- ('66000000-0000-4000-a000-000000000002','currencies-second@example.invalid','{"currency":"EUR","currencies":"legacy"}');
-insert into public.users(user_id) values ('66000000-0000-4000-a000-000000000001'),('66000000-0000-4000-a000-000000000002');
+ ('66000000-0000-4000-a000-000000000002','currencies-second@example.invalid','{"currency":"EUR","currencies":"legacy"}'),
+ ('66000000-0000-4000-a000-000000000003','currencies-unset@example.invalid','{}'),
+ ('66000000-0000-4000-a000-000000000004','currencies-invalid@example.invalid','{"currency":"INVALID","currencies":["USD","ZAR"]}'),
+ ('66000000-0000-4000-a000-000000000005','currencies-existing@example.invalid','{}');
+insert into public.workspaces(owner_id,name,currency,additional_currencies)
+  values('66000000-0000-4000-a000-000000000005','Existing personal workspace','ZAR',array['JPY']);
+insert into public.users(user_id) values ('66000000-0000-4000-a000-000000000001'),('66000000-0000-4000-a000-000000000002'),
+ ('66000000-0000-4000-a000-000000000003'),('66000000-0000-4000-a000-000000000004'),('66000000-0000-4000-a000-000000000005');
+insert into public.workspaces(owner_id,name,kind)
+  values('66000000-0000-4000-a000-000000000003','New family workspace','Family');
 do $$
 begin
   if not exists(select 1 from public.workspaces where owner_id='66000000-0000-4000-a000-000000000001'
@@ -11,6 +19,12 @@ begin
   end if;
   if not exists(select 1 from public.workspaces where owner_id='66000000-0000-4000-a000-000000000002'
     and currency='EUR' and additional_currencies='{}') then raise exception 'Legacy signup default changed'; end if;
+  if (select count(*) from public.workspaces where owner_id='66000000-0000-4000-a000-000000000003'
+    and currency='USD' and additional_currencies='{}') <> 2 then raise exception 'Missing preference did not default to USD'; end if;
+  if not exists(select from public.workspaces where owner_id='66000000-0000-4000-a000-000000000004'
+    and currency='USD' and additional_currencies=array['ZAR']) then raise exception 'Invalid preference did not fall back to USD'; end if;
+  if not exists(select from public.workspaces where owner_id='66000000-0000-4000-a000-000000000005'
+    and currency='ZAR' and additional_currencies=array['JPY']) then raise exception 'Approval overwrote an existing preference'; end if;
 end;
 $$;
 set local role authenticated;

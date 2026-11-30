@@ -20,7 +20,7 @@ function selectedPricing(rows) {
   if (chosen) select.value = chosen;
   select.disabled = !chosen;
   select.closest('label').hidden = !chosen;
-  return {cycle,currency:chosen||'USD',available:Boolean(chosen)};
+  return {cycle,currency:chosen||'USD',available:Boolean(chosen),billingFallback:chosen!==preferredBillingCurrency};
 }
 function priceText(amount, currency) {
   return formattedAmount(amount,currency,'symbol',true,currency==='USD'?'en-US':currencyLocale);
@@ -29,12 +29,14 @@ function priceText(amount, currency) {
 function planOffer(plan, selection, catalogue, signedIn) {
   const params = new URLSearchParams({plan, cycle: selection.cycle, currency: selection.currency});
   if (selection.available===false) params.delete('currency');
+  const signupParams = new URLSearchParams(params);
+  if (selection.billingFallback) signupParams.delete('currency');
   if (plan === 'Free') {
     return {
       price: priceText(0, selection.currency),
       term: 'No subscription payment',
       label: signedIn ? 'Open my workspace' : 'Start tracking for free',
-      href: signedIn ? '/workspace' : '/signup.html?' + params
+      href: signedIn ? '/workspace' : '/signup.html?' + signupParams
     };
   }
   const listed = catalogue.find(row => row.plan === plan && row.cycle === selection.cycle && row.currency === selection.currency);
@@ -47,13 +49,13 @@ function planOffer(plan, selection, catalogue, signedIn) {
       href: '/contact?' + params
     };
   }
-  params.set('price', listed.id);
+  signupParams.set('price', listed.id);
   const term = selection.cycle === 'Annual' ? 'total for one year' : 'for one month';
   return {
     price: priceText(listed.amount, selection.currency),
     term: `${selection.currency} · ${term}`,
     label: 'Choose ' + plan,
-    href: signedIn ? '/workspace?tab=Subscription&price=' + encodeURIComponent(listed.id) : '/signup.html?' + params
+    href: signedIn ? '/workspace?tab=Subscription&price=' + encodeURIComponent(listed.id) : '/signup.html?' + signupParams
   };
 }
 

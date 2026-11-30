@@ -34,6 +34,14 @@ for (const path of ['/app.html', '/signup.html', '/forgot-password']) {
   assert.match(root.innerHTML, /<main/);
 }
 
+for (const [search, expected] of [['', 'USD'], ['?currency=unknown', 'USD'], ['?currency=ZAR', 'ZAR']]) {
+  ctx.location.search = search;
+  const signup = evaluate("authPage('signup')");
+  assert.ok(signup.includes(`name="currency" value="${expected}"`), 'Signup default for ' + search);
+  assert.ok(signup.includes(`name="selected_currencies" value="${expected}"`));
+}
+ctx.location.search = '';
+
 ctx.prices = [
   {plan:'Family', cycle:'Monthly', currency:'USD', amount:9, id:'monthly-fixture'},
   {plan:'Family', cycle:'Annual', currency:'USD', amount:96, id:'annual-fixture'}
