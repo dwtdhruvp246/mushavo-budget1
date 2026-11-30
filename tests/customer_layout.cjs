@@ -114,7 +114,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   change(q('[data-space]'),'design-business');
   await until(()=>doc()!==previous && q('.month-overview') && profileIncludes('Business'),'Active account did not update after switching workspaces');
   q('[data-workspace-menu]').click();
-  expect(profileIncludes('Jamie Mokoena') && visible(q('#workspace-navigation a[href$=Budgets]')),
+  expect(profileIncludes('Jamie Mokoena') && profileIncludes('Studio budget') && visible(q('#workspace-navigation a[href$=Budgets]')),
     'Switching workspaces should preserve the person and show business navigation');
   for(const section of ['Budgets','Requests & Approvals','Team']) {
     await open('/workspace?tab='+encodeURIComponent(section),'#workspace-content h1');

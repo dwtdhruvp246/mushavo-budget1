@@ -319,7 +319,9 @@ function workspaceHeader() {
 
 function workspaceSidebar(w, current) {
   const userName = accountDisplayName(session?.user);
-  const account = w.plan && w.plan !== w.kind ? w.kind + ' · ' + w.plan : w.kind + ' account';
+  const workspaceName = w.name || w.kind + ' workspace';
+  const plan = w.plan || w.kind;
+  const account = workspaceName === plan ? workspaceName : workspaceName + ' · ' + plan;
   const options = data.spaces.map(space => `<option value="${safe(space.id)}"${space.id === w.id ? ' selected' : ''}>${safe(space.name)}</option>`).join('');
   const links = workspaceSections().map(name =>
     `<a href="${workspaceUrl(name)}"${name === current ? ' aria-current="page"' : ''}>

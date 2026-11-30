@@ -40,7 +40,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .public-page [hidden] { display: none !important; }
 .public-page :is(h1,h2,h3,p,figure,dl,dt,dd,ol,ul) { margin: 0; }
 .public-page h1, .public-page h2, .public-page h3 { text-wrap: balance; }
-.public-page h1 { font-size: clamp(2.3rem, 4.2vw, 4rem); line-height: 1.05; letter-spacing: -.055em; color: var(--navy); }
+.public-page h1 { font-size: clamp(2.3rem, 4.2vw, 4rem); line-height: 1.05; letter-spacing: -.035em; color: var(--navy); }
 .public-page h2 { font-size: clamp(1.65rem, 2.9vw, 2.65rem); line-height: 1.14; color: var(--navy); }
 .public-page h3 { font-size: 1.38rem; color: var(--ink); }
 .public-page p, .public-page dd { line-height: 1.6; }
@@ -91,7 +91,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .receipt-amounts > div { padding: .15rem 0; }
 .receipt-amounts dd { font-weight: 700; }
 .receipt-amounts .receipt-balance { margin-top: .7rem; padding-top: .7rem; border-top: 1.5px dashed #849ba5; }
-.receipt-balance dd { font-size: clamp(1.65rem, 3vw, 2.2rem); letter-spacing: -.045em; line-height: 1.2; }
+.receipt-balance dd { font-size: clamp(1.65rem, 3vw, 2.2rem); letter-spacing: -.025em; line-height: 1.2; }
 .demo-progress { width: 100%; height: .55rem; display: block; border: 0; border-radius: 9999px; overflow: hidden; background: #e1ece5; color: #0fa974; accent-color: #0fa974; margin-block: .75rem; appearance: none; }
 .demo-progress::-webkit-progress-bar { background: #e1ece5; }
 .demo-progress::-webkit-progress-value { background: #0fa974; border-radius: 9999px; }
@@ -173,7 +173,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .plan-card h2, .business-strip h2 { font-size: 1.55rem; }
 .plan-card.plan-free { border-color: #588b7c; background: #e9f6ef; }
 .plan-description { margin-top: .35rem !important; }
-.plan-amount { font-size: clamp(1.55rem, 2.7vw, 2.35rem); line-height: 1.18; letter-spacing: -.045em; font-weight: 750; color: var(--green); margin-top: 1.3rem; }
+.plan-amount { font-size: clamp(1.55rem, 2.7vw, 2.35rem); line-height: 1.18; letter-spacing: -.025em; font-weight: 750; color: var(--green); margin-top: 1.3rem; }
 .plan-term { margin: .3rem 0 1rem !important; font-size: .94rem; color: var(--muted); }
 .plan-detail { border-top: 1px solid var(--line); padding: 1rem 0 1.3rem; width: 100%; }
 .plan-card .btn { margin-top: auto; }

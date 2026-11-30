@@ -22,7 +22,7 @@
   margin: 0;
   font-size: clamp(2rem, 3.25vw, 3rem);
   line-height: 1.05;
-  letter-spacing: -.055em;
+  letter-spacing: -.035em;
   color: var(--ws-ink);
 }
 .workspace-content .workspace-page-head .row { gap: .55rem; }
@@ -89,7 +89,8 @@
   background-color: white;
   box-shadow: 0 2px 0 #1a384012;
 }
-.workspace-content > :where(.panel, .month-overview, #workspace-exchange) + :where(.panel, #workspace-exchange) { margin-top: 1rem; }
+.workspace-content > :where(.panel, .month-overview) + .panel,
+.workspace-content > .panel + #workspace-exchange { margin-top: 1rem; }
 .workspace-content h2 {
   margin: 0 0 .8rem;
   color: var(--ws-ink);
@@ -196,7 +197,7 @@
   font-size: clamp(1.24rem, 2.45vw, 2.3rem);
   font-weight: 730;
   line-height: 1.13;
-  letter-spacing: -.048em;
+  letter-spacing: -.025em;
 }
 .workspace-content .month-progress {
   display: flex;
@@ -224,7 +225,14 @@
 .workspace-content .month-progress progress::-webkit-progress-value { background: var(--ws-teal); }
 .workspace-content .month-progress progress::-moz-progress-bar { background: var(--ws-teal); }
 
-.workspace-content .month-bills > .between > label { display: flex; align-items: center; gap: .55rem; }
+.workspace-content .month-bills > .between > label {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: .55rem;
+  max-width: 100%;
+}
+.workspace-content .month-bills select { width: auto; }
 .workspace-content .bill-row {
   display: grid;
   align-items: center;
