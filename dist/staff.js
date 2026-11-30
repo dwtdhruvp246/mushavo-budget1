@@ -39,6 +39,7 @@ function staffHeader(now=new Date()) {
     </div></header>`;
 }
 function staffLayout(role, allowed, tab, body, now) {
+  const displayName=accountDisplayName(session.user);
   const nav=staffGroups.map(group=>{
     const tabs=group.tabs.filter(item=>allowed.includes(item));
     if(!tabs.length)return '';
@@ -48,9 +49,12 @@ function staffLayout(role, allowed, tab, body, now) {
   return `<div class="staff-app">${staffHeader(now)}
     <div class="staff-layout"><aside class="staff-sidebar" aria-label="Platform administration">
       <div class="staff-sidebar-title"><h2>Navigation</h2>
-        <button class="staff-menu-toggle" type="button" aria-expanded="false" aria-controls="staff-sections">Sections</button>
-        <span class="staff-role">${safe(role)}</span></div>
-      <nav id="staff-sections" aria-label="Admin sections">${nav}</nav></aside>
+        <button class="staff-menu-toggle" type="button" aria-label="Staff menu" aria-expanded="false" aria-controls="staff-sections">
+          ${staffIcon('menu')}Menu<span class="staff-menu-section">${safe(tab)}</span></button></div>
+      <nav id="staff-sections" aria-label="Admin sections">${nav}
+        <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
+          <div><strong>${safe(displayName)}</strong><span class="staff-role">${safe(role)}</span></div></div>
+      </nav></aside>
       <main class="staff-content" id="staff-content" tabindex="-1">
         <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1></div>
           <button class="staff-refresh" type="button" data-staff-refresh>${staffIcon('refresh')}Refresh</button></div>
@@ -314,6 +318,13 @@ document.addEventListener('click',event=>{
     document.getElementById('staff-content')?.setAttribute('aria-busy','true');
     adminPage(true);
   }
+});
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  const toggle=event.target.closest?.('.staff-sidebar')?.querySelector('.staff-menu-toggle[aria-expanded="true"]');
+  if(!toggle||!toggle.getClientRects().length)return;
+  toggle.setAttribute('aria-expanded','false');
+  toggle.focus();
 });
 document.addEventListener('change',event=>{
   if(!event.target.matches?.('select[data-period]')||!adminData?.overview)return;

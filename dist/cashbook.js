@@ -14,7 +14,7 @@ function accountBalance(account, movements) {
 }
 function cashBalances() {
   const {accounts,movements,rateSnapshot,ratesLoading}=data;
-  if(!accounts.length)return '<p>Add your first cash, bank or mobile money account.</p>';
+  if(!accounts.length)return workspaceEmpty('Add your first cash, bank or mobile money account.');
   const target=myBudgetingCurrencies()[0];
   const rows=accounts.map(account=>{
     const balance=accountBalance(account,movements);
@@ -38,7 +38,7 @@ function cashbook() {
     return line(m.label+' · '+money(m.amount,m.currency),m.value_date+' · '+(account?.name||'')+details,m.reversal?'':action('Reverse','reverse',m.id));
   });
   return box(heading('Accounts',action('Add account','account'))+'<div id="workspace-exchange">'+cashBalances()+'</div>')
-    +box(heading('Ledger',buttons)+(ledger.join('')||'No movements recorded.'));
+    +box(heading('Ledger',buttons)+(ledger.join('')||workspaceEmpty('No movements recorded.')));
 }
 function unlinkedPayments() {
   const linked=new Set(data.movements.filter(m=>!m.reversal&&m.payment_id).map(m=>m.payment_id));

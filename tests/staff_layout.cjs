@@ -7,6 +7,7 @@ const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const checkCustomerScreens = require('./customer_layout.cjs');
 
 const dist = path.resolve(__dirname, '../dist');
 const types = {
@@ -27,7 +28,7 @@ async function exerciseConsole() {
     throw new Error(message);
   }
 
-  const widths = [320, 375, 760, 761, 1024, 1440, 1920];
+  const widths = [320, 375, 760, 900, 901, 1024, 1440, 1920];
   const frame = document.querySelector('iframe');
   const doc = () => frame.contentDocument;
   const q = selector => doc().querySelector(selector);
@@ -53,10 +54,12 @@ async function exerciseConsole() {
     if (!new URLSearchParams(location.search).has('previews')) return;
     await resize(width);
     frame.style.height=height+'px';
+    frame.contentWindow.scrollTo(0,0);
+    window.scrollTo(0,0);
     await doc().fonts.ready;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const response=await fetch('/fixture/capture/'+name,{method:'POST'});
-    expect(response.ok,'Could not capture the '+name+' Analytics preview');
+    expect(response.ok,'Could not capture the '+name+' preview');
   }
   function checkCanvas(width, page) {
     const layout = q('.staff-layout').getBoundingClientRect();
@@ -94,7 +97,8 @@ async function exerciseConsole() {
   const activityTotal = () => Number(q('.staff-chart-total b')?.textContent.trim());
 
   localStorage.setItem('mb.session', JSON.stringify({
-    user:{id:'fixture-staff', email:'staff@example.invalid'}, access_token:'fixture-access', refresh_token:'fixture-refresh'
+    user:{id:'fixture-staff', email:'staff@example.invalid', user_metadata:{full_name:'Sam <Lane>'}},
+    access_token:'fixture-access', refresh_token:'fixture-refresh'
   }));
   document.cookie = 'staff_fixture_role=SuperAdmin; path=/';
   frame.style.width = widths[0] + 'px';
@@ -104,18 +108,24 @@ async function exerciseConsole() {
   expect(q('.staff-header [data-signout]')?.textContent === 'Sign out', 'Missing sign out');
   expect(!q('.staff-header a'), 'Staff header should have no public navigation or duplicate console link');
   expect(q('.staff-role')?.textContent === 'Super Admin', 'Missing role badge');
+  expect(q('.staff-account strong')?.textContent === 'Sam <Lane>' && !q('.staff-account lane'),
+    'Staff account footer must safely show the signed-in name');
 
   for (const width of widths) {
     await resize(width);
     const menu = q('.staff-menu-toggle');
     const nav = q('nav[aria-label="Admin sections"]');
-    if (width <= 760) {
+    if (width <= 900) {
       expect(visible(menu) && !visible(nav), 'Mobile menu should start collapsed at ' + width);
       expect(menu.tagName === 'BUTTON' && menu.getAttribute('aria-controls') === nav.id, 'Menu control semantics');
       menu.focus();
       expect(doc().activeElement === menu, 'Menu must be keyboard focusable');
       menu.click();
-      expect(visible(nav) && menu.getAttribute('aria-expanded') === 'true', 'Mobile menu did not open');
+      expect(visible(nav) && visible(q('.staff-account')) && menu.getAttribute('aria-expanded') === 'true', 'Mobile menu did not open');
+      expect(q('.staff-menu-section').textContent.trim() === 'Dashboard', 'Mobile menu is missing the active section');
+      menu.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      expect(!visible(nav) && doc().activeElement === menu, 'Escape should collapse the staff menu and restore focus');
+      menu.click();
     } else {
       expect(!visible(menu) && visible(nav), 'Desktop navigation should be visible at ' + width);
     }
@@ -141,7 +151,7 @@ async function exerciseConsole() {
     await resize(width);
     checkCanvas(width,'Analytics');
   }
-  await preview('desktop',1536,924);
+  await preview('analytics-desktop',1536,924);
 
   document.cookie = 'analytics_fixture=mixed; path=/';
   await go('/admin?tab=Analytics','Analytics');
@@ -160,7 +170,7 @@ async function exerciseConsole() {
     'The service chart needs textual labels for every series');
   await resize(320);
   checkCanvas(320,'Analytics with 30 days of data');
-  await preview('mobile',375,900);
+  await preview('analytics-mobile',375,900);
   await resize(1920);
   checkCanvas(1920,'Analytics with 30 days of data');
   document.cookie = 'analytics_fixture=single; path=/';
@@ -269,7 +279,7 @@ async function exerciseConsole() {
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
 
-  localStorage.setItem('mb.session',JSON.stringify({user:{id:'currency-owner',email:'owner@example.invalid'},access_token:'currency-customer',refresh_token:'fixture-refresh'}));
+  await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview});
   frame.src='/workspace?tab=Settings';
   const settingsSelector='form[data-form=account-currencies]';
   await until(()=>q(settingsSelector),'Customer could not open currency Settings');
@@ -284,6 +294,7 @@ async function exerciseConsole() {
   frame.contentWindow.location.reload();
   await until(()=>doc()!==savedDocument && q(settingsSelector) && selected()==='JPY,USD,ZAR','Currency Settings did not survive a fresh page load');
   expect(fits(320),'Customer currency Settings overflows at 320px');
+  q('[data-workspace-menu]').click();
   q('a[href="/workspace?tab=Dashboard"]').click();
   await until(()=>q('#exchange-month-title')?.textContent.includes('JPY'),'Dashboard did not use the saved default for the monthly estimate');
   const month=q('[data-month]');
@@ -302,7 +313,7 @@ async function exerciseConsole() {
   expect(q('#exchange-result').textContent===yen(200) && fits(320),'The converter should show 40 ZAR in JPY and fit at 320px');
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
-  return 'Staff dashboard and Analytics, role scopes, published prices, signup and saved currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
+  return 'Customer and staff layouts, menu and workspace switching, public and account forms, published prices, currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -376,9 +387,13 @@ function sendStaffRows(req,res,url,rows) {
 }
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
+const previewSizes = {
+  'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
+  'public-home-desktop':[1536,924], 'customer-dashboard-desktop':[1536,924],
+  'customer-dashboard-mobile':[390,900], 'customer-menu-mobile':[390,900], 'customer-reports-desktop':[1536,924]
+};
 async function captureLayout(profile, origin, name) {
-  const sizes={desktop:[1536,924],mobile:[375,900]};
-  const [width,height]=sizes[name];
+  const [width,height]=previewSizes[name];
   const port=(await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];
   const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   const target=targets.find(tab=>tab.url===origin+'/check?previews');
@@ -399,7 +414,7 @@ async function captureLayout(profile, origin, name) {
     });
     const directory=process.env.STAFF_PREVIEW_DIR;
     await mkdir(directory,{recursive:true});
-    await writeFile(path.join(directory,'analytics-'+name+'.png'),Buffer.from(data,'base64'));
+    await writeFile(path.join(directory,name+'.png'),Buffer.from(data,'base64'));
   } finally { socket.close(); }
 }
 
@@ -415,12 +430,18 @@ async function run() {
   const forbiddenRequests=[];
   const single=staffFixtures(false),mixed=staffFixtures(true);
   let signupCurrencies;
-  const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Fixture budget',plan:'Free',currency:'USD',additional_currencies:['EUR']};
+  const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD',additional_currencies:['EUR']};
+  const business={id:'design-business',owner_id:'currency-owner',kind:'Business',name:'Studio budget',plan:'Business',currency:'USD',additional_currencies:[]};
   const bill={workspace_id:personal.id,recurrence:'Once-off',category:'Other',due_date:'2025-06-12'};
   const customerRecords={
     bills:[{...bill,id:'dollar-bill',name:'USD bill',currency:'USD',decimal_value:'10.00'},
-      {...bill,id:'euro-bill',name:'EUR bill',currency:'EUR',decimal_value:'8.00'}],
-    payments:[{id:'dollar-payment',bill_id:'dollar-bill',due_date:bill.due_date,paid_date:bill.due_date,decimal_value:'2.25'}]
+      {...bill,id:'euro-bill',name:'EUR bill',currency:'EUR',decimal_value:'8.00'},
+      {...bill,id:'rent',name:'Apartment rent',category:'Housing',due_date:'2026-11-01',currency:'USD',decimal_value:'950.00'},
+      {...bill,id:'electricity',name:'Electricity',category:'Utilities',due_date:'2026-11-16',currency:'USD',decimal_value:'85.00'},
+      {...bill,id:'insurance',name:'Home insurance',category:'Insurance',due_date:'2026-11-28',currency:'USD',decimal_value:'65.00'}],
+    payments:[{id:'dollar-payment',bill_id:'dollar-bill',due_date:bill.due_date,paid_date:bill.due_date,decimal_value:'2.25'},
+      {id:'rent-1',bill_id:'rent',due_date:'2026-11-01',paid_date:'2026-11-01',decimal_value:'950.00'},
+      {id:'electricity-1',bill_id:'electricity',due_date:'2026-11-16',paid_date:'2026-11-10',decimal_value:'40.00'}]
   };
 
   const server = http.createServer(async (req, res) => {
@@ -431,10 +452,10 @@ async function run() {
         res.end(body);
       }
       if (url.pathname === '/check') {
-        const harness = '(' + exerciseConsole.toString() + ')().then(message => ({message}), error => ({error:error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
+        const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+';(' + exerciseConsole.toString() + ')().then(message => ({message}), error => ({error:error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
         return send('text/html', '<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0;height:850px}</style><iframe></iframe><script>'+harness+'</script>');
       }
-      if (process.env.STAFF_PREVIEW_DIR && req.method==='POST' && /^\/fixture\/capture\/(desktop|mobile)$/.test(url.pathname)) {
+      if (process.env.STAFF_PREVIEW_DIR && req.method==='POST' && url.pathname.startsWith('/fixture/capture/') && Object.hasOwn(previewSizes,url.pathname.slice('/fixture/capture/'.length))) {
         try { await captureLayout(profile,origin,url.pathname.split('/').pop()); return send('text/plain','ok'); }
         catch (error) { console.error(error.message); return send('text/plain','Preview failed',500); }
       }
@@ -475,7 +496,7 @@ async function run() {
             personal.currency=body.currency;
             personal.additional_currencies=body.additional_currencies;
           }
-          return send('application/json',JSON.stringify([personal]));
+          return send('application/json',JSON.stringify(req.method==='PATCH'?[personal]:[personal,business]));
         }
         if (url.pathname==='/api/exchange-rates') {
           const requested=url.searchParams.get('currencies')?.split(',') || [];
@@ -484,7 +505,9 @@ async function run() {
           return send('application/json',JSON.stringify({base:'USD',as_of:new Date(Date.now()-60000).toISOString(),rates}));
         }
         if (url.pathname.startsWith('/rest/v1/') && req.method==='GET') {
-          return sendStaffRows(req,res,url,customerRecords[url.pathname.split('/').pop()]||[]);
+          const scope=url.searchParams.get('workspace_id') || url.searchParams.get('bills.workspace_id');
+          const rows=scope==='eq.'+business.id ? [] : (customerRecords[url.pathname.split('/').pop()]||[]);
+          return sendStaffRows(req,res,url,rows);
         }
       }
       const role = /staff_fixture_role=(Finance|Support)/.exec(req.headers.cookie||'')?.[1] || 'Super Admin';
@@ -526,7 +549,7 @@ async function run() {
   child.once('error', rejectResult);
   const ended = new Promise(resolve => child.once('close', resolve));
   child.once('exit', code => rejectResult(new Error('Chrome exited before the staff layout checks completed ('+code+').')));
-  const timer = setTimeout(() => rejectResult(new Error('Timed out waiting for the staff layout checks.')),55000);
+  const timer = setTimeout(() => rejectResult(new Error('Timed out waiting for the site layout checks.')),90000);
   try {
     console.log(await result);
   } finally {

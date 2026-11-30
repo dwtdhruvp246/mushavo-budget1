@@ -27,7 +27,7 @@ async function verifyConfirmationRedirect() {
   console.log('Hosted Auth returns an invalid confirmation link to the production confirmation page.');
 }
 async function verify() {
-  for (const name of ['app.js','shared.js','staff.js','cashbook.js','currency-data.js','currencies.js','exchange.js','exchange.css','public-ui.js','style.css','sw.js']) {
+  for (const name of ['app.js','shared.js','staff.js','cashbook.js','currency-data.js','currencies.js','exchange.js','exchange.css','public-ui.js','public-content.js','public.css','style.css','workspace-nav.css','workspace-content.css','sw.js']) {
     assert.equal((await get('/' + name)) === fs.readFileSync('dist/' + name, 'utf8'), true,
       'Waiting for the current ' + name);
   }

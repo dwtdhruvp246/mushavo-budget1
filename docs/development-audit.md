@@ -28,3 +28,5 @@ USD default checks exercise direct signup, signup from a published price, worksp
 Email form checks cover controls 6–9 and 23–28. The sign-in suite reproduces simultaneous submissions and verifies that signup, confirmation resend and password recovery each issue one request. It also checks form values, earlier confirmation links and retry guidance with and without a provider-supplied delay.
 
 Staff overview changes cover controls 10–24, 44–47 and 65–73. The full-width layout, role-specific queries, exact directory counts and UTC activity periods are checked against single-workspace, empty, populated and paginated fixtures. The disposable backend compares overview counts against the underlying staff directory.
+
+Website layout checks use fictional customer and staff accounts. Chrome checks the signed-in navigation, account switching, menu focus and dismissal, panel borders and overflow from 320px through 1920px. The release run saves desktop and mobile screenshots of the workspace and an expanded mobile menu alongside the public and staff previews.

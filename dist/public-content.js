@@ -29,7 +29,7 @@ const publicSite = (() => {
     }
   };
 
-  const logo = '<a class="brand" href="/" aria-label="Mushavo Budget home"><img class="full-logo" src="/assets/mushavo-budget.png" width="68" height="68" alt="Mushavo Budget"></a>';
+  const logo = '<a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>';
   const icons = {
     bill: '<path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h5"/>',
     user: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
@@ -64,7 +64,7 @@ const publicSite = (() => {
     const links = Object.entries(pages).map(([href, page]) =>
       `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${page.label}</a>`
     ).join('');
-    return `<header class="top"><div class="wrap nav">${logo}
+    return `<header class="top pub-header"><div class="wrap nav">${logo}
       <nav class="links" aria-label="Main navigation">${links}</nav>
       <div class="actions">${staff ? '<a class="btn dark" href="/admin">Staff console</a><button data-signout>Sign out</button>' : signedIn ? '<a class="btn dark" href="/workspace">My workspace</a>' :
         '<a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a>'}</div>
@@ -72,7 +72,7 @@ const publicSite = (() => {
   }
 
   function footer() {
-    return `<footer class="wrap foot">${logo}
+    return `<footer class="wrap foot pub-footer">${logo}
       <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a></nav>
     </footer>`;
   }
