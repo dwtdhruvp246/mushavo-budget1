@@ -1,3 +1,5 @@
+begin;
+
 -- Each navigation obtains the caller's current staff role and the permitted section
 -- in the same database snapshot. Existing clients can keep their individual endpoints.
 -- These indexes serve both the date window and the stable ordering of the first page.
@@ -147,3 +149,4 @@ begin
     then raise sqlstate 'PT403' using message='This account has staff access. Open the staff console.'; end if;
 end $$;
 notify pgrst,'reload schema';
+commit;
