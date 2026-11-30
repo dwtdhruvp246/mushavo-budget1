@@ -16,7 +16,7 @@ const utcDay = 86400000;
 const staffNumber = new Intl.NumberFormat(undefined,{maximumFractionDigits:0});
 const staffUtcDate = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',timeZone:'UTC'});
 const staffPageSize = 250;
-let adminData;
+const staffCacheMs = 30000;
 let staffRequest = 0;
 
 function permittedStaffTabs(role) {
@@ -25,9 +25,6 @@ function permittedStaffTabs(role) {
   return role==='Finance' ? ['Dashboard','Finance'] : [];
 }
 function staffHref(tab) { return '/admin?tab='+encodeURIComponent(tab); }
-function staffIcon(name) {
-  return `<i class="staff-symbol" data-icon="${safe(name.toLowerCase())}" aria-hidden="true"></i>`;
-}
 function staffHeader(now=new Date()) {
   const date = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',year:'numeric'}).format(now);
   return `<a class="pub-skip" href="#staff-content">Skip to content</a>
@@ -109,7 +106,10 @@ async function workspaceOverview() {
   ]);
   return {mix,total:mix.reduce((n,row)=>n+row.count,0),customers,prices,directory};
 }
-async function loadStaffOverview(allowed, tab, now) {
+async function loadStaffOverview(allowed, tab, now, recentDashboard) {
+  if (tab === 'Analytics' && recentDashboard) {
+    return {...recentDashboard, workspaces:await workspaceOverview()};
+  }
   const sources=serviceSources.filter(source=>allowed.includes(source.tab));
   const [services,workspaces]=await Promise.all([
     Promise.all(sources.map(source=>serviceOverview(source,now,tab==='Dashboard'))),
@@ -235,12 +235,12 @@ function renderStaffOverview(data) {
 function sectionRows(title,items,empty,button='') {
   return box(heading(title,button)+(items.join('')||`<p class="staff-empty">${safe(empty)}</p>`));
 }
-async function staffSection(tab,role,now) {
+async function staffSection(tab,role,now,recentDashboard) {
   switch(tab){
     case 'Dashboard':
     case 'Analytics': {
-      const overview=await loadStaffOverview(permittedStaffTabs(role),tab,now);
-      return {overview,body:renderStaffOverview(overview)};
+      const overview=await loadStaffOverview(permittedStaffTabs(role),tab,now,recentDashboard);
+      return {overview};
     }
     case 'Workspaces': {
       const directory=await staffRows('rpc/platform_directory',{select:'wid,workspace,kind,plan,email',order:'workspace.asc,wid.asc'});
@@ -280,32 +280,137 @@ async function staffSection(tab,role,now) {
     }
   }
 }
-async function adminPage(restoreFocus=false) {
-  if(!session){location.replace('/app.html');return;}
-  const request=++staffRequest;
-  const userId=session.user.id;
-  const current=()=>request===staffRequest&&session?.user?.id===userId;
-  if(!restoreFocus) root.innerHTML=staffNotice();
+function cachedStaffSection(pages, tab, now) {
+  const entry = pages.get(tab);
+  if (!entry || now - entry.fetchedAt >= staffCacheMs ||
+      now.toISOString().slice(0, 10) !== entry.fetchedAt.toISOString().slice(0, 10)) return null;
+  return entry.result;
+}
+
+function beginStaffNavigation(tab) {
+  const main = document.getElementById('staff-content');
+  main.querySelector('h1').textContent = tab;
+  main.querySelector('.staff-dashboard-body').innerHTML = '<p role="status">Fetching section details…</p>';
+  main.setAttribute('aria-busy', 'true');
+  for (const link of root.querySelectorAll('#staff-sections a')) {
+    if (link.getAttribute('href') === staffHref(tab)) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  const menu = root.querySelector('.staff-menu-toggle');
+  menu.setAttribute('aria-expanded', 'false');
+  menu.querySelector('.staff-menu-section').textContent = tab;
+  const refresh = main.querySelector('[data-staff-refresh]');
+  if (refresh.disabled) {
+    refresh.disabled = false;
+    refresh.innerHTML = staffIcon('refresh') + 'Refresh';
+  }
+  document.title = tab + ' · Platform Admin | Mushavo Budget';
+  main.focus({preventScroll:true});
+}
+
+async function adminPage(mode = 'reload') {
+  if (!session) { location.replace('/app.html'); return; }
+  const request = ++staffRequest;
+  const userId = session.user.id;
+  const tab = selectedTab() || 'Dashboard';
+  const current = () => request === staffRequest && session?.user?.id === userId;
+  const previous = adminData?.userId === userId ? adminData : null;
+  const hasShell = previous && root.querySelector('.staff-layout');
+  if (mode !== 'navigate') previous?.pages.clear();
+
+  if (!hasShell) root.innerHTML = staffNotice();
+  else if (mode === 'navigate') beginStaffNavigation(tab);
+  else document.getElementById('staff-content').setAttribute('aria-busy','true');
+  let role, allowed;
   try {
-    const {staff_role:role}=await checkAccess();
-    if(!current())return;
-    if(!role){location.replace('/workspace');return;}
-    const tab=selectedTab()||'Dashboard';
-    const allowed=permittedStaffTabs(role);
-    if(!allowed.includes(tab))throw Error('Your staff role does not have access to this section.');
-    const now=new Date();
-    const result=await staffSection(tab,role,now);
-    if(!current())return;
-    adminData=result;
-    root.innerHTML=staffLayout(role,allowed,tab,result.body,now);
-    document.title=tab+' · Platform Admin | Mushavo Budget';
-    if(restoreFocus)root.querySelector('[data-staff-refresh]')?.focus({preventScroll:true});
-  } catch(error) {
-    if(!current()||redirectSessionError(error))return;
-    adminData=null;
-    root.innerHTML=staffNotice(error);
+    ({staff_role:role} = await checkAccess());
+    if (!current()) return;
+    if (!role) { adminData = null; location.replace('/workspace'); return; }
+    allowed = permittedStaffTabs(role);
+    const pages = previous?.role === role ? previous.pages : new Map();
+    if (!allowed.includes(tab)) throw Error('Your staff role does not have access to this section.');
+    const now = new Date();
+    let result = cachedStaffSection(pages, tab, now);
+    if (!result) {
+      const recentDashboard = tab === 'Analytics' ? cachedStaffSection(pages, 'Dashboard', now)?.overview : null;
+      result = await staffSection(tab, role, now, recentDashboard);
+      if (!current()) return;
+      pages.set(tab, {result,fetchedAt:recentDashboard?.now || now});
+    }
+    adminData = {...result,userId,role,pages};
+    const body = result.overview ? renderStaffOverview(result.overview) : result.body;
+    // Keep the sidebar and keyboard context when moving between sections.
+    if (hasShell && previous.role === role && mode === 'navigate') {
+      const main = document.getElementById('staff-content');
+      main.querySelector('.staff-dashboard-body').innerHTML = body;
+      main.removeAttribute('aria-busy');
+    } else {
+      root.innerHTML = staffLayout(role,allowed,tab,body,now);
+    }
+    document.title = tab + ' · Platform Admin | Mushavo Budget';
+    if (mode === 'refresh') root.querySelector('[data-staff-refresh]')?.focus({preventScroll:true});
+  } catch (error) {
+    if (!current() || redirectSessionError(error)) return;
+    if (role && allowed) {
+      adminData = {userId,role,pages:new Map()};
+      const message = `<p role="alert">${safe(error.message)}</p><button type="button" data-staff-refresh>Try again</button>`;
+      root.innerHTML = staffLayout(role,allowed,tab,message,new Date());
+    } else {
+      adminData = null;
+      root.innerHTML = staffNotice(error);
+    }
   }
 }
+
+function navigateStaffSection(event) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+      event.shiftKey || event.altKey) return;
+  const link = event.target.closest('a[href]');
+  if (!link || !link.closest('.staff-app') || link.target || link.hasAttribute('download')) return;
+  const target = new URL(link.href);
+  if (target.origin !== location.origin || target.pathname.replace(/\/$/, '') !== '/admin') return;
+  event.preventDefault();
+  if (target.href !== location.href) history.pushState(null, '', target.href);
+  adminPage('navigate');
+  window.scrollTo(0, 0);
+}
+function clearStaffView() {
+  ++staffRequest;
+  adminData = null;
+  if (dlg.open) dlg.close();
+  root.replaceChildren();
+}
+
+function syncStaffSession(restored = false) {
+  if (loc() !== '/admin') return;
+  let next;
+  try { next = JSON.parse(localStorage.getItem('mb.session') || 'null'); } catch { next = null; }
+  const previous = session;
+  // Adopt the shared session without writing it back to the other tabs.
+  session = next;
+  if (!next?.access_token || !next.user?.id || next.user.id !== previous?.user?.id) {
+    clearStaffView();
+    location.replace('/app.html');
+    return;
+  }
+  if (restored || next.appAccess?.staff_role !== previous.appAccess?.staff_role) {
+    clearStaffView();
+    return adminPage();
+  }
+}
+globalThis.addEventListener?.('storage', event => {
+  if (event.key === 'mb.session' || event.key === null) syncStaffSession();
+});
+globalThis.addEventListener?.('pagehide', event => {
+  if (event.persisted && loc() === '/admin') clearStaffView();
+});
+globalThis.addEventListener?.('pageshow', event => {
+  if (event.persisted) syncStaffSession(true);
+});
+document.addEventListener('click', navigateStaffSection);
+globalThis.addEventListener?.('popstate', () => {
+  if (loc() === '/admin') adminPage('navigate');
+});
 document.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button)return;
@@ -316,7 +421,7 @@ document.addEventListener('click',event=>{
     button.disabled=true;
     button.textContent='Refreshing…';
     document.getElementById('staff-content')?.setAttribute('aria-busy','true');
-    adminPage(true);
+    adminPage('refresh');
   }
 });
 document.addEventListener('keydown',event=>{

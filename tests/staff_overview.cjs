@@ -51,6 +51,53 @@ async function test(){
   const directory=await run("staffSection('Users','Super Admin',now)");
   assert.match(directory.body,/Customer accounts/);
   assert.deepEqual(entries,[['one@example.invalid','Email confirmation pending'],['two@example.invalid','Email confirmed']]);
+  const opened=new Date('2026-10-31T23:59:40.000Z');
+  const pages=new Map([['Users',{result:directory,fetchedAt:opened}]]);
+  context.pages=pages;
+  assert.equal(run("cachedStaffSection(pages,'Users',new Date('2026-10-31T23:59:59.000Z'))"),directory);
+  assert.equal(run("cachedStaffSection(pages,'Users',new Date('2026-11-01T00:00:01.000Z'))"),null,
+    'A saved UTC activity period must expire at midnight');
+  pages.get('Users').fetchedAt=new Date(now.getTime()-30000);
+  assert.equal(run("cachedStaffSection(pages,'Users',now)"),null,'Section freshness expires after 30 seconds');
+
+  context.names=['Personal','Family','Business'];
+  const analyticsReads=[];
+  context.api=async (url,options)=>{
+    analyticsReads.push(new URL(url,'https://fixture.invalid').pathname.split('/').pop());
+    return options?.withTotal ? {rows:[],total:0} : [];
+  };
+  context.dashboard={now,services:[],workspaces:null};
+  const overview=await run("loadStaffOverview(permittedStaffTabs('Super Admin'),'Analytics',now,dashboard)");
+  assert.equal(overview.services,context.dashboard.services);
+  assert.equal(analyticsReads.length,6);
+  assert.ok(analyticsReads.every(resource=>['platform_directory','customer_access_directory','prices'].includes(resource)),
+    'Analytics reuses fresh Dashboard queue counts and activity for the same user and role');
+  const stored={access_token:'current',user:{id:'fixture-one'},appAccess:{staff_role:'Support'}};
+  const state={stored:JSON.stringify(stored),clears:0,closes:0,redirect:null,opens:0};
+  Object.assign(context,{state,loc:()=>'/admin',root:{replaceChildren(){state.clears++;}},
+    dlg:{open:true,close(){this.open=false;state.closes++;}},session:stored,
+    localStorage:{getItem:()=>state.stored},location:{replace(path){state.redirect=path;}},
+    adminData:{pages:new Map()}});
+  run("adminPage = async () => { state.opens++; };");
+  const initialRevision=run('staffRequest');
+  state.stored=JSON.stringify({...stored,access_token:'refreshed'});
+  await run('syncStaffSession()');
+  assert.equal(run('session.access_token'),'refreshed');
+  assert.equal(state.clears,0,'A normal same-account token rotation retains the current section');
+  await run('syncStaffSession(true)');
+  assert.equal(state.opens,1,'A back-forward cache restore requires fresh access');
+  assert.equal(state.clears,1);
+  assert.equal(run('adminData'),null);
+  state.stored=JSON.stringify({...stored,user:{id:'different-person'}});
+  await run('syncStaffSession()');
+  assert.equal(state.redirect,'/app.html');
+  assert.equal(state.closes,1);
+  assert.equal(run('staffRequest'),initialRevision+2,'A response started for the earlier identity cannot repaint');
+  state.stored=null;
+  state.redirect=null;
+  await run('syncStaffSession()');
+  assert.equal(state.redirect,'/app.html');
+  assert.equal(run('session'),null,'External sign-out clears the in-memory staff identity');
   for(const max of [0,1,3,5,9,11,51,111,999]){
     const scale=run(`chartScale(${max})`);
     assert.ok(scale>=max && Number.isInteger(scale/2));

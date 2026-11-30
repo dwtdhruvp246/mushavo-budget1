@@ -1,0 +1,224 @@
+'use strict';
+const root=document.querySelector('#app'),dlg=document.querySelector('#dialog'),config=window.MUSHAVO_CONFIG;
+const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = (value, code) => formattedAmount(value,code);
+const today=()=>new Date().toLocaleDateString('en-CA');
+const btn=(title,url,cls='')=>`<a class="btn ${cls}" href="${url}">${title}</a>`;
+const loc=()=>{const p=location.pathname.replace(/\/$/,'')||'/';return ({'/app':'/app.html','/signup':'/signup.html'})[p]||p};
+const nav = () => publicSite.header(loc(), Boolean(session), Boolean(session?.appAccess?.staff_role));
+const foot = () => publicSite.footer();
+const names = ['Personal', 'Family', 'Business'];
+let session = JSON.parse(localStorage.getItem('mb.session') || 'null'), data, adminData, loadGeneration = 0;
+const field=(label,name,type='text',extra='')=>`<label>${label}<input type="${type}" name="${name}" required ${extra}></label>`;
+const select=(label,name,opts,val='')=>`<label>${label}<select name="${name}">${opts.map(o=>`<option ${o===val?'selected':''}>${safe(o)}</option>`).join('')}</select></label>`;
+const area=(label,name,min=1)=>`<label>${label}<textarea name="${name}" required minlength="${min}" maxlength="5000"></textarea></label>`;
+const form=(id,inner,action)=>`<form class="fields" data-form="${id}">${inner}<p role="alert" class="error" hidden></p><button type="submit" class="dark">${action}</button></form>`;
+const pagehead=(title,sub='')=>`<div class="pagehead"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
+
+function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
+function modal(title,body){dlg.innerHTML=`<div class="dialog-heading"><h2 id="dialog-title">${title}</h2><button aria-label="Close" data-close>×</button></div>${body}`;dlg.showModal()}
+function setSession(next) {
+  if (!next || next.user?.id !== session?.user?.id) {
+    loadGeneration++;
+    data = null;
+    adminData = null;
+  }
+  session = next;
+  if (next) localStorage.setItem('mb.session', JSON.stringify(next));
+  else localStorage.removeItem('mb.session');
+}
+const accountUnavailable = 'Access to this account is unavailable.';
+
+function emailRetryTime(header, message) {
+  const seconds = /^\d+$/.test(header || '') ? Number(header) : NaN;
+  if (Number.isSafeInteger(seconds)) return Date.now() + seconds * 1000;
+  const date = /[A-Za-z]/.test(header || '') ? Date.parse(header) : NaN;
+  if (Number.isFinite(date)) return date;
+  const wait = /\bafter (\d+) seconds?\b/i.exec(message);
+  return wait && Number.isSafeInteger(Number(wait[1])) ? Date.now() + Number(wait[1]) * 1000 : 0;
+}
+function emailLimitMessage(retryAt) {
+  const seconds = Math.ceil((retryAt - Date.now()) / 1000);
+  let advice = 'Try again later.';
+  if (seconds > 0 && Number.isFinite(seconds)) {
+    const count = seconds < 60 ? seconds : Math.ceil(seconds / 60);
+    const unit = seconds < 60 ? 'second' : 'minute';
+    advice = 'Try again in ' + count + ' ' + unit + (count === 1 ? '' : 's') + '.';
+  }
+  return 'Email requests are temporarily limited. Check your inbox and spam folder for an earlier email. ' + advice;
+}
+
+function sessionError(message, code) {
+  return Object.assign(new Error(message), {code});
+}
+function redirectSessionError(error) {
+  if (!['account_unavailable', 'session_expired'].includes(error.code)) return false;
+  setSession(null);
+  location.replace(error.code === 'account_unavailable' ? '/app.html?access=unavailable' : '/app.html');
+  return true;
+}
+function backendUrl(path) {
+  if (!config?.url || !config.key) throw Error('This preview has no connected test workspace. Account and data features are unavailable.');
+  return config.url + path;
+}
+let refreshRequest;
+async function refreshSession() {
+  if (refreshRequest) return refreshRequest;
+  const previous = session;
+  refreshRequest = (async () => {
+    let refreshed;
+    try {
+      refreshed = await api('/auth/v1/token?grant_type=refresh_token',
+        {method:'POST', token:null, body:{refresh_token:previous.refresh_token}}, false);
+    } catch (error) {
+      if ([400,401,403].includes(error.status) && error.code !== 'account_unavailable') {
+        throw sessionError('Please sign in again.', 'session_expired');
+      }
+      throw error;
+    }
+    if (session?.user?.id !== previous.user?.id) throw sessionError('The signed-in account changed.', 'session_changed');
+    if (session?.refresh_token !== previous.refresh_token) return;
+    setSession({...refreshed, appAccess:previous.appAccess});
+  })();
+  try { return await refreshRequest; } finally { refreshRequest = null; }
+}
+async function api(path, opts = {}, retry = true) {
+  const usesSession = !Object.hasOwn(opts, 'token');
+  const subject = usesSession ? session?.user?.id : null;
+  const token = usesSession ? session?.access_token : opts.token;
+  const res = await fetch(backendUrl(path), {
+    method:opts.method || 'GET',
+    headers:{apikey:config.key, ...(token && {Authorization:'Bearer ' + token}), 'Content-Type':'application/json', ...opts.headers},
+    ...(opts.body && {body:JSON.stringify(opts.body)})
+  });
+  const raw = await res.text();
+  let value;
+  try { value = JSON.parse(raw); } catch { value = raw; }
+  if (usesSession && session?.user?.id !== subject) throw sessionError('The signed-in account changed.', 'session_changed');
+  if (res.status === 401 && usesSession && session && retry && !path.startsWith('/auth/')) {
+    if (token === session.access_token) await refreshSession();
+    if (session?.user?.id !== subject) throw sessionError('The signed-in account changed.', 'session_changed');
+    return api(path, opts, false);
+  }
+  if (!res.ok) {
+    const message = value?.message || value?.msg || value?.error_description || 'The request failed. Please retry.';
+    const code = message.includes(accountUnavailable) ? 'account_unavailable' : value?.error_code || value?.code;
+    if (/^\/auth\/v1\/(signup|resend|recover)\?/.test(path) && (res.status === 429 || code === 'over_email_send_rate_limit')) {
+      const retryAt = emailRetryTime(res.headers?.get('Retry-After'), message);
+      throw Object.assign(new Error(emailLimitMessage(retryAt)), {code, status:res.status, retryAt});
+    }
+    throw Object.assign(new Error(message), {status:res.status, code});
+  }
+  if (opts.withTotal) {
+    const count = /\/(\d+)$/.exec(res.headers.get('Content-Range') || '');
+    if (!count) throw Error('The record count could not be loaded. Please refresh.');
+    return {rows:value, total:Number(count[1])};
+  }
+  return value;
+}
+async function checkAccess(candidate) {
+  const current = candidate || session;
+  if (!current?.access_token) throw sessionError('Please sign in again.', 'session_expired');
+  const opts = {method:'POST', body:{}};
+  if (candidate) opts.token = candidate.access_token;
+  const access = await api('/rest/v1/rpc/app_access', opts, !candidate);
+  if (access?.customer !== true && !['Super Admin','Finance','Support'].includes(access?.staff_role)) {
+    throw sessionError(accountUnavailable, 'account_unavailable');
+  }
+  if (!candidate && current.user?.id !== session?.user?.id) throw sessionError('Please sign in again.', 'session_expired');
+  setSession({...(candidate || session), appAccess:access});
+  return access;
+}
+function landingPath(access, next) {
+  if (access.staff_role) return '/admin';
+  return next === 'support' ? '/workspace?tab=Support' : '/workspace';
+}
+const post=(p,b)=>api(p,{method:'POST',body:b});
+const q=p=>'/rest/v1/'+p;
+
+const financialColumns = {accounts:'opening',bills:'amount',payments:'amount',movements:'amount',budgets:'amount',requests:'amount',prices:'amount',invoices:'amount'};
+async function read(table, query='', embed='', allPages=false) {
+  const column = financialColumns[table];
+  const exact = column ? ',decimal_value:'+column+'::text' : '';
+  const path=q(table+'?select=*'+exact+embed+query);
+  let rows;
+  if(allPages) {
+    // Stable ordering and the exact total also handle installations with a lower PostgREST page cap.
+    const ordered=path+',id&limit=500';
+    const first=await api(ordered,{headers:{Prefer:'count=exact'},withTotal:true});
+    rows=first.rows;
+    const ids=new Set(rows.map(row=>row.id));
+    while(rows.length<first.total) {
+      const next=await api(ordered+'&offset='+rows.length);
+      if(!next.length || rows.length+next.length>first.total || next.some(row=>ids.has(row.id))) {
+        throw Error('The records changed during loading. Please retry.');
+      }
+      for(const row of next)ids.add(row.id);
+      rows.push(...next);
+    }
+  } else rows=await api(path);
+  if (column) for (const row of rows) {
+    if (typeof row.decimal_value === 'string') row[column] = row.decimal_value;
+    delete row.decimal_value;
+  }
+  return rows;
+}
+const rpc=(name,args)=>post(q('rpc/'+name),args);
+
+function staffIcon(name) {
+  return `<i class="staff-symbol" data-icon="${safe(name.toLowerCase())}" aria-hidden="true"></i>`;
+}
+
+function accountDisplayName(user) {
+  const names = [user?.user_metadata?.full_name, user?.user_metadata?.name, user?.email];
+  return names.find(value => typeof value === 'string' && value.trim())?.trim() || 'Account';
+}
+
+function accountInitials(name) {
+  const words = name.split('@')[0].trim().split(/\s+/u);
+  return [words[0], ...(words.length > 1 ? words.slice(-1) : [])]
+    .map(word => Array.from(word)[0] || '').join('').toLocaleUpperCase();
+}
+
+const pageForms = new Map();
+const emailRetryWindows = new WeakMap();
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if ('close' in button.dataset) dlg.close();
+  if ('signout' in button.dataset) {
+    try { await post('/auth/v1/logout', {}); } catch {}
+    setSession(null);
+    location.assign('/');
+  }
+});
+document.addEventListener('submit', async event => {
+  const currentForm = event.target;
+  const type = currentForm.dataset.form;
+  const save = pageForms.get(type) || pageForms.get('*');
+  if (!type || !save) return;
+  event.preventDefault();
+  const button = currentForm.querySelector('button[type=submit]');
+  if (!button || button.disabled) return;
+  const error = currentForm.querySelector('.error');
+  const values = Object.fromEntries(new FormData(currentForm));
+  const email = values.email?.trim().toLowerCase();
+  const previousLimit = emailRetryWindows.get(currentForm);
+  if (previousLimit?.email === email && previousLimit?.until > Date.now()) {
+    error.hidden = false;
+    error.textContent = emailLimitMessage(previousLimit.until);
+    return;
+  }
+  button.disabled = true;
+  error.hidden = true;
+  try {
+    if (values.confirm && values.password !== values.confirm) throw Error('The passwords must match.');
+    await save(type, values, currentForm);
+  } catch (ex) {
+    if (type !== 'login' && type !== 'signup' && redirectSessionError(ex)) return;
+    if (ex.retryAt > Date.now()) emailRetryWindows.set(currentForm, {email, until:ex.retryAt});
+    error.hidden = false;
+    error.textContent = ex.code === 'account_unavailable' ? accountUnavailable : ex.message || 'Check your connection and retry.';
+  } finally { button.disabled = false; }
+});

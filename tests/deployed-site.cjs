@@ -27,10 +27,11 @@ async function verifyConfirmationRedirect() {
   console.log('Hosted Auth returns an invalid confirmation link to the production confirmation page.');
 }
 async function verify() {
-  for (const name of ['app.js','shared.js','staff.js','cashbook.js','currency-data.js','currencies.js','exchange.js','exchange.css','public-ui.js','public-content.js','public.css','style.css','workspace-nav.css','workspace-content.css','sw.js']) {
-    assert.equal((await get('/' + name)) === fs.readFileSync('dist/' + name, 'utf8'), true,
+  const sources = fs.readdirSync('dist').filter(name => /\.(css|js)$/.test(name) && name !== 'config.js');
+  await Promise.all(sources.map(async name => {
+    assert.equal(await get('/' + name) === fs.readFileSync('dist/' + name, 'utf8'), true,
       'Waiting for the current ' + name);
-  }
+  }));
   const assignment = await get('/config.js');
   const match = /^window\.MUSHAVO_CONFIG\s*=\s*(\{[^\n]+\});\s*$/.exec(assignment);
   assert.ok(match, 'Browser config is missing');
@@ -56,7 +57,13 @@ async function verify() {
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
   assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
     'Analytics must load the staff console from a direct link');
-  assert.ok((await fetch(origin + '/assets/mushavo-budget.png')).ok);
+  for (const asset of ['mushavo-m-budget.png', 'dm-sans-latin.woff2']) {
+    const response = await fetch(origin + '/assets/' + asset, {cache:'no-store', signal:AbortSignal.timeout(12000)});
+    assert.ok(response.ok, 'Missing ' + asset);
+    assert.ok(Buffer.from(await response.arrayBuffer()).equals(fs.readFileSync('dist/assets/' + asset)),
+      'Waiting for the optimized ' + asset);
+    assert.match(response.headers.get('cache-control') || '', /max-age=86400\b/);
+  }
   console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell, Analytics direct link and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
 }
 (async () => {

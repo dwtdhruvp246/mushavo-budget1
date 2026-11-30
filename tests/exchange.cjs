@@ -18,7 +18,7 @@ const document = {
 };
 const ctx = vm.createContext({Intl, Date:FixtureDate, navigator:{language:'en-ZA'}, document,
   window:{MUSHAVO_CONFIG:{}}, localStorage:{getItem() { return null; }}});
-for (const file of ['currency-data.js', 'currencies.js', 'app.js', 'exchange.js']) {
+for (const file of ['currency-data.js','currency-core.js', 'currencies.js', 'runtime.js','auth.js','app.js', 'exchange.js']) {
   vm.runInContext(fs.readFileSync('dist/' + file, 'utf8'), ctx, {filename:file});
 }
 

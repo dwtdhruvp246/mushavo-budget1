@@ -9,7 +9,10 @@ const os = require('node:os');
 const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
 
-const dist = path.resolve(__dirname, '../dist');
+const checkSitePerformance = require('./site_performance.cjs');
+const performanceRun = process.argv.includes('--performance');
+const baseline = performanceRun && Boolean(process.env.PERFORMANCE_BASELINE_DIST);
+const dist = baseline ? path.resolve(process.env.PERFORMANCE_BASELINE_DIST) : path.resolve(__dirname, '../dist');
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json'
@@ -43,7 +46,7 @@ async function exerciseConsole() {
   const go = (url, title) => {
     const previous = doc();
     frame.src = url;
-    return until(() => doc() !== previous && doc()?.location.pathname === '/admin' && q('main h1')?.textContent.trim() === title,
+    return until(() => doc() !== previous && doc()?.location.pathname === '/admin' && q('main h1')?.textContent.trim() === title && !q('#staff-content[aria-busy=true]'),
       'Did not reach staff ' + title);
   };
   async function resize(width) {
@@ -179,7 +182,7 @@ async function exerciseConsole() {
   await resize(320);
   q('.staff-menu-toggle').click();
   q('a[href="/admin?tab=Users"]').click();
-  await until(() => q('main h1')?.textContent === 'Users', 'Users navigation failed');
+  await until(() => q('main h1')?.textContent === 'Users' && !q('#staff-content[aria-busy=true]'), 'Users navigation failed');
   expect(q('main h2')?.textContent === 'Customer accounts' && q('.panel .entry')?.textContent.includes('Email confirmation pending'),
     'An account awaiting email confirmation should appear in the customer directory');
   expect(!q('[data-approve-customer]') && !q('main').textContent.includes('Awaiting customer approval'),
@@ -428,6 +431,7 @@ async function run() {
   const result = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   let origin;
   const forbiddenRequests=[];
+  const apiTraffic={paths:[],pending:0};
   const single=staffFixtures(false),mixed=staffFixtures(true);
   let signupCurrencies;
   const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD',additional_currencies:['EUR']};
@@ -451,7 +455,20 @@ async function run() {
         res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store'});
         res.end(body);
       }
+      if (performanceRun) {
+        if (url.pathname === '/fixture/performance') return send('application/json', JSON.stringify(apiTraffic));
+        if (/^\/(?:rest|auth)\/v1\/|^\/api\//.test(url.pathname)) {
+          apiTraffic.paths.push(url.pathname);
+          apiTraffic.pending++;
+          res.once('close', () => apiTraffic.pending--);
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+      }
       if (url.pathname === '/check') {
+        if (performanceRun) {
+          const harness = '('+checkSitePerformance.toString()+')('+baseline+').then(message => ({message}), error => ({error:error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
+          return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
+        }
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+';(' + exerciseConsole.toString() + ')().then(message => ({message}), error => ({error:error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
         return send('text/html', '<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0;height:850px}</style><iframe></iframe><script>'+harness+'</script>');
       }
@@ -496,7 +513,8 @@ async function run() {
             personal.currency=body.currency;
             personal.additional_currencies=body.additional_currencies;
           }
-          return send('application/json',JSON.stringify(req.method==='PATCH'?[personal]:[personal,business]));
+          const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,business];
+          return send('application/json', JSON.stringify(accounts));
         }
         if (url.pathname==='/api/exchange-rates') {
           const requested=url.searchParams.get('currencies')?.split(',') || [];
@@ -545,12 +563,13 @@ async function run() {
   origin = 'http://127.0.0.1:' + server.address().port;
   const child = spawn(chrome, ['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
     '--no-first-run','--no-default-browser-check','--window-size=2048,1024','--user-data-dir='+profile,
-    ...(process.env.STAFF_PREVIEW_DIR?['--remote-debugging-port=0',origin+'/check?previews']:[origin+'/check'])], {stdio:'ignore'});
+    ...(process.env.STAFF_PREVIEW_DIR && !performanceRun?['--remote-debugging-port=0',origin+'/check?previews']:[origin+'/check'])], {stdio:'ignore'});
   child.once('error', rejectResult);
   const ended = new Promise(resolve => child.once('close', resolve));
   child.once('exit', code => rejectResult(new Error('Chrome exited before the staff layout checks completed ('+code+').')));
   const timer = setTimeout(() => rejectResult(new Error('Timed out waiting for the site layout checks.')),90000);
   try {
+    if(performanceRun) console.log(baseline ? 'BASELINE' : 'CANDIDATE');
     console.log(await result);
   } finally {
     clearTimeout(timer);

@@ -57,13 +57,13 @@ function exchangeValue(amount, from, to, snapshot) {
   return ratio ? decimalAmount(exchangeRound(units * ratio.numerator, ratio.denominator), to) : null;
 }
 
-function exchangeMonthRows(selectedMonth, selected) {
+function exchangeMonthRows(selectedMonth, selected, lookup = occurrenceLookup()) {
   const billCodes = new Set(data.bills.map(bill => bill.currency));
   const other = [...billCodes].filter(code => !selected.includes(code)).sort();
   const rows = [];
   for (const code of [...selected, ...other]) {
     const preferred = selected.includes(code);
-    const occurrences = billCodes.has(code) ? monthOccurrences(selectedMonth, code) : [];
+    const occurrences = billCodes.has(code) ? monthOccurrences(selectedMonth, code, lookup) : [];
     if (preferred || occurrences.length) rows.push({code, selected:preferred, totals:monthlyTotals(occurrences, code)});
   }
   return rows;
@@ -167,9 +167,9 @@ document.addEventListener('input', updateExchangeCalculator);
 document.addEventListener('change', updateExchangeCalculator);
 
 // Use the user's target and saved currencies; the original-currency report filter is independent.
-function exchangeMonthPanel(selectedMonth, selectedCodes, defaultCode, snapshot, {converter = true} = {}) {
+function exchangeMonthPanel(selectedMonth, selectedCodes, defaultCode, snapshot, {converter = true, lookup} = {}) {
   const selected = [...new Set([defaultCode, ...(selectedCodes || [])].filter(code => currencies.has(code)))];
-  const rows = exchangeMonthRows(selectedMonth, selected);
+  const rows = exchangeMonthRows(selectedMonth, selected, lookup);
   const date = exchangeDate(snapshot);
   const {totals, missing} = exchangeTotals(rows, defaultCode, date ? snapshot.rates : null);
   const monthLabel = exchangeMonthFormat.format(new Date(selectedMonth + '-01T00:00:00Z'));

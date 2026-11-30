@@ -194,3 +194,16 @@ document.addEventListener('change', event => {
     document.getElementById('topic-hint').textContent = publicSite.topics[target.value];
   }
 });
+
+document.addEventListener('input', event => {
+  if (event.target.name !== 'message') return;
+  const counter = document.querySelector('#count');
+  if (counter) counter.textContent = event.target.value.length + ' / 5,000';
+});
+pageForms.set('contact', async (_type, values, contactForm) => {
+  const enquiry = Object.fromEntries(['name', 'email', 'country', 'topic', 'message'].map(key => [key, values[key].trim()]));
+  if (!enquiry.name || !enquiry.country) throw Error('Enter your name and country or region.');
+  if (enquiry.message.length < 10) throw Error('Please describe your question in at least 10 characters.');
+  await post(q('enquiries'), enquiry);
+  confirmEnquiry(contactForm, enquiry);
+});

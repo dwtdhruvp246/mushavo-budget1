@@ -6,9 +6,9 @@ function choiceOptions(items) {
 const choice=(label,name,items)=>`<label>${label}<select required name="${name}">${choiceOptions(items)}</select></label>`;
 const accountChoices=accounts=>accounts.map(a=>[a.id,a.name+' · '+a.currency]);
 
-function accountBalance(account, movements) {
-  const opening = account.balance_date<=today() ? minorUnits(account.opening,account.currency) : 0n;
-  const total = movements.filter(m=>m.account_id===account.id && !m.reversal && m.value_date<=today())
+function accountBalance(account, movements, asOf = today()) {
+  const opening = account.balance_date<=asOf ? minorUnits(account.opening,account.currency) : 0n;
+  const total = movements.filter(m=>m.account_id===account.id && !m.reversal && m.value_date<=asOf)
     .reduce((sum,m)=>sum+minorUnits(m.amount,account.currency),opening);
   return decimalAmount(total,account.currency);
 }
@@ -16,8 +16,10 @@ function cashBalances() {
   const {accounts,movements,rateSnapshot,ratesLoading}=data;
   if(!accounts.length)return workspaceEmpty('Add your first cash, bank or mobile money account.');
   const target=myBudgetingCurrencies()[0];
+  const byAccount = groupRows(movements, movement => movement.account_id);
+  const asOf = today();
   const rows=accounts.map(account=>{
-    const balance=accountBalance(account,movements);
+    const balance=accountBalance(account,byAccount.get(account.id) || [],asOf);
     let detail=money(balance,account.currency);
     if(account.currency!==target && !ratesLoading) {
       const estimate=exchangeValue(balance,account.currency,target,rateSnapshot);
@@ -32,8 +34,9 @@ function cashBalances() {
 function cashbook() {
   const {accounts,movements}=data;
   const buttons=accounts.some(a=>!a.archived)?['Cash In','Cash Out','Transfer'].map(t=>action(t,'cash',t)).join(''):'';
+  const accountsById = new Map(accounts.map(a => [a.id, a]));
   const ledger=movements.map(m=>{
-    const account=accounts.find(a=>a.id===m.account_id);
+    const account=accountsById.get(m.account_id);
     const details=m.reversal?' · Reversed: '+m.reversal:m.transfer_id?' · Transfer':m.payment_id?' · Linked payment':'';
     return line(m.label+' · '+money(m.amount,m.currency),m.value_date+' · '+(account?.name||'')+details,m.reversal?'':action('Reverse','reverse',m.id));
   });

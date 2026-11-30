@@ -1,46 +1,7 @@
 'use strict';
 
-const currencies = new Map(currencyCatalogue.map(([code, digits, name, regions]) =>
-  [code, {code, digits, name, regions:regions.split(' ')}]));
-const defaultBudgetingCurrency = 'USD';
-const currencyLocale = navigator.language || 'en-ZA';
-const regionNames = new Intl.DisplayNames('en', {type:'region'});
 const searchKey = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-const currencySearch = [...currencies.values()].map(item => ({
-  ...item, search:searchKey([item.code, item.name, ...item.regions.flatMap(r => [r, regionNames.of(r)])].join(' '))
-}));
-const currencyLabel = code => `${code} · ${currencies.get(code).name}`;
-const currencyStep = code => {
-  const digits = currencies.get(code).digits;
-  return digits ? '0.' + '0'.repeat(digits - 1) + '1' : '1';
-};
-
-// Monetary values arrive from PostgREST as text. Do all ledger arithmetic in integer minor units.
-function minorUnits(value, code) {
-  const digits = currencies.get(code).digits;
-  const parts = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(value));
-  if (!parts || /[1-9]/.test((parts[3] || '').slice(digits))) throw Error(`Enter a valid ${code} amount with up to ${digits} decimal places.`);
-  const units = BigInt(parts[2] + (parts[3] || '').slice(0,digits).padEnd(digits,'0'));
-  return parts[1] ? -units : units;
-}
-function decimalAmount(units, code) {
-  const digits = currencies.get(code).digits;
-  const abs = (units < 0n ? -units : units).toString().padStart(digits+1,'0');
-  return (units < 0n ? '-' : '') + (digits ? abs.slice(0,-digits)+'.'+abs.slice(-digits) : abs);
-}
-const amountFormats = new Map();
-function formattedAmount(value, code, display='code', concise=false, locale=currencyLocale) {
-  const decimal = decimalAmount(minorUnits(value,code),code);
-  const [whole, fraction=''] = decimal.split('.');
-  const digits = concise && !/[1-9]/.test(fraction) ? 0 : fraction.length;
-  const key = [locale,code,display,digits].join('|');
-  if (!amountFormats.has(key)) amountFormats.set(key,new Intl.NumberFormat(locale,{
-    style:'currency',currency:code,currencyDisplay:display,minimumFractionDigits:digits,maximumFractionDigits:digits
-  }));
-  const integer = whole === '-0' ? -0 : BigInt(whole);
-  return amountFormats.get(key).formatToParts(integer).map(part => part.type === 'fraction'
-    ? Number(fraction).toLocaleString(locale,{useGrouping:false,minimumIntegerDigits:digits}) : part.value).join('');
-}
+let currencySearch;
 
 let currencyControlId = 0;
 function supportedCurrencyCodes(value) {
@@ -98,6 +59,12 @@ function updateCurrencySelection(group, selectedCodes) {
   group.querySelector('[data-selected]').dataset.preferred = value;
 }
 function matchingCurrencies(query, preferredCodes = []) {
+  if (!currencySearch) {
+    const regionNames = new Intl.DisplayNames('en', {type:'region'});
+    currencySearch = [...currencies.values()].map(item => ({
+      ...item, search:searchKey([item.code, item.name, ...item.regions.flatMap(r => [r, regionNames.of(r)])].join(' '))
+    }));
+  }
   const term = searchKey(query);
   const matches = currencySearch.filter(item => item.search.includes(term));
   const exact = term.toUpperCase();

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const context = vm.createContext({Intl,navigator:{},document:{addEventListener(){}}});
 const run = js=>vm.runInContext(js,context);
-for (const file of ['currency-data.js','currencies.js']) run(fs.readFileSync('dist/'+file,'utf8'));
+for (const file of ['currency-data.js','currency-core.js','currencies.js']) run(fs.readFileSync('dist/'+file,'utf8'));
 const rows=JSON.parse(run('JSON.stringify(currencyCatalogue)'));
 const migration=fs.readFileSync('migrations/009_world_currencies.sql','utf8');
 const database=new Map();

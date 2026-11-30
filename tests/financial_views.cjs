@@ -29,7 +29,7 @@ const ctx = vm.createContext({
   window: { MUSHAVO_CONFIG: {}, print() { printed = root.innerHTML; } }
 });
 const run = code => vm.runInContext(code, ctx);
-for (const file of ['currency-data.js','currencies.js','public-content.js', 'app.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js']) {
+for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','app.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
   run(fs.readFileSync('dist/' + file, 'utf8'));
 }
 const workspace = { id: 'fixture', kind: 'Business', plan: 'Business', currency: 'USD' };
@@ -63,7 +63,57 @@ async function click(action, value = '') {
   for (const listener of listeners) await listener({ target: { closest: selector => selector==='button'?button:null } });
 }
 
+function checkLedgerLookups() {
+  const saved = {bills:fixture.bills, payments:fixture.payments, accounts:fixture.accounts, movements:fixture.movements};
+  let paymentReads = 0, movementReads = 0;
+  const ids = Array.from({length:30}, (_,i) => String(i));
+  fixture.bills = ids.map(id => ({...bill,id}));
+  fixture.payments = ids.map(id => ({get bill_id() { paymentReads++; return id; }, due_date:'2026-06-05', amount:'1'}));
+  fixture.accounts = ids.map(id => ({id,name:'Account '+id,kind:'Bank',opening:'0',balance_date:'2024-01-01',currency:'USD'}));
+  fixture.movements = ids.map(id => ({get account_id() { movementReads++; return id; }, value_date:'2024-01-01',amount:'2'}));
+  try {
+    assert.equal(run("monthlyTotals(monthOccurrences('2026-06','USD'),'USD').paid"), '30.00');
+    assert.ok(paymentReads <= ids.length * 2, 'Monthly totals should scan payments once across all due dates');
+    assert.equal((run('cashBalances()').match(/Account /g) || []).length, ids.length);
+    assert.ok(movementReads <= ids.length * 2, 'Balances should inspect movements linearly across accounts');
+  } finally {
+    Object.assign(fixture,saved);
+  }
+}
+
+function checkPreviousUnpaidDisclosure() {
+  let expand, rendered = '';
+  const history = {
+    addEventListener(type, listener, options) {
+      assert.equal(type,'toggle');
+      assert.equal(options.once,true);
+      expand = listener;
+    },
+    insertAdjacentHTML(position, html) { rendered = html; }
+  };
+  const savedFind = document.getElementById;
+  const savedBills = fixture.bills, savedPayments = fixture.payments;
+  const old = {...bill,due_date:'2025-03-05',recurrence:'Once-off'};
+  try {
+    fixture.bills = [{...old,id:'unpaid',name:'Earlier unpaid bill'}, {...old,id:'paid',name:'Earlier paid bill'}];
+    fixture.payments = [{bill_id:'paid',due_date:old.due_date,amount:old.amount}];
+    document.getElementById = id => id === 'previous-unpaid' ? history : null;
+    const dashboard = page('Dashboard');
+    assert.match(dashboard,/Previous unpaid · 1/);
+    assert.doesNotMatch(dashboard,/Earlier (unpaid|paid) bill/);
+    expand();
+    assert.match(rendered,/Earlier unpaid bill/);
+    assert.doesNotMatch(rendered,/Earlier paid bill/);
+  } finally {
+    fixture.bills = savedBills;
+    fixture.payments = savedPayments;
+    document.getElementById = savedFind;
+  }
+}
+
 async function test() {
+  checkLedgerLookups();
+  checkPreviousUnpaidDisclosure();
   checkBudget('2026-06', 'USD', 100, 0, 30, 70);
   fixture.bills.push({ ...bill, id: 'paused', name: 'Paused', amount: 88, paused: true });
   fixture.bills.push({ ...bill, id: 'other', name: 'Transport', currency: 'ZAR', amount: 12.50 });

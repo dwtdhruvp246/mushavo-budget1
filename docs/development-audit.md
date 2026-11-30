@@ -30,3 +30,5 @@ Email form checks cover controls 6–9 and 23–28. The sign-in suite reproduces
 Staff overview changes cover controls 10–24, 44–47 and 65–73. The full-width layout, role-specific queries, exact directory counts and UTC activity periods are checked against single-workspace, empty, populated and paginated fixtures. The disposable backend compares overview counts against the underlying staff directory.
 
 Website layout checks use fictional customer and staff accounts. Chrome checks the signed-in navigation, account switching, menu focus and dismissal, panel borders and overflow from 320px through 1920px. The release run saves desktop and mobile screenshots of the workspace and an expanded mobile menu alongside the public and staff previews.
+
+Navigation performance checks use the same fictional customer and staff accounts in Chrome with 100 ms of simulated latency per API response. They measure initial entry, first visits, repeated visits, reads and document reloads. Performance branches also run the benchmark against the published source. The hosted release check verifies the route scripts, styles, compact logo, Latin font and asset cache headers.

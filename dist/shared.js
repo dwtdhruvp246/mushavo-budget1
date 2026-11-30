@@ -1,33 +1,4 @@
-
 'use strict';
-const financialColumns = {accounts:'opening',bills:'amount',payments:'amount',movements:'amount',budgets:'amount',requests:'amount',prices:'amount',invoices:'amount'};
-async function read(table, query='', embed='', allPages=false) {
-  const column = financialColumns[table];
-  const exact = column ? ',decimal_value:'+column+'::text' : '';
-  const path=q(table+'?select=*'+exact+embed+query);
-  let rows;
-  if(allPages) {
-    // Stable ordering and the exact total also handle installations with a lower PostgREST page cap.
-    const ordered=path+',id&limit=500';
-    const first=await api(ordered,{headers:{Prefer:'count=exact'},withTotal:true});
-    rows=first.rows;
-    const ids=new Set(rows.map(row=>row.id));
-    while(rows.length<first.total) {
-      const next=await api(ordered+'&offset='+rows.length);
-      if(!next.length || rows.length+next.length>first.total || next.some(row=>ids.has(row.id))) {
-        throw Error('The records changed during loading. Please retry.');
-      }
-      for(const row of next)ids.add(row.id);
-      rows.push(...next);
-    }
-  } else rows=await api(path);
-  if (column) for (const row of rows) {
-    if (typeof row.decimal_value === 'string') row[column] = row.decimal_value;
-    delete row.decimal_value;
-  }
-  return rows;
-}
-const rpc=(name,args)=>post(q('rpc/'+name),args);
 const line=(title,detail,action='')=>`<div class="entry between"><div><b>${safe(title)}</b><div class="muted">${safe(detail)}</div></div>${action}</div>`;
 const action=(label,attr,id='')=>`<button data-${attr}="${safe(id)}">${label}</button>`;
 const heading=(title,action='')=>`<div class="between"><h2>${title}</h2>${action}</div>`;
@@ -35,9 +6,60 @@ const box=content=>`<div class="panel section">${content}</div>`;
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${safe(value)}">`;
 const payerSelect=()=>data.w.kind==='Family'?choice('Paid by','payer',[...data.roster].sort((a,b)=>Number(b.id===session.user.id)-Number(a.id===session.user.id)).map(m=>[m.id,m.name])):'';
 const selectedTab=()=>new URLSearchParams(location.search).get('tab');
-function workspaceSections(){if(data.w.kind==='Business')return ['Dashboard','Payments','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription','Support'];return sections.filter(n=>data.w.kind==='Personal'||n!=='Cashbook')}
-async function extraData(w){const scoped='&workspace_id=eq.'+w.id;let [invites,invoices,prices,staff,requests,budgets,role]=await Promise.all([read('invites'),read('invoices','&user_id=eq.'+session.user.id),read('prices'),read('staff'),w.kind==='Business'?read('requests',scoped):[],w.kind==='Business'?read('budgets',scoped):[],rpc('member_role',{w:w.id})]);const accounts=w.kind==='Personal'?await read('accounts',scoped+'&order=name', '', true):[];const roster=w.kind==='Personal'?[]:await rpc('roster',{p_workspace:w.id});return {invites,invoices,prices,staff,requests,budgets,role,accounts,roster}}
-function extraBody(t,body){let d=data;
+function workspaceSections(kind = data.w.kind){if(kind==='Business')return ['Dashboard','Payments','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription','Support'];return sections.filter(n=>kind==='Personal'||n!=='Cashbook')}
+function workspaceResources(section, kind) {
+  const family = kind === 'Family';
+  const business = kind === 'Business';
+  switch (section) {
+    case 'Reports':
+    case 'Dashboard':
+      // All currencies with recorded activity must remain available in the original-currency filter.
+      return ['bills','payments','movements', ...(kind === 'Personal' ? ['accounts'] : []),
+        ...(business ? ['budgets','requests'] : []), ...(family ? ['roster'] : [])];
+    case 'Payments': return family ? ['bills','payments','roster'] : ['bills','payments'];
+    case 'Cashbook': return ['bills','payments','accounts','movements'];
+    case 'Subscription': return ['prices','invoices'];
+    case 'Support': return ['tickets'];
+    case 'Family & Members':
+    case 'Team': return kind === 'Personal' ? ['invites'] : ['invites','role','roster'];
+    case 'Requests & Approvals': return ['requests','role'];
+    case 'Budgets': return ['budgets','bills','payments','role'];
+    case 'Settings': return kind === 'Personal' ? [] : ['role'];
+    default: return [];
+  }
+}
+
+function readWorkspaceResource(name, scope) {
+  const id = scope.w.id;
+  const scoped = '&workspace_id=eq.' + id;
+  switch (name) {
+    case 'role': return rpc('member_role',{w:id});
+    case 'roster': return rpc('roster',{p_workspace:id});
+    case 'payments': return read(name,'&bills.workspace_id=eq.'+id+'&order=paid_date.desc',',bills!inner(workspace_id)',true);
+    case 'bills': return read(name,scoped+'&order=due_date','',true);
+    case 'movements': return read(name,scoped+'&order=value_date.desc','',true);
+    case 'accounts': return read(name,scoped+'&order=name','',true);
+    case 'tickets': return read(name,scoped+'&order=created_at.desc');
+    case 'invoices': return read(name,'&user_id=eq.'+scope.userId);
+    case 'invites':
+    case 'prices': return read(name);
+    case 'requests':
+    case 'budgets': return read(name,scoped);
+    default: throw Error('Unknown workspace data source.');
+  }
+}
+
+function loadWorkspaceResource(name, scope) {
+  if (!scope.pending.has(name)) {
+    const request = readWorkspaceResource(name,scope)
+      .then(rows => { scope[name] = rows; })
+      .finally(() => scope.pending.delete(name));
+    scope.pending.set(name,request);
+  }
+  return scope.pending.get(name);
+}
+
+function extraBody(t,body,lookup){let d=data;
 if(t==='Settings'&&d.staff.length)body+=box(btn('Open platform console','/admin'));
 if(t==='Settings'&&d.w.kind==='Business')body+=box('Powered by Mushavo Budget');
 if(t==='Subscription'){
@@ -52,14 +74,13 @@ if(t==='Requests & Approvals'){body=box(heading('Company requests',d.role!=='Vie
 if (t === 'Budgets') {
   const budgets = d.budgets.map(budget => {
     const budgetMonth = budget.month.slice(0, 7);
-    const { paid, remaining } = monthlyTotals(monthOccurrences(budgetMonth, budget.currency),budget.currency);
+    const { paid, remaining } = monthlyTotals(monthOccurrences(budgetMonth, budget.currency,lookup),budget.currency);
     const available = decimalAmount(minorUnits(budget.amount,budget.currency) - minorUnits(paid,budget.currency) - minorUnits(remaining,budget.currency),budget.currency);
     return line(budgetMonth + ' · ' + money(budget.amount, budget.currency),
       'Paid ' + money(paid, budget.currency) + ' · Committed ' + money(remaining, budget.currency) + ' · Available ' + money(available, budget.currency));
   });
   body = box(heading('Monthly budgets', d.role === 'Owner' ? action('Add budget', 'budget') : '') + (budgets.join('') || workspaceEmpty('No budgets set.')));
 }
-if(t==='Dashboard'){let prev=[];for(let b of d.bills.filter(b=>b.currency===currency&&!b.paused)){let iter=b.due_date.slice(0,7);while(iter<month){for(let date of monthDates(b,iter)){let o=occurrence(b,date);if(o.status!=='Paid')prev.push(o)}let next=new Date(iter+'-01T12:00:00Z');next.setUTCMonth(next.getUTCMonth()+1);iter=next.toISOString().slice(0,7)}}if(prev.length)body+=box('<details><summary>Previous unpaid · '+prev.length+'</summary>'+prev.map(billrow).join('')+'</details>')}
 if(t==='Cashbook')body=cashbook();if((t==='Team'||t==='Family & Members')&&d.w.kind!=='Personal')body+=box(heading('Members')+d.roster.map(m=>line(m.name,m.role)).join(''));return body}
 function proofButton(p){return p.proof_path?action('View proof','proof',p.id):p.recorder===session.user.id?action('Attach proof','attach',p.id):''}
 async function handleExtra(type,v,f){const jobs={
@@ -105,10 +126,29 @@ if('grant'in a)modal('Grant a workspace plan',form('grant',field('Verified owner
 if('price'in a)modal('Publish a plan price',form('price',select('Plan','plan',names)+select('Cycle','cycle',['Monthly','Annual'])+currencyPicker('Billing currency','currency','USD')+amountInput('Price','amount','USD'),'Publish price'));
 if('attach'in a){dlg.close();modal('Attach proof',form('proof',hidden('id',a.attach)+field('Receipt (up to 10 MiB)','file','file','accept="image/jpeg,image/png,image/webp,application/pdf"'),'Upload proof'))}
 if('proof'in a){let p=data.payments.find(p=>p.id===a.proof),v=await post('/storage/v1/object/sign/payment-proofs/'+p.proof_path,{expiresIn:60});let link=document.createElement('a');link.href=config.url+'/storage/v1'+v.signedURL;link.target='_blank';link.rel='noopener';link.click()}
-if('thread'in a){let t=(loc()==='/admin'?adminData:data).tickets.find(x=>x.id===a.thread),msgs=await read('ticket_messages','&ticket_id=eq.'+t.id+'&order=created_at');modal(safe(t.subject),`<p>${safe(t.message)}</p>${msgs.map(m=>line(m.created_at.slice(0,10),m.body)).join('')}`+form('reply',hidden('id',t.id)+area('Reply','body')+(loc()==='/admin'?select('Status','status',['Open','Waiting for customer','Closed'],t.status):''),'Send reply'))}
+if ('thread' in a) {
+  const staff = loc() === '/admin';
+  const source = staff ? adminData : data;
+  const ticket = source?.tickets?.find(row => row.id === a.thread);
+  if (!ticket) return;
+  const userId = session?.user?.id;
+  const url = location.href;
+  const messages = await read('ticket_messages','&ticket_id=eq.' + ticket.id + '&order=created_at');
+  if (session?.user?.id !== userId || location.href !== url || (staff ? adminData : data) !== source) return;
+  modal(safe(ticket.subject), `<p>${safe(ticket.message)}</p>` +
+    messages.map(m => line(m.created_at.slice(0,10),m.body)).join('') +
+    form('reply',hidden('id',ticket.id) + area('Reply','body') +
+      (staff ? select('Status','status',['Open','Waiting for customer','Closed'],ticket.status) : ''),'Send reply'));
+}
 let op='cancelInvite'in a||'declineInvite'in a?['manage_invite',{p_id:a.cancelInvite||a.declineInvite,p_status:a.cancelInvite?'Cancelled':'Declined'}]:'accept'in a?['accept_invite',{p_id:a.accept}]:'quote'in a?['quote',{p_price:a.quote,p_id:crypto.randomUUID()}]:'approveRequest'in a||'declineRequest'in a?['review_request',{p_id:a.approveRequest||a.declineRequest,p_approve:'approveRequest'in a}]:'approveInvoice'in a||'declineInvoice'in a?['review_invoice',{p_id:a.approveInvoice||a.declineInvoice,p_approve:'approveInvoice'in a}]:null;
 if(op||'closeEnquiry'in a){b.disabled=true;if(op)await rpc(...op);else await api(q('enquiries?id=eq.'+a.closeEnquiry),{method:'PATCH',body:{status:'Closed'}});await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.')}
 }catch(e){notify(e.message)}finally{b.disabled=false}});
-start();
 
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+pageForms.set('*', async (type,v,f) => {
+if(await handleExtra(type,v,f))return;
+if(type==='bill'){await post(q('bills'),{...v,workspace_id:data.w.id})}
+if(type==='record'){await post(q('rpc/record_payment'),{p_id:v.key,p_bill:v.id,p_due:v.due,p_date:v.paid,p_amount:v.amount,p_method:v.method,p_reference:v.reference,p_payer:v.payer||null})}
+if(type==='movement'){await post(q('movements'),{workspace_id:data.w.id,label:v.label,amount:v.direction==='Cash In'?v.amount:'-'+v.amount,currency:v.currency,value_date:v.date})}
+if(type==='ticket'){await post(q('tickets'),{workspace_id:data.w.id,...v})}
+if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')
+});
