@@ -132,17 +132,33 @@ async function run() {
   const origin='http://127.0.0.1:'+mock.server.address().port;
   const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
     '--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0',
-    '--window-size=1280,900','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+    '--window-size=1280,900','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe']});
+  let diagnostic='', launchError;
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data',chunk=>{diagnostic=(diagnostic+chunk).slice(-1500);});
+  child.once('error',error=>{launchError=error;});
   const ended=new Promise(resolve=>child.once('close',resolve));
   const tabs=[];
   let expectedCancel=false;
   const dialogs=[];
   try {
-    const port=await until(async()=>{
-      if (child.exitCode!==null) throw Error('Chrome exited with '+child.exitCode);
-      try {return (await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];}
-      catch { return false; }
-    },'Chrome startup');
+    let port;
+    try {
+      port=await until(async()=>{
+        if (launchError) throw launchError;
+        if (child.exitCode!==null || child.signalCode) throw Error('Chrome exited with '+(child.signalCode || child.exitCode));
+        try {
+          const file=await readFile(path.join(profile,'DevToolsActivePort'),'utf8');
+          const [number,browserPath]=file.trim().split(/\r?\n/);
+          if (!/^\d+$/.test(number) || Number(number)<1 || Number(number)>65535 ||
+              !browserPath?.startsWith('/devtools/browser/')) return false;
+          const status=await fetch('http://127.0.0.1:'+number+'/json/version',{signal:AbortSignal.timeout(1500)});
+          return status.ok && (await status.json()).webSocketDebuggerUrl?.endsWith(browserPath) && Number(number);
+        } catch { return false; }
+      },'Chrome DevTools startup',45000);
+    } catch (error) {
+      throw Error(error.message+(diagnostic.trim()?'\nChrome stderr: '+diagnostic.trim():' (Chrome produced no stderr)'));
+    }
     const personal=await connectTab(port,type=>{
       dialogs.push(type);
       const accept=!expectedCancel;
@@ -200,11 +216,13 @@ async function run() {
     await personal.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     const mobile=await personal.evaluate(`(async()=>{await new Promise(requestAnimationFrame);
       const n=document.querySelector('${notice}'), b=n.querySelector('button');
-      const box=n.getBoundingClientRect(), button=b.getBoundingClientRect();b.focus();
+      const box=n.getBoundingClientRect(), button=b.getBoundingClientRect(), css=getComputedStyle(n);b.focus();
       return {left:Math.round(box.left),right:Math.round(innerWidth-box.right),bottom:Math.round(innerHeight-box.bottom),
         above:button.top>=n.querySelector('p').getBoundingClientRect().bottom,width:button.width,height:button.height,
-        animation:getComputedStyle(n).animationName,focus:document.activeElement===b};})()`);
-    assert.ok(mobile.left>=14 && mobile.right>=14 && mobile.bottom>=14 && mobile.above && mobile.width>=320 && mobile.height>=42,
+        contentWidth:n.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight),
+        animation:css.animationName,focus:document.activeElement===b};})()`);
+    assert.ok(mobile.left>=14 && mobile.right>=14 && mobile.bottom>=14 && mobile.above &&
+      Math.abs(mobile.width-mobile.contentWidth)<=1 && mobile.height>=42,
       'Phone update notice/button geometry '+JSON.stringify(mobile));
     assert.equal(mobile.animation,'none');
     assert.equal(mobile.focus,true,'Update button must be keyboard reachable with the payment dialog open');
