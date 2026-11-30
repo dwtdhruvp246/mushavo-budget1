@@ -56,6 +56,8 @@ function auditDirectory(directory) {
   }
 }
 auditDirectory('dist');
-// The compact navigation mark also serves as the favicon on every route.
+// Signed-in navigation uses the approved artwork; the compact mark serves as the favicon.
+assert.ok(fs.readFileSync('dist/assets/mushavo-budget-wb2.png').equals(fs.readFileSync('MUSHAVO BUDGET WB2.png')),
+  'Serve the original WB2 logo in account navigation');
 assert.ok(fs.statSync('dist/assets/mushavo-m-budget.png').size < 8192, 'Serve the small browser logo');
 console.log('Browser credential and production/preview configuration checks passed.');

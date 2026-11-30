@@ -29,8 +29,8 @@ function staffHeader(now=new Date()) {
   const date = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',year:'numeric'}).format(now);
   return `<a class="pub-skip" href="#staff-content">Skip to content</a>
     <header class="staff-header"><div class="staff-header-inner">
-      <span class="staff-identity"><img class="compact-logo" src="/assets/mushavo-m-budget.png" alt="">
-        <span><small>Mushavo Budget</small><strong>Platform Admin</strong></span></span>
+      <span class="staff-identity"><img src="/assets/mushavo-budget-wb2.png" width="180" height="180" alt="Mushavo Budget">
+        <strong>Platform Admin</strong></span>
       <div class="staff-header-actions"><time class="staff-today" datetime="${now.toISOString()}">${safe(date)}</time>
         <button type="button" data-signout>Sign out</button></div>
     </div></header>`;

@@ -57,16 +57,12 @@
 }
 .staff-identity img {
   display: block;
-  width: 2.65rem;
-  height: 2.65rem;
-  border-radius: 13px;
-  object-fit: cover;
-  background: white;
-  border: 1px solid #899ea7;
+  width: 4.5rem;
+  height: 4.5rem;
+  object-fit: contain;
+  flex: none;
 }
-.staff-identity > span { display: grid; gap: .05rem; }
 .staff-identity strong { color: var(--admin-ink); font-size: clamp(1rem, 1.3vw, 1.25rem); line-height: 1.18; letter-spacing: -.035em; }
-.staff-identity small { display: block; color: var(--admin-muted); font-size: .73rem; line-height: 1.25; }
 .staff-header-actions { gap: clamp(.75rem, 1.4vw, 1.5rem); }
 .staff-header-actions .staff-today { color: var(--admin-muted); font-size: .86rem; font-weight: 600; }
 .staff-header button, .staff-refresh, .staff-period select {
@@ -574,7 +570,7 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
   .staff-app { --admin-edge: clamp(.55rem, 2vw, .95rem); }
   .staff-layout { grid-template-columns: minmax(0,1fr); align-content: start; gap: .75rem; }
   .staff-header-inner { min-height: 3.9rem; padding-block: .55rem; }
-  .staff-identity img { width: 2.35rem; height: 2.35rem; }
+  .staff-identity img { width: 4rem; height: 4rem; }
   .staff-sidebar { padding: .32rem .48rem; border-radius: 12px; }
   .staff-sidebar::before { display: none; }
   .staff-sidebar-title { display: block; border: 0; padding: 0; }

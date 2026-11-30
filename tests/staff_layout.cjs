@@ -54,6 +54,25 @@ async function exerciseConsole() {
     frame.style.width = width + 'px';
     await until(() => frame.contentWindow.innerWidth === width, 'Resize failed at ' + width);
   }
+  async function checkBrand(container, account) {
+    const image = q(container)?.querySelector('img[src="/assets/mushavo-budget-wb2.png"]');
+    const label = account+' WB2 logo at '+frame.contentWindow.innerWidth+'px';
+    expect(visible(image), label+' is missing or hidden');
+    await image.decode();
+    expect(image.naturalWidth===180 && image.naturalHeight===180, label+' did not load the full artwork');
+    const bounds=image.getBoundingClientRect(), style=frame.contentWindow.getComputedStyle(image);
+    expect(Math.min(bounds.width,bounds.height)>=40 && Math.abs(bounds.width-bounds.height)<=1 &&
+      style.objectFit==='contain', label+' is too small, cropped or stretched');
+    expect(bounds.left>=0 && bounds.right<=frame.contentWindow.innerWidth+1, label+' exceeds the viewport');
+    for (let el=image; el && el!==doc().body; el=el.parentElement) {
+      const css=frame.contentWindow.getComputedStyle(el);
+      expect(css.visibility==='visible' && Number(css.opacity)>0 && css.clipPath==='none',label+' is concealed');
+      if (el===image) continue;
+      const box=el.getBoundingClientRect();
+      if (css.overflowX!=='visible') expect(bounds.left>=box.left-1 && bounds.right<=box.right+1,label+' is clipped horizontally');
+      if (css.overflowY!=='visible') expect(bounds.top>=box.top-1 && bounds.bottom<=box.bottom+1,label+' is clipped vertically');
+    }
+  }
   async function preview(name,width,height) {
     if (!new URLSearchParams(location.search).has('previews')) return;
     await resize(width);
@@ -107,8 +126,6 @@ async function exerciseConsole() {
   document.cookie = 'staff_fixture_role=SuperAdmin; path=/';
   frame.style.width = widths[0] + 'px';
   await go('/admin', 'Dashboard');
-  await until(() => q('.staff-identity img')?.naturalWidth > 0, 'Staff logo did not load');
-  expect(q('.staff-identity img').getAttribute('src') === '/assets/mushavo-m-budget.png', 'Incorrect compact logo');
   expect(q('.staff-header [data-signout]')?.textContent === 'Sign out', 'Missing sign out');
   expect(!q('.staff-header a'), 'Staff header should have no public navigation or duplicate console link');
   expect(q('.staff-role')?.textContent === 'Super Admin', 'Missing role badge');
@@ -117,6 +134,7 @@ async function exerciseConsole() {
 
   for (const width of widths) {
     await resize(width);
+    await checkBrand('.staff-identity','Super Admin');
     const menu = q('.staff-menu-toggle');
     const nav = q('nav[aria-label="Admin sections"]');
     if (width <= 900) {
@@ -215,6 +233,11 @@ async function exerciseConsole() {
     expect(q('.staff-role')?.textContent === role, 'Wrong role on ' + role + ' dashboard');
     const links = [...doc().querySelectorAll('#staff-sections a')].map(a => a.textContent.trim()).join(',');
     expect(links === sections, 'Incorrect sections for ' + role);
+    for (const width of [1440,320]) {
+      await resize(width);
+      await checkBrand('.staff-identity',role);
+      expect(fits(width),role+' header overflows at '+width);
+    }
     // Changing pages makes the next navigation wait for a fresh document.
     if (role === 'Finance') await go('/admin?tab=Finance', 'Finance');
   }
@@ -284,7 +307,7 @@ async function exerciseConsole() {
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
 
-  await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview});
+  await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand});
   frame.src='/workspace?tab=Settings';
   const settingsSelector='form[data-form=account-currencies]';
   await until(()=>q(settingsSelector),'Customer could not open currency Settings');

@@ -1,7 +1,7 @@
 'use strict';
 
 // Runs in the loopback Chrome fixture alongside the staff and currency checks.
-module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview}) {
+module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand}) {
   const customerWidths = [320, 390, 768, 1180, 1181, 1440, 1920];
   async function open(url,selector) {
     const previous=doc();
@@ -32,6 +32,20 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   function chooseMonth() {
     change(q('[data-month]'),'2026-11');
   }
+  async function checkWorkspaceBrand(account) {
+    const initialWidth=frame.contentWindow.innerWidth;
+    for (const width of [320,1440]) {
+      await resize(width);
+      if (width===320) {
+        await checkBrand('.workspace-topbar',account+' top bar');
+        q('[data-workspace-menu]').click();
+      }
+      await checkBrand('.workspace-sidebar',account+' navigation');
+      checkFit(account+' navigation',width);
+      if (width===320) q('.drawer-close').click();
+    }
+    await resize(initialWidth);
+  }
 
   for (const [url,panel] of [
     ['/', '.demo-receipt'], ['/about/', '.history-card'], ['/pricing/', '.plan-card'], ['/contact/', '.contact-form-card'],
@@ -59,11 +73,13 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     const mobile=width<=1180;
     expect(visible(menu)===mobile && visible(nav)!==mobile,'Wrong initial workspace navigation at '+width);
     if (mobile) {
+      await checkBrand('.workspace-topbar','Personal top bar');
       menu.focus();
       menu.click();
       expect(menuOpen() && visible(nav),'Customer menu did not open at '+width);
       expect(menu.getAttribute('aria-controls')===nav.id,'Menu references the wrong panel');
     }
+    await checkBrand('.workspace-sidebar','Personal navigation');
     expect(profileIncludes('Jamie Mokoena') && profileIncludes('Personal') && profileIncludes('Free'),
       'Workspace profile lost the signed-in name or selected account');
     const support=nav.querySelector('a[href$="Support"]');
@@ -203,6 +219,8 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   change(q('[data-space]'),'design-business');
   const companyOverview=()=>q('#workspace-content h1')?.textContent==='Business overview';
   await until(()=>doc()===previous && companyOverview() && profileIncludes('Studio budget'),'Switching companies should preserve the document');
+  await checkWorkspaceBrand('Business');
+  expect(q('.company-brand strong')?.textContent==='Studio budget','The logo displaced the company name');
   expect(q('.biz-metrics')?.textContent.includes('125.00'),'Company income missing from overview');
   await preview('company-overview-desktop',1440,924);
   await preview('company-overview-mobile',390,900);
@@ -232,8 +250,10 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   change(q('[data-space]'),'design-family');
   await until(()=>q('[data-billing-root=design-family]'),'Shared Subscription tab was lost on switching to Family');
   expect(!q('[data-billing-history]'),'Invited member saw an owner history');
+  await checkWorkspaceBrand('Family member');
   change(q('[data-space]'),'owned-family');
   await until(()=>q('[data-billing-root=owned-family]') && q('[data-billing-history]'),'Family owner cannot see their own payment history');
+  await checkWorkspaceBrand('Family owner');
   q('#workspace-navigation a[data-section="Family & Members"]').click();
   await until(()=>q('.fh-summary'),'Owner roster summary did not open');
   expect(q('.fh-summary').textContent.includes('3 of 4 places reserved') && q('.fh-metrics').textContent.includes('Available1'),
