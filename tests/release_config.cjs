@@ -39,6 +39,7 @@ try {
   fs.rmSync(buildDir, {recursive:true, force:true});
 }
 const forbidden = [
+  /cur_live_[A-Za-z0-9_-]{12,}/,
   /sb_secret_[A-Za-z0-9_-]{12,}/, /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/,
   /postgres(?:ql)?:\/\/[^:/\s]+:[^@\s]+@/i
 ];

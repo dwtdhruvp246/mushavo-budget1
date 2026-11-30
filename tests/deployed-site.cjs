@@ -27,7 +27,7 @@ async function verifyConfirmationRedirect() {
   console.log('Hosted Auth returns an invalid confirmation link to the production confirmation page.');
 }
 async function verify() {
-  for (const name of ['app.js','shared.js','staff.js','cashbook.js','currency-data.js','currencies.js','public-ui.js','style.css','sw.js']) {
+  for (const name of ['app.js','shared.js','staff.js','cashbook.js','currency-data.js','currencies.js','exchange.js','exchange.css','public-ui.js','style.css','sw.js']) {
     assert.equal((await get('/' + name)) === fs.readFileSync('dist/' + name, 'utf8'), true,
       'Waiting for the current ' + name);
   }
@@ -43,6 +43,8 @@ async function verify() {
   assert.match(homepage, /<h1>/);
   assert.match(homepage, /Mushavo Budget/i);
   assert.match(await get('/app.html'), /id="app"/);
+  const fx = await fetch(origin+'/api/exchange-rates?currencies=USD', {redirect:'error'});
+  assert.equal(fx.status,401,'Exchange rates require an authenticated customer');
   assert.match(await get('/confirm-email/'), /id="app"/, 'The direct confirmation link must open the app');
   const analytics = await get('/admin?tab=Analytics');
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');

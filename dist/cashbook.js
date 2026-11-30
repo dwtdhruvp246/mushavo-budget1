@@ -71,7 +71,7 @@ document.addEventListener('click',e=>{
   if(!button)return;
   const a=button.dataset;
   if('account' in a)modal('Add account',form('account',field('Account name','name','text','maxlength="80"')
-    +select('Type','kind',['Cash','Bank','Mobile money','Other'])+currencyPicker('Account currency','currency',data.w.currency)
+    +select('Type','kind',['Cash','Bank','Mobile money','Other'])+currencyPicker('Account currency','currency',data.w.currency,myBudgetingCurrencies())
     +amountInput('Opening balance','opening',data.w.currency,{value:'0',positive:false})
     +field('Balance date','balance_date','date',`value="${today()}"`),'Create account'));
   if('cash' in a)openCashForm(a.cash);

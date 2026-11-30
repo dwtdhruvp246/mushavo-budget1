@@ -21,7 +21,7 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | Dashboard, Payments | Schedule a bill, record a dated installment or purchase, attach proof | Workspace membership. Due date and bill link records to History and Reports. |
 | Cashbook | Open account, cash in, link payment, transfer, reverse | Personal owner. Balances exclude reversed movements. |
 | Family & Members, Team | Invite a registered family member, accept or decline, inspect roster | Active shared workspace, owner and seat checks. |
-| Reports | Select month and original currency, view due totals and export | Selected workspace only. Totals and exports use the original currency and its accounting precision. |
+| Reports | Select a month and original currency, view a converted estimate, and export | The estimate uses dated exchange rates and the account default. CSV exports keep the original amounts. |
 | Subscription | Quote configured price, submit payment reference, staff review | Invoice snapshot. Approval creates receipt identifier and entitlement. |
 | Requests & Approvals, Budgets | Request spend, review another member's request, set monthly amount | Business. Approved request links one bill to settlement and budget totals. |
 | Settings, Support | Request recovery, open a ticket, read and reply in thread | Authenticated workspace. Staff queue retains conversation. |

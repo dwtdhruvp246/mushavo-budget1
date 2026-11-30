@@ -14,10 +14,10 @@ let session = JSON.parse(localStorage.getItem('mb.session') || 'null'), data, lo
 const field=(label,name,type='text',extra='')=>`<label>${label}<input type="${type}" name="${name}" required ${extra}></label>`;
 const select=(label,name,opts,val='')=>`<label>${label}<select name="${name}">${opts.map(o=>`<option ${o===val?'selected':''}>${safe(o)}</option>`).join('')}</select></label>`;
 const area=(label,name,min=1)=>`<label>${label}<textarea name="${name}" required minlength="${min}" maxlength="5000"></textarea></label>`;
-const form=(id,inner,action)=>`<form class="fields" data-form="${id}">${inner}<p role="alert" class="error" hidden></p><button class="dark">${action}</button></form>`;
+const form=(id,inner,action)=>`<form class="fields" data-form="${id}">${inner}<p role="alert" class="error" hidden></p><button type="submit" class="dark">${action}</button></form>`;
 const pagehead=(title,sub='')=>`<div class="pagehead"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
 function authPage(mode){const requestedCurrency=new URLSearchParams(location.search).get('currency');let signup=mode==='signup',login=mode==='login',reset=mode==='reset', title={signup:'Create account',login:'Sign in',forgot:'Reset your password',resend:'Resend confirmation',reset:'Choose a new password'}[mode];
-return `<section class="auth">${pagehead(title, signup ? 'Confirm your email and wait for customer approval before signing in.' : '')}<div class="panel">${login && new URLSearchParams(location.search).get('access') === 'pending' ? '<p role="status">Your account is waiting for access approval. Once approved, use your confirmation email if prompted.</p>' : ''}${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?currencyPicker('Default budgeting currency','currency',currencies.has(requestedCurrency)?requestedCurrency:'ZAR'):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
+return `<section class="auth">${pagehead(title, signup ? 'Confirm your email and wait for customer approval before signing in.' : '')}<div class="panel">${login && new URLSearchParams(location.search).get('access') === 'pending' ? '<p role="status">Your account is waiting for access approval. Once approved, use your confirmation email if prompted.</p>' : ''}${form(mode,(signup?field('Full name','name','text','maxlength="120"'):'')+(!reset?field('Email','email','email','autocomplete="email"'):'')+(signup?currencyPreferencesFields(currencies.has(requestedCurrency)?requestedCurrency:'ZAR',[]):'')+((login||signup||reset)?field('Password','password','password',login?'autocomplete="current-password"':'minlength="8" autocomplete="new-password"'):'')+(signup||reset?field('Confirm password','confirm','password','autocomplete="new-password"'):''),login?'Sign in':signup?'Create account':reset?'Save password':'Send email')}<div class="entry">${login?'<a href="/forgot-password">Forgot password?</a> · <a href="/resend">Resend confirmation</a><p>New here? <a href="/signup.html">Create account</a></p>':'<a href="/app.html">Back to sign in</a>'}</div></div></section>`}
 function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
 function modal(title,body){dlg.innerHTML=`<div class="between"><h2>${title}</h2><button aria-label="Close" data-close>×</button></div>${body}`;dlg.showModal()}
 function setSession(next) {
@@ -150,23 +150,58 @@ function occurrence(b,d) {
   return {b,d,rows,paid:decimalAmount(paidUnits,b.currency),left:decimalAmount(leftUnits,b.currency),
     status:!leftUnits ? 'Paid' : paidUnits ? 'Partial' : days < 0 ? 'Overdue' : days <= 3 ? 'Due soon' : 'Upcoming'};
 }
+function personalCurrencyWorkspace() {
+  return data.spaces?.find(w=>w.kind==='Personal' && w.owner_id===session.user.id);
+}
+function myBudgetingCurrencies() {
+  const home=personalCurrencyWorkspace() || data.w;
+  return budgetingCurrencyCodes(home.currency, home.additional_currencies);
+}
 function workspaceCurrencies() {
-  const codes = new Set([data.w.currency]);
+  const codes = new Set([data.w.currency, ...myBudgetingCurrencies()]);
   for (const group of ['bills','accounts','movements','budgets','requests']) {
     for (const row of data[group] || []) if (currencies.has(row.currency)) codes.add(row.currency);
   }
   return [data.w.currency,...[...codes].filter(c=>c!==data.w.currency).sort()];
 }
+function accountCurrencySettings() {
+  const home=personalCurrencyWorkspace();
+  if(!home)return '';
+  return box('<h2>My budgeting currencies</h2><p>Your default is used for estimates across your workspaces. Add or remove the currencies you use.</p>'+
+    form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies),'Save currencies'));
+}
+function exchangeContents() {
+  const selected=myBudgetingCurrencies();
+  if(data.ratesLoading) return '<p class="panel" role="status">Loading exchange rates…</p>';
+  return exchangeMonthPanel(month,selected,selected[0],data.rateSnapshot,{converter:true});
+}
+async function loadWorkspaceRates(generation) {
+  let snapshot=null;
+  try {
+    const params=new URLSearchParams({currencies:workspaceCurrencies().join(',')});
+    const response=await fetch('/api/exchange-rates?'+params,{
+      headers:{Authorization:'Bearer '+session.access_token},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(6500)
+    });
+    if(response.ok) snapshot=await response.json();
+  } catch { /* The original-currency workspace stays available when estimates cannot load. */ }
+  if(generation!==loadGeneration || !data)return;
+  data.rateSnapshot=snapshot;
+  data.ratesLoading=false;
+  const panel=document.getElementById('workspace-exchange');
+  if(panel)panel.innerHTML=exchangeContents();
+}
 function summary(label,value){return `<article class="card"><div class="muted">${label}</div><div class="big">${value}</div></article>`}
 function billrow(o){return `<div class="entry between"><div><h3>${safe(o.b.name)}</h3><small>${o.d} · ${safe(o.b.category)}</small></div><div><b>${money(o.left,o.b.currency)}</b> <span class="chip ${o.status==='Overdue'?'alert':o.status==='Partial'?'caution':''}">${o.status}</span></div><button data-detail="${o.b.id}" data-date="${o.d}">View bill</button></div>`}
 const workspaceUrl=n=>'/workspace?tab='+encodeURIComponent(n);
-async function workspace(){const g=++loadGeneration;if(!session){location.replace('/app.html');return}root.innerHTML=nav()+'<main class="wrap"><p role="status">Loading workspace…</p></main>';try{const access=await checkAccess();if(!access.customer){location.replace('/admin');return}const spaces=await api(q('workspaces?select=*&order=kind.desc'));const w=spaces.find(x=>x.id===localStorage.getItem('mb.workspace.'+session.user.id))||spaces.find(x=>x.kind==='Personal');if(!w)throw Error('Your Personal workspace could not be loaded.');let [bills,payments,movements,tickets]=await Promise.all(['bills','payments','movements','tickets'].map(n=>read(n,(n==='payments'?'&bills.workspace_id=eq.':'&workspace_id=eq.')+w.id+'&order='+({bills:'due_date',payments:'paid_date.desc',movements:'value_date.desc',tickets:'created_at.desc'})[n],n==='payments'?',bills!inner(workspace_id)':'')));if(g!==loadGeneration)return;const priceIntent=sessionStorage.getItem('mb.intent');if(priceIntent&&!location.search){history.replaceState(null,'','/workspace?tab=Subscription&price='+encodeURIComponent(priceIntent));sessionStorage.removeItem('mb.intent')}const extra=await extraData(w);if(g!==loadGeneration)return;data={w,spaces,bills,payments,movements,tickets,...extra};const savedCurrency=localStorage.getItem('mb.currency.'+w.id);currency=workspaceCurrencies().includes(savedCurrency)?savedCurrency:w.currency;drawWorkspace()}catch(e){if(g!==loadGeneration||redirectSessionError(e))return;root.innerHTML=nav()+`<main class="wrap panel section"><p role="alert">${safe(e.message)}</p><button data-retry>Retry</button> <button data-signout>Sign out</button></main>`}}
+async function workspace(){const g=++loadGeneration;if(!session){location.replace('/app.html');return}root.innerHTML=nav()+'<main class="wrap"><p role="status">Loading workspace…</p></main>';try{const access=await checkAccess();if(!access.customer){location.replace('/admin');return}const spaces=await api(q('workspaces?select=*&order=kind.desc'));const w=spaces.find(x=>x.id===localStorage.getItem('mb.workspace.'+session.user.id))||spaces.find(x=>x.kind==='Personal'&&x.owner_id===session.user.id);if(!w)throw Error('Your Personal workspace could not be loaded.');let [bills,payments,movements,tickets]=await Promise.all(['bills','payments','movements','tickets'].map(n=>read(n,(n==='payments'?'&bills.workspace_id=eq.':'&workspace_id=eq.')+w.id+'&order='+({bills:'due_date',payments:'paid_date.desc',movements:'value_date.desc',tickets:'created_at.desc'})[n],n==='payments'?',bills!inner(workspace_id)':'',['bills','payments','movements'].includes(n))));if(g!==loadGeneration)return;const priceIntent=sessionStorage.getItem('mb.intent');if(priceIntent&&!location.search){history.replaceState(null,'','/workspace?tab=Subscription&price='+encodeURIComponent(priceIntent));sessionStorage.removeItem('mb.intent')}const extra=await extraData(w);if(g!==loadGeneration)return;data={w,spaces,bills,payments,movements,tickets,...extra};const savedCurrency=localStorage.getItem('mb.currency.'+w.id);currency=workspaceCurrencies().includes(savedCurrency)?savedCurrency:w.currency;data.ratesLoading=['Dashboard','Reports'].includes(tab());drawWorkspace();if(data.ratesLoading)loadWorkspaceRates(g)}catch(e){if(g!==loadGeneration||redirectSessionError(e))return;root.innerHTML=nav()+`<main class="wrap panel section"><p role="alert">${safe(e.message)}</p><button data-retry>Retry</button> <button data-signout>Sign out</button></main>`}}
 function drawWorkspace(){const w=data.w,t=tab();let body='';const os=monthOccurrences(month,currency);const totals=monthlyTotals(os);
-const controls=`<div class="row"><label>Month<input type="month" data-month value="${month}"></label>${select('Currency','viewCurrency',workspaceCurrencies(),currency)}</div>`;
+const controls=`<div class="row"><label>Month<input type="month" data-month value="${month}"></label>${select('Original currency','viewCurrency',workspaceCurrencies(),currency)}</div>`;
 if(t==='Dashboard'||t==='Reports'){body=controls+`<div class="grid section">${[['Due this month',totals.due],['Recorded',totals.paid],['Remaining',totals.remaining]].map(([label,amount])=>summary(label,money(amount,currency))).join('')}</div><section class="panel"><div class="between"><h2>${t==='Reports'?'Monthly breakdown':'Due this month'}</h2>${t==='Dashboard'?select('Filter','status',['All statuses','Upcoming','Due soon','Overdue','Partial','Paid'],filter):'<button data-export>Export CSV</button>'}</div>${os.filter(o=>t==='Reports'||filter==='All statuses'||o.status===filter).map(billrow).join('')||'<p>No matching bills this month.</p>'}</section>`}
+if(t==='Dashboard'||t==='Reports')body+='<div id="workspace-exchange">'+exchangeContents()+'</div>';
 if(t==='Payments')body=`<section class="panel"><label>Search bills<input data-search type="search" value="${safe(search)}" placeholder="Name, category or currency"></label><div id="bill-list">${paymentList()}</div></section><section class="section panel"><h2>Payment history</h2>${data.payments.map(p=>{let b=data.bills.find(b=>b.id===p.bill_id);return b?`<div class="entry between"><span>${safe(b.name)} · ${p.paid_date}</span><b>${money(p.amount,b.currency)}</b></div>`:''}).join('')||'<p>Your recorded payments will appear here.</p>'}</section>`;
 if(t==='Support')body=`<div class="panel"><h2>Open a support ticket</h2>${form('ticket',field('Subject','subject','text','maxlength="140"')+select('Category','category',['Account','Subscription/payment','Notifications','Technical','Other'])+select('Priority','priority',['Low','Normal','High','Urgent'],'Normal')+'<label>Description<textarea name="message" required maxlength="4000"></textarea></label>','Submit ticket')}</div><div class="panel section"><h2>Your tickets</h2>${data.tickets.map(r=>`<p>${safe(r.subject)} · ${safe(r.status)}</p>`).join('')||'<p>No tickets yet.</p>'}</div>`;
-if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${safe(session.user?.email||'')}</p>${data.role==='Owner'?form('workspace-currency',currencyPicker('Default budgeting currency','currency',w.currency),'Save currency'):'<p>Default budgeting currency · '+safe(w.currency)+'</p>'}<a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button></div>`;
+if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${safe(session.user?.email||'')}</p><a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button></div>`+accountCurrencySettings();
+if(t==='Settings'&&w.kind!=='Personal')body+=box(heading('Shared workspace currency')+(data.role==='Owner'?form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):'<p>Workspace default · '+safe(w.currency)+'</p>'));
 if(t==='Family & Members'||t==='Subscription')body=`<div class="panel"><span class="chip">Personal Free</span><h2>${t==='Subscription'?'Your subscription':'Family workspace access'}</h2><p>${t==='Subscription'?'Your account includes a Personal workspace.':'Family invitations and shared bills require an active Family entitlement.'}</p>${btn('View plans','/pricing')}</div>`;
 body=extraBody(t,body);root.innerHTML=`<header class="top"><div class="wrap nav">${compactBrand}<div class="row"><span class="chip">${safe(w.kind)} · ${safe(w.plan)}</span><button data-signout>Sign out</button></div></div></header><main class="wrap shell"><aside class="sidebar"><label>Workspace<select data-space>${data.spaces.map(s=>`<option value="${s.id}" ${s.id===w.id?'selected':''}>${safe(s.name)}</option>`).join('')}</select></label><nav>${workspaceSections().map(n=>`<a href="${workspaceUrl(n)}" class="${n===t?'active':''}">${n}</a>`).join('')}</nav></aside><section><div class="between"><h1>${safe(t)}</h1>${['Dashboard','Payments'].includes(t)?'<div class="row"><button data-purchase>Record a purchase</button><button class="primary" data-add>Schedule a bill</button></div>':''}</div>${body}</section></main>`}
 function paymentList(){return data.bills.filter(b=>[b.name,b.currency,b.category].join(' ').toLowerCase().includes(search.toLowerCase())).map(b=>billrow(occurrence(b,monthDates(b,month)[0]||b.due_date))).join('')||'<p>No matching bills.</p>'}
@@ -178,9 +213,9 @@ document.addEventListener('click',async e=>{let b=e.target.closest('button');if(
 if('close'in a)dlg.close();
 if('signout'in a){try{await post('/auth/v1/logout',{})}catch{}setSession(null);location.assign('/')}
 if('retry'in a)workspace();
-if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+currencyPicker('Bill currency','currency',data.w.currency)+amountInput('Amount due','amount',data.w.currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
+if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+currencyPicker('Bill currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount due','amount',data.w.currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
 if('detail'in a)showDetail(a.detail,a.date);
-if('movement'in a)modal('Cashbook movement',form('movement',field('Description','label')+select('Direction','direction',['Cash In','Cash Out'])+currencyPicker('Currency','currency',data.w.currency)+amountInput('Amount','amount',data.w.currency)+field('Value date','date','date',`value="${today()}"`),'Save movement'));
+if('movement'in a)modal('Cashbook movement',form('movement',field('Description','label')+select('Direction','direction',['Cash In','Cash Out'])+currencyPicker('Currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency)+field('Value date','date','date',`value="${today()}"`),'Save movement'));
 if ('export' in a) {
   const rows = [['Name', 'Due date', 'Currency', 'Due', 'Recorded', 'Remaining']];
   for (const item of monthOccurrences(month, currency)) {
@@ -202,12 +237,12 @@ if ('export' in a) {
 });
 document.addEventListener('input',e=>{if(e.target.name==='message'&&document.querySelector('#count'))document.querySelector('#count').textContent=e.target.value.length+' / 5,000';if(e.target.hasAttribute('data-search')){search=e.target.value;document.querySelector('#bill-list').innerHTML=paymentList()}});
 document.addEventListener('change',e=>{let el=e.target;if(el.name==='viewCurrency'){currency=el.value;localStorage.setItem('mb.currency.'+data.w.id,currency);drawWorkspace()}if(el.name==='status'){filter=el.value;drawWorkspace()}if(el.hasAttribute('data-month')&&el.value){month=el.value;drawWorkspace()}});
-document.addEventListener('submit',async e=>{let f=e.target;if(!f.dataset.form)return;e.preventDefault();let button=f.querySelector('button:last-of-type'),err=f.querySelector('.error'),v=Object.fromEntries(new FormData(f)),type=f.dataset.form;button.disabled=true;err.hidden=true;
+document.addEventListener('submit',async e=>{let f=e.target;if(!f.dataset.form)return;e.preventDefault();let button=f.querySelector('button[type=submit]'),err=f.querySelector('.error'),v=Object.fromEntries(new FormData(f)),type=f.dataset.form;button.disabled=true;err.hidden=true;
 try{if(v.confirm&&v.password!==v.confirm)throw Error('The passwords must match.');
 if (type === 'signup') {
   const price = new URLSearchParams(location.search).get('price');
   if (price) sessionStorage.setItem('mb.intent', price);
-  const signup = await sendConfirmationEmail('signup',{email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency}});
+  const signup = await sendConfirmationEmail('signup',{email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies)}});
   if (signup?.access_token) {
     const access = await checkAccess(signup);
     location.assign(landingPath(access));

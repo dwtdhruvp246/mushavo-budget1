@@ -167,7 +167,7 @@ const publicSite = (() => {
       <div class="question-list">
         <details><summary>Where do I actually pay the bill?</summary><p>Use your usual bank, card, mobile-money provider or cash arrangement. Then choose <strong>Record payment</strong> in Mushavo and enter the amount and date. You can attach a receipt to that installment.</p></details>
         <details><summary>How do I spot a bill that’s nearly due?</summary><p>Open Dashboard, choose the month and filter by <strong>Due soon</strong> or <strong>Overdue</strong>. A partially paid bill keeps its remaining balance visible.</p></details>
-        <details><summary>Can I track bills in more than one currency?</summary><p>Choose from 153 budgeting currencies. Each bill keeps its original amount and currency. Select a currency in Reports to see its monthly totals and export its bill breakdown as a CSV.</p></details>
+        <details><summary>Can I track bills in more than one currency?</summary><p>Choose a default and as many additional currencies as you use from our 153 budgeting currencies. You can change your selection in Settings. Dashboard and Reports estimate your monthly bills in your default currency when exchange rates are available. Each bill and CSV export keeps its original currency.</p></details>
         <details><summary>Where can I ask about access?</summary><p><a href="/pricing">Compare the plans</a> for Personal and shared workspaces. For a question about your household or business, <a href="/contact?topic=Setup+help">ask the team about setup</a>.</p></details>
       </div>
     </section>`;

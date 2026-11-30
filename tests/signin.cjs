@@ -40,10 +40,10 @@ function harness(role, customer, saved = null) {
     }
   });
   const run=s=>vm.runInContext(s,context);
-  for(const f of ['currency-data.js','currencies.js','public-content.js','app.js','public-ui.js','cashbook.js','staff.js','shared.js']) run(fs.readFileSync('dist/'+f,'utf8'));
+  for(const f of ['currency-data.js','currencies.js','public-content.js','app.js','public-ui.js','cashbook.js','exchange.js','staff.js','shared.js']) run(fs.readFileSync('dist/'+f,'utf8'));
   async function submit(type) {
     const error={hidden:true},button={disabled:false};
-    const form={dataset:{form:type},values:{email:'test@example.invalid',password:'fixture-password',confirm:'fixture-password'},
+    const form={dataset:{form:type},values:{email:'test@example.invalid',password:'fixture-password',confirm:'fixture-password',currency:'KWD',selected_currencies:'KWD,EUR,JPY'},
       querySelector:q=>q==='.error'?error:button};
     for(const handler of events.submit) await handler({target:form,preventDefault(){}});
     return error;
@@ -111,6 +111,7 @@ async function test() {
     const request=fixture.requests.find(r=>r.url.pathname==='/auth/v1/'+type);
     assert.ok(request,'Expected Auth '+type+' request');
     assert.equal(request.url.searchParams.get('redirect_to'),fixture.location.origin+'/confirm-email/');
+    if(type==='signup')assert.deepEqual(request.body.data.currencies,['KWD','EUR','JPY']);
     const verifier=fixture.storage.get('mb.email-verifier');
     assert.match(verifier,/^[a-zA-Z0-9_-]{43,128}$/);
     assert.equal(request.body.code_challenge_method.toLowerCase(),'s256');

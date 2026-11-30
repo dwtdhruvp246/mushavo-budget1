@@ -42,33 +42,93 @@ function formattedAmount(value, code, display='code', concise=false, locale=curr
 }
 
 let currencyControlId = 0;
-function currencyPicker(label, name, selected) {
+function supportedCurrencyCodes(value) {
+  const items = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  const codes = items.map(item => typeof item === 'string' ? item.trim().toUpperCase() : '');
+  return [...new Set(codes.filter(code => currencies.has(code)))];
+}
+function budgetingCurrencyCodes(defaultCode, selectedCodes) {
+  const primary = currencies.has(defaultCode) ? defaultCode : 'USD';
+  return [primary, ...supportedCurrencyCodes(selectedCodes).filter(code => code !== primary).sort()];
+}
+function currencySearchField(label, attributes, valueField, hint) {
   const id = 'currency-choice-' + (++currencyControlId);
-  const code = currencies.has(selected) ? selected : 'USD';
   return `<div class="currency-picker"><label for="${id}">${safe(label)}</label>
-    <small class="currency-hint" id="${id}-hint">Search by country, currency name or code.</small>
-    <input id="${id}" aria-describedby="${id}-hint" data-selected="${code}" type="text" class="currency-query" value="${safe(currencyLabel(code))}" required
+    <small class="currency-hint" id="${id}-hint">${hint}</small>
+    <input id="${id}" aria-describedby="${id}-hint" type="text" class="currency-query" ${attributes}
      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list"
      autocomplete="off" spellcheck="false" placeholder="Search by country, name or code">
-    <input type="hidden" name="${safe(name)}" value="${code}">
+    ${valueField}
     <div class="currency-options" role="listbox" aria-label="${safe(label)}" id="${id}-list" hidden></div>
     <small class="currency-feedback" role="status"></small></div>`;
 }
-function matchingCurrencies(query) {
+function currencyPicker(label, name, selected, preferredCodes) {
+  const code = currencies.has(selected) ? selected : 'USD';
+  const preferred = supportedCurrencyCodes(preferredCodes).join(',');
+  return currencySearchField(label,
+    `data-initial="${code}" data-selected="${code}" data-preferred="${preferred}" value="${safe(currencyLabel(code))}" required`,
+    `<input type="hidden" name="${safe(name)}" value="${code}">`, 'Search by country, currency name or code.');
+}
+function currencyChips(codes) {
+  return codes.map((code, index) => `<li><span><b>${code}</b> · ${safe(currencies.get(code).name)}</span>
+    ${index === 0 ? '<small>Default</small>' : `<button type="button" data-remove-currency="${code}" aria-label="Remove ${safe(currencyLabel(code))}">×</button>`}</li>`).join('');
+}
+function currencyPreferencesFields(defaultCode, selectedCodes) {
+  const codes = budgetingCurrencyCodes(defaultCode, selectedCodes);
+  const value = codes.join(',');
+  return `<div class="currency-preferences">
+    ${currencyPicker('Default budgeting currency', 'currency', codes[0], codes)}
+    ${currencySearchField('Add currency', 'data-add-currency', '', 'Optional. Choose a search result to add a currency.')}
+    <input type="hidden" name="selected_currencies" value="${value}" data-initial="${value}">
+    <div class="currency-selection"><span>Selected currencies (<span class="currency-count">${codes.length}</span>)</span>
+      <ul class="currency-chips" aria-label="Selected currencies">${currencyChips(codes)}</ul></div>
+    <span class="currency-announcement" role="status"></span></div>`;
+}
+function updateCurrencySelection(group, selectedCodes) {
+  const primary = group.querySelector('[data-selected]').dataset.selected;
+  const codes = budgetingCurrencyCodes(primary, selectedCodes);
+  const field = group.querySelector('[name=selected_currencies]');
+  const value = codes.join(',');
+  if (field.value !== value) {
+    field.value = value;
+    group.querySelector('.currency-chips').innerHTML = currencyChips(codes);
+    group.querySelector('.currency-count').textContent = codes.length;
+  }
+  group.querySelector('[data-selected]').dataset.preferred = value;
+}
+function matchingCurrencies(query, preferredCodes = []) {
   const term = searchKey(query);
-  const matches = currencySearch.filter(item=>item.search.includes(term));
-  if (currencies.has(term.toUpperCase())) matches.sort((a,b)=>Number(b.code===term.toUpperCase())-Number(a.code===term.toUpperCase()));
+  const matches = currencySearch.filter(item => item.search.includes(term));
+  const exact = term.toUpperCase();
+  if (preferredCodes.length || currencies.has(exact)) {
+    const ranks = new Map(preferredCodes.map((code, index) => [code, index]));
+    const rank = code => code === exact ? -1 : ranks.get(code) ?? ranks.size;
+    matches.sort((a, b) => rank(a.code) - rank(b.code));
+  }
   return matches;
 }
 function showCurrencies(input, query) {
   const picker = input.parentElement;
   const list = picker.querySelector('[role=listbox]');
-  const matches = matchingCurrencies(query);
+  let matches = matchingCurrencies(query, supportedCurrencyCodes(input.dataset.preferred));
+  let feedback = 'No matching currency. Try a country, currency name or code.';
+  if (input.hasAttribute('data-add-currency')) {
+    const field = input.closest('.currency-preferences').querySelector('[name=selected_currencies]');
+    const alreadySelected = new Set(field.value.split(','));
+    const exact = query.trim().toUpperCase();
+    if (alreadySelected.has(exact)) {
+      matches = [];
+      feedback = `${exact} is already selected.`;
+    } else if (matches.length) {
+      matches = matches.filter(item => !alreadySelected.has(item.code));
+      feedback = alreadySelected.size === currencies.size ? 'All currencies are selected.' : 'Matching currencies are already selected.';
+    }
+  }
   list.innerHTML = matches.map(item => `<div role="option" aria-selected="false" id="${input.id}-${item.code}" data-code="${item.code}"><b>${item.code}</b><span>${safe(item.name)}</span></div>`).join('');
-  picker.querySelector('[role=status]').textContent = matches.length ? '' : 'No matching currency. Try a country, currency name or code.';
+  picker.querySelector('[role=status]').textContent = matches.length ? '' : feedback;
   input.removeAttribute('aria-activedescendant');
-  input.setAttribute('aria-expanded','true');
-  list.hidden = false;
+  input.setAttribute('aria-expanded', String(matches.length > 0));
+  list.hidden = matches.length === 0;
 }
 function closeCurrencies(input) {
   input.setAttribute('aria-expanded','false');
@@ -77,39 +137,75 @@ function closeCurrencies(input) {
 }
 function chooseCurrency(input, code) {
   const picker = input.parentElement;
+  input.setCustomValidity('');
+  picker.querySelector('[role=status]').textContent = '';
+  closeCurrencies(input);
+  const group = input.closest('.currency-preferences');
+  if (input.hasAttribute('data-add-currency')) {
+    input.value = '';
+    const selected = group.querySelector('[name=selected_currencies]').value.split(',');
+    if (!selected.includes(code)) {
+      updateCurrencySelection(group, [...selected, code]);
+      group.querySelector('.currency-announcement').textContent = `${code} added.`;
+    }
+    return;
+  }
   const value = picker.querySelector('input[type=hidden]');
   value.value = code;
   input.dataset.selected = code;
   input.value = currencyLabel(code);
-  input.setCustomValidity('');
-  picker.querySelector('[role=status]').textContent = '';
-  closeCurrencies(input);
+  if (group) updateCurrencySelection(group, group.querySelector('[name=selected_currencies]').value);
   value.dispatchEvent(new Event('change',{bubbles:true}));
 }
 document.addEventListener('focusin', e=>{
   const input=e.target;
-  if (input.matches?.('.currency-query')) { showCurrencies(input,''); input.select(); }
+  if (input.matches?.('.currency-query')) {
+    const committed = input.parentElement.querySelector('input[type=hidden]')?.value;
+    showCurrencies(input, committed ? '' : input.value);
+    input.select();
+  }
 });
 document.addEventListener('input', e=>{
   const input=e.target;
   if (!input.matches?.('.currency-query')) return;
-  input.parentElement.querySelector('input[type=hidden]').value='';
-  input.setCustomValidity('Select a currency from the list.');
+  const value = input.parentElement.querySelector('input[type=hidden]');
+  if (value) {
+    value.value = '';
+    input.setCustomValidity('Select a currency from the list.');
+  }
   showCurrencies(input,input.value);
 });
 document.addEventListener('pointerdown', e=>{
   if (e.target.closest('[data-code][role=option]')) e.preventDefault();
 });
 document.addEventListener('click', e=>{
+  const remove = e.target.closest('[data-remove-currency]');
+  if (remove) {
+    const group = remove.closest('.currency-preferences');
+    const selected = group.querySelector('[name=selected_currencies]').value.split(',');
+    const position = [...group.querySelectorAll('[data-remove-currency]')].indexOf(remove);
+    const code = remove.dataset.removeCurrency;
+    updateCurrencySelection(group, selected.filter(item => item !== code));
+    const remaining = group.querySelectorAll('[data-remove-currency]');
+    (remaining[Math.min(position, remaining.length - 1)] || group.querySelector('[data-add-currency]')).focus();
+    group.querySelector('.currency-announcement').textContent = `${code} removed.`;
+    return;
+  }
   const option=e.target.closest('[data-code][role=option]');
   if (option?.dataset.code) chooseCurrency(option.closest('.currency-picker').querySelector('.currency-query'),option.dataset.code);
-  else if(e.target.matches?.('.currency-query') && e.target.getAttribute('aria-expanded') === 'false') showCurrencies(e.target,'');
+  else if(e.target.matches?.('.currency-query') && e.target.getAttribute('aria-expanded') === 'false') {
+    const committed = e.target.parentElement.querySelector('input[type=hidden]')?.value;
+    showCurrencies(e.target, committed ? '' : e.target.value);
+  }
 });
 document.addEventListener('focusout', e=>{
   const input=e.target;
   if (!input.matches?.('.currency-query')) return;
   const picker=input.parentElement;
-  if (!picker.querySelector('input[type=hidden]').value) {
+  if (input.hasAttribute('data-add-currency')) {
+    input.value = '';
+    picker.querySelector('[role=status]').textContent = '';
+  } else if (!picker.querySelector('input[type=hidden]').value) {
     const matches=matchingCurrencies(input.value);
     const exact=currencies.get(input.value.trim().toUpperCase());
     if (input.value.trim() && (exact || matches.length===1)) chooseCurrency(input,(exact||matches[0]).code);
@@ -118,26 +214,60 @@ document.addEventListener('focusout', e=>{
 });
 document.addEventListener('keydown', e=>{
   const input=e.target;
-  if (!input.matches?.('.currency-query')) return;
-  if(e.key==='Escape' && input.getAttribute('aria-expanded')==='true'){
+  if (!input.matches?.('.currency-query') || e.isComposing) return;
+  const committed = input.parentElement.querySelector('input[type=hidden]')?.value;
+  const expanded = input.getAttribute('aria-expanded') === 'true';
+  const adding = input.hasAttribute('data-add-currency');
+  if(e.key==='Escape' && (expanded || (adding ? input.value : !committed))){
     e.preventDefault();
-    chooseCurrency(input,input.dataset.selected);
+    if (adding) {
+      input.value = '';
+      input.parentElement.querySelector('[role=status]').textContent = '';
+      closeCurrencies(input);
+    } else chooseCurrency(input,input.dataset.selected);
     return;
   }
   if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
-  if(input.getAttribute('aria-expanded')==='false'){
-    if(e.key==='Enter')return;
-    showCurrencies(input,input.parentElement.querySelector('input[type=hidden]').value?'':input.value);
+  if(!expanded){
+    if(e.key==='Enter') {
+      if (!committed && input.value.trim()) e.preventDefault();
+      return;
+    }
+    showCurrencies(input, committed ? '' : input.value);
   }
   e.preventDefault();
   const options=[...input.parentElement.querySelectorAll('[role=option]')];
   if(!options.length)return;
   const old=options.findIndex(o=>o.getAttribute('aria-selected')==='true');
-  if(e.key==='Enter'){chooseCurrency(input,options[Math.max(old,0)].dataset.code);return;}
+  if(e.key==='Enter'){
+    if (old < 0 && (committed || !input.value.trim())) closeCurrencies(input);
+    else chooseCurrency(input, options[Math.max(old,0)].dataset.code);
+    return;
+  }
   const index=e.key==='ArrowDown'?Math.min(old+1,options.length-1):old<0?options.length-1:Math.max(old-1,0);
   options.forEach((o,i)=>o.setAttribute('aria-selected',String(i===index)));
   input.setAttribute('aria-activedescendant',options[index].id);
   options[index].scrollIntoView({block:'nearest'});
+});
+document.addEventListener('reset', e => {
+  if (e.defaultPrevented) return;
+  for (const input of e.target.querySelectorAll('.currency-query')) {
+    closeCurrencies(input);
+    input.setCustomValidity('');
+    input.parentElement.querySelector('[role=status]').textContent = '';
+    const code = input.dataset.initial;
+    if (code) {
+      input.dataset.selected = code;
+      const value = input.parentElement.querySelector('input[type=hidden]');
+      value.value = code;
+      if (value.name === 'currency') setInputCurrency(value.form.querySelector('[data-money]'), code);
+    }
+  }
+  for (const group of e.target.querySelectorAll('.currency-preferences')) {
+    const field = group.querySelector('[name=selected_currencies]');
+    updateCurrencySelection(group, field.dataset.initial);
+    group.querySelector('.currency-announcement').textContent = '';
+  }
 });
 
 function amountInput(label,name,code,{value='',positive=true,max}={}) {

@@ -21,4 +21,6 @@ Account admission checks cover controls 10, 12, 14, 15, 17, 18, 79, 80 and 110. 
 
 Currency and staff-console checks cover controls 23–28, 36, 38–40, 44–47, 51–52, 83–84, 90–92, 97 and 113. The release job checks the full currency catalogue, exact payments, ledger balances, original-currency exports, plan billing independence, paired transfers, retries and USD/ZAR history after migration. Chrome exercises the three staff roles, navigation, bordered panels and keyboard currency selection at mobile and desktop widths.
 
+Multi-currency preferences and exchange estimates activate controls 23–28, 36, 38–40, 48–52, 83–89, 97 and 113. The release checks cover signup through approval, owner-only preference updates, currency changes on existing records, exact cross-rates and rounding, missing rates, timestamp handling, duplicate refreshes and upstream failures. An unauthenticated request to the deployed exchange endpoint must fail.
+
 Staff overview changes cover controls 10–24, 44–47 and 65–73. The full-width layout, role-specific queries, exact directory counts and UTC activity periods are checked against single-workspace, empty, populated and paginated fixtures. The disposable backend compares overview counts against the underlying staff directory.

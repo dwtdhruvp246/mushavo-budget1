@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {refresh,parseSnapshot} from '../workers/exchange-rates/worker.mjs';
+
+// D1 uses SQLite. Exercise the slot claim and last-good snapshot against a real temporary database.
+const temp=mkdtempSync(join(process.cwd(),'mushavo-rate-cache-'));
+const db=join(temp,'fixture.sqlite');
+const driver=`import sqlite3, json, sys
+con=sqlite3.connect(sys.argv[1])
+con.row_factory=sqlite3.Row
+query, args, script=json.load(sys.stdin)
+if script:
+    con.executescript(query)
+    result={}
+else:
+    cur=con.execute(query,args)
+    result={'meta':{'changes':cur.rowcount},'rows':[dict(row) for row in cur.fetchall()]}
+con.commit()
+print(json.dumps(result))
+`;
+function sql(query,args=[],script=false) {
+  const output=execFileSync('python3',['-c',driver,db],{input:JSON.stringify([query,args,script]),encoding:'utf8'});
+  return JSON.parse(output);
+}
+const binding={prepare:query=>({bind:(...values)=>({run:async()=>sql(query,values)})})};
+const env={FX_RATES:binding,CURRENCYAPI_KEY:'fixture-credential'};
+const tick=Date.parse('2026-01-07T07:00:00Z');
+const twelve=12*3600000;
+const sample=JSON.stringify({meta:{last_updated_at:new Date(tick).toISOString(),base_currency:'USD'},
+  data:{EUR:{code:'EUR',value:'0.90426000000000001'},JPY:{code:'JPY',value:123.7},KWD:{code:'KWD',value:'3.25e-1'}}});
+const read=()=>sql('SELECT * FROM exchange_cache').rows[0];
+let calls=0;
+const provider=async(url,options)=>{
+  calls++;
+  assert.equal(url,'https://api.currencyapi.com/v3/latest?base_currency=USD');
+  assert.deepEqual(options.headers,{apikey:env.CURRENCYAPI_KEY});
+  return new Response(sample);
+};
+try {
+  sql(readFileSync(new URL('../workers/exchange-rates/schema.sql',import.meta.url),'utf8'),[],true);
+  const snap=parseSnapshot(sample,tick);
+  assert.deepEqual(snap.rates,{EUR:'0.90426000000000001',JPY:'123.7',KWD:'0.325',USD:'1'});
+  await Promise.all([refresh(env,tick,provider),refresh(env,tick+500,provider)]);
+  assert.equal(calls,1);
+  assert.deepEqual(JSON.parse(read().snapshot),snap);
+  const failure=async()=>{calls++;return new Response('',{status:429})};
+  await assert.rejects(refresh(env,tick+twelve,failure),/http_429/);
+  await refresh(env,tick+twelve+1000,provider);
+  assert.equal(calls,2);
+  assert.equal(read().outcome,'http_429');
+  assert.deepEqual(JSON.parse(read().snapshot),snap);
+  await assert.rejects(refresh(env,tick+2*twelve,async()=>new Response('{}')),/invalid_snapshot/);
+  assert.deepEqual(JSON.parse(read().snapshot),snap);
+  await refresh(env,tick+3*twelve,async()=>new Response(sample.replace('2026-01-07','2026-01-06')));
+  assert.equal(read().outcome,'older_snapshot');
+  assert.deepEqual(JSON.parse(read().snapshot),snap);
+  console.log('Rate cache uses one request per shared half-day slot and retains the last valid dated rates.');
+} finally { rmSync(temp,{recursive:true,force:true}); }

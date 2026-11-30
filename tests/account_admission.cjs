@@ -113,7 +113,7 @@ async function run() {
 
   const customer = credentials('customer');
   const approvedFlow = confirmationRequest();
-  const signup = success(await sendSignup(customer, approvedFlow, {currency:'KWD'}), 'Public sign-up');
+  const signup = success(await sendSignup(customer, approvedFlow, {currency:'KWD',currencies:['KWD','EUR','JPY']}), 'Public sign-up');
   assert.ok(signup.id && !signup.access_token, 'Sign-up is pending');
   const directory = success(await rpc('customer_access_directory', admin), 'Pending list');
   assert.ok(directory.some(u => u.user_id === signup.id && !u.approved), 'Super Admin can find the pending customer');
@@ -148,9 +148,15 @@ async function run() {
   const session = success(await login(customer), 'Approved customer login');
   const access = session.access_token;
   assert.deepEqual(success(await rpc('app_access',access), 'Customer access'), {customer:true,staff_role:null});
-  const spaces = success(await call('/rest/v1/workspaces?select=id,currency', {token:access}), 'Personal workspace');
+  const spaces = success(await call('/rest/v1/workspaces?select=id,currency,additional_currencies', {token:access}), 'Personal workspace');
   assert.equal(spaces.length, 1);
   assert.equal(spaces[0].currency, 'KWD');
+  assert.deepEqual(spaces[0].additional_currencies,['EUR','JPY'], 'Confirmation and approval must preserve signup currencies');
+  success(await call('/rest/v1/workspaces?id=eq.'+spaces[0].id,{
+    token:access,method:'PATCH',body:{currency:'USD',additional_currencies:['KWD','JPY']}
+  }), 'Update my budgeting currencies');
+  const savedSettings=success(await call('/rest/v1/workspaces?id=eq.'+spaces[0].id+'&select=currency,additional_currencies',{token:access}), 'Reopen budgeting settings');
+  assert.deepEqual(savedSettings,[{currency:'USD',additional_currencies:['KWD','JPY']}]);
   success(await call('/rest/v1/accounts',{token:access,method:'POST',body:{
     workspace_id:spaces[0].id,name:'Exact dinar account',kind:'Bank',currency:'KWD',
     opening:'99999999999999.999',balance_date:'2026-01-01'

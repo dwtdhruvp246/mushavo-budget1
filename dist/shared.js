@@ -1,10 +1,22 @@
 
 'use strict';
 const financialColumns = {accounts:'opening',bills:'amount',payments:'amount',movements:'amount',budgets:'amount',requests:'amount',prices:'amount',invoices:'amount'};
-async function read(table, query='', embed='') {
+async function read(table, query='', embed='', allPages=false) {
   const column = financialColumns[table];
   const exact = column ? ',decimal_value:'+column+'::text' : '';
-  const rows = await api(q(table+'?select=*'+exact+embed+query));
+  const path=q(table+'?select=*'+exact+embed+query);
+  let rows;
+  if(allPages) {
+    // Stable ordering and the exact total also handle installations with a lower PostgREST page cap.
+    const ordered=path+',id&limit=500';
+    const first=await api(ordered,{headers:{Prefer:'count=exact'},withTotal:true});
+    rows=first.rows;
+    while(rows.length<first.total) {
+      const next=await api(ordered+'&offset='+rows.length);
+      if(!next.length)throw Error('The records changed during loading. Please retry.');
+      rows.push(...next);
+    }
+  } else rows=await api(path);
   if (column) for (const row of rows) {
     if (typeof row.decimal_value === 'string') row[column] = row.decimal_value;
     delete row.decimal_value;
@@ -48,6 +60,18 @@ if(t==='Dashboard'){let prev=[];for(let b of d.bills.filter(b=>b.currency===curr
 if(t==='Cashbook')body=cashbook();if(t==='Reports')body+=box(action('Print / Save PDF','print'));if((t==='Team'||t==='Family & Members')&&d.w.kind!=='Personal')body+=box(heading('Members')+d.roster.map(m=>line(m.name,m.role)).join(''));return body}
 function proofButton(p){return p.proof_path?action('View proof','proof',p.id):p.recorder===session.user.id?action('Attach proof','attach',p.id):''}
 async function handleExtra(type,v,f){const jobs={
+'account-currencies':async()=>{
+  const home=personalCurrencyWorkspace();
+  if(!home)throw Error('Your Personal workspace could not be loaded.');
+  if(!currencies.has(v.currency))throw Error('Choose a valid default currency.');
+  const list=budgetingCurrencyCodes(v.currency,v.selected_currencies);
+  const updated=await api(q('workspaces?id=eq.'+home.id+'&owner_id=eq.'+session.user.id+'&kind=eq.Personal&select=id'),{
+    method:'PATCH',body:{currency:v.currency,additional_currencies:list.filter(code=>code!==v.currency)},
+    headers:{Prefer:'return=representation'}
+  });
+  if(updated.length!==1)throw Error('Your currency preferences could not be saved. Please try again.');
+  if(localStorage.getItem('mb.currency.'+home.id)===home.currency)localStorage.setItem('mb.currency.'+home.id,v.currency);
+},
 'workspace-currency':async()=>{
   const changed=await api(q('workspaces?id=eq.'+data.w.id+'&select=id,currency'),{
     method:'PATCH',body:{currency:v.currency},headers:{Prefer:'return=representation'}
@@ -70,9 +94,9 @@ proof:async()=>{let file=f.elements.file.files[0];if(!file||file.size>10485760||
 if(!jobs[type])return false;await jobs[type]();if(dlg.open)dlg.close();await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.');return true}
 document.addEventListener('change',e=>{if(e.target.hasAttribute('data-space')){localStorage.setItem('mb.workspace.'+session.user.id,e.target.value);location.assign('/workspace')}});
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
-try{if('purchase'in a)modal('Record a payment already made',form('purchase',hidden('key',crypto.randomUUID())+field('Purchase name','name','text','maxlength="160"')+currencyPicker('Purchase currency','currency',data.w.currency)+amountInput('Amount paid','amount',data.w.currency)+select('Category','category',['Groceries','Transport','Entertainment',...cats])+field('Paid date','date','date',`value="${today()}" max="${today()}"`)+select('Method','method',['Cash','EFT','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label><label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save purchase'));
-if('budget'in a)modal('Add a monthly budget',form('budget',field('Month','month','month',`value="${month}"`)+currencyPicker('Budget currency','currency',data.w.currency)+amountInput('Planned amount','amount',data.w.currency),'Save budget'));
-if('request'in a)modal('New company request',form('request',field('Description','title')+currencyPicker('Request currency','currency',data.w.currency)+amountInput('Amount','amount',data.w.currency),'Submit request'));
+try{if('purchase'in a)modal('Record a payment already made',form('purchase',hidden('key',crypto.randomUUID())+field('Purchase name','name','text','maxlength="160"')+currencyPicker('Purchase currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount paid','amount',data.w.currency)+select('Category','category',['Groceries','Transport','Entertainment',...cats])+field('Paid date','date','date',`value="${today()}" max="${today()}"`)+select('Method','method',['Cash','EFT','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label><label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save purchase'));
+if('budget'in a)modal('Add a monthly budget',form('budget',field('Month','month','month',`value="${month}"`)+currencyPicker('Budget currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Planned amount','amount',data.w.currency),'Save budget'));
+if('request'in a)modal('New company request',form('request',field('Description','title')+currencyPicker('Request currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency),'Submit request'));
 if('invoice'in a)modal('Submit a subscription payment',form('invoice',hidden('id',a.invoice)+field('External payment reference','reference','text','minlength="2"'),'Submit for review'));
 if('grant'in a)modal('Grant a workspace plan',form('grant',field('Verified owner email','email','email')+select('Workspace type','kind',names)+field('Workspace name','name')+field('Paid through','until','date')+field('Total places','seats','number','min="1" max="100" value="5"'),'Grant plan'));
 if('price'in a)modal('Publish a plan price',form('price',select('Plan','plan',names)+select('Cycle','cycle',['Monthly','Annual'])+currencyPicker('Billing currency','currency','USD')+amountInput('Price','amount','USD'),'Publish price'));

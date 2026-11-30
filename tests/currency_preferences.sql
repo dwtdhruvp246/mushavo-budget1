@@ -1,0 +1,42 @@
+begin;
+insert into auth.users(id,email,raw_user_meta_data) values
+ ('66000000-0000-4000-a000-000000000001','currencies-owner@example.invalid','{"currency":"JPY","currencies":["USD","KWD","JPY","USD","bad",null]}'),
+ ('66000000-0000-4000-a000-000000000002','currencies-second@example.invalid','{"currency":"EUR","currencies":"legacy"}');
+insert into public.users(user_id) values ('66000000-0000-4000-a000-000000000001'),('66000000-0000-4000-a000-000000000002');
+do $$
+begin
+  if not exists(select 1 from public.workspaces where owner_id='66000000-0000-4000-a000-000000000001'
+    and currency='JPY' and additional_currencies=array['KWD','USD']) then
+    raise exception 'Signup currency choices were lost on approval';
+  end if;
+  if not exists(select 1 from public.workspaces where owner_id='66000000-0000-4000-a000-000000000002'
+    and currency='EUR' and additional_currencies='{}') then raise exception 'Legacy signup default changed'; end if;
+end;
+$$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','66000000-0000-4000-a000-000000000001',true);
+do $$
+declare personal uuid;
+begin
+  select id into strict personal from public.workspaces where kind='Personal';
+  insert into public.bills(workspace_id,name,currency,amount,category,due_date,recurrence)
+    values(personal,'Original dinar bill','KWD',1.005,'Other',current_date,'Once-off');
+  update public.workspaces set currency='EUR',additional_currencies=array['USD','JPY'] where id=personal;
+  if not found or not exists (select from public.workspaces where id=personal and currency='EUR'
+    and additional_currencies=array['USD','JPY']) then raise exception 'Settings did not persist'; end if;
+  if not exists (select from public.bills where workspace_id=personal and currency='KWD' and amount=1.005) then
+    raise exception 'Removing a selected currency changed an existing bill'; end if;
+  begin
+    update public.workspaces set additional_currencies=array['GBP','INVALID'] where id=personal;
+    raise exception 'Unknown currency was saved';
+  exception when check_violation then null; end;
+  begin
+    update public.workspaces set additional_currencies=array['USD','USD'] where id=personal;
+    raise exception 'Duplicate currencies were saved';
+  exception when check_violation then null; end;
+  update public.workspaces set currency='CHF',additional_currencies='{}'
+    where owner_id='66000000-0000-4000-a000-000000000002';
+  if found then raise exception 'Settings changed another user'; end if;
+end;
+$$;
+rollback;

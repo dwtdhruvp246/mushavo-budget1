@@ -1,0 +1,56 @@
+.exchange-panel h2 { margin-bottom: .45rem; }
+.exchange-panel > p { margin: .25rem 0; }
+.exchange-rate-note, .exchange-breakdown small { color: #51675d; }
+.exchange-rate-note .chip { margin-inline-start: .25rem; }
+.exchange-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  margin: 1.15rem 0;
+  border: 1px solid #d5e4dc;
+  border-radius: 13px;
+  background: #d5e4dc;
+}
+.exchange-totals > div { padding: .8rem 1rem; background: #f4f8f6; }
+.exchange-totals dt { color: #435d52; font-size: .875rem; }
+.exchange-totals dd { margin: .2rem 0 0; font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
+.exchange-missing { color: #714908; }
+.exchange-breakdown summary { width: fit-content; cursor: pointer; font-weight: 650; }
+.exchange-breakdown table { width: 100%; margin-top: .65rem; table-layout: fixed; border-collapse: collapse; }
+.exchange-breakdown th, .exchange-breakdown td {
+  border-bottom: 1px solid #e2ece7;
+  padding: .58rem .4rem;
+  text-align: end;
+  vertical-align: top;
+}
+.exchange-breakdown thead th { color: #51675d; font-size: .875rem; }
+.exchange-breakdown th:first-child { text-align: start; }
+.exchange-breakdown small { display: block; font-size: .8rem; font-weight: 400; }
+.exchange-cell-label { display: none; }
+.exchange-calculator { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid #d5e4dc; }
+.exchange-calculator h3 { margin: 0 0 .7rem; }
+.exchange-calculator p { margin: 0 0 .75rem; }
+.exchange-calculator a { color: #006c4b; text-decoration: underline; }
+.exchange-inputs { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .85fr) minmax(0, 1fr); align-items: start; gap: .8rem; }
+.exchange-output { display: grid; gap: .35rem; }
+.exchange-output span { font-size: .95rem; font-weight: 630; }
+.exchange-output output { padding: .73rem 0; font-weight: 700; }
+.exchange-inputs [aria-invalid="true"] { border-color: #aa183a; }
+
+@media (max-width: 650px) {
+  .exchange-totals, .exchange-inputs { grid-template-columns: 1fr; }
+  .exchange-totals > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .3rem 1rem; }
+  .exchange-totals dd { min-width: 0; margin: 0; }
+  .exchange-breakdown table, .exchange-breakdown tbody, .exchange-breakdown tr { display: block; }
+  .exchange-breakdown thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .exchange-breakdown tbody tr { padding: .6rem 0; border-top: 1px solid #e2ece7; }
+  .exchange-breakdown tbody th { display: block; padding: .15rem 0; border: 0; }
+  .exchange-breakdown td { display: flex; justify-content: space-between; gap: .5rem; padding: .15rem 0; border: 0; }
+  .exchange-cell-label { display: inline; color: #51675d; }
+  .exchange-output output { padding: .1rem 0; }
+}
+
+@media print {
+  .exchange-panel { display: none; }
+}
