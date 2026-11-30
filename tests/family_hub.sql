@@ -1,0 +1,72 @@
+-- Isolated Family lifecycle, access checks, retained assignments and multi-Family ownership.
+begin;
+set constraints all immediate;
+insert into auth.users(id,email) values
+ ('fa100000-0000-4000-a000-000000000001','family-owner@example.invalid'),
+ ('fa100000-0000-4000-a000-000000000002','family-member@example.invalid'),
+ ('fa100000-0000-4000-a000-000000000003','family-other@example.invalid');
+insert into public.workspaces(id,owner_id,name,kind,plan,currency,seats,term_started_at,paid_through)
+  values('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000001','Green family','Family','Family','USD',2,now(),now()+interval '1 year'),
+        ('fa200000-0000-4000-a000-000000000002','fa100000-0000-4000-a000-000000000003','Blue family','Family','Family','USD',5,now(),now()+interval '1 year');
+update public.users set family_workspace_allowance=2 where user_id='fa100000-0000-4000-a000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
+select public.family_invite('fa200000-0000-4000-a000-000000000001','fa300000-0000-4000-a000-000000000001','Family-Member@example.invalid','Teen');
+select public.family_invite('fa200000-0000-4000-a000-000000000001','fa300000-0000-4000-a000-000000000001','Family-Member@example.invalid','Teen');
+do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');begin
+  assert h->>'pending'='1' and h->>'active'='1' and h->>'available'='0' and h->>'can_create'='true';
+  begin
+    perform public.family_invite('fa200000-0000-4000-a000-000000000001','fa300000-0000-4000-a000-000000000099','family-other@example.invalid','Adult');
+    raise exception 'Excess reservation accepted';
+  exception when raise_exception then if sqlerrm='Excess reservation accepted' then raise; end if; end;
+end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000003',true);
+do $$begin
+  assert public.family_notifications()='[]'::jsonb;
+  begin perform public.family_hub('fa200000-0000-4000-a000-000000000001'); raise exception 'Outsider saw Family'; exception when no_data_found then null; end;
+  begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Outsider accepted'; exception when no_data_found then null; end;
+  begin perform public.family_delete('fa200000-0000-4000-a000-000000000001','Green family'); raise exception 'Outsider deleted'; exception when no_data_found then null; end;
+end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$declare h jsonb;begin
+  h:=public.family_hub((select id from public.workspaces where kind='Personal' and owner_id=auth.uid()));
+  assert h->'people'='[]'::jsonb and (h->'invitations'->0->>'incoming')='true';
+  assert public.family_notifications()->0->>'role'='Teen';
+end$$;
+select public.accept_invite('fa300000-0000-4000-a000-000000000001');
+select public.accept_invite('fa300000-0000-4000-a000-000000000001');
+do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');begin
+  assert h->>'active'='2' and h->>'pending'='0' and h->>'editable'='false';
+  assert h->'people'->1->>'role'='Teen';
+  assert public.family_notifications()='[]'::jsonb;
+end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
+insert into public.bills(workspace_id,name,amount,currency,category,due_date,recurrence,responsible)
+  values('fa200000-0000-4000-a000-000000000001','Household fixture',10,'USD','Other',current_date,'Once-off','fa100000-0000-4000-a000-000000000002');
+select public.remove_member('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000002');
+do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');begin
+  assert h->'people'->1->>'status'='Removed' and h->'people'->1->>'assigned'='1';
+  assert h->>'available'='1' and h->>'payments'='1';
+  assert not exists(select from public.roster('fa200000-0000-4000-a000-000000000001') where id='fa100000-0000-4000-a000-000000000002');
+end$$;
+select public.family_invite('fa200000-0000-4000-a000-000000000001','fa300000-0000-4000-a000-000000000002','family-member@example.invalid','Adult');
+select public.manage_invite('fa300000-0000-4000-a000-000000000002','Cancelled');
+select public.family_invite('fa200000-0000-4000-a000-000000000001','fa300000-0000-4000-a000-000000000003','family-member@example.invalid','Child');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$begin assert public.member_role('fa200000-0000-4000-a000-000000000001') is null; end$$;
+select public.manage_invite('fa300000-0000-4000-a000-000000000003','Declined');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
+select public.family_create('fa200000-0000-4000-a000-000000000003','New family',1200.25,'EUR');
+select public.family_create('fa200000-0000-4000-a000-000000000003','New family',1200.25,'EUR');
+select public.family_rename('fa200000-0000-4000-a000-000000000003','Second family');
+do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');begin
+  assert h->>'owned'='2' and h->>'can_create'='false' and h->>'available'='1';
+  assert jsonb_array_length(h->'invitations')=3;
+end$$;
+select public.family_delete('fa200000-0000-4000-a000-000000000001','Green family');
+do $$begin
+  assert not exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000001');
+  assert exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000003' and name='Second family');
+  assert exists(select from public.workspaces where kind='Personal' and owner_id=auth.uid());
+end$$;
+rollback;

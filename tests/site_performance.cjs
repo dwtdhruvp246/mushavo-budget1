@@ -64,7 +64,7 @@ module.exports = async function checkSitePerformance(compareOnly) {
     return find('#staff-content h1')?.textContent.trim() === tab &&
       !find('#staff-content[aria-busy=true]') && find(selector);
   }
-  const dashboard = () => workspaceReady('Dashboard', '.exchange-totals');
+  const dashboard = () => find('#command-center .cc-metric') || (compareOnly && workspaceReady('Dashboard','.exchange-totals'));
   const reports = () => workspaceReady('Reports', '.exchange-totals');
   const payments = () => workspaceReady('Payments', '#bill-list');
   const users = () => staffReady('Users', '.staff-dashboard-body .entry');
@@ -127,7 +127,7 @@ module.exports = async function checkSitePerformance(compareOnly) {
     const picker = find('[data-space]');
     picker.value = 'design-business';
     picker.dispatchEvent(new frame.contentWindow.Event('change', {bubbles:true}));
-    await wait(() => dashboard() && find('.workspace-profile')?.textContent.includes('Studio budget'),
+    await wait(() => find('#workspace-content h1')?.textContent.trim()==='Business overview' && find('.workspace-profile')?.textContent.includes('Studio budget'),
       'Could not switch to the fictional Business workspace');
     document.cookie = 'personal_only=1; path=/';
     const wallTime = frame.contentWindow.Date.now;

@@ -45,7 +45,7 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
     }
   });
   const run=s=>vm.runInContext(s,context);
-  for(const f of ['currency-data.js','currency-core.js','currencies.js','public-content.js','runtime.js','auth.js','app.js','public-ui.js','cashbook.js','exchange.js','staff.js','shared.js','boot.js']) run(fs.readFileSync('dist/'+f,'utf8'));
+  for(const f of ['currency-data.js','currency-core.js','currencies.js','public-content.js','runtime.js','auth.js','workspace-frame.js','app.js','public-ui.js','cashbook.js','exchange.js','staff.js','shared.js','boot.js']) run(fs.readFileSync('dist/'+f,'utf8'));
   function emailForm(type) {
     const error={hidden:true},button={disabled:false};
     return {dataset:{form:type},values:{email:'test@example.invalid',password:'fixture-password',confirm:'fixture-password',currency:'KWD',selected_currencies:'KWD,EUR,JPY'},

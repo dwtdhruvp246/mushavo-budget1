@@ -22,10 +22,10 @@ const ctx = vm.createContext({
   URL, URLSearchParams, Intl, Date, console, localStorage: storage, sessionStorage: storage, navigator: {},
   location: {pathname: '/app.html', search: '', hash: '', origin: 'https://fixture.invalid'},
   document: {querySelector: selector => selector === '#app' ? root : {}, getElementById: () => null, addEventListener() {}},
-  window: {MUSHAVO_CONFIG: {}}, setTimeout, clearTimeout
+  window: {MUSHAVO_CONFIG: {}}, setTimeout:()=>0, clearTimeout,queueMicrotask
 });
 const evaluate = source => vm.runInContext(source, ctx);
-for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','app.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
+for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','command-center.js','family-hub.js','workspace-billing.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
   vm.runInContext(fs.readFileSync('dist/' + file, 'utf8'), ctx);
 }
 for (const path of ['/app.html', '/signup.html', '/forgot-password']) {
@@ -60,7 +60,7 @@ assert.match(evaluate("planOffer('Business',{cycle:'Monthly',currency:'USD'},pri
 assert.equal(evaluate("datesFor({due_date:'2024-01-31',recurrence:'Monthly'},'2024-02')"), '2024-02-29');
 assert.equal(evaluate("datesFor({due_date:'2024-01-31',recurrence:'Monthly'},'2024-03')"), '2024-03-31');
 assert.equal(evaluate("monthDates({due_date:'2024-01-21',recurrence:'Every N days',interval_count:10},'2024-01').join(',')"), '2024-01-21,2024-01-31');
-evaluate("session={user:{id:'actor',email:'fixture@example.invalid'}};data={w:{id:'fixture',kind:'Personal',plan:'Free',currency:'USD'},spaces:[],bills:[],payments:[],movements:[],tickets:[],accounts:[],staff:[],prices:[],invoices:[],invites:[],roster:[]}");
+evaluate("session={user:{id:'actor',email:'fixture@example.invalid'}};data={w:{id:'fixture',owner_id:'actor',name:'Personal budget',kind:'Personal',plan:'Free',currency:'USD'},spaces:[],bills:[],payments:[],familyHub:{people:[],invitations:[]},billing:{plan:'Free',status:'Active',prices:[],catalog:[],history:[]},movements:[],tickets:[],accounts:[],staff:[],prices:[],invoices:[],invites:[],roster:[]}");
 for (const tab of ['Dashboard','Payments','Cashbook','Family & Members','Reports','Subscription','Settings','Support']) {
   ctx.location.search = '?tab=' + encodeURIComponent(tab);
   evaluate('drawWorkspace()');

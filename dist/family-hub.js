@@ -1,0 +1,227 @@
+'use strict';
+
+function familyButton(label, action, {id='', tone='', disabled=false}={}) {
+  return '<button type="button" class="fh-button '+tone+'" data-family-action="'+action+'" data-id="'+safe(id)+'"'+(disabled?' disabled':'')+'>'+safe(label)+'</button>';
+}
+function familyDate(value) {
+  if (!value) return 'Unavailable';
+  const date=new Date(value);
+  return Number.isFinite(+date) ? date.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'Unavailable';
+}
+function familyNotice(title,description,action='') {
+  return '<aside class="fh-notice"><div><strong>'+safe(title)+'</strong><p>'+safe(description)+'</p></div>'+action+'</aside>';
+}
+function familyOwnerSummary(w,h) {
+  const stats=[['Active members',h.active],['Paid places',h.paid],['Available',h.available],['Payments',h.payments],['Pending invites',h.pending]];
+  const seatLabel=h.pending_seats?'Payment awaiting review':h.paid>=100?'Place limit reached':'Buy more places';
+  return '<section class="fh-summary"><div class="fh-overview"><div><p class="fh-eyebrow">Selected family</p><h2>'+safe(w.name)+'</h2><p>'+safe(h.active+h.pending)+' of '+safe(h.paid)+' places reserved · '+safe(h.owned)+' of '+safe(h.limit)+' family workspaces used</p><dl class="fh-dates"><div><dt>Subscription started</dt><dd>'+safe(familyDate(h.started))+'</dd></div><div><dt>Paid through</dt><dd>'+safe(familyDate(h.paid_through))+'</dd></div></dl></div>'+
+    '<dl class="fh-metrics">'+stats.map(([label,count])=>'<div><dt>'+label+'</dt><dd>'+safe(count)+'</dd></div>').join('')+'</dl></div>'+
+    '<div><div class="fh-actions fh-owner-actions">'+familyButton(seatLabel,'seats',{tone:'fh-green',disabled:!h.editable||h.pending_seats||h.paid>=100})+
+    familyButton('Edit family name','rename',{disabled:!h.editable})+familyButton('Delete family','delete',{tone:'fh-danger',disabled:!h.editable})+
+    '</div><p class="fh-small">Permanently removing a family also removes all of its related data.</p></div></section>';
+}
+function familyCreatePanel(w,h) {
+  if (!h.can_create) {
+    return familyNotice(h.subscribed?'Family limit reached.':'Active subscription required.',
+      h.subscribed ? 'You own '+h.owned+' of '+h.limit+' allowed families. An approved purchase creates a separate family.' :
+      'Purchase a Family subscription. Your family becomes available once the payment is approved.',
+      familyButton(h.pending_new?'Payment review history':h.owned?'Purchase another Family subscription':'Purchase Family subscription','new-family'));
+  }
+  const options=[...currencies].map(([code,entry])=>'<option value="'+safe(code)+'"'+(code===w.currency?' selected':'')+'>'+safe(code+' · '+entry.name)+'</option>').join('');
+  return '<section class="fh-panel"><p class="fh-eyebrow">New family</p><h2>Create another family</h2><p>Your admin controls how many families your account may own.</p>'+
+    form('family-create','<label>Family name<input name="name" required maxlength="100" placeholder="The Rivera family"></label><div class="fh-fields"><label>Monthly expected payments<input name="expected" type="number" min="0" max="99999999999999.99" step="0.01" required placeholder="2500"></label><label>Currency<select name="currency">'+options+'</select></label></div>','Create family')+'</section>';
+}
+function familyRosterRow(person, h) {
+  const initials=person.name.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('').toLocaleUpperCase();
+  const colour=/^#[a-f\d]{6}$/i.test(person.colour)?person.colour:'#245598';
+  const actions=h.editable && person.status==='Active' && person.role!=='Owner' ? familyButton('Remove from family','remove',{id:person.id}) : '';
+  return '<article class="fh-record"><div class="fh-person"><span class="fh-avatar" style="background-color:'+colour+'" aria-hidden="true">'+safe(initials)+'</span><div><strong>'+safe(person.name)+'</strong><p>'+safe(person.role+' · '+(person.email||'No email')+' · '+(person.phone||'No phone'))+'</p></div></div>'+
+    '<div class="fh-tags"><span class="fh-chip '+(person.status==='Active'?'fh-active':'')+'">'+safe(person.status)+'</span><span class="fh-chip">'+safe(person.assigned)+' assigned</span></div>'+
+    (actions?'<div class="fh-row-actions">'+actions+'</div>':'')+'</article>';
+}
+function familyInviteRow(invite) {
+  let actions='';
+  if (invite.status==='Pending' && invite.incoming) {
+    actions=familyButton('Accept','accept',{id:invite.id,tone:'fh-green',disabled:invite.can_accept===false})+
+      familyButton('Reject','reject',{id:invite.id});
+  } else if (invite.status==='Pending' && invite.can_cancel) {
+    actions=familyButton('Cancel invitation','cancel-invite',{id:invite.id});
+  }
+  const detail=(invite.incoming?'You were invited':'Invited '+invite.email)+' · '+invite.role+' · '+familyDate(invite.created_at);
+  return '<article class="fh-record"><div><strong>'+safe(invite.workspace_name)+'</strong><p>'+safe(detail)+'</p></div>'+
+    '<div class="fh-tags"><span class="fh-chip '+(invite.status==='Pending'?'fh-pending':'')+'">'+safe(invite.status)+'</span></div>'+
+    (actions?'<div class="fh-row-actions">'+actions+'</div>':'')+'</article>';
+}
+function familyEmpty(title, detail) {
+  return '<div class="fh-empty"><strong>'+title+'</strong><p>'+detail+'</p></div>';
+}
+function familyHubScreen(scope) {
+  const w=scope.w,h=scope.familyHub;
+  if (!h) return '<section class="fh-panel"><h1>Family &amp; Members</h1><p role="status">Loading family details…</p></section>';
+  let availability='';
+  if (!h.editable) {
+    availability=h.owned ? familyNotice('Member management is locked.',w.kind==='Personal'?'Select an active Family you own to invite or remove members.':'Select an active Family you own to manage its members.') :
+      familyNotice('Only a family owner can manage members.','You can respond to invitations sent to your account.');
+  } else if (!h.available) {
+    availability=familyNotice('All '+h.paid+' paid places are in use.','Buy additional places or cancel a pending invitation to free a place.');
+  }
+  if (h.pending_cleanup) void drainFamilyReceipts().catch(()=>{});
+  return '<div class="family-hub"><header class="fh-heading"><div><p class="fh-eyebrow">Family workspace</p><h1>Family &amp; Members</h1><p>Manage the selected family, its people, and invitations.</p></div>'+
+    familyButton('Invite member','invite',{tone:'fh-green',disabled:!h.editable||!h.available})+'</header>'+
+    (h.owner?familyOwnerSummary(w,h):'')+familyCreatePanel(w,h)+availability+
+    '<div class="fh-ledgers"><section class="fh-panel"><p class="fh-eyebrow">Roster</p><h2>Family members</h2><p>Active people in the selected family.</p><div class="fh-list">'+
+    (h.people.map(p=>familyRosterRow(p,h)).join('')||familyEmpty('No family members yet','Invite registered users and they will appear here after accepting.'))+
+    '</div></section><section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p><div class="fh-list">'+
+    (h.invitations.map(familyInviteRow).join('')||familyEmpty('No family invitations','Invites you send or receive will appear here.'))+'</div></section></div></div>';
+}
+
+let familyNoticeCache, familyNoticeRequest, familyNoticeVersion=0;
+function applyFamilyCount(count) {
+  for (const node of document.querySelectorAll('[data-notification-count]')) {
+    node.textContent=String(count);
+    node.hidden=!count;
+  }
+  document.dispatchEvent(new CustomEvent('family-notifications-updated',{detail:{count}}));
+}
+async function refreshFamilyNotifications(force=false) {
+  const user=session?.user?.id;
+  if (!user) {applyFamilyCount(0);return [];}
+  if (force) {familyNoticeVersion++; familyNoticeCache=null;}
+  const version=familyNoticeVersion;
+  if (familyNoticeCache?.user===user && familyNoticeCache.until>Date.now()) {
+    applyFamilyCount(familyNoticeCache.rows.length);
+    return familyNoticeCache.rows;
+  }
+  if (familyNoticeRequest?.user===user && familyNoticeRequest.version===version) return familyNoticeRequest.promise;
+  const promise=rpc('family_notifications',{}).then(rows=>{
+    if (user!==session?.user?.id || version!==familyNoticeVersion) return [];
+    familyNoticeCache={user,rows,until:Date.now()+60000};
+    applyFamilyCount(rows.length);
+    return rows;
+  }).finally(()=>{if (familyNoticeRequest?.promise===promise) familyNoticeRequest=null;});
+  familyNoticeRequest={user,promise,version};
+  return promise;
+}
+async function openFamilyNotifications() {
+  try {
+    const rows=await refreshFamilyNotifications();
+    if (dlg.open) dlg.close();
+    modal('Notifications','<section class="fh-list fh-notifications">'+(rows.map(familyInviteRow).join('')||familyEmpty('No family invitations','Pending invitations appear here.'))+'</section>');
+  } catch(error) {notify(error.message||'Notifications could not be loaded.');}
+}
+
+let familyCleanupTask;
+function drainFamilyReceipts() {
+  const user=session?.user?.id;
+  if (!user) return Promise.resolve();
+  if (familyCleanupTask?.user===user) return familyCleanupTask.promise;
+  const promise=(async()=>{
+    let previous='';
+    while (user===session?.user?.id) {
+      const paths=await rpc('family_cleanup_paths',{});
+      if (!paths.length) break;
+      if (paths[0]===previous) throw Error('Receipt cleanup is pending.');
+      previous=paths[0];
+      await api('/storage/v1/object/payment-proofs',{method:'DELETE',body:{prefixes:paths}});
+    }
+  })().finally(()=>{if(familyCleanupTask?.promise===promise)familyCleanupTask=null;});
+  familyCleanupTask={user,promise};
+  return promise;
+}
+function familyDialog(title, subtitle, content, focus) {
+  if (dlg.open) dlg.close();
+  modal(safe(title),'<div class="fh-dialog">'+(subtitle?'<p>'+safe(subtitle)+'</p>':'')+content+'</div>');
+  if (focus) dlg.querySelector(focus)?.focus();
+}
+function familyDialogForm(key,body,submit,cancel='Cancel',danger=false,context='') {
+  return '<form data-form="family-'+key+'" '+context+'>'+body+'<p class="error" role="alert" hidden></p><div class="fh-actions"><button class="fh-button '+(danger?'fh-danger':'fh-green')+'" type="submit">'+safe(submit)+'</button><button class="fh-button" type="button" data-close>'+safe(cancel)+'</button></div></form>';
+}
+async function familyUpdated(message) {
+  if (dlg.open) dlg.close();
+  void refreshFamilyNotifications(true).catch(()=>{});
+  await workspace();
+  notify(message);
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-family-action]');
+  if (!button || button.disabled) return;
+  const action=button.dataset.familyAction, id=button.dataset.id;
+  const w=data?.w, h=data?.familyHub;
+  if (!w) return;
+  const selected='data-workspace="'+safe(w.id)+'"';
+  if (action==='invite') {
+    if (!h?.editable || !h.available) return;
+    familyDialog('Invite a registered user','Send an in-app invitation to someone who already has a Mushavo Budget account.',
+      familyDialogForm('invite','<div class="fh-fields"><label>Family<input value="'+safe(w.name)+'" readonly></label>'+
+        select('Role','role',['Adult','Child','Teen','Other'])+'</div>'+field('Registered email','email','email','autocomplete="off" maxlength="254"'),'Send invitation','Cancel',false,selected),'[name=email]');
+    const eyebrow=document.createElement('p');
+    eyebrow.className='fh-eyebrow';eyebrow.textContent='Invite member';
+    dlg.insertBefore(eyebrow,dlg.firstChild);
+  } else if (action==='rename') {
+    familyDialog('Family details','',familyDialogForm('rename',field('Family name','name','text','maxlength="100" value="'+safe(w.name)+'"'),'Save family name','Close',false,selected),'[name=name]');
+  } else if (action==='delete') {
+    familyDialog('Delete '+w.name+'?','All of this family’s data will be permanently deleted.',
+      familyDialogForm('delete','','Delete family','Cancel',true,selected+' data-name="'+safe(w.name)+'"'),'[data-close]');
+  } else if (action==='remove' || action==='cancel-invite') {
+    const removing=action==='remove';
+    familyDialog(removing?'Remove this member?':'Cancel this invitation?',
+      removing?'This person will lose access to this family. Their assigned payments and membership history will be kept.':'This invitation will close and its reserved place will become available.',
+      familyDialogForm(action,'',removing?'Remove from family':'Cancel invitation','Keep '+(removing?'member':'invitation'),true,selected+' data-id="'+safe(id)+'"'),'[data-close]');
+  } else {
+    button.disabled=true;
+    try {
+      if (action==='seats' || action==='new-family') {
+        await ensureWorkspaceFeature('workspace-billing');
+        await openWorkspaceBilling(action,w.id);
+      } else if (action==='accept' || action==='reject') {
+        const row=h?.invitations.find(i=>i.id===id) || familyNoticeCache?.rows.find(i=>i.id===id);
+        if (!row) throw Error('Reopen the invitation and try again.');
+        if (action==='accept') {
+          await rpc('accept_invite',{p_id:id});
+          if (dlg.open) dlg.close();
+          void refreshFamilyNotifications(true).catch(()=>{});
+          await switchToWorkspaceScreen(row.workspace_id,'Family & Members',{refresh:true});
+          notify('Invitation accepted.');
+        } else {
+          await rpc('manage_invite',{p_id:id,p_status:'Declined'});
+          await familyUpdated('Invitation rejected.');
+        }
+      }
+    } catch(error) {notify(error.message||'Try again.');}
+    finally {button.disabled=false;}
+  }
+});
+for (const action of ['invite','create','remove','rename','delete','cancel-invite']) {
+  pageForms.set('family-'+action,async (_type,v,f)=>{
+    const id=f.dataset.workspace, subject=f.dataset.id;
+    if (id && id!==data?.w.id) throw Error('Your selected workspace changed. Reopen the form.');
+    if (action==='create' || action==='invite') {
+      const payload=JSON.stringify(v);
+      if (f.dataset.payload!==payload) {f.dataset.payload=payload;f.dataset.requestId=crypto.randomUUID();}
+    }
+    if (action==='invite') {
+      await rpc('family_invite',{p_workspace:id,p_id:f.dataset.requestId,p_email:v.email,p_role:v.role});
+      await familyUpdated('Invitation sent.');
+    } else if (action==='create') {
+      const created=await rpc('family_create',{p_id:f.dataset.requestId,p_name:v.name,p_expected:v.expected,p_currency:v.currency});
+      await switchToWorkspaceScreen(created,'Family & Members',{refresh:true});
+      notify('Family created.');
+    } else if (action==='remove') {
+      await rpc('remove_member',{p_workspace:id,p_member:subject});
+      await familyUpdated('Member removed.');
+    } else if (action==='rename') {
+      await rpc('family_rename',{p_workspace:id,p_name:v.name});
+      await familyUpdated('Family name saved.');
+    } else if (action==='cancel-invite') {
+      await rpc('manage_invite',{p_id:subject,p_status:'Cancelled'});
+      await familyUpdated('Invitation cancelled.');
+    } else {
+      const home=personalCurrencyWorkspace();
+      await rpc('family_delete',{p_workspace:id,p_name:f.dataset.name});
+      dlg.close();
+      await switchToWorkspaceScreen(home.id,'Family & Members',{refresh:true});
+      try {await drainFamilyReceipts();notify('Family deleted.');}
+      catch {notify('Family deleted. Private receipt cleanup will retry when you visit this page.');}
+    }
+  });
+}

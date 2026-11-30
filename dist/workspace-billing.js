@@ -1,0 +1,474 @@
+'use strict';
+
+const workspaceBilling = (() => {
+  const featureLabels = ['Finance analytics','Recurring payment schedules','Receipt and proof uploads','Advanced reports','CSV export','Print and PDF reports','Member invitations','Approval controls','Full audit history'];
+  const methods = ['EFT','Bank deposit','Cash','Card','Other'];
+  const invoicePageSize = 20;
+  const prefs = new Map();
+  const dates = new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
+  let intent;
+  let publicIntentKey;
+  const date = value => value && Number.isFinite(Date.parse(value)) ? dates.format(new Date(value)) : '—';
+  const opt = (value,selected,label=value) => '<option value="'+safe(value)+'"'+(selected===value?' selected':'')+'>'+safe(label)+'</option>';
+  const button = (label,action,extra='',disabled=false,primary=false) => '<button type="button" data-billing-action="'+safe(action)+'" '+extra+(disabled?' disabled':'')+' class="'+(primary?'primary':'')+'">'+safe(label)+'</button>';
+  const eyebrow = text => '<span class="bl-eyebrow">'+safe(text)+'</span>';
+  const badge = (label,good) => '<span class="bl-badge '+(good?'good':'attention')+'">'+safe(label)+'</span>';
+  const fact = (label,value,hint='') => '<div class="bl-fact"><dt>'+safe(label)+'</dt><dd>'+safe(value)+'</dd>'+(hint?'<small>'+safe(hint)+'</small>':'')+'</div>';
+  const activeStatus = w => w.suspended?'Suspended':w.paid_through && Date.parse(w.paid_through)<=Date.now()?'Expired':'Active';
+  const heading = (tag,title,sub,level='h2') => '<div>'+eyebrow(tag)+'<'+level+'>'+safe(title)+'</'+level+'><p>'+safe(sub)+'</p></div>';
+  const purchaseName = type => ({new:'New workspace',seats:'Additional places',renew:'Subscription term'})[type] || 'Plan payment';
+  const owned = w => w && w.owner_id === session.user.id;
+  const personal = d => d.spaces.find(w=>w.kind==='Personal' && owned(w));
+  const rowsFor = (b,plan,cycle,currency) => b.prices.filter(p=>(!plan || p.plan===plan) && (!cycle || p.cycle===cycle) && (!currency || p.currency===currency));
+  const uniq = values => [...new Set(values)];
+  function optionsFor(d) {
+    const key=session.user.id+'/'+d.w.id;
+    if(!prefs.has(key)) {
+      const codes=uniq(d.billing.prices.map(p=>p.currency));
+      const preferred=d.billing.currency || d.w.currency;
+      prefs.set(key,{cycle:d.billing.cycle || 'Monthly',currency:codes.includes(preferred) || !codes.length ? preferred : codes[0]});
+    }
+    return prefs.get(key);
+  }
+  async function invoicePage(id,page) {
+    const params=new URLSearchParams({select:'*,amount:amount::text',user_id:'eq.'+session.user.id,
+      or:'(workspace_id.eq.'+id+',and(source_workspace_id.eq.'+id+',workspace_id.is.null))',
+      order:'created_at.desc,id.desc',offset:String(page*invoicePageSize),limit:String(invoicePageSize)});
+    const result=await api(q('invoices?'+params),{headers:{Prefer:'count=exact'},withTotal:true});
+    return {invoices:result.rows,invoiceTotal:result.total,invoicePage:page};
+  }
+  async function load(id) {
+    const [summary,prices]=await Promise.all([
+      rpc('billing_summary',{p_workspace:id}),
+      read('prices','&active=eq.true&order=plan,cycle,currency',',monthly_seat_price:monthly_seat_price::text,term_seat_price:term_seat_price::text',true)
+    ]);
+    return {...summary,prices,invoices:null,invoiceTotal:0,invoicePage:0};
+  }
+  function remaining(end) {
+    if(!end) return {label:'No expiry',tone:'normal'};
+    const delta=Date.parse(end)-Date.now();
+    if(delta<=0) return {label:'Expired',tone:'late'};
+    const days=Math.floor(delta/86400000);
+    return {label:days>0?days+(days===1?' day left':' days left'):'Less than 1 day left',tone:delta<=7*86400000?'soon':'normal'};
+  }
+  function accessNotice(d) {
+    const b=d.billing;
+    let title,description;
+    if(b.status==='Suspended') {
+      title='Workspace suspended.'; description='Contact support so an administrator can review and restore access.';
+    } else if(b.status==='Expired' && d.w.kind==='Personal') {
+      title='Personal plan expired.'; description='Choose five payments to keep active on Free. Additional payments keep their history while editing, recording and reminders are paused.';
+    } else if(b.status==='Expired') {
+      title='Subscription expired.'; description=owned(d.w)?'Your workspace is read-only. Renew the subscription to restore access.':'This workspace is read-only. Ask the workspace owner to renew the subscription.';
+    }
+    return title?'<aside class="bl-notice"><strong>'+safe(title)+'</strong> '+safe(description)+'</aside>':'';
+  }
+  function selected(d) {
+    const {w,billing:b}=d, family=w.kind==='Family', state=remaining(b.paid_through);
+    const free=w.kind==='Personal' && (b.plan==='Free' || b.status==='Expired');
+    const plan=b.catalog?.find(p=>p.plan===(free?'Free':b.plan));
+    const use=family?b.used+' of '+b.seats+' places used':plan?.item_limit!=null?b.active_items+' of '+plan.item_limit+' active':b.active_items+' active';
+    const caption=family ? b.active+' active · '+b.pending+' pending · '+Math.max(0,b.seats-b.used)+' available' : 'Payment items';
+    return '<section class="bl-card"><header class="bl-split"><div>'+eyebrow('Selected workspace')+'<h2>'+safe(w.name)+'</h2><p>'+safe(w.kind)+' workspace · '+(owned(w)?'Your subscription':'Plan managed and paid for by the family owner')+'</p></div><div class="bl-plan-tag"><strong>'+safe(b.plan)+'</strong>'+badge(b.status,b.status==='Active')+'</div></header><div class="bl-term"><div class="bl-countdown '+state.tone+'"><span>Time until plan expires</span><strong>'+safe(state.label)+'</strong></div><dl class="bl-facts">'+fact('Subscription started',b.started_at?date(b.started_at):'No paid subscription')+fact('Paid through',b.paid_through?date(b.paid_through):'No expiry')+fact('Billing period',b.cycle || (b.started_at?'Not recorded':'No recurring billing'))+fact('Plan usage',use,caption)+'</dl></div></section>';
+  }
+  function ownPlans(d) {
+    const home=personal(d),families=d.spaces.filter(w=>w.kind==='Family' && owned(w));
+    const text=w=>[w.plan,activeStatus(w),w.billing_cycle,w.paid_through?'Paid through '+date(w.paid_through):'No expiry'].filter(Boolean).join(' · ');
+    const hasFamily=d.billing.catalog?.some(p=>p.plan==='Family' && p.available) && rowsFor(d.billing,'Family').length;
+    return '<section class="bl-section"><h2>Your plans and family access</h2><p>Choose a workspace from the workspace selector to view its subscription.</p>'+
+      (home?'<article class="bl-ownership"><div><h3>Personal workspace</h3><p>'+safe(text(home))+'</p></div></article>':'')+
+      '<article class="bl-ownership"><div><h3>Family workspaces you own</h3><p>'+safe(families.length>1?families.length+' Family workspaces':families[0]?.plan || 'None')+'</p>'+
+      families.map(w=>'<div class="bl-inset"><strong>'+safe(w.name)+'</strong><small>'+safe(text(w))+'</small></div>').join('')+'</div>'+
+      button(families.length?'Start another Family plan':'Start your own Family plan','new-family','',!home || !hasFamily)+'</article>'+
+      (d.w.kind==='Family' && !owned(d.w)?'<article class="bl-ownership"><div><h3>Family access through membership</h3><strong>'+safe(d.w.name)+'</strong><p>The family owner manages and pays for this plan. Your Personal subscription continues separately.</p></div></article>':'')+'</section>';
+  }
+  function freePanel(d) {
+    const b=d.billing, limit=b.catalog?.find(p=>p.plan==='Free')?.item_limit;
+    if(!owned(d.w) || d.w.kind!=='Personal' || !(b.plan==='Free' || b.status==='Expired') || !limit || (b.free_items?.length||0)<=limit || b.status==='Suspended')return '';
+    const count=b.free_items.filter(p=>p.active).length;
+    return '<section class="bl-card"><h2>Choose your five Free payments</h2><p>Paused payments keep their history and can be deleted. Editing, recording and reminders pause.</p><form data-billing-free data-limit="'+safe(limit)+'">'+b.free_items.map(p=>'<label class="bl-check"><input type="checkbox" name="payment" value="'+safe(p.id)+'"'+(p.active?' checked':'')+'><span>'+safe(p.name)+'</span><small>'+safe(p.active?'Active':'Paused by plan limit')+'</small></label>').join('')+'<footer class="bl-split"><output aria-live="polite">'+count+' of '+limit+' selected</output><button class="primary"'+(count!==limit?' disabled':'')+'>Save my five payments</button></footer></form></section>';
+  }
+  function comparisonTarget(d) { return owned(d.w)?d.w:personal(d); }
+  function activeBusinesses(d) {return d.spaces.filter(w=>w.kind==='Business' && owned(w) && activeStatus(w)==='Active');}
+  function planCard(d,plan,choice) {
+    const b=d.billing,target=comparisonTarget(d),price=rowsFor(b,plan.plan,choice.cycle,choice.currency)[0];
+    const free=plan.plan==='Free',business=plan.plan==='Business',isCurrent=target && (target.plan===plan.plan && activeStatus(target)==='Active' || free && target.kind==='Personal' && activeStatus(target)==='Expired') &&
+      (free || (target.billing_cycle || (target.id===d.w.id && b.cycle))===choice.cycle);
+    const awaiting=target?.id===d.w.id && (b.pending_plans || []).includes(plan.plan) || (target?.kind==='Personal' && plan.plan==='Family' && b.pending_new_family);
+    const closed=business && !plan.available,unavailable=!free && !price;
+    const tag=awaiting?'Awaiting approval':isCurrent?'Current plan':closed?'Coming soon':'';
+    const canBuy=!free && plan.available && !unavailable && target && !target.suspended && !awaiting;
+    const label=awaiting?'Awaiting approval':free?isCurrent?'Current plan':'Included on Personal':closed?'Coming soon':unavailable?'Price unavailable':target?.kind===plan.plan?'Renew plan':plan.plan==='Family'?'Start Family plan':'Choose plan';
+    const included=price?.included_seats ?? plan.included_seats;
+    const features=new Set(plan.features || []);
+    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(price?.monthly_seat_price!=null?fact('Extra person',money(price.monthly_seat_price,choice.currency)+' / month'):'')+'</dl><ul class="bl-features">'+featureLabels.map(f=>'<li><span class="'+(features.has(f)?'yes':'no')+'" aria-label="'+(features.has(f)?'Included':'Unavailable')+'">'+(features.has(f)?'✓':'×')+'</span> '+safe(f)+'</li>').join('')+'</ul><footer>'+button(label,'choose','data-plan="'+safe(plan.plan)+'"',!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
+  }
+  function catalogue(d) {
+    const options=optionsFor(d),b=d.billing,target=comparisonTarget(d);
+    const codes=uniq([options.currency,...b.prices.map(p=>p.currency)]).sort();
+    return '<section class="bl-section bl-catalog">'+heading('Compare plans','All available plans','Viewing your '+(target?.kind || d.w.kind).toLowerCase()+' workspace. Each workspace has its own subscription.')+
+      '<div class="bl-controls"><div class="bl-toggle" role="group" aria-label="Billing period">'+['Monthly','Annual'].map(c=>button(c,'cycle','data-cycle="'+c+'" aria-pressed="'+(options.cycle===c)+'"')).join('')+'</div><label>Currency<select data-billing-currency>'+codes.map(c=>opt(c,options.currency)).join('')+'</select></label><p>Showing '+safe(options.cycle)+' prices in '+safe(options.currency)+'.</p></div><div class="bl-plan-grid">'+(b.catalog||[]).map(p=>planCard(d,p,options)).join('')+'</div></section>';
+  }
+  function ownerHistory(d) {
+    const b=d.billing;
+    const list=(b.history||[]).map(h=>'<article class="bl-inset"><strong>'+safe(h.plan)+'</strong><small>'+safe([purchaseName(h.purchase_type),h.reason,h.cycle,date(h.started_at),h.status || (h.paid_through && Date.parse(h.paid_through)<=Date.now()?'Expired':'Active'),h.paid_through?'Through '+date(h.paid_through):'No expiry'].filter(Boolean).join(' · '))+'</small></article>').join('');
+    return '<section class="bl-disclosures"><details data-billing-history><summary>Payment review history</summary><div data-invoice-list>'+invoiceList(b)+'</div></details><details><summary>Plan history</summary>'+ (list || '<h3>No plan history</h3>')+'</details></section>';
+  }
+  function invoiceFacts(i) {
+    return [ ['Invoice',i.id],['Purchase',purchaseName(i.purchase_type)],['Seats',i.seats],['Billing period',i.cycle],
+      ['Submitted',date(i.created_at)],['Payment date',i.payment_date && date(i.payment_date)],['Payment method',i.method],
+      ['Reference',i.reference],['Term',i.term_end && (date(i.term_start)+' – '+date(i.term_end))],['Review reason',i.review_reason],['Receipt',i.receipt]
+    ].filter(([,v])=>v!=null && v!=='').map(([k,v])=>fact(k,v)).join('');
+  }
+  function invoiceList(b) {
+    if(b.invoiceError)return '<p role="alert">'+safe(b.invoiceError)+'</p>'+button('Retry','page','data-page="'+b.invoicePage+'"');
+    if(!b.invoices)return '<p role="status">Loading payment requests…</p>';
+    if(!b.invoices.length)return '<h3>No payment requests</h3>';
+    const start=b.invoicePage*invoicePageSize+1;
+    return b.invoices.map(i=>'<article class="bl-invoice"><header class="bl-split"><strong>'+safe(i.plan)+' · '+safe(money(i.amount,i.currency))+'</strong>'+badge(i.status,i.status==='Approved')+'</header><dl class="bl-invoice-facts">'+invoiceFacts(i)+'</dl><div class="bl-actions">'+
+      (i.receipt && i.status==='Approved'?button('Print / Save receipt PDF','receipt','data-id="'+safe(i.id)+'"'):'')+
+      (i.proof_path?button('View proof','proof','data-id="'+safe(i.id)+'"'):'')+'</div></article>').join('')+
+      '<nav class="bl-page" aria-label="Billing history pages">'+button('Previous','page','data-page="'+(b.invoicePage-1)+'"',b.invoicePage===0)+'<span>'+start+'–'+(start+b.invoices.length-1)+' of '+b.invoiceTotal+'</span>'+button('Next','page','data-page="'+(b.invoicePage+1)+'"',start+b.invoices.length>b.invoiceTotal)+'</nav>';
+  }
+  function loadInvoices(d,page=0) {
+    const b=d.billing;
+    if(b.fetching)return b.fetching;
+    b.fetching=(async()=>{
+      try { Object.assign(b,await invoicePage(d.w.id,page),{invoiceError:null}); }
+      catch(e) { b.invoiceError=e.message; }
+      finally { b.fetching=null; }
+      if(data===d && document.querySelector('[data-billing-root]')?.dataset.billingRoot===d.w.id) {
+        const node=document.querySelector('[data-invoice-list]');
+        if(node)node.innerHTML=invoiceList(b);
+      }
+    })();
+    return b.fetching;
+  }
+  function availability(d,action) {
+    const b=d.billing,prices=rowsFor(b,d.w.kind);
+    if(!owned(d.w))return 'The workspace owner manages this subscription.';
+    if(b.status==='Suspended')return 'An administrator must restore this workspace before billing changes.';
+    if(b.has_pending)return 'A payment is awaiting review.';
+    if(b.next_seats_at && Date.parse(b.next_seats_at)>Date.now())return 'A renewal is scheduled for '+date(b.next_seats_at)+'.';
+    if(action==='seats') {
+      if(b.status!=='Active')return 'Renew the subscription before adding places.';
+      if(b.seats>=100)return 'Place limit reached.';
+      if(!b.cycle || !b.started_at || !b.paid_through || !rowsFor(b,d.w.kind,b.cycle,b.currency).some(p=>p.monthly_seat_price!=null || d.w.kind==='Business' && p.term_seat_price!=null))return 'Additional places are unavailable for this billing period and currency.';
+    }
+    return prices.length?'':'No billing price has been published.';
+  }
+  function business(d) {
+    const b=d.billing,owner=owned(d.w);
+    const renew=availability(d,'renew'),seats=availability(d,'seats');
+    if(owner && !b.invoices && !b.invoiceError)queueMicrotask(()=>{if(data===d)void loadInvoices(d);});
+    const rows=[['Activation date',b.started_at?date(b.started_at):'Not recorded'],['Billing cycle',b.cycle || 'Not recorded'],['Paid through',b.paid_through?date(b.paid_through):'No expiry'],['Time remaining',remaining(b.paid_through).label],['Current seats',owner?b.seats+' purchased · '+b.used+' used or reserved':b.seats],...(owner && b.next_seats_at?[['Scheduled seats',b.next_seats+' from '+date(b.next_seats_at)]]:[])];
+    return heading('Plan & access','Subscription & Billing','Subscription dates, status, and renewal access.','h1')+'<section class="bl-section">'+heading('Plan & access','Subscription & Billing','Business subscription ownership, billing cycle, access state, and renewal date.')+accessNotice(d)+'<div class="bl-business-grid"><article class="bl-card">'+eyebrow('Current access')+'<header class="bl-split"><h2>'+safe(b.plan)+'</h2>'+badge(b.status,b.status==='Active')+'</header><dl class="bl-rows">'+rows.map(([k,v])=>fact(k,v)).join('')+'</dl></article><article class="bl-card">'+eyebrow('Owner billing')+'<h2>Plan and capacity</h2><p>'+safe(renew || 'Renew your term or request additional seats.')+'</p><div class="bl-actions">'+button('Renew subscription','renew','',!!renew,true)+button('Purchase more seats','seats','',!!seats)+button('Refresh status','refresh')+'</div>'+(seats && seats!==renew?'<small>'+safe(seats)+'</small>':'')+'</article></div></section>'+
+      (owner?'<section class="bl-card">'+eyebrow('Payment instructions')+'<h2>Manual payment and review</h2><p class="bl-instructions">'+safe(b.instructions || 'Payment instructions will appear with a configured quote.')+'</p></section><section class="bl-card">'+eyebrow('Invoices and receipts')+'<h2>Billing history</h2><div data-invoice-list>'+invoiceList(b)+'</div></section>':'');
+  }
+  function render(d) {
+    if(!d?.billing || !d.w)return '';
+    const owner=owned(d.w),b=d.billing;
+    const selectedPrice=new URLSearchParams(location.search).get('price');
+    const external=b.prices.find(p=>p.id===selectedPrice);
+    const key=session.user.id+'/'+d.w.id+'/'+selectedPrice;
+    if(owner && external && publicIntentKey!==key) {
+      publicIntentKey=key;
+      queueMicrotask(()=>{if(data===d && document.querySelector('[data-billing-root]'))void open('choose',d.w.id,external.plan,external.id).catch(e=>notify(e.message));});
+    }
+    const contents=d.w.kind==='Business'?business(d):
+      '<header class="bl-split bl-heading">'+heading('Subscription','Plan and billing','Your selected workspace, billing dates and other plans.','h1')+
+      (owner?button('Submit payment','pay','',b.status==='Suspended' || !b.prices.length,true):'')+'</header>'+
+      selected(d)+accessNotice(d)+ownPlans(d)+freePanel(d)+catalogue(d)+(owner?ownerHistory(d):'');
+    return '<div class="bl-workspace" data-billing-root="'+safe(d.w.id)+'">'+contents+'</div>';
+  }
+  function showDialog(title,body) {
+    if(dlg.open)dlg.close();
+    modal(title,body);
+  }
+  const effectivePlan = (i,w) => i.mode==='seats'?'seats':w.kind===i.plan?'renew':'new';
+  function draftArgs(i) {
+    return {p_workspace:i.workspace.id,p_price:i.price?.id,p_purchase:effectivePlan(i,i.workspace),
+      p_seats:Number(i.seats),p_name:i.name.trim() || null};
+  }
+  function titleFor(i) {
+    if(i.mode==='seats') return i.plan==='Family'?'Buy more places':'Purchase more seats';
+    if(i.workspace.kind==='Business')return 'Renew subscription';
+    return effectivePlan(i,i.workspace)==='new'?'Start a '+i.plan+' plan':'Submit payment for review';
+  }
+  const includedSeats = i => i.price?.included_seats ?? i.billing.catalog.find(p=>p.plan===i.plan)?.included_seats ?? 1;
+  function intentControls(i) {
+    const b=i.billing, shared=i.plan!=='Personal',business=i.workspace.kind==='Business',extra=i.mode==='seats';
+    const plans=i.workspace.kind==='Personal' ? b.catalog.filter(p=>p.plan!=='Free' && p.available && rowsFor(b,p.plan).length).map(p=>p.plan) : [i.workspace.kind];
+    const cycles=uniq(rowsFor(b,i.plan).map(p=>p.cycle)),codes=uniq(rowsFor(b,i.plan,i.cycle).map(p=>p.currency));
+    const next=effectivePlan(i,i.workspace)==='new';
+    return (!business && !extra?'<label>Plan<select name="plan">'+plans.map(p=>opt(p,i.plan)).join('')+'</select></label>':'')+
+      '<label>'+(business?'Billing cycle':'Billing period')+'<select name="cycle"'+(extra?' disabled':'')+'>'+cycles.map(c=>opt(c,i.cycle)).join('')+'</select></label>'+
+      (next?'<label>'+i.plan+' name<input name="workspaceName" required maxlength="100" value="'+safe(i.name)+'"></label>':'')+
+      (shared?'<label>'+(extra?(business?'Additional seats':'Additional places'):business?'Total seats for next term':'Total people on this '+i.plan+' plan')+
+        '<input type="number" name="seats" min="'+(extra?1:Math.max(includedSeats(i),next?1:b.used || 1))+'" max="'+(extra?100-b.seats:100)+'" step="1" required value="'+safe(i.seats)+'">'+
+        (next && i.plan==='Family'?'<small>Include the Family Head in your total.</small>':'')+'</label>':'')+
+      '<label>Currency<select name="currency"'+(extra?' disabled':'')+'>'+codes.map(c=>opt(c,i.currency)).join('')+'</select></label>'+
+      (!business && !extra?'<label>Amount due<input readonly name="amount" value="'+(i.quote?safe(money(i.quote.amount,i.currency)):'Get an exact quote')+'"></label>':'');
+  }
+  function normalize(i,resetSeats=false) {
+    const prices=rowsFor(i.billing,i.plan);
+    if(!prices.some(p=>p.cycle===i.cycle))i.cycle=prices[0]?.cycle;
+    const period=prices.filter(p=>p.cycle===i.cycle);
+    if(!period.some(p=>p.currency===i.currency))i.currency=period[0]?.currency;
+    i.price=period.find(p=>p.currency===i.currency);
+    if(resetSeats)i.seats=i.mode==='seats'?1:Math.max(includedSeats(i),effectivePlan(i,i.workspace)==='renew'?i.billing.seats??1:1);
+    if(i.plan==='Personal')i.seats=1;
+  }
+  function showPurchase(i) {
+    const body='<form data-billing-purchase><div class="bl-fields" data-billing-controls>'+intentControls(i)+'</div>'+
+      '<div class="bl-actions"><button type="button" data-billing-action="quote">Get exact quote</button></div>'+
+      '<div data-billing-details></div><p class="error" role="alert" data-billing-error></p><footer class="bl-actions"><button type="submit" class="primary" hidden>Submit for review</button><button type="button" data-close>Cancel</button></footer></form>';
+    showDialog(eyebrow('Subscription payment')+'<span data-billing-title>'+safe(titleFor(i))+'</span>',body);
+  }
+  function quoteFields(i,q,f) {
+    const extra=i.mode==='seats',b=i.billing,business=i.workspace.kind==='Business',shared=i.plan!=='Personal';
+    const amounts=(v)=>money(v,q.currency);
+    const positive=minorUnits(q.amount,q.currency)>0n;
+    const extraCharge=extra?null:decimalAmount(minorUnits(q.amount,q.currency)-minorUnits(q.base_amount,q.currency),q.currency);
+    const entries=extra?[
+      [business?'Business plan':'Family plan',q.plan],['Current places → after approval',q.current_seats+' → '+(Number(q.current_seats)+Number(i.seats))],
+      ...(business?[['Current term',date(q.term_start)+' – '+date(q.term_end)],['Full-term price per seat',amounts(q.term_seat_price)]]:[['Current billing month',date(q.billing_month_start)+' – '+date(q.billing_month_end)],['Full months remaining',q.full_months],['Monthly price per additional place',amounts(q.monthly_seat_price)]]),
+      ['Existing renewal date',date(q.term_end)],['Due now',amounts(q.amount)]
+    ]:[
+      ['Term',date(q.term_start)+' – '+date(q.term_end)],...(shared?[['Total people',i.seats],['Included people',q.included_seats]]:[]),
+      ['Base plan',amounts(q.base_amount)],...(shared?[['Additional people',Math.max(0,Number(i.seats)-q.included_seats)+' · '+amounts(extraCharge)]]:[]),
+      [business?'Total to pay':'Total submitted',amounts(q.amount)]];
+    if(extra && business)entries.push(['Total to pay',amounts(q.amount)]);
+    const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl><p class="bl-instructions">'+safe(q.instructions || 'Contact support for manual payment instructions.')+'</p><small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
+    const fields='<div class="bl-fields">'+(positive?'<label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>JPG, PNG, WebP or PDF up to 10 MiB.</small></label>':'')+
+      '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
+    f.querySelector('[data-billing-details]').innerHTML=business || extra?summary+fields:fields+summary;
+    if(f.elements.amount)f.elements.amount.value=amounts(q.amount);
+    const submit=f.querySelector('[type=submit]');
+    submit.hidden=false;
+    submit.textContent=positive?business?'Submit for admin review':extra?'Submit payment for review':'Submit for review':extra && !business?'Request free remaining days':'Request no-charge admin approval';
+  }
+  function observe(i,f) {
+    for(const k of ['method','paymentDate','reference','notes'])if(f.elements[k])i.notes[k]=f.elements[k].value;
+    if(f.elements.workspaceName)i.name=f.elements.workspaceName.value;
+    if(f.elements.seats)i.seats=f.elements.seats.value;
+  }
+  function invalidate(i,f) {
+    ++i.revision;
+    i.quote=null;
+    i.upload=null;
+    i.requestId=crypto.randomUUID();
+    f.querySelector('[data-billing-details]').replaceChildren();
+    f.querySelector('[type=submit]').hidden=true;
+    if(f.elements.amount)f.elements.amount.value='Get an exact quote';
+    f.querySelector('[data-billing-error]').textContent='';
+  }
+  const current = (i,f) => intent===i && session?.user?.id===i.userId && data?.w.id===i.workspace.id && dlg.open && f.isConnected;
+  async function getQuote(i,f) {
+    observe(i,f);
+    for(const field of f.querySelectorAll('[data-billing-controls] input,[data-billing-controls] select'))if(!field.reportValidity())return;
+    if(!i.price)throw Error('This price is unavailable.');
+    const version=++i.revision, q=await rpc('billing_quote',draftArgs(i));
+    if(!current(i,f) || version!==i.revision)return;
+    i.quote=q;
+    quoteFields(i,q,f);
+  }
+  function comparableQuote(q) {
+    // A live new term may start a few seconds later. Monetary values remain exact.
+    return JSON.stringify([q.price_id,q.currency,q.plan,q.cycle,q.purchase_type,q.name,q.seats,q.included_seats,q.current_seats,
+      q.amount,q.base_amount,q.monthly_seat_price,q.term_seat_price,q.full_months,q.term_start?.slice(0,10),q.term_end?.slice(0,10),
+      q.billing_month_start?.slice(0,10),q.billing_month_end?.slice(0,10),q.instructions]);
+  }
+  async function uploadProof(i,file) {
+    if(!file?.size)return null;
+    if(file.size>10485760 || !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');
+    if(i.upload?.file===file)return i.upload.path;
+    const filename=file.name.replace(/[^a-zA-Z0-9_.-]/g,'-').slice(-80) || 'proof';
+    const path=i.userId+'/'+i.requestId+'/'+crypto.randomUUID()+'-'+filename;
+    const response=await fetch(backendUrl('/storage/v1/object/billing-proofs/'+path),{method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});
+    if(!response.ok)throw Error('The proof could not be uploaded. Please retry.');
+    i.upload={path,file};
+    return path;
+  }
+  function requireIntent(i,f) {
+    if(!current(i,f))throw Error('The selected workspace changed. Open a new quote in your current workspace.');
+  }
+  async function submit(i,f) {
+    if(!i.quote || i.busy)return;
+    observe(i,f);
+    const sent=i.payload;
+    i.busy=true;
+    f.setAttribute('aria-busy','true');
+    const locked=Array.from(f.elements).filter(field=>!field.disabled && !field.matches('[data-close]'));
+    const file=f.elements.proof?.files[0];
+    locked.forEach(field=>field.disabled=true);
+    try {
+      let payload=sent;
+      if(!payload) {
+        const args=draftArgs(i);
+        const fresh=i.workspace.kind==='Business' && Date.parse(i.quote.expires_at)>Date.now()?i.quote:await rpc('billing_quote',args);
+        requireIntent(i,f);
+        if(Date.parse(i.quote.expires_at)<=Date.now() || comparableQuote(fresh)!==comparableQuote(i.quote)) {
+          i.quote=fresh;quoteFields(i,fresh,f);
+          throw Error('Your quote has been updated. Review the new details before submitting.');
+        }
+        const proof=await uploadProof(i,file);
+        requireIntent(i,f);
+        const positive=minorUnits(i.quote.amount,i.quote.currency)>0n;
+        payload={...args,p_quote:i.quote,p_id:i.requestId,p_method:positive?i.notes.method:null,p_date:positive?i.notes.paymentDate:null,p_ref:positive?i.notes.reference:null,p_proof:proof,p_notes:i.notes.notes || null};
+        i.payload=payload;
+      }
+      await rpc('billing_submit',payload);
+      if(!current(i,f))return;
+      dlg.close();
+      notify('Payment request submitted for review.');
+      await workspace();
+    } catch(error) {
+      // Replay the identical request after an ambiguous transport failure.
+      if(error.status && error.status<500)i.payload=null;
+      throw error;
+    } finally {
+      i.busy=false;
+      f.removeAttribute('aria-busy');
+      for(const field of locked)if(!i.payload || field.type==='submit')field.disabled=false;
+    }
+  }
+  async function open(action,id,requestedPlan,priceId) {
+    const startId=data?.w.id,subject=session?.user?.id;
+    if(!startId || (id && startId!==id))return;
+    const home=personal(data),w=data.w;
+    let target=w;
+    if(action==='new-family' || (action==='choose' && (!owned(w) || requestedPlan==='Personal' || requestedPlan==='Business' && w.kind!=='Business')))target=home;
+    if(!target || !owned(target))return;
+    if(target.id!==w.id || action==='new-family' && !document.querySelector('[data-billing-root]'))await switchToWorkspaceScreen(target.id,'Subscription');
+    if(data?.w.id!==target.id || session?.user?.id!==subject)return;
+    const d=data,b=d.billing || await load(target.id);
+    if(data!==d || subject!==session?.user?.id)return;
+    d.billing=b;
+    if(action==='new-family' && b.pending_new_family) {
+      if(!document.querySelector('[data-billing-history]'))await switchToWorkspaceScreen(target.id,'Subscription');
+      const history=document.querySelector('[data-billing-history]');
+      if(history){history.open=true;history.scrollIntoView({block:'nearest'});history.querySelector('summary').focus();}return;
+    }
+    const choice=optionsFor(d), selectedPrice=b.prices.find(p=>p.id===priceId);
+    let plan=selectedPrice?.plan || requestedPlan || (action==='new-family'?'Family':target.kind);
+    if(action==='pay' && !rowsFor(b,plan).length)plan=b.catalog.find(p=>p.available && rowsFor(b,p.plan).length)?.plan;
+    if(!plan || !b.catalog.some(p=>p.plan===plan && (p.available || p.plan===target.kind)) || !rowsFor(b,plan).length)throw Error('No configured price is available for this plan.');
+    if(b.status==='Suspended')throw Error('An administrator must restore this workspace before billing changes.');
+    if(action==='seats' || target.kind==='Business' || target.kind==='Family' && plan==='Family') {
+      const reason=availability(d,action);
+      if(reason)throw Error(reason);
+    }
+    const i={workspace:target,billing:b,plan,mode:action,userId:subject,name:'',notes:{},revision:0,requestId:crypto.randomUUID(),
+      cycle:selectedPrice?.cycle || (action==='seats'?b.cycle:choice.cycle),currency:selectedPrice?.currency || (action==='seats'?b.currency:choice.currency)};
+    normalize(i,true);
+    intent=i;showPurchase(i);
+    if(target.kind!=='Business' && effectivePlan(i,target)!=='new')await getQuote(i,dlg.querySelector('form'));
+  }
+  function redrawCatalog(d) {
+    const old=document.querySelector('.bl-catalog');
+    if(old)old.outerHTML=catalogue(d);
+  }
+  async function click(a) {
+    const d=data,action=a.dataset.billingAction;
+    if(!d?.w)return;
+    if(action==='quote') {
+      const f=a.closest('form');
+      f.querySelector('[data-billing-error]').textContent='';
+      return getQuote(intent,f);
+    }
+    if(action==='cycle') {
+      optionsFor(d).cycle=a.dataset.cycle;redrawCatalog(d);
+      document.querySelector('.bl-toggle [aria-pressed="true"]')?.focus({preventScroll:true});return;
+    }
+    if(action==='refresh')return workspace();
+    if(action==='page')return loadInvoices(d,Math.max(0,Number(a.dataset.page)||0));
+    if(action==='receipt' || action==='proof') {
+      const row=d.billing.invoices?.find(i=>i.id===a.dataset.id);
+      if(!row || !owned(d.w))return;
+      if(action==='proof') {
+        const popup=window.open('about:blank','_blank');
+        if(!popup)throw Error('Allow a new tab to view the proof.');
+        popup.opener=null;
+        try {
+          const result=await post('/storage/v1/object/sign/billing-proofs/'+row.proof_path.split('/').map(encodeURIComponent).join('/'),{expiresIn:60});
+          if(data!==d)throw Error('The selected workspace changed.');
+          popup.location.replace(backendUrl('/storage/v1'+result.signedURL));
+        } catch(error) {popup.close();throw error;}
+      } else if(row.status==='Approved' && row.receipt) {
+        const popup=window.open('about:blank','_blank');
+        if(!popup)throw Error('Allow a new tab to print the receipt.');
+        popup.opener=null;
+        popup.document.open();
+        popup.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Mushavo Budget receipt '+safe(row.receipt)+'</title><body><main><h1>Mushavo Budget</h1><h2>Payment receipt</h2><p>'+safe(d.w.name)+'</p><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p><dl>'+invoiceFacts(row)+'</dl></main></body></html>');
+        popup.document.close();popup.focus();popup.print();
+      }
+      return;
+    }
+    if(action==='go-business') {
+      const spaces=activeBusinesses(d);
+      if(spaces.length===1)return switchToWorkspaceScreen(spaces[0].id,'Overview');
+      showDialog('Choose a Business workspace','<div class="bl-actions">'+spaces.map(w=>button(w.name,'switch-business','data-id="'+safe(w.id)+'"')).join('')+'</div>');return;
+    }
+    if(action==='switch-business') {
+      if(activeBusinesses(d).some(w=>w.id===a.dataset.id)){dlg.close();await switchToWorkspaceScreen(a.dataset.id,'Overview');}return;
+    }
+    return open(action,a.dataset.workspaceId || d.w.id,a.dataset.plan);
+  }
+  document.addEventListener('click',async event=>{
+    const a=event.target.closest?.('[data-billing-action]');
+    if(!a || a.disabled)return;
+    const f=a.closest('[data-billing-purchase]');
+    try {await click(a);} catch(error) {if(f?.isConnected)f.querySelector('[data-billing-error]').textContent=error.message;else notify(error.message);}
+  });
+  document.addEventListener('toggle',event=>{
+    if(event.target.matches?.('[data-billing-history]') && event.target.open && data?.billing && !data.billing.invoices)void loadInvoices(data);
+  },true);
+  document.addEventListener('change',event=>{
+    const el=event.target;
+    if(el.matches('[data-billing-currency]')) {
+      optionsFor(data).currency=el.value;redrawCatalog(data);document.querySelector('select[data-billing-currency]')?.focus({preventScroll:true});return;
+    }
+    const freeForm=el.closest('[data-billing-free]');
+    if(freeForm) {
+      const size=freeForm.querySelectorAll(':checked').length,limit=Number(freeForm.dataset.limit);
+      freeForm.querySelector('output').textContent=size+' of '+limit+' selected';
+      freeForm.querySelector('button').disabled=size!==limit;return;
+    }
+    const controls=el.closest('[data-billing-controls]'),f=el.form;
+    if(!controls || !intent || intent.busy)return;
+    const i=intent;
+    observe(i,f);invalidate(i,f);
+    if(['plan','cycle','currency'].includes(el.name)) {
+      i[el.name]=el.value;
+      normalize(i,el.name==='plan');controls.innerHTML=intentControls(i);
+      dlg.querySelector('[data-billing-title]').textContent=titleFor(i);
+      f.elements[el.name]?.focus({preventScroll:true});
+    }
+    if(i.workspace.kind!=='Business' && f.checkValidity())void getQuote(i,f).catch(e=>{if(current(i,f))f.querySelector('[data-billing-error]').textContent=e.message;});
+  });
+  document.addEventListener('submit',async event=>{
+    const f=event.target;
+    if(!f.matches('[data-billing-purchase],[data-billing-free]'))return;
+    event.preventDefault();
+    if(!f.reportValidity())return;
+    try {
+      if(f.matches('[data-billing-free]')) {
+        const ids=new FormData(f).getAll('payment'),id=data.w.id,limit=Number(f.dataset.limit);
+        if(!owned(data.w) || ids.length!==limit)return;
+        const save=f.querySelector('button');if(save.disabled)return;
+        save.disabled=true;
+        try {await rpc('save_free_payments',{p_workspace:id,p_bills:ids});if(data?.w.id===id){notify('Your five payments have been saved.');await workspace();}}
+        finally {save.disabled=false;}
+      } else await submit(intent,f);
+    } catch(e) {
+      if(f.querySelector('[data-billing-error]'))f.querySelector('[data-billing-error]').textContent=e.message;
+      else notify(e.message);
+    }
+  });
+  return {load,render,open};
+})();
+
+function readWorkspaceBilling(workspaceId) { return workspaceBilling.load(workspaceId); }
+function renderWorkspaceBilling(scope) { return workspaceBilling.render(scope); }
+function openWorkspaceBilling(action,workspaceId,plan,priceId) { return workspaceBilling.open(action,workspaceId,plan,priceId); }

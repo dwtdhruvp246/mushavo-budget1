@@ -37,7 +37,7 @@ for (const route of ['app.html','signup.html','sign-in','create-account','forgot
 }
 
 for (const route of ['workspace','v1']) {
-  writePage(route + '/index.html', [...currencyInputs,'app','cashbook','exchange','shared'],
-    ['exchange','workspace-nav','workspace-content']);
+  writePage(route + '/index.html', [...currencyInputs,'workspace-frame','app','exchange','shared'],
+    ['exchange','workspace-content','workspace-nav']);
 }
 writePage('admin/index.html', [...currencyInputs,'staff','shared'], ['staff']);

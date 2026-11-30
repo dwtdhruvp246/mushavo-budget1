@@ -9,4 +9,7 @@ node tests/ui.cjs
 node tests/signin.cjs
 node tests/staff_overview.cjs
 node tests/financial_views.cjs
+for suite in command_center cashbook_ledger family_hub business_ledger; do
+  node "tests/$suite.cjs"
+done
 node tests/release_config.cjs

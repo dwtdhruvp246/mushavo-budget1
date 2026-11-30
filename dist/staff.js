@@ -258,9 +258,9 @@ async function staffSection(tab,role,now,recentDashboard) {
         'No paid prices have been published.',action('Add price','price'))};
     }
     case 'Finance': {
-      const invoices=await staffRows('invoices',{select:'id,plan,currency,amount:amount::text,status,reference',order:'created_at.desc,id.desc'});
-      return {body:sectionRows('Subscription invoices',invoices.map(i=>line(i.plan+' · '+money(i.amount,i.currency),
-        i.status+' · '+(i.reference||i.id),i.status==='In review'?action('Approve','approve-invoice',i.id)+action('Decline','decline-invoice',i.id):'')),
+      const invoices=await staffRows('invoices',{select:'id,plan,workspace_name,currency,amount:amount::text,status,reference,purchase_type,seats,cycle,method,payment_date,notes,proof_path,term_start,term_end,review_reason,receipt',order:'created_at.desc,id.desc'});
+      return {invoices,body:sectionRows('Subscription invoices',invoices.map(i=>line(i.plan+' · '+money(i.amount,i.currency),
+        [i.workspace_name,i.status,i.reference || i.id].filter(Boolean).join(' · '),action(i.status==='In review'?'Review payment':'View invoice','staff-invoice',i.id))),
         'New subscription invoices will appear here.')};
     }
     case 'Enquiries': {
@@ -440,4 +440,45 @@ document.addEventListener('change',event=>{
   const chart=event.target.closest('[data-staff-chart]');
   chart.outerHTML=activityChart(adminData.overview,days);
   root.querySelector('select[data-period]')?.focus({preventScroll:true});
+});
+
+
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-staff-invoice],[data-staff-invoice-proof]');
+  if(!button || !['Finance','Super Admin'].includes(adminData?.role))return;
+  const i=adminData.invoices?.find(row=>row.id===(button.dataset.staffInvoice || button.dataset.staffInvoiceProof));
+  if(!i)return;
+  if(button.hasAttribute('data-staff-invoice-proof')) {
+    const popup=window.open('about:blank','_blank');
+    if(!popup){notify('Allow a new tab to view the proof.');return;}
+    popup.opener=null;
+    try {
+      const signed=await post('/storage/v1/object/sign/billing-proofs/'+i.proof_path.split('/').map(encodeURIComponent).join('/'),{expiresIn:60});
+      popup.location.replace(backendUrl('/storage/v1'+signed.signedURL));
+    } catch(error){popup.close();notify(error.message);}
+    return;
+  }
+  const facts=[['Invoice',i.id],['Workspace',i.workspace_name],['Plan',i.plan],['Purchase',i.purchase_type],
+    ['Seats',i.seats],['Billing period',i.cycle],['Amount',money(i.amount,i.currency)],['Status',i.status],
+    ['Method',i.method],['Payment date',i.payment_date],['Reference',i.reference],['Notes',i.notes],
+    ['Term starts',i.term_start?.slice(0,10)],['Term ends',i.term_end?.slice(0,10)],['Review reason',i.review_reason],['Receipt',i.receipt]];
+  const details=facts.filter(([,value])=>value!=null && value!=='').map(([label,value])=>line(label,value)).join('');
+  modal('Subscription payment',details+(i.proof_path?action('View proof','staff-invoice-proof',i.id):'')+
+    (i.status==='In review'?'<form class="fields" data-staff-payment-review="'+safe(i.id)+'"><label>Review reason<textarea name="reason" maxlength="1000"></textarea></label><p class="error" role="alert" hidden></p><div class="row"><button type="submit" class="primary" value="approve">Approve payment</button><button type="submit" value="decline">Decline payment</button></div></form>':''));
+});
+document.addEventListener('submit',async event=>{
+  const f=event.target;
+  if(!f.matches?.('[data-staff-payment-review]'))return;
+  event.preventDefault();
+  if(f.dataset.saving || !event.submitter || !['Finance','Super Admin'].includes(adminData?.role))return;
+  const approved=event.submitter.value==='approve',reason=f.elements.reason.value.trim();
+  const error=f.querySelector('[role="alert"]');
+  if(!approved && !reason){error.hidden=false;error.textContent='Enter a reason for declining this payment.';f.elements.reason.focus();return;}
+  f.dataset.saving='true';
+  const buttons=f.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+  try {
+    await rpc('billing_review',{p_id:f.dataset.staffPaymentReview,p_approve:approved,p_reason:reason || null});
+    dlg.close();notify(approved?'Payment approved.':'Payment declined.');await adminPage();
+  } catch(e){error.hidden=false;error.textContent=e.message;}
+  finally {delete f.dataset.saving;buttons.forEach(b=>b.disabled=false);}
 });

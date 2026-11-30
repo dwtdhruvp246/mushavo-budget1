@@ -1,12 +1,13 @@
 'use strict';
 
-const cacheName = 'mushavo-shell-v12';
+const cacheName = 'mushavo-shell-v13';
 const publicPages = ['/', '/about/', '/pricing/', '/contact/'];
 const shellPages = new Set([...publicPages, '/app.html', '/signup.html',
   ...['sign-in','create-account','forgot-password','resend','account-link','confirm-email','workspace','v1','admin'].map(path => '/' + path + '/')]);
 const publicAssets = ['/style.css','/public.css','/config.js','/runtime.js','/public-content.js','/public-ui.js',
   '/currency-data.js','/currency-core.js','/boot.js','/assets/dm-sans-latin.woff2','/assets/mushavo-budget.png'];
 const staticAssets = new Set([...publicAssets, '/currencies.js','/auth.js','/app.js','/cashbook.js','/staff.js',
+  '/workspace-frame.js', ...['command-center','business-ledger','workspace-billing','cashbook','family-hub'].flatMap(name=>['/'+name+'.js','/'+name+'.css']),
   '/exchange.js','/shared.js','/staff.css','/exchange.css','/workspace-nav.css','/workspace-content.css',
   '/assets/mushavo-m-budget.png','/assets/dm-sans-variable.woff2','/assets/mushavo-app-192.png',
   '/assets/mushavo-app-512.png','/manifest.webmanifest','/mark.svg']);

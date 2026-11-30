@@ -299,8 +299,8 @@ async function exerciseConsole() {
   await until(()=>doc()!==savedDocument && q(settingsSelector) && selected()==='JPY,USD,ZAR','Currency Settings did not survive a fresh page load');
   expect(fits(320),'Customer currency Settings overflows at 320px');
   q('[data-workspace-menu]').click();
-  q('a[href="/workspace?tab=Dashboard"]').click();
-  await until(()=>q('#exchange-month-title')?.textContent.includes('JPY'),'Dashboard did not use the saved default for the monthly estimate');
+  q('#workspace-navigation a[data-section=Reports]').click();
+  await until(()=>q('#exchange-month-title')?.textContent.includes('JPY'),'Reports did not use the saved default for the monthly estimate');
   const month=q('[data-month]');
   month.value='2025-06'; month.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
   const yen = value => new Intl.NumberFormat(frame.contentWindow.navigator.language,{style:'currency',currency:'JPY',currencyDisplay:'code'}).format(value);
@@ -436,7 +436,8 @@ async function run() {
   const single=staffFixtures(false),mixed=staffFixtures(true);
   let signupCurrencies;
   const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD',additional_currencies:['EUR']};
-  const business={id:'design-business',owner_id:'currency-owner',kind:'Business',name:'Studio budget',plan:'Business',currency:'USD',additional_currencies:[]};
+  const business={id:'design-business',owner_id:'currency-owner',kind:'Business',name:'Studio budget',business_setup_complete:true,paid_through:'2099-12-31T00:00:00Z',plan:'Business',currency:'USD',additional_currencies:[]};
+  const family={id:'design-family',owner_id:'family-head',kind:'Family',name:'Mokoena household',plan:'Family',currency:'USD',paid_through:'2099-12-31T00:00:00Z'};
   const bill={workspace_id:personal.id,recurrence:'Once-off',category:'Other',due_date:'2025-06-12'};
   const customerRecords={
     bills:[{...bill,id:'dollar-bill',name:'USD bill',currency:'USD',decimal_value:'10.00'},
@@ -498,7 +499,22 @@ async function run() {
       }
       if (req.headers.authorization==='Bearer currency-customer') {
         if (url.pathname==='/rest/v1/rpc/app_access') return send('application/json',JSON.stringify({customer:true,staff_role:null}));
-        if (url.pathname==='/rest/v1/rpc/member_role') return send('application/json',JSON.stringify('Owner'));
+        if (url.pathname.startsWith('/rest/v1/rpc/')) {
+          const chunks=[];
+          for await(const chunk of req) chunks.push(chunk);
+          const params=JSON.parse(Buffer.concat(chunks).toString() || '{}');
+          const selected=[personal,family,business].find(w=>w.id===(params.p_workspace || params.w)) || personal;
+          const owner=selected.owner_id===personal.owner_id,role=owner?'Owner':'Member';
+          const replies={
+            member_role:role,free_payment_states:[],roster:[],family_notifications:[],family_cleanup_paths:[],
+            family_hub:{owned:0,limit:1,subscribed:false,editable:false,owner:false,people:[],invitations:[],active:2,pending:1,paid:4},
+            billing_summary:{status:'Active',plan:selected.plan,owner,role,active:2,pending:1,seats:4,used:3,
+              active_items:0,history:[],catalog:[{plan:'Free',item_limit:5}],paid_through:selected.paid_through},
+            business_book:{bills:[],payments:[],requests:[],income:[],budgets:[],setup:null}
+          };
+          const method=url.pathname.split('/').pop();
+          if(Object.hasOwn(replies,method)) return send('application/json',JSON.stringify(replies[method]));
+        }
         if (url.pathname==='/rest/v1/workspaces') {
           if (req.method==='PATCH') {
             const query=url.searchParams;
@@ -514,7 +530,7 @@ async function run() {
             personal.currency=body.currency;
             personal.additional_currencies=body.additional_currencies;
           }
-          const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,business];
+          const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,family,business];
           return send('application/json', JSON.stringify(accounts));
         }
         if (url.pathname==='/api/exchange-rates') {
@@ -525,7 +541,7 @@ async function run() {
         }
         if (url.pathname.startsWith('/rest/v1/') && req.method==='GET') {
           const scope=url.searchParams.get('workspace_id') || url.searchParams.get('bills.workspace_id');
-          const rows=scope==='eq.'+business.id ? [] : (customerRecords[url.pathname.split('/').pop()]||[]);
+          const rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[url.pathname.split('/').pop()]||[]);
           return sendStaffRows(req,res,url,rows);
         }
       }

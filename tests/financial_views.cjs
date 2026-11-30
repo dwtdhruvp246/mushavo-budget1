@@ -29,14 +29,14 @@ const ctx = vm.createContext({
   window: { MUSHAVO_CONFIG: {}, print() { printed = root.innerHTML; } }
 });
 const run = code => vm.runInContext(code, ctx);
-for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','app.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
+for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','command-center.js','business-ledger.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
   run(fs.readFileSync('dist/' + file, 'utf8'));
 }
-const workspace = { id: 'fixture', kind: 'Business', plan: 'Business', currency: 'USD' };
-const bill = { id: 'interval', name: 'Equipment', amount: 10, currency: 'USD', category: 'Other',
+const workspace = { id: 'fixture', kind: 'Personal', plan: 'Free', currency: 'USD', owner_id:'owner' };
+const bill = { id: 'interval', workspace_id:'fixture', name: 'Equipment', amount: 10, currency: 'USD', category: 'Other',
   due_date: '2026-06-05', recurrence: 'Every N days', interval_count: 10 };
 const fixture = {
-  w: workspace, spaces: [workspace], bills: [bill], payments: [], tickets: [],
+  w: workspace, userId:'owner', spaces: [workspace], bills: [bill], payments: [], tickets: [],
   budgets: [{ month: '2026-06-01', currency: 'USD', amount: 100 }], role: 'Owner'
 };
 ctx.fixture = fixture;
@@ -48,9 +48,15 @@ function page(tab) {
 }
 const format = (amount, currency) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency, currencyDisplay:'code', minimumFractionDigits: currency==='KWD'?3:currency==='JPY'?0:2, maximumFractionDigits:currency==='KWD'?3:currency==='JPY'?0:2 }).format(amount);
 function checkBudget(month, currency, limit, paid, committed, available) {
-  const text = page('Budgets');
-  assert.ok(text.includes(`${month} · ${format(limit, currency)}</b><div class="muted">Paid ${format(paid, currency)} · Committed ${format(committed, currency)} · Available ${format(available, currency)}`),
-    `Budget ${month} ${currency} must show ${paid} paid, ${committed} committed and ${available} available`);
+  ctx.companyRows={bills:fixture.bills,requests:[],income:[],budgets:fixture.budgets,
+    payments:fixture.payments.map((p,index)=>({id:'payment-'+index,paid_date:p.due_date,...p}))};
+  const asOf=month+'-01';
+  const result=run("businessLedger.model(companyRows,"+JSON.stringify(asOf)+","+JSON.stringify(currency)+").budgets")
+    .find(b=>b.month.slice(0,7)===month && b.currency===currency);
+  assert.ok(result, 'The selected budget must exist');
+  const actual=[run('minorUnits('+JSON.stringify(result.amount)+','+JSON.stringify(currency)+')'),result.paid,result.committed,result.available];
+  assert.deepEqual(actual,[limit,paid,committed,available].map(value=>run('minorUnits('+JSON.stringify(value)+','+JSON.stringify(currency)+')')),
+    'Monthly budget includes every dated occurrence and installment in its due period');
 }
 function checkSummary(tab, currency, values) {
   const html = page(tab);
@@ -82,32 +88,21 @@ function checkLedgerLookups() {
 }
 
 function checkPreviousUnpaidDisclosure() {
-  let expand, rendered = '';
-  const history = {
-    addEventListener(type, listener, options) {
-      assert.equal(type,'toggle');
-      assert.equal(options.once,true);
-      expand = listener;
-    },
-    insertAdjacentHTML(position, html) { rendered = html; }
-  };
-  const savedFind = document.getElementById;
   const savedBills = fixture.bills, savedPayments = fixture.payments;
   const old = {...bill,due_date:'2025-03-05',recurrence:'Once-off'};
   try {
     fixture.bills = [{...old,id:'unpaid',name:'Earlier unpaid bill'}, {...old,id:'paid',name:'Earlier paid bill'}];
     fixture.payments = [{bill_id:'paid',due_date:old.due_date,amount:old.amount}];
-    document.getElementById = id => id === 'previous-unpaid' ? history : null;
     const dashboard = page('Dashboard');
-    assert.match(dashboard,/Previous unpaid · 1/);
-    assert.doesNotMatch(dashboard,/Earlier (unpaid|paid) bill/);
-    expand();
-    assert.match(rendered,/Earlier unpaid bill/);
-    assert.doesNotMatch(rendered,/Earlier paid bill/);
+    assert.match(dashboard,/Previous unpaid/);
+    assert.match(dashboard,/Earlier unpaid bill/);
+    assert.doesNotMatch(dashboard,/Earlier paid bill/);
+    assert.equal((dashboard.match(/data-cc-future=/g)||[]).length,6,'Six future months render closed');
+    assert.match(dashboard,/<div class="cc-item-body" data-cc-body="unpaid\/2025-03-05"><\/div>/,
+      'The visible previous due keeps its details deferred until expanded');
   } finally {
     fixture.bills = savedBills;
     fixture.payments = savedPayments;
-    document.getElementById = savedFind;
   }
 }
 
@@ -121,7 +116,10 @@ async function test() {
   fixture.payments.push({ bill_id: 'interval', due_date: '2026-06-25', paid_date: '2026-07-01', amount: 3.55 });
   checkBudget('2026-06', 'USD', 100, 3.55, 26.45, 70);
   checkBudget('2026-06', 'ZAR', 80, 0, 37.50, 42.50);
-  for (const tab of ['Dashboard', 'Reports']) checkSummary(tab, 'USD', [30, 3.55, 26.45]);
+  const dashboard=page('Dashboard');
+  for(const value of [format(30,'USD'),format(37.50,'ZAR'),format(26.45,'USD')]) assert.ok(dashboard.includes(value));
+  assert.match(dashboard,/Original currencies/);
+  checkSummary('Reports','USD',[30,3.55,26.45]);
   await click('print');
   assert.equal(printed, root.innerHTML, 'Print uses the rendered report');
   await click('export');
@@ -217,4 +215,4 @@ async function test() {
   await assert.rejects(loadLedger(),/records changed/);
   console.log('Dashboard, Budgets, Reports, print and CSV agree on USD, ZAR and KWD installments and exact large balances.');
 }
-test().catch(error => { console.error(error.message); process.exitCode = 1; });
+test().catch(error => { console.error(error); process.exitCode = 1; });

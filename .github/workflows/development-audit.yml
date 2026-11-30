@@ -44,6 +44,17 @@ jobs:
           PERFORMANCE_BASELINE_DIST: .performance-baseline/dist
       - name: Measure navigation and check repeated requests in Chrome
         run: node tests/staff_layout.cjs --performance
+      - name: Check the published site and backend destination
+        if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'audit/development-checks')
+        run: node tests/deployed-site.cjs
+
+  isolated-backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Install the pinned Supabase CLI
         run: |
           curl --fail --silent --show-error --location --retry 3 https://github.com/supabase/cli/releases/download/v2.78.1/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
@@ -55,6 +66,3 @@ jobs:
         env:
           SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
         run: bash tests/isolated-backend.sh
-      - name: Check the published site and backend destination
-        if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'audit/development-checks')
-        run: node tests/deployed-site.cjs

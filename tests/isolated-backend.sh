@@ -72,7 +72,7 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
-for suite in financial_flow shared_cashbook world_currencies currency_preferences; do
+for suite in financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments family_hub; do
   db <"$repo/tests/$suite.sql" >/dev/null
   echo "$suite SQL checks passed on the fresh local schema."
 done

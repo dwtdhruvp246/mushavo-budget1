@@ -6,25 +6,24 @@ const box=content=>`<div class="panel section">${content}</div>`;
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${safe(value)}">`;
 const payerSelect=()=>data.w.kind==='Family'?choice('Paid by','payer',[...data.roster].sort((a,b)=>Number(b.id===session.user.id)-Number(a.id===session.user.id)).map(m=>[m.id,m.name])):'';
 const selectedTab=()=>new URLSearchParams(location.search).get('tab');
-function workspaceSections(kind = data.w.kind){if(kind==='Business')return ['Dashboard','Payments','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription','Support'];return sections.filter(n=>kind==='Personal'||n!=='Cashbook')}
-function workspaceResources(section, kind) {
-  const family = kind === 'Family';
-  const business = kind === 'Business';
-  switch (section) {
-    case 'Reports':
-    case 'Dashboard':
-      // All currencies with recorded activity must remain available in the original-currency filter.
-      return ['bills','payments','movements', ...(kind === 'Personal' ? ['accounts'] : []),
-        ...(business ? ['budgets','requests'] : []), ...(family ? ['roster'] : [])];
-    case 'Payments': return family ? ['bills','payments','roster'] : ['bills','payments'];
+function workspaceSections(kind=data.w.kind,role=data?.role,w=data?.w) {
+  if(kind!=='Business')return sections.filter(name=>kind==='Personal'||name!=='Cashbook');
+  const owner=w?.owner_id===session?.user?.id || role==='Owner' && w===data?.w;
+  if(w && workspaceAccessLabel(w)!=='Active')return owner ? ['Subscription & Billing'] : ['Overview','Subscription & Billing'];
+  if(w?.business_setup_complete===false && owner)return ['Overview','Subscription & Billing'];
+  return companyTabs.filter(name=>owner || !['Team','Settings'].includes(name));
+}
+function workspaceResources(section,kind) {
+  if(section==='Subscription' || section==='Subscription & Billing')return ['billing'];
+  if(kind==='Business')return section==='Team'?['role','invites','roster']:['role','businessBook'];
+  switch(section) {
+    case 'Dashboard': return kind==='Family'?['bills','payments','roster','role','commandPersonal']:['bills','payments'];
+    case 'Reports': return ['bills','payments','movements',...(kind==='Personal'?['accounts']:['roster'])];
+    case 'Payments': return kind==='Family'?['bills','payments','roster']:['bills','payments'];
     case 'Cashbook': return ['bills','payments','accounts','movements'];
-    case 'Subscription': return ['prices','invoices'];
+    case 'Family & Members': return ['familyHub'];
     case 'Support': return ['tickets'];
-    case 'Family & Members':
-    case 'Team': return kind === 'Personal' ? ['invites'] : ['invites','role','roster'];
-    case 'Requests & Approvals': return ['requests','role'];
-    case 'Budgets': return ['budgets','bills','payments','role'];
-    case 'Settings': return kind === 'Personal' ? [] : ['role'];
+    case 'Settings': return kind==='Family'?['role']:[];
     default: return [];
   }
 }
@@ -33,10 +32,22 @@ function readWorkspaceResource(name, scope) {
   const id = scope.w.id;
   const scoped = '&workspace_id=eq.' + id;
   switch (name) {
+    case 'commandPersonal': return ensureWorkspaceFeature('command-center').then(()=>readCommandPersonal(scope));
+    case 'familyHub': return rpc('family_hub',{p_workspace:id});
+    case 'businessBook': return ensureWorkspaceFeature('business-ledger').then(()=>businessLedger.read(name,scope));
+    case 'billing': return ensureWorkspaceFeature('workspace-billing').then(()=>readWorkspaceBilling(id));
     case 'role': return rpc('member_role',{w:id});
     case 'roster': return rpc('roster',{p_workspace:id});
     case 'payments': return read(name,'&bills.workspace_id=eq.'+id+'&order=paid_date.desc',',bills!inner(workspace_id)',true);
-    case 'bills': return read(name,scoped+'&order=due_date','',true);
+    case 'bills': {
+      const rows=read(name,scoped+'&order=due_date','',true);
+      if(scope.w.kind!=='Personal' || scope.w.plan!=='Free' && workspaceAccessLabel(scope.w)!=='Expired')return rows;
+      return Promise.all([rows,rpc('free_payment_states',{p_workspace:id})]).then(([bills,states])=>{
+        const paused=new Set(states.filter(item=>!item.active).map(item=>item.id));
+        for(const bill of bills)bill.plan_paused=paused.has(bill.id);
+        return bills;
+      });
+    }
     case 'movements': return read(name,scoped+'&order=value_date.desc','',true);
     case 'accounts': return read(name,scoped+'&order=name','',true);
     case 'tickets': return read(name,scoped+'&order=created_at.desc');
@@ -116,7 +127,7 @@ price:()=>post(q('prices'),v),
 reply:async()=>{await post(q('ticket_messages'),{ticket_id:v.id,body:v.body});if(v.status)await api(q('tickets?id=eq.'+v.id),{method:'PATCH',body:{status:v.status}})},
 proof:async()=>{let file=f.elements.file.files[0];if(!file||file.size>10485760||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');let path=v.id+'/'+crypto.randomUUID();let response=await fetch(backendUrl('/storage/v1/object/payment-proofs/'+path),{method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});if(!response.ok)throw Error('Upload failed. Please retry.');await rpc('attach_proof',{p_id:v.id,p_path:path})}};
 if(!jobs[type])return false;await jobs[type]();if(dlg.open)dlg.close();await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.');return true}
-document.addEventListener('change',e=>{if(e.target.hasAttribute('data-space')){localStorage.setItem('mb.workspace.'+session.user.id,e.target.value);location.assign('/workspace')}});
+document.addEventListener('change',e=>{if(e.target.hasAttribute('data-space'))void switchToWorkspaceScreen(e.target.value)});
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
 try{if('purchase'in a)modal('Record a payment already made',form('purchase',hidden('key',crypto.randomUUID())+field('Purchase name','name','text','maxlength="160"')+currencyPicker('Purchase currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount paid','amount',data.w.currency)+select('Category','category',['Groceries','Transport','Entertainment',...cats])+field('Paid date','date','date',`value="${today()}" max="${today()}"`)+select('Method','method',['Cash','EFT','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label><label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save purchase'));
 if('budget'in a)modal('Add a monthly budget',form('budget',field('Month','month','month',`value="${month}"`)+currencyPicker('Budget currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Planned amount','amount',data.w.currency),'Save budget'));

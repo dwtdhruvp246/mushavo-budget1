@@ -1,0 +1,105 @@
+.bl-workspace,.bl-workspace *,.bl-fields * {box-sizing:border-box}
+.bl-workspace {--bl-ink:#182c29;--bl-muted:#51615b;--bl-rule:#253a33;--bl-panel:#fff;color:var(--bl-ink);display:grid;gap:1.25rem;container:billing / inline-size;min-width:0}
+.bl-workspace h1,.bl-workspace h2,.bl-workspace h3 {color:var(--bl-ink);margin:0;letter-spacing:-.04em}
+.bl-workspace h1 {font-size:clamp(1.9rem,4vw,3rem);line-height:1.06}
+.bl-workspace h2 {font-size:clamp(1.24rem,2.2vw,1.75rem);line-height:1.2}
+.bl-workspace h3 {font-size:1.05rem}
+.bl-workspace p {margin:.3rem 0 0;color:var(--bl-muted);line-height:1.55}
+.bl-workspace small,.bl-fields small {color:#53625b;font-size:.81rem;font-weight:500}
+.bl-workspace dl,.bl-quote dl {margin:0}
+.bl-workspace dd,.bl-quote dd {margin:0;font-weight:720;font-variant-numeric:tabular-nums}
+.bl-eyebrow {display:block;color:#08674f;font-size:.73rem;font-weight:770;letter-spacing:.115em;text-transform:uppercase;line-height:1.5;margin:0 0 .26rem}
+.bl-split,.bl-ownership,.bl-page {display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.bl-card,.bl-plan,.bl-ownership,.bl-disclosures details {min-width:0;background:#fff;border:1px solid #25372f;border-radius:20px;box-shadow:0 4px 0 #1c3c2610,0 4px 14px #22302308;padding:clamp(1rem,2.4vw,1.44rem)}
+.bl-plan-tag {text-align:right;display:grid;justify-items:end;gap:.23rem}
+.bl-plan-tag strong {font-size:1.13rem}
+.bl-badge {display:inline-flex;border:1px solid currentColor;border-radius:5rem;padding:.14rem .63rem;font-size:.75rem;font-weight:740;line-height:1.45}
+.bl-badge.good {background:#d9f3e4;color:#0e5e3d}
+.bl-badge.attention {background:#fff1cc;color:#805314}
+.bl-term {display:grid;grid-template-columns:minmax(215px,.66fr) minmax(0,1.5fr);gap:1.45rem;padding-top:1rem;margin-top:1rem;border-top:1px solid #c1cbc4}
+.bl-countdown {display:grid;align-content:center;gap:.24rem;border:1px solid #91b7a3;border-radius:13px;padding:1.1rem;background:#e3f4e9;color:#14593c}
+.bl-countdown span {font-size:.87rem;font-weight:630}
+.bl-countdown strong {font-size:clamp(1.45rem,2.8vw,2.1rem);letter-spacing:-.055em;line-height:1.12}
+.bl-countdown.soon {background:#fff1d8;border-color:#caad72;color:#755023}
+.bl-countdown.late {background:#ffeaeb;border-color:#c99c9f;color:#8c363e}
+.bl-facts,.bl-invoice-facts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem 1.4rem;align-items:start}
+.bl-fact {min-width:0}
+.bl-fact dt {font-size:.81rem;color:#52635c}
+.bl-fact dd {line-height:1.4}
+.bl-notice {border:1px solid #90672a;border-inline-start:4px solid #986b20;border-radius:10px;background:#fff6e2;padding:.75rem 1rem;color:#603e08}
+.bl-section {display:grid;gap:.75rem}
+.bl-section > h2+p {margin-top:-.6rem}
+.bl-ownership {border-radius:16px;padding:1rem 1.15rem;align-items:flex-start}
+.bl-ownership>div {flex:1;min-width:0}
+.bl-ownership>button {align-self:center}
+.bl-inset {border:1px solid #c4cfc7;border-radius:9px;background:#f3f7f4;margin:.6rem 0 0;padding:.58rem .75rem;display:grid;gap:.16rem}
+.bl-check {display:flex;align-items:center;gap:.65rem;border-bottom:1px solid #c6cfc7;padding:.65rem 0}
+.bl-check input {width:1.12rem;height:1.12rem;accent-color:#176748}
+.bl-check small {margin-left:auto}
+[data-billing-free] footer {padding-top:.8rem}
+.bl-controls {display:flex;align-items:center;flex-wrap:wrap;gap:.75rem 1rem;padding:.82rem 1rem;background:#eff4f0;border:1px solid #8b9c91;border-radius:14px}
+.bl-controls label {display:flex;align-items:center;gap:.5rem}
+.bl-controls select {width:auto}
+.bl-controls p {margin:0 0 0 auto;font-size:.85rem}
+.bl-toggle {display:inline-flex;gap:1px;background:white;border:1px solid #5b6f61;border-radius:2rem;padding:3px}
+.bl-workspace .bl-toggle button {min-height:2rem;border:0;border-radius:2rem;background:transparent;color:#264336;padding:.32rem .95rem}
+.bl-workspace .bl-toggle button[aria-pressed="true"] {background:#203e33;color:#fff}
+.bl-catalog {container:catalog / inline-size}
+.bl-plan-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.bl-plan {display:flex;flex-direction:column;padding:1.12rem;border-radius:17px}
+.bl-plan header {display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.3rem}
+.bl-plan header+h3 {margin-top:.5rem;font-size:1.45rem}
+.bl-plan.current {background:linear-gradient(160deg,#ddf4e4,#fff 48%)}
+.bl-plan.waiting {background:linear-gradient(160deg,#fff0d6,#fff 48%)}
+.bl-plan.closed {border-style:dashed}
+.bl-plan p {font-size:.9rem}
+.bl-price {margin:.9rem 0 .7rem}
+.bl-price strong {font-size:clamp(1.12rem,2.6vw,1.6rem);letter-spacing:-.05em}
+.bl-plan-limits {border-block:1px solid #c5d0c8;padding:.35rem 0}
+.bl-plan-limits .bl-fact,.bl-rows .bl-fact {display:flex;align-items:baseline;justify-content:space-between;gap:.7rem}
+.bl-plan-limits .bl-fact {padding:.23rem 0;font-size:.88rem}
+.bl-plan-limits dd,.bl-rows dd {text-align:right}
+.bl-features {list-style:none;padding:0;margin:.75rem 0 1rem;display:grid;gap:.29rem;font-size:.85rem}
+.bl-features span {font-size:1rem;font-weight:850;display:inline-block;width:.9em}
+.bl-features .yes {color:#116643}
+.bl-features .no {color:#ab3840}
+.bl-plan footer {margin-top:auto;display:grid;gap:.45rem}
+.bl-plan footer button {width:100%}
+.bl-disclosures {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
+.bl-disclosures details {border-radius:14px;padding:.9rem 1rem}
+.bl-disclosures details[open] summary {margin-bottom:.85rem}
+.bl-disclosures summary {font-size:1.03rem;font-weight:750;cursor:pointer}
+.bl-business-grid {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(270px,.7fr);gap:18px}
+.bl-business-grid .bl-card {border-radius:18px}
+.bl-business-grid .bl-actions {margin:.8rem 0}
+.bl-rows {display:grid}
+.bl-rows .bl-fact {padding:.55rem 0;border-bottom:1px solid #bac7bf}
+.bl-rows .bl-fact:last-child {border-bottom:0}
+.bl-instructions {white-space:pre-line}
+.bl-invoice {padding:1rem 0;border-top:1px solid #9dac9f}
+.bl-invoice-facts {margin:.65rem 0!important;gap:.5rem 1rem;font-size:.91rem}
+.bl-invoice-facts dd {overflow-wrap:anywhere}
+.bl-page,.bl-actions {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem}
+.bl-page {padding-top:.65rem;border-top:1px solid #b6c0b9;font-size:.85rem}
+.bl-workspace button:disabled,[data-billing-purchase] button:disabled {opacity:.58;cursor:not-allowed}
+#dialog:has([data-billing-purchase]) {width:min(760px,calc(100% - 1rem))}
+#dialog:has([data-billing-purchase]) .bl-eyebrow {color:#b8efcf}
+#dialog .bl-quote .bl-eyebrow {color:#146c50}
+[data-billing-purchase] {display:grid;gap:.9rem}
+[data-billing-purchase] [data-billing-error]:empty {display:none!important}
+[data-billing-purchase] [hidden] {display:none!important}
+.bl-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem 1rem}
+.bl-fields label {align-content:start}
+.bl-fields .bl-full {grid-column:1/-1}
+.bl-fields [readonly] {background:#f1f5f2}
+.bl-quote {padding:1rem;border:1px solid #748a7c;border-radius:13px;background:#f2f8f3;margin:.75rem 0}
+.bl-quote h3 {margin:.2rem 0 .4rem}
+.bl-quote p {margin:.5rem 0}
+[data-billing-purchase] footer {border-top:1px solid #b8c6bd;padding-top:.8rem}
+@container catalog (min-width:921px){.bl-plan:last-child:nth-child(3n+1){grid-column:2}}
+@container catalog (max-width:920px){.bl-plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container catalog (max-width:570px){.bl-plan-grid{grid-template-columns:1fr}}
+@container billing (max-width:850px){.bl-term{grid-template-columns:1fr;gap:.85rem}}
+@container billing (max-width:570px){.bl-ownership,.bl-heading,.bl-card>header.bl-split{align-items:start;flex-direction:column}.bl-plan-tag{justify-items:start;text-align:left}.bl-disclosures,.bl-invoice-facts{grid-template-columns:1fr}.bl-controls{align-items:start;flex-direction:column}.bl-controls p{margin:0}.bl-ownership>button{align-self:start}.bl-facts{gap:.6rem .7rem}.bl-check{align-items:start}.bl-fact dd{font-size:.91rem}}
+@media(max-width:1050px){.bl-business-grid{grid-template-columns:1fr}}
+@media(max-width:570px){.bl-fields{grid-template-columns:1fr}.bl-page{justify-content:start}.bl-actions>button{min-height:44px}}

@@ -2,7 +2,7 @@
 
 // Runs in the loopback Chrome fixture alongside the staff and currency checks.
 module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview}) {
-  const customerWidths = [320, 390, 768, 900, 901, 1440, 1920];
+  const customerWidths = [320, 390, 768, 1180, 1181, 1440, 1920];
   async function open(url,selector) {
     const previous=doc();
     frame.src=url;
@@ -50,13 +50,13 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     user:{id:'currency-owner',email:'owner@example.invalid',user_metadata:{full_name:'Jamie Mokoena'}},
     access_token:'currency-customer',refresh_token:'fixture-refresh'
   }));
-  await open('/workspace?tab=Dashboard','.month-overview');
+  await open('/workspace?tab=Dashboard','#command-center');
   chooseMonth();
-  await until(()=>q('.exchange-totals') && q('.month-bills [data-detail]'),'November bills and estimates did not render');
+  await until(()=>q('.cc-metric') && q('.cc-item'),'November bills and estimates did not render');
   for (const width of customerWidths) {
     await resize(width);
     const menu=q('[data-workspace-menu]'), nav=q('#workspace-navigation');
-    const mobile=width<=900;
+    const mobile=width<=1180;
     expect(visible(menu)===mobile && visible(nav)!==mobile,'Wrong initial workspace navigation at '+width);
     if (mobile) {
       menu.focus();
@@ -79,12 +79,16 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       expect(q('.workspace-sidebar').getBoundingClientRect().right<=q('#workspace-content').getBoundingClientRect().left+1,
         'Desktop sidebar overlaps workspace content at '+width);
     }
-    for (const selector of ['.workspace-sidebar','.month-overview','.month-bills','.exchange-panel']) {
+    for (const selector of ['.workspace-sidebar','#command-center','.cc-panel']) {
       checkBorder(q(selector),selector+' at '+width);
     }
-    const metrics=q('.month-metrics')?.querySelectorAll('.month-metric');
-    expect(metrics?.length===3,'Missing monthly summary cards');
+    const metrics=q('.cc-metrics')?.querySelectorAll('.cc-metric');
+    expect(metrics?.length===4,'Missing monthly summary cards');
     for (const metric of metrics) checkBorder(metric,'Monthly summary card');
+    const first=metrics[0].getBoundingClientRect(), third=metrics[2].getBoundingClientRect();
+    expect(mobile ? third.top>=first.bottom : third.top===first.top,'Incorrect summary card columns at '+width);
+    const panels=[...doc().querySelectorAll('.cc-panel')].map(p=>p.getBoundingClientRect());
+    expect(mobile ? panels[1].top>=panels[0].bottom : panels[0].top===panels[1].top,'Incorrect dashboard panel layout at '+width);
     checkFit('Dashboard',width);
   }
 
@@ -99,9 +103,9 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   chooseMonth();
   await preview('customer-reports-desktop',1536,924);
 
-  for (const section of ['Payments','Cashbook','Family & Members','Reports','Subscription','Settings','Support']) {
-    await open('/workspace?tab='+encodeURIComponent(section),'#workspace-content h1');
-    expect(q('#workspace-content h1').textContent.trim()===section,'Incorrect heading for '+section);
+  for (const [section,selector] of [['Payments','#bill-list'],['Cashbook','#cashbook-ledger'],['Family & Members','.family-hub'],
+    ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
+    await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
     for(const width of [320,768,1440]) {
       await resize(width);
       checkFit(section,width);
@@ -112,18 +116,35 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   q('[data-workspace-menu]').click();
   const previous=doc();
   change(q('[data-space]'),'design-business');
-  await until(()=>doc()!==previous && q('.month-overview') && profileIncludes('Business'),'Active account did not update after switching workspaces');
-  q('[data-workspace-menu]').click();
-  expect(profileIncludes('Jamie Mokoena') && profileIncludes('Studio budget') && visible(q('#workspace-navigation a[href$=Budgets]')),
-    'Switching workspaces should preserve the person and show business navigation');
-  for(const section of ['Budgets','Requests & Approvals','Team']) {
-    await open('/workspace?tab='+encodeURIComponent(section),'#workspace-content h1');
-    for(const width of [320,900,1440]) {
-      await resize(width);
-      checkFit(section,width);
-    }
+  const companyOverview=()=>q('#workspace-content h1')?.textContent==='Business overview';
+  await until(()=>doc()===previous && companyOverview() && profileIncludes('Studio budget'),'Switching companies should preserve the document');
+  expect(visible(q('.business-bottom')),'Business shortcuts should be visible on a phone');
+  q('.business-bottom a[data-section="Activity & Transactions"]').click();
+  await until(()=>q('#workspace-content h1')?.textContent==='Activity & Transactions','Mobile Activity shortcut failed');
+  q('.business-bottom a[data-section=Overview]').click();
+  await until(companyOverview,'Mobile Overview shortcut failed');
+  q('.business-bottom [data-workspace-menu]').click();
+  q('#workspace-navigation a[data-section="Subscription & Billing"]').click();
+  await until(()=>q('[data-billing-root=design-business]'),'Company billing did not open in the selected business');
+  for(const width of [320,900,1440]) {
+    await resize(width);
+    checkFit('Business billing',width);
   }
+  q('#workspace-navigation a.rail-action').click();
+  await until(()=>q('#command-center') && profileIncludes('Personal'),'Returning to Personal failed');
+  q('#workspace-navigation a[data-section=Cashbook]').click();
+  await until(()=>q('#cashbook-ledger'),'Cashbook did not open');
+  change(q('[data-space]'),'design-family');
+  await until(()=>q('#command-center') && profileIncludes('Mokoena household'),'Family Cashbook fallback failed');
+  expect(!q('#workspace-navigation a[data-section=Cashbook]'),'Family lists a Personal-only Cashbook');
+  frame.contentWindow.history.back();
+  await until(()=>q('#cashbook-ledger') && profileIncludes('Personal'),'Back lost the Personal workspace or Cashbook');
+  q('#workspace-navigation a[data-section=Subscription]').click();
+  await until(()=>q('[data-billing-root=currency-personal]'),'Personal subscription did not open');
+  change(q('[data-space]'),'design-family');
+  await until(()=>q('[data-billing-root=design-family]'),'Shared Subscription tab was lost on switching to Family');
+  expect(!q('[data-billing-history]'),'Invited member saw an owner history');
   change(q('[data-space]'),'currency-personal');
-  await until(()=>q('.month-overview') && profileIncludes('Personal'),'Switching back to Personal failed');
+  await until(()=>q('[data-billing-root=currency-personal]'),'Switch back lost the Personal plan');
   await resize(320);
 };
