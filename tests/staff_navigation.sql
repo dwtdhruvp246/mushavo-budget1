@@ -1,5 +1,7 @@
 -- Synthetic identities and fixtures in an isolated database. Roll back all writes.
 begin;
+-- Run the deferred signup trigger before these fixtures use the customer accounts and Personal workspaces.
+set constraints all immediate;
 set local timezone to 'Pacific/Auckland';
 do $$
 begin
@@ -10,14 +12,13 @@ begin
   end if;
 end $$;
 
-insert into auth.users(id,email) values
-  ('18000000-0000-4000-a000-000000000001','navigation-admin@example.invalid'),
-  ('18000000-0000-4000-a000-000000000002','navigation-support@example.invalid'),
-  ('18000000-0000-4000-a000-000000000003','navigation-customer@example.invalid');
+insert into auth.users(id,email,raw_app_meta_data) values
+  ('18000000-0000-4000-a000-000000000001','navigation-admin@example.invalid','{"staff_only":true}'),
+  ('18000000-0000-4000-a000-000000000002','navigation-support@example.invalid','{}'),
+  ('18000000-0000-4000-a000-000000000003','navigation-customer@example.invalid','{}');
 insert into public.staff(user_id,role) values
   ('18000000-0000-4000-a000-000000000001','Super Admin'),
   ('18000000-0000-4000-a000-000000000002','Support');
-delete from public.users where user_id='18000000-0000-4000-a000-000000000001';
 
 -- Include ties across page boundaries and out-of-window rows that remain in queue totals.
 insert into public.enquiries(name,email,country,topic,message,created_at)
@@ -26,8 +27,8 @@ select 'Navigation fixture','sender@example.invalid','NZ','Question '||n,'Synthe
               else (date_trunc('day',now() at time zone 'UTC') - interval '1 day') at time zone 'UTC' end
 from generate_series(1,57) n;
 insert into public.tickets(workspace_id,subject,message)
-select id,'Navigation subject','Synthetic ticket message' from public.workspaces
-where owner_id='18000000-0000-4000-a000-000000000003' and kind='Personal';
+values ((select id from public.workspaces where owner_id='18000000-0000-4000-a000-000000000003' and kind='Personal'),
+        'Navigation subject','Synthetic ticket message');
 insert into public.prices(plan,cycle,currency,amount,active)
 values ('Personal','Monthly','KWD',123.456,true)
 on conflict(plan,cycle,currency) do update set amount=excluded.amount,active=true;

@@ -27,7 +27,8 @@ module.exports = async function checkSitePerformance(compareOnly) {
     await action();
     let loadingScreen = false;
     await wait(() => {
-      loadingScreen ||= /(?:Loading|Opening) (?:workspace|staff console)/i.test(find('#app')?.textContent || '');
+      const status = find('#app main > [role=status]')?.textContent.trim() || '';
+      loadingScreen ||= /^(?:Loading|Opening) (?:workspace|staff console)(?:…|\.{3})?$/i.test(status);
       return ready() && (sameDocument || doc() !== previous) && doc().readyState === 'complete';
     }, 'Timed out measuring '+label);
     await paint();
@@ -43,7 +44,8 @@ module.exports = async function checkSitePerformance(compareOnly) {
     }
     results.push(result);
     if (!compareOnly && sameDocument) {
-      check(!fullNavigation && !loadingScreen, label + ' replaced the page or showed the full-screen loader');
+      check(!fullNavigation, label + ' replaced the document');
+      check(!loadingScreen, label + ' showed the full-screen loader');
     }
     return {paths, ms};
   }
