@@ -115,7 +115,7 @@ try {
   fs.writeFileSync(fixture,'<!doctype html><html lang="en"><title>Billing fixture</title>'+css('style.css')+css('workspace-billing.css')+'<main></main><dialog id="dialog"></dialog><output id="result"></output>'+
     js('currency-data.js')+js('currency-core.js')+'<script>let data;const session={user:{id:"alice"}},dlg=document.querySelector("dialog"),money=formattedAmount;'+
     'const safe=s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll(\'"\',"&quot;");'+
-    'const today=()=>new Date().toISOString().slice(0,10),q=x=>x,notify=()=>{},workspace=async()=>{};let rpc,api,switchToWorkspaceScreen;'+
+    'const displayText=safe,today=()=>new Date().toISOString().slice(0,10),q=x=>x,notify=()=>{},workspace=async()=>{};let rpc,api,switchToWorkspaceScreen;'+
     'function modal(title,body){dlg.innerHTML="<header><h2>"+title+"</h2><button data-close>Close</button></header>"+body;dlg.showModal();}'+
     'document.addEventListener("click",e=>{if(e.target.hasAttribute("data-close"))dlg.close()});</script>'+js('workspace-billing.js')+
     '<script>('+examples.toString()+')().then(r=>document.querySelector("#result").textContent=r).catch(e=>document.querySelector("#result").textContent="FAILED "+e.stack);</script></html>');

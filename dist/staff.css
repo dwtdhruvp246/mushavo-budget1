@@ -87,7 +87,7 @@
   flex: 1 0 auto;
   min-width: 0;
   display: grid;
-  grid-template-columns: clamp(12.2rem, 17.3vw, 16.75rem) minmax(0, 1fr);
+  grid-template-columns: clamp(14rem, 17.3vw, 16.75rem) minmax(0, 1fr);
   align-items: stretch;
   gap: var(--admin-gap);
   padding: var(--admin-edge);
@@ -179,21 +179,25 @@
 .staff-menu-toggle { display: none; }
 .staff-account {
   grid-column: 1 / -1;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "avatar role" "name name";
   align-items: center;
-  gap: .7rem;
+  justify-items: start;
+  gap: .45rem .6rem;
   min-width: 0;
   padding: .9rem .2rem .35rem;
   border-top: 1px solid #6b8e9b;
 }
-.staff-account > div { display: grid; justify-items: start; gap: .3rem; min-width: 0; }
-.staff-account strong { font-size: .92rem; line-height: 1.3; overflow-wrap: anywhere; }
+.staff-account .staff-role { grid-area: role; max-width: 100%; }
+.staff-account strong { grid-area: name; min-width: 0; max-width: 100%; font-size: .92rem; line-height: 1.35; overflow-wrap: anywhere; text-wrap: pretty; }
 .staff-avatar {
+  grid-area: avatar;
   display: grid;
   place-items: center;
   flex: none;
-  width: 2.45rem;
-  height: 2.45rem;
+  width: 2rem;
+  height: 2rem;
   border: 1px solid #8abcb0;
   border-radius: 9px;
   background: #25514f;
@@ -486,7 +490,8 @@
 .staff-mix-key small { min-width: 3.1em; text-align: right; color: var(--admin-muted); font-size: .75rem; }
 .staff-queue-list { display: grid; margin-top: .8rem; }
 .staff-queue {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: .7rem;
   min-width: 0;
@@ -498,6 +503,7 @@
   font-weight: 600;
 }
 .staff-queue:last-child { border: 0; }
+.staff-queue > span:nth-child(2) { overflow-wrap: anywhere; text-wrap: pretty; }
 .staff-queue:hover { color: #00664b; background-color: #f5faf7; }
 .staff-queue-icon { width: 2rem; height: 2rem; color: #1e5960; background: #e9f3f1; }
 .staff-queue strong {
@@ -521,6 +527,7 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
 .staff-table td:first-child, .staff-table tbody th { font-weight: 650; color: #203c48; }
 .staff-plan {
   display: inline-block;
+  max-width: 100%;
   padding: .17rem .55rem;
   border: 1px solid #85a99c;
   border-radius: 9999px;
@@ -556,7 +563,6 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
   .staff-queue { min-height: 3.65rem; }
 }
 @media (max-width: 1180px) {
-  .staff-layout { grid-template-columns: clamp(11.5rem, 17.7vw, 13rem) minmax(0, 1fr); }
   .staff-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem),1fr)); }
   .staff-insights { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 }

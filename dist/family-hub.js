@@ -14,7 +14,7 @@ function familyNotice(title,description,action='') {
 function familyOwnerSummary(w,h) {
   const stats=[['Active members',h.active],['Paid places',h.paid],['Available',h.available],['Payments',h.payments],['Pending invites',h.pending]];
   const seatLabel=h.pending_seats?'Payment awaiting review':h.paid>=100?'Place limit reached':'Buy more places';
-  return '<section class="fh-summary"><div class="fh-overview"><div><p class="fh-eyebrow">Selected family</p><h2>'+safe(w.name)+'</h2><p>'+safe(h.active+h.pending)+' of '+safe(h.paid)+' places reserved · '+safe(h.owned)+' of '+safe(h.limit)+' family workspaces used</p><dl class="fh-dates"><div><dt>Subscription started</dt><dd>'+safe(familyDate(h.started))+'</dd></div><div><dt>Paid through</dt><dd>'+safe(familyDate(h.paid_through))+'</dd></div></dl></div>'+
+  return '<section class="fh-summary"><div class="fh-overview"><div><p class="fh-eyebrow">Selected family</p><h2>'+displayText(w.name)+'</h2><p>'+safe(h.active+h.pending)+' of '+safe(h.paid)+' places reserved · '+safe(h.owned)+' of '+safe(h.limit)+' family workspaces used</p><dl class="fh-dates"><div><dt>Subscription started</dt><dd>'+safe(familyDate(h.started))+'</dd></div><div><dt>Paid through</dt><dd>'+safe(familyDate(h.paid_through))+'</dd></div></dl></div>'+
     '<dl class="fh-metrics">'+stats.map(([label,count])=>'<div><dt>'+label+'</dt><dd>'+safe(count)+'</dd></div>').join('')+'</dl></div>'+
     '<div><div class="fh-actions fh-owner-actions">'+familyButton(seatLabel,'seats',{tone:'fh-green',disabled:!h.editable||h.pending_seats||h.paid>=100})+
     familyButton('Edit family name','rename',{disabled:!h.editable})+familyButton('Delete family','delete',{tone:'fh-danger',disabled:!h.editable})+
@@ -35,7 +35,7 @@ function familyRosterRow(person, h) {
   const initials=person.name.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('').toLocaleUpperCase();
   const colour=/^#[a-f\d]{6}$/i.test(person.colour)?person.colour:'#245598';
   const actions=h.editable && person.status==='Active' && person.role!=='Owner' ? familyButton('Remove from family','remove',{id:person.id}) : '';
-  return '<article class="fh-record"><div class="fh-person"><span class="fh-avatar" style="background-color:'+colour+'" aria-hidden="true">'+safe(initials)+'</span><div><strong>'+safe(person.name)+'</strong><p>'+safe(person.role+' · '+(person.email||'No email')+' · '+(person.phone||'No phone'))+'</p></div></div>'+
+  return '<article class="fh-record"><div class="fh-person"><span class="fh-avatar" style="background-color:'+colour+'" aria-hidden="true">'+safe(initials)+'</span><div><strong>'+displayText(person.name)+'</strong><p>'+displayText(person.role+' · '+(person.email||'No email')+' · '+(person.phone||'No phone'))+'</p></div></div>'+
     '<div class="fh-tags"><span class="fh-chip '+(person.status==='Active'?'fh-active':'')+'">'+safe(person.status)+'</span><span class="fh-chip">'+safe(person.assigned)+' assigned</span></div>'+
     (actions?'<div class="fh-row-actions">'+actions+'</div>':'')+'</article>';
 }
@@ -48,7 +48,7 @@ function familyInviteRow(invite) {
     actions=familyButton('Cancel invitation','cancel-invite',{id:invite.id});
   }
   const detail=(invite.incoming?'You were invited':'Invited '+invite.email)+' · '+invite.role+' · '+familyDate(invite.created_at);
-  return '<article class="fh-record"><div><strong>'+safe(invite.workspace_name)+'</strong><p>'+safe(detail)+'</p></div>'+
+  return '<article class="fh-record"><div><strong>'+displayText(invite.workspace_name)+'</strong><p>'+displayText(detail)+'</p></div>'+
     '<div class="fh-tags"><span class="fh-chip '+(invite.status==='Pending'?'fh-pending':'')+'">'+safe(invite.status)+'</span></div>'+
     (actions?'<div class="fh-row-actions">'+actions+'</div>':'')+'</article>';
 }
@@ -132,7 +132,7 @@ function drainFamilyReceipts() {
 }
 function familyDialog(title, subtitle, content, focus) {
   if (dlg.open) dlg.close();
-  modal(safe(title),'<div class="fh-dialog">'+(subtitle?'<p>'+safe(subtitle)+'</p>':'')+content+'</div>');
+  modal(displayText(title),'<div class="fh-dialog">'+(subtitle?'<p>'+safe(subtitle)+'</p>':'')+content+'</div>');
   if (focus) dlg.querySelector(focus)?.focus();
 }
 function familyDialogForm(key,body,submit,cancel='Cancel',danger=false,context='') {

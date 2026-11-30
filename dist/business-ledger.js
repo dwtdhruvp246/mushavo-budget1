@@ -173,8 +173,8 @@ const businessLedger = (() => {
   }
   function rowMarkup(r) {
     const source=r.source || (['Supplier bill','Spending request','Company expense','Employee claim'].includes(r.type)?'': 'Source unrecorded');
-    return `<article class="biz-row"><div><b>${safe(r.title)}</b><div class="biz-meta">${safe(r.type)} · ${safe(labelDate(r.date))} ${badge(r.status)}</div>
-      <small>${safe([source,r.party,r.reference].filter(Boolean).join(' · '))}</small></div><div class="biz-value"><strong>${safe(money(r.amount,r.currency))}</strong>${button('View','view',r.key)}</div></article>`;
+    return `<article class="biz-row"><div><b>${displayText(r.title)}</b><div class="biz-meta">${safe(r.type)} · ${safe(labelDate(r.date))} ${badge(r.status)}</div>
+      <small>${displayText([source,r.party,r.reference].filter(Boolean).join(' · '))}</small></div><div class="biz-value"><strong>${safe(money(r.amount,r.currency))}</strong>${button('View','view',r.key)}</div></article>`;
   }
   const rowList = (rows,message='No financial activity yet.') => rows.length?rows.map(rowMarkup).join(''):empty(message);
   function metrics(m) {
@@ -186,7 +186,7 @@ const businessLedger = (() => {
     const acts=`<div class="biz-desktop-actions"><time>${safe(labelDate(m.asOf,{weekday:'short',day:'numeric',month:'short'}))}</time>${operationOptions().length?button('+ Add','add','','biz-primary'):''}</div>`;
     const attention=(label,value,screen,focus)=>`<a class="biz-attention" href="${safe(workspaceUrl(screen)+'&focus='+focus)}"><span>${safe(label)}</span><strong>${safe(value)}</strong></a>`;
     const draft=owner()&&book().setup?.draft?.draft_title;
-    const recent=(draft?`<div class="biz-draft"><div>${badge('Setup draft')} <b>${safe(draft)}</b></div>${button('Open draft','draft')}</div>`:'')+rowList(m.activity.slice(0,5));
+    const recent=(draft?`<div class="biz-draft"><div>${badge('Setup draft')} <b>${displayText(draft)}</b></div>${button('Open draft','draft')}</div>`:'')+rowList(m.activity.slice(0,5));
     const count=finance()?book().requests.filter(r=>r.status==='Pending' && r.creator!==session.user.id).length:0;
     return panelHeading('Business overview','Business overview','A clear view of your company’s financial activity.',acts)+metrics(m)+
       `<div class="biz-overview-grid">${group('Company activity','Recent transactions',recent,link('View activity','Activity & Transactions'))}${group('Attention','Needs action',
@@ -237,7 +237,7 @@ const businessLedger = (() => {
   }
   function layoutDialog(ey,title,body) {
     if(dlg.open)dlg.close();
-    modal(safe(title),`<div class="biz-dialog">${eyebrow(ey)}${body}</div>`);
+    modal(displayText(title),`<div class="biz-dialog">${eyebrow(ey)}${body}</div>`);
   }
   function add() {
     if(!data || data.w.kind!=='Business')return;
@@ -289,7 +289,7 @@ const businessLedger = (() => {
     const pairs=[['Status',r.status],['Date',labelDate(r.date)],['Amount',money(r.amount,r.currency)],['Source',r.source],['Party',r.party],
       ['Category',r.category],['Organisation tag',r.tag],['Reference',r.reference],['Notes',r.notes],['Review reason',r.raw.review_reason],
       ['Void reason',r.raw.void_reason],['Voided on',r.raw.voided_at&&labelDate(r.raw.voided_at)]];
-    const details=`<dl class="biz-detail">${pairs.filter(([,v])=>v).map(([k,v])=>`<div><dt>${safe(k)}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl>`;
+    const details=`<dl class="biz-detail">${pairs.filter(([,v])=>v).map(([k,v])=>`<div><dt>${safe(k)}</dt><dd>${displayText(v)}</dd></div>`).join('')}</dl>`;
     const bill=r.bill,billId=bill?.id;
     const open=billId?m.liabilities.filter(other=>other.bill?.id===billId):[];
     const history=billId?m.settlements.filter(other=>other.bill?.id===billId && (key.startsWith('due/')?other.raw.due_date===r.date:true)):[];
@@ -310,12 +310,12 @@ const businessLedger = (() => {
         amountInput('Amount in '+r.currency,'amount',r.currency,{value:r.amount,max:r.amount})+
         fieldValue('Date paid','date',operatingDay(),'date',`max="${operatingDay()}"`)+choices('Company payment source','source',sources)+
         fieldValue('Reference (optional)','reference','','text','maxlength="160"',false)+'<label>Notes<textarea name="notes" maxlength="1000"></textarea></label>';
-      layoutDialog('Company settlement',r.type==='Employee claim'?'Record reimbursement':'Record payment',`<p>${safe(r.title)} · Due ${safe(labelDate(r.date))}</p>`+form('biz-command',content,'Save payment'));
+      layoutDialog('Company settlement',r.type==='Employee claim'?'Record reimbursement':'Record payment',`<p>${displayText(r.title)} · Due ${safe(labelDate(r.date))}</p>`+form('biz-command',content,'Save payment'));
       return;
     }
     const voiding=op==='void',reject=op==='decline';
     const title=voiding?'Void income':reject?'Decline submission':'Approve submission';
-    layoutDialog(r.type,title,`<p>${safe(r.title)} · ${safe(money(r.amount,r.currency))}</p>`+
+    layoutDialog(r.type,title,`<p>${displayText(r.title)} · ${safe(money(r.amount,r.currency))}</p>`+
       form('biz-command',keyField+target+hidden('operation',voiding?'void':'review')+(voiding?'':hidden('decision',reject?'Declined':'Approved'))+
         (voiding||reject?fieldValue('Reason','reason','','text','minlength="2" maxlength="500"'):''),title));
   }

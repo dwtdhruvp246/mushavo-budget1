@@ -236,7 +236,7 @@
 .workspace-content .bill-row {
   display: grid;
   align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(32%) auto;
   gap: .6rem .95rem;
 }
 .workspace-content .bill-row time {
@@ -285,6 +285,10 @@
   .workspace-content form[data-form="ticket"] > :is(label:first-of-type, label:has(textarea), .error) { grid-column: 1/-1; }
 }
 @container (max-width: 38rem) {
+  .workspace-content .bill-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .workspace-content .bill-row time { grid-row: span 2; }
+  .workspace-content .bill-balance { display: flex; justify-items: unset; flex-wrap: wrap; align-items: center; gap: .45rem; }
+  .workspace-content .bill-row button { grid-column: 2; justify-self: start; }
   .workspace-content .month-filters { width: 100%; }
   .workspace-content .month-metrics { gap: .5rem; }
   .workspace-content .month-metric .muted { gap: .3rem; }
@@ -300,10 +304,9 @@
   .workspace-content .month-metric .big { font-size: clamp(1.15rem, 5.4vw, 1.55rem); }
   .workspace-content .month-metric-due .big { font-size: 1.65rem; }
   .workspace-content .month-metric .muted { margin-bottom: .3rem; }
-  .workspace-content .bill-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-  .workspace-content .bill-row time { grid-row: span 2; }
-  .workspace-content .bill-balance { display: flex; justify-items: unset; flex-wrap: wrap; align-items: center; gap: .45rem; }
-  .workspace-content .bill-row button { grid-column: 2; justify-self: start; }
+}
+@container (max-width: 22rem) {
+  .workspace-content .month-metrics { grid-template-columns: minmax(0, 1fr); }
 }
 @media print {
   .workspace-content { container-type: normal; }

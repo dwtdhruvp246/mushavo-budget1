@@ -1,3 +1,4 @@
+.exchange-panel { container:exchange / inline-size; }
 .exchange-panel h2 { margin-bottom: .45rem; }
 .exchange-panel > p { margin: .25rem 0; }
 .exchange-rate-note, .exchange-breakdown small { color: #51675d; }
@@ -40,7 +41,7 @@
 .exchange-output output { padding: .73rem 0; font-weight: 700; }
 .exchange-inputs [aria-invalid="true"] { border-color: #aa183a; }
 
-@media (max-width: 650px) {
+@container exchange (max-width: 40rem) {
   .exchange-totals, .exchange-inputs { grid-template-columns: 1fr; }
   .exchange-totals > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .3rem 1rem; }
   .exchange-totals dd { min-width: 0; margin: 0; }

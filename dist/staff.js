@@ -50,7 +50,7 @@ function staffLayout(role, allowed, tab, body, now) {
           ${staffIcon('menu')}Menu<span class="staff-menu-section">${safe(tab)}</span></button></div>
       <nav id="staff-sections" aria-label="Admin sections">${nav}
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
-          <div><strong>${safe(displayName)}</strong><span class="staff-role">${safe(role)}</span></div></div>
+          <strong dir="auto">${displayText(displayName)}</strong><span class="staff-role">${safe(role)}</span></div>
       </nav></aside>
       <main class="staff-content" id="staff-content" tabindex="-1">
         <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1></div>
@@ -167,7 +167,7 @@ function workQueues(services) {
 }
 function directoryPreview(w) {
   const link=`<a class="staff-panel-link" href="${staffHref('Workspaces')}">View directory</a>`;
-  const rows=w.directory.map(row=>`<tr><th scope="row" data-label="Workspace">${safe(row.workspace)}</th>
+  const rows=w.directory.map(row=>`<tr><th scope="row" data-label="Workspace"><span dir="auto">${displayText(row.workspace)}</span></th>
     <td data-label="Type">${safe(row.kind)}</td><td data-label="Plan"><span class="staff-plan">${safe(row.plan)}</span></td></tr>`).join('');
   return `<article class="staff-panel">${staffPanelHead('Workspace directory','',link)}
     ${rows?`<table class="staff-table"><thead><tr><th scope="col">Workspace</th><th scope="col">Type</th><th scope="col">Plan</th></tr></thead>
@@ -180,7 +180,7 @@ function latestActivity(data) {
   return `<article class="staff-panel">${staffPanelHead('Recent records','Latest entries from the past 30 days')}
     ${records.length?`<div class="staff-queue-list">${records.map(row=>`<a class="staff-queue" href="${staffHref(row.tab)}">
       <span class="staff-queue-icon" data-tone="${row.tone}">${staffIcon(row.tab)}</span>
-      <span>${safe(row.title)}<small class="staff-record-type">${safe(row.kind)}</small></span>
+      <span><bdi>${displayText(row.title)}</bdi><small class="staff-record-type">${safe(row.kind)}</small></span>
       <time datetime="${new Date(row.date).toISOString()}">${safe(staffUtcDate.format(row.date))}</time></a>`).join('')}</div>`:
       '<p class="staff-empty">No records were created in the past 30 days.</p>'}</article>`;
 }

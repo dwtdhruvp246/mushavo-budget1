@@ -8,6 +8,7 @@ const document={addEventListener:(name,fn)=>listeners.set(name,fn),querySelector
 const ctx=vm.createContext({document,window:{},navigator:{},location:{},Intl,URLSearchParams,Date,pageForms:forms,
   safe:s=>String(s??'').replaceAll('<','&lt;'),workspaceUrl:t=>'/workspace?company=c&tab='+encodeURIComponent(t),
   localStorage:{getItem:()=>null},today:()=>'2026-11-30'});
+ctx.displayText=ctx.safe;
 const run=s=>vm.runInContext(s,ctx);
 for(const file of ['currency-data.js','currency-core.js','exchange.js','business-ledger.js'])run(fs.readFileSync(path.join(__dirname,'../dist',file),'utf8'));
 const app=fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8');

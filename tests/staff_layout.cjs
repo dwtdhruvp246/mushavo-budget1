@@ -8,6 +8,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
+const {specimens,checkTextLayout} = require('./text_layout.cjs');
 
 const checkSitePerformance = require('./site_performance.cjs');
 const performanceRun = process.argv.includes('--performance');
@@ -317,7 +318,8 @@ async function exerciseConsole() {
   expect(q('#exchange-result').textContent===yen(200) && fits(320),'The converter should show 40 ZAR in JPY and fit at 320px');
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
-  return 'Customer and staff layouts, menu and workspace switching, public and account forms, published prices, currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
+  await checkTextLayout({frame, doc, q, resize, until, fits, expect}, specimens);
+  return 'Customer and staff layouts, long names, addresses, references and prices, menu and workspace switching, public and account forms, currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -486,6 +488,8 @@ async function run() {
   const forbiddenRequests=[];
   const apiTraffic={paths:[],pending:0};
   const single=staffFixtures(false),mixed=staffFixtures(true);
+  const longTextRows={...single,enquiries:[{id:'text-enquiry',topic:'Payment enquiry',name:'Example customer',
+    status:'New',country:'NZ',email:'sender@example.invalid',message:specimens.message}]};
   if(performanceRun) {
     for(let n=mixed.customer_access_directory.length+1;n<=551;n++) {
       const id='directory-'+String(n).padStart(4,'0');
@@ -523,6 +527,7 @@ async function run() {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, origin);
+      const textLayout=/\btext_layout=1\b/.test(req.headers.cookie || '');
       function send(type, body, status = 200) {
         res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store'});
         res.end(body);
@@ -557,7 +562,9 @@ async function run() {
           const harness = '('+checkSitePerformance.toString()+')('+baseline+').then(message => ({message}), error => ({error:error.stack || error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
           return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
         }
-        const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+';(' + exerciseConsole.toString() + ')().then(message => ({message}), error => ({error:error.stack || error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
+        const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
+          ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+';('+
+          exerciseConsole.toString()+')().then(message => ({message}), error => ({error:error.stack || error.message})).then(report => fetch("/result",{method:"POST",body:JSON.stringify(report)}))';
         return send('text/html', '<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0;height:850px}</style><iframe></iframe><script>'+harness+'</script>');
       }
       if (process.env.STAFF_PREVIEW_DIR && req.method==='POST' && url.pathname.startsWith('/fixture/capture/') && Object.hasOwn(previewSizes,url.pathname.slice('/fixture/capture/'.length))) {
@@ -630,13 +637,16 @@ async function run() {
         }
         if (url.pathname.startsWith('/rest/v1/') && req.method==='GET') {
           const scope=url.searchParams.get('workspace_id') || url.searchParams.get('bills.workspace_id');
-          const rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[url.pathname.split('/').pop()]||[]);
+          const table=url.pathname.split('/').pop();
+          let rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[table]||[]);
+          if (textLayout && table==='accounts') rows=rows.map(row=>row.id==='ledger-savings'
+            ? {...row,name:specimens.account,decimal_value:specimens.amount} : row);
           return sendStaffRows(req,res,url,rows);
         }
       }
       const fixtureRole=/staff_fixture_role=(Finance|Support|Revoked)/.exec(req.headers.cookie||'')?.[1];
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
-      const staffRowsFixture=/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
+      const staffRowsFixture=textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       if (url.pathname === '/rest/v1/rpc/staff_navigation' && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req)chunks.push(chunk);
@@ -649,7 +659,7 @@ async function run() {
       if (url.pathname==='/rest/v1/prices' && /pricing_fixture=on/.test(req.headers.cookie || '')) {
         return send('application/json',JSON.stringify([
           {plan:'Family',cycle:'Monthly',currency:'KWD',amount:9.995,decimal_value:'9.995',id:'dinar'},
-          {plan:'Personal',cycle:'Monthly',currency:'USD',amount:5,decimal_value:'5.00',id:'dollar'},
+          {plan:'Personal',cycle:'Monthly',currency:'USD',amount:textLayout?Number(specimens.amount):5,decimal_value:textLayout?specimens.amount:'5.00',id:'dollar'},
           {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen'},
           {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'}
         ]));

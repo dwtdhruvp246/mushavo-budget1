@@ -1,5 +1,5 @@
 'use strict';
-const line=(title,detail,action='')=>`<div class="entry between"><div><b>${safe(title)}</b><div class="muted">${safe(detail)}</div></div>${action}</div>`;
+const line=(title,detail,action='')=>`<div class="entry between"><div><b>${displayText(title)}</b><div class="muted">${displayText(detail)}</div></div>${action}</div>`;
 const action=(label,attr,id='')=>`<button data-${attr}="${safe(id)}">${label}</button>`;
 const heading=(title,action='')=>`<div class="between"><h2>${title}</h2>${action}</div>`;
 const box=content=>`<div class="panel section">${content}</div>`;
@@ -172,7 +172,7 @@ if ('thread' in a) {
   const url = location.href;
   const messages = await read('ticket_messages','&ticket_id=eq.' + ticket.id + '&order=created_at');
   if (session?.user?.id !== userId || location.href !== url || (staff ? adminData : data) !== source) return;
-  modal(safe(ticket.subject), `<p>${safe(ticket.message)}</p>` +
+  modal(displayText(ticket.subject), `<p>${displayText(ticket.message)}</p>` +
     messages.map(m => line(m.created_at.slice(0,10),m.body)).join('') +
     form('reply',hidden('id',ticket.id) + area('Reply','body') +
       (staff ? select('Status','status',['Open','Waiting for customer','Closed'],ticket.status) : ''),'Send reply'));

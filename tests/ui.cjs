@@ -28,6 +28,15 @@ const evaluate = source => vm.runInContext(source, ctx);
 for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','command-center.js','family-hub.js','workspace-billing.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
   vm.runInContext(fs.readFileSync('dist/' + file, 'utf8'), ctx);
 }
+for (const value of ['morgan472@gmail.com', 'accounts+east@departments.example.org',
+  'Details https://example.org/receipts/long_reference?q=one&view=two', 'invoice_1234567890-region-A',
+  '<fictional>@example.org & "north"', 'An ordinary name', 'KWD 123,456.789']) {
+  ctx.textFixture = value;
+  const html = evaluate('displayText(textFixture)');
+  assert.equal(html.replaceAll('<wbr>', ''), evaluate('safe(textFixture)'));
+}
+assert.equal(evaluate("displayText('morgan472@gmail.com')"), 'morgan472<wbr>@gmail.com');
+assert.equal(evaluate("displayText('KWD 123,456.789')"), 'KWD 123,456.789');
 for (const path of ['/app.html', '/signup.html', '/forgot-password']) {
   ctx.location.pathname = path;
   evaluate('start()');

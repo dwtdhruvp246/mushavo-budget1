@@ -136,7 +136,16 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
         const picker=rect('.cb-picker'),balance=rect('.cb-balance'),i=rect(income),o=rect(expense);
         expect(width<=720 ? balance.top>=picker.bottom-1 : balance.left>=picker.right-1,'Cashbook account/balance layout at '+width);
         expect(i.top===o.top && o.left>=i.right-1,'Cashbook entry controls separated at '+width);
-        if(width<=480)expect(Math.round(rect('.cb-row .cb-in').width)===78 && Math.round(rect('.cb-row .cb-out').width)===88,'Cashbook mobile amount columns changed');
+        if(width<=480) {
+          const details=rect('.cb-row .cb-details'), row=q('.cb-row');
+          for(const [selector,label] of [['.cb-in','Cash In'],['.cb-out','Cash Out']]) {
+            const cell=row.querySelector(selector), caption=cell.querySelector('.cb-amount-label');
+            expect(cell.getBoundingClientRect().top>=details.bottom-1 && visible(caption) && caption.textContent===label &&
+              cell.scrollWidth<=cell.clientWidth+1,'Cashbook '+label+' does not fit below its details at '+width+'px');
+          }
+          expect(details.left<=rect('.cb-row .cb-in').left+1 && details.right>=rect('.cb-row .cb-out').right-1,
+            'Cashbook details do not get the full row at '+width+'px');
+        }
         const available=Math.min(1180,rect('#workspace-content').width);
         expect(rect('#cashbook-ledger').width>=available-2,'Cashbook only filled part of its workspace at '+width);
         for(const tab of doc().querySelectorAll('[data-cb-section]')) {

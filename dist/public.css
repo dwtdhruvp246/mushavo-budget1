@@ -38,7 +38,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .public-page h1 { font-size: clamp(2.3rem, 4.2vw, 4rem); line-height: 1.05; letter-spacing: -.035em; color: var(--navy); }
 .public-page h2 { font-size: clamp(1.65rem, 2.9vw, 2.65rem); line-height: 1.14; color: var(--navy); }
 .public-page h3 { font-size: 1.38rem; color: var(--ink); }
-.public-page p, .public-page dd { line-height: 1.6; }
+.public-page p, .public-page dd { line-height: 1.6; text-wrap: pretty; }
 .public-page a:not(.btn) { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 .public-page :is(a,button,input,textarea,select,summary):focus-visible { outline: 3px solid var(--navy); outline-offset: 3px; }
 .public-page .pub-link, .help-links a, .question-list a { color: var(--green); font-weight: 650; }
@@ -100,7 +100,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .month-list, .history-card, .workspace-cards article, .plan-card, .contact-form-card, .comparison table {
   border-radius: 12px; border: 1.5px solid var(--line); background: var(--paper); box-shadow: var(--shadow);
 }
-.month-list { padding: clamp(1.15rem, 2.7vw, 2rem); }
+.month-list { padding: clamp(1.15rem, 2.7vw, 2rem); container: month-example / inline-size; }
 .month-list figcaption, .history-card figcaption { border-bottom: 1px solid var(--line); padding-bottom: .85rem; }
 .month-list figcaption strong, .history-card figcaption strong { font-size: 1.22rem; }
 .month-list figcaption span, .history-card figcaption small { font-size: .9rem; color: var(--muted); }
@@ -135,7 +135,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .public-heading .pub-lede, .about-story .pub-lede { font-size: clamp(1.05rem, 1.5vw, 1.2rem); margin-top: 1rem; max-width: 47rem; color: #dfedef; }
 .about-story .section-label { font-weight: 700; color: #9adfc8; margin-bottom: .75rem; }
 .about-story h1 { max-width: 15ch; }
-.history-card { padding: clamp(1.3rem, 2.65vw, 2rem); color: var(--ink); background: white; border-color: #8297a1; }
+.history-card { padding: clamp(1.3rem, 2.65vw, 2rem); color: var(--ink); background: white; border-color: #8297a1; container: payment-history / inline-size; }
 .history-card figcaption { justify-content: flex-start; }
 .history-card figcaption small, .history-dates dd span { display: block; }
 .history-card .pub-icon { color: var(--navy); background: #e5edf9; }
@@ -161,14 +161,20 @@ body:has(.pub-header) { background: #eef3f5; }
 .segmented span { display: block; border-radius: 6px; padding: .58rem 1.05rem; }
 .segmented input:checked + span { color: white; background: #07513e; }
 .segmented input:focus-visible + span { outline: 3px solid var(--navy); outline-offset: 2px; }
-.price-controls > label { min-width: min(15rem,100%); }
+.price-controls > label { min-width: min(15rem,100%); max-width: 100%; }
 .price-feedback { min-height: 1.5rem; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .9rem 0 1.1rem; color: var(--muted); font-size: .95rem; }
 .price-feedback button { padding: .45rem .75rem; }
-.plan-card { scroll-margin-top: 1rem; }
+.plan-card { scroll-margin-top: 1rem; container-type: inline-size; }
+.plan-card > *, .workspace-cards article > * { max-inline-size: 100%; }
 .plan-card h2, .business-strip h2 { font-size: 1.55rem; }
 .plan-card.plan-free { border-color: #588b7c; background: #e9f6ef; }
 .plan-description { margin-top: .35rem !important; }
 .plan-amount { font-size: clamp(1.55rem, 2.7vw, 2.35rem); line-height: 1.18; letter-spacing: -.025em; font-weight: 750; color: var(--green); margin-top: 1.3rem; }
+.plan-amount {
+  /* Leave room for currency symbols and every digit of a long published price. */
+  font-size: min(clamp(1.55rem, 2.7vw, 2.35rem), max(1rem, calc(146cqi / var(--price-characters, 1))));
+  overflow-wrap: anywhere;
+}
 .plan-term { margin: .3rem 0 1rem !important; font-size: .94rem; color: var(--muted); }
 .plan-detail { border-top: 1px solid var(--line); padding: 1rem 0 1.3rem; width: 100%; }
 .plan-card .btn { margin-top: auto; }
@@ -234,6 +240,7 @@ body:has(.pub-header) { background: #eef3f5; }
 }
 .auth .panel > p { margin: 0 0 1.1rem; }
 .auth .fields { gap: 1.1rem; }
+.auth .fields, .contact-form-card .fields { grid-template-columns: minmax(0,1fr); }
 .auth .auth-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
 .auth .entry { padding: 1rem 0 0; margin-top: 1.3rem; border: 0; border-top: 1px solid #9baeb7; }
 .auth .entry p { margin: .65rem 0 0; }
@@ -244,8 +251,8 @@ body:has(.pub-header) { background: #eef3f5; }
 .auth .error:not([hidden]) { margin: 0; padding: .65rem .85rem; border: 1px solid #b76675; border-radius: 7px; background: #fff3f4; color: #82263b; }
 
 @media (max-width: 820px) {
-  .pub-header .nav { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; }
-  .pub-header .links { grid-column: 1 / -1; order: 3; justify-content: flex-start; flex-wrap: wrap; padding: .5rem 0 0; border-top: 1px solid var(--rule); }
+  .pub-header .nav { flex-wrap: wrap; gap: .5rem; }
+  .pub-header .links { flex-basis: 100%; order: 3; justify-content: flex-start; flex-wrap: wrap; padding: .5rem 0 0; border-top: 1px solid var(--rule); }
   .pub-header .links a { text-align: center; }
   .pub-brand { font-size: 1.12rem; }
   .pub-header .actions { justify-content: flex-end; }
@@ -255,8 +262,7 @@ body:has(.pub-header) { background: #eef3f5; }
   .pub-brand { gap: .38rem; }
   .pub-brand-mark { height: 2.15rem; flex-basis: 2.15rem; }
   .pub-brand-mark img { width: 3.2rem; height: 3.2rem; top: -.16rem; }
-  .pub-header .links { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
-  .pub-header .links a { padding-inline: .1rem; }
+  .pub-header .links a { flex: 1 1 max-content; padding-inline: .25rem; }
   .pub-header .actions { gap: .3rem; }
   .pub-footer { align-items: flex-start; gap: 1rem; }
   .auth .auth-pair { grid-template-columns: minmax(0,1fr); }
@@ -289,9 +295,13 @@ body:has(.pub-header) { background: #eef3f5; }
   .start-panel > div, .business-strip > div { flex-basis: 100%; }
   .business-strip .pub-icon { display: none; }
 }
-@media (max-width: 370px) {
+@container month-example (max-width: 17rem) {
   .month-list li { grid-template-columns: auto minmax(0,1fr); gap: .25rem .65rem; }
   .month-list li > strong { grid-column: 2; }
+}
+@container payment-history (max-width: 17rem) {
   .history-dates > div { grid-template-columns: 1fr; }
+}
+@media (max-width: 370px) {
   .receipt-top { gap: .35rem; }
 }

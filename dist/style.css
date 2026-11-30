@@ -185,3 +185,11 @@
   clip-path: inset(50%); white-space: nowrap;
 }
 .pub-skip:focus { position: absolute; z-index: 10; left: 1rem; top: .5rem; background: white; padding: .7rem 1rem; border-radius: 14px; }
+
+/* Let shared records and forms give text a usable line before actions wrap below it. */
+.entry.between > div:first-child { flex: 1 1 16rem; min-inline-size: 0; }
+.entry.between > :is(button, .btn, .actions) { max-inline-size: 100%; }
+:where(.fields, .fields label, .dialog-heading h2, .grid > *, .actions > *) { min-inline-size: 0; }
+:where(button, .btn, .chip, .fields > *, .dialog-heading h2) { max-inline-size: 100%; }
+:where(h1, h2, h3) { text-wrap: balance; }
+:where(p, .entry .muted, .error, #toast) { text-wrap: pretty; }

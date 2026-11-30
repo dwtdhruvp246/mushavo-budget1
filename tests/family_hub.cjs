@@ -14,6 +14,7 @@ const c=vm.createContext({
   form:(name,inner,button)=>'<form data-form="'+name+'">'+inner+'<button>'+button+'</button></form>',
   document:{addEventListener(){},querySelectorAll(){return indicators;},dispatchEvent(){}},CustomEvent:class {}
 });
+c.displayText=c.safe;
 vm.runInContext(file,c);
 const base={owner:true,editable:true,owned:1,limit:1,subscribed:true,can_create:false,paid:2,active:1,pending:1,available:0,
   payments:1,started:'2026-10-01',paid_through:'2027-01-01',pending_seats:true,pending_new:false,people:[

@@ -1,6 +1,24 @@
 'use strict';
 const root=document.querySelector('#app'),dlg=document.querySelector('#dialog'),config=window.MUSHAVO_CONFIG;
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Format visible HTML text only. Optional breaks add no characters to copied values.
+function displayText(value) {
+  const text = String(value ?? '');
+  if (!/[@/_-]/u.test(text)) return safe(text);
+  function breakAfter(part, separators) {
+    return part.split(separators).map((piece, i) => safe(piece) + (i % 2 ? '<wbr>' : '')).join('');
+  }
+  return text.split(/(\s+)/u).map(token => {
+    const url = /^(https?:\/\/[^/?#]+|www\.[^/?#]+)([/?#].*)$/iu.exec(token);
+    if (url) return safe(url[1]) + '<wbr>' + breakAfter(url[2], /([/?#&_-]+)/u);
+    const email = /^([^@/]+)@([^@/]+\.[^@/]+)$/u.exec(token);
+    if (email) return breakAfter(email[1], /([._+-]+)/u) + '<wbr>@' + safe(email[2]);
+    if (token.length >= 16 && /[/_-]/u.test(token) && !/^https?:\/\//iu.test(token)) {
+      return breakAfter(token, /([/_-]+)/u);
+    }
+    return safe(token);
+  }).join('');
+}
 const money = (value, code) => formattedAmount(value,code);
 const today=()=>new Date().toLocaleDateString('en-CA');
 const btn=(title,url,cls='')=>`<a class="btn ${cls}" href="${url}">${title}</a>`;

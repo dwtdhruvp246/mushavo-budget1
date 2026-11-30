@@ -100,7 +100,7 @@ function cashOptions(items,selected) {
 function cashbook() {
   const state=cashState();
   return `<section class="cb-shell" id="cashbook-ledger"><header class="cb-bar"><div>
-    <span class="cb-kicker">Personal money ledger</span><h1>Cashbook</h1><p>Personal · ${safe(data.w.name?.trim()||'Personal budget')}</p>
+    <span class="cb-kicker">Personal money ledger</span><h1>Cashbook</h1><p>Personal · ${displayText(data.w.name?.trim()||'Personal budget')}</p>
     </div><div class="cb-actions">${cashButton('Transfer','cash','Transfer')}${cashButton('Add account','account')}</div></header>
     <div class="cb-inner"><aside class="cb-notice"><b>Tracked balances</b><span>Balances update from Cash In, paid Payments, and transfers recorded in this Cashbook.</span></aside>
     <div class="cb-tabs" role="group" aria-label="Cashbook sections">${['Ledger','Accounts','Reports'].map(t=>cashButton(t,'cb-section',t,`aria-pressed="${state.section===t}"`)).join('')}</div>
@@ -137,15 +137,15 @@ function cashIndex(account) {
     if(!row.reversal)running+=value;
     const balance=running+(account.balance_date<=row.value_date?opening:0n);
     const payment=payments.get(row.payment_id),bill=payment&&bills.get(payment.bill_id);
-    const note=(row.payment_id||row.source_name)?`<small>${safe(bill?.name||row.source_name||'Payment')} · Due ${safe(payment?.due_date||row.source_due_date||'—')}</small>`:'';
+    const note=(row.payment_id||row.source_name)?`<small>${displayText(bill?.name||row.source_name||'Payment')} · Due ${safe(payment?.due_date||row.source_due_date||'—')}</small>`:'';
     const badge=row.reversal?'Reversed':row.transfer_id?(value<0n?'Transfer Out':'Transfer In'):kind;
-    const html=`<div class="cb-row ${row.reversal?'cb-reversed':''}"><div class="cb-details"><b>${safe(row.label)}</b>
+    const html=`<div class="cb-row ${row.reversal?'cb-reversed':''}"><div class="cb-details"><b>${displayText(row.label)}</b>
       <span class="cb-badge">${badge}</span> ${row.created_at?`<time datetime="${safe(row.created_at)}">${cashTimeFormat.format(new Date(row.created_at))}</time>`:''}
-      ${row.category?`<small>${safe(row.category)}</small>`:''}${row.notes?`<small>${safe(row.notes)}</small>`:''}${note}
-      ${note&&!bill?'<small>Payment history unavailable</small>':''}${row.reversal?`<small>Reason · ${safe(row.reversal)}</small>`:''}
+      ${row.category?`<small>${displayText(row.category)}</small>`:''}${row.notes?`<small>${displayText(row.notes)}</small>`:''}${note}
+      ${note&&!bill?'<small>Payment history unavailable</small>':''}${row.reversal?`<small>Reason · ${displayText(row.reversal)}</small>`:''}
       <div class="cb-row-actions">${bill?cashButton('Payment history','cb-history',payment.id):''}${row.reversal?'':cashButton('Reverse','reverse',row.id)}</div></div>
-      <div class="cb-in">${!row.reversal&&value>0n?cashFmt(value,account.currency):'—'}</div>
-      <div class="cb-out">${!row.reversal&&value<0n?cashFmt(-value,account.currency):'—'}<small>Balance ${cashFmt(balance,account.currency)}</small></div></div>`;
+      <div class="cb-in"><span class="cb-amount-label">Cash In</span>${!row.reversal&&value>0n?cashFmt(value,account.currency):'—'}</div>
+      <div class="cb-out"><span class="cb-amount-label">Cash Out</span>${!row.reversal&&value<0n?cashFmt(-value,account.currency):'—'}<small>Balance ${cashFmt(balance,account.currency)}</small></div></div>`;
     return {row,kind,html,search:[row.label,row.category,row.notes].filter(Boolean).join(' ').toLocaleLowerCase()};
   });
   const index={rows,entries,account,paymentSource:data.payments,billSource:data.bills};
@@ -186,7 +186,7 @@ function cashAccounts() {
   const earlier=legacy.length?`<details class="cb-legacy"><summary>Earlier entries without an account (${legacy.length})</summary>
     ${legacy.map(m=>line(m.label,m.value_date+' · '+money(m.amount,m.currency)+(m.reversal?' · Reversed · '+m.reversal:''),m.reversal?'':cashButton('Reverse','reverse',m.id))).join('')}</details>`:'';
   return `<section class="cb-panel"><div class="cb-section-head"><div><span class="cb-kicker">Money locations</span><h2>Cashbook accounts</h2><p>Track the money you hold in each account manually.</p></div>${cashButton('Add account','account')}</div>
-    <div class="cb-grid">${data.accounts.map(a=>`<article class="cb-card cb-account ${a.archived?'cb-archived':''}"><div><span class="cb-badge">${a.archived?'Archived':'Active'}</span><h3>${safe(a.name)}</h3><p>${safe(a.kind)} · ${safe(a.currency)}</p><small>Starting ${money(a.opening,a.currency)} on ${safe(a.balance_date)}</small></div><div><small>Tracked balance</small><strong>${money(accountBalance(a,byAccount.get(a.id)||[]),a.currency)}</strong>${a.archived?'':cashButton('Archive','cb-archive',a.id)}</div></article>`).join('')||cashEmpty('No accounts created','Add an account to start tracking your money.')}</div>${earlier}</section>`;
+    <div class="cb-grid">${data.accounts.map(a=>`<article class="cb-card cb-account ${a.archived?'cb-archived':''}"><div><span class="cb-badge">${a.archived?'Archived':'Active'}</span><h3>${displayText(a.name)}</h3><p>${safe(a.kind)} · ${safe(a.currency)}</p><small>Starting ${money(a.opening,a.currency)} on ${safe(a.balance_date)}</small></div><div><small>Tracked balance</small><strong>${money(accountBalance(a,byAccount.get(a.id)||[]),a.currency)}</strong>${a.archived?'':cashButton('Archive','cb-archive',a.id)}</div></article>`).join('')||cashEmpty('No accounts created','Add an account to start tracking your money.')}</div>${earlier}</section>`;
 }
 function cashReports() {
   const state=cashState(),period=state.report;
@@ -196,7 +196,7 @@ function cashReports() {
     ${!period?cashEmpty('Choose a report period','Select your dates and run the report.'):`<div class="cb-grid">${data.accounts.map(a=>{
       const s=cashSummary(a,byAccount.get(a.id)||[],period.from,period.to);
       const labels=[['Opening','opening'],...(s.starting?[['Starting balance added','starting']]:[]),['Cash In','in'],['Cash Out','out'],['Transfers In','transferIn'],['Transfers Out','transferOut'],['Closing','closing']];
-      return `<article class="cb-card cb-report"><header><div><span class="cb-kicker">${safe(a.currency)}</span><h3>${safe(a.name)}</h3></div><strong>${cashFmt(s.closing,a.currency)}</strong></header><dl>${labels.map(([label,key])=>`<div><dt>${label}</dt><dd>${cashFmt(s[key],a.currency)}</dd></div>`).join('')}</dl></article>`;
+      return `<article class="cb-card cb-report"><header><div><span class="cb-kicker">${safe(a.currency)}</span><h3>${displayText(a.name)}</h3></div><strong>${cashFmt(s.closing,a.currency)}</strong></header><dl>${labels.map(([label,key])=>`<div><dt>${label}</dt><dd>${cashFmt(s[key],a.currency)}</dd></div>`).join('')}</dl></article>`;
     }).join('')||cashEmpty('No accounts created','Add an account to start tracking your money.')}</div>`}</section>`;
 }
 
@@ -239,8 +239,8 @@ function cashPaymentPreview(account,pair) {
   const debit=-minorUnits(payment.amount,account.currency);
   const duplicates=data.movements.filter(m=>m.account_id===account.id && !m.payment_id && !m.source_name && !m.transfer_id && !m.reversal &&
     m.currency===account.currency && m.value_date===payment.paid_date && minorUnits(m.amount,m.currency)===debit);
-  return `<aside class="cb-preview"><b>${safe(bill.name)}</b><strong>${money(payment.amount,account.currency)}</strong>
-    <span>Paid ${safe(payment.paid_date)} · Due ${safe(payment.due_date)}</span><span>From ${safe(account.name)}</span></aside>
+  return `<aside class="cb-preview"><b>${displayText(bill.name)}</b><strong>${money(payment.amount,account.currency)}</strong>
+    <span>Paid ${safe(payment.paid_date)} · Due ${safe(payment.due_date)}</span><span>From ${displayText(account.name)}</span></aside>
     ${duplicates.length?`<div class="cb-warning"><b>Matching manual Cash Out</b><p>A debit with this date, amount and currency already exists. Link it to this payment to avoid recording the expense twice.</p>
     ${duplicates.length===1?hidden('convert',duplicates[0].id):cashSelect('Existing debit','convert',duplicates.map(m=>[m.id,m.label+' · '+m.value_date+' · '+money(m.amount,m.currency)]))}
     <label><input type="checkbox" required name="conversion">Convert the existing Cash Out to a linked payment.</label></div>`:''}`;
@@ -342,11 +342,11 @@ document.addEventListener('click',async e=>{
   if('cbStep' in a){const s=cashState();s.anchor=cashRange(s.period,s.anchor,Number(a.cbStep)).from;return cashShow();}
   if('cbArchive' in a) {
     const account=data.accounts.find(x=>x.id===a.cbArchive);
-    if(account)cashDialog('Cashbook account','Archive Cashbook account?',form('cash-archive',hidden('account',account.id)+`<p>Archive <b>${safe(account.name)}</b>? Its entries and balances will remain available in your ledger and reports.</p>`,'Archive account'));
+    if(account)cashDialog('Cashbook account','Archive Cashbook account?',form('cash-archive',hidden('account',account.id)+`<p>Archive <b>${displayText(account.name)}</b>? Its entries and balances will remain available in your ledger and reports.</p>`,'Archive account'));
   }
   if('reverse' in a) {
     const m=data.movements.find(row=>row.id===a.reverse);
-    if(m)cashDialog('Preserve history','Reverse Cashbook entry',form('cash-reverse',hidden('id',m.id)+`<p><b>${safe(m.label)}</b><br>${minorUnits(m.amount,m.currency)>0n?'+':''}${money(m.amount,m.currency)} · ${safe(m.value_date)}</p>${m.transfer_id?'<p>Both sides of this transfer will be reversed.</p>':''}`
+    if(m)cashDialog('Preserve history','Reverse Cashbook entry',form('cash-reverse',hidden('id',m.id)+`<p><b>${displayText(m.label)}</b><br>${minorUnits(m.amount,m.currency)>0n?'+':''}${money(m.amount,m.currency)} · ${safe(m.value_date)}</p>${m.transfer_id?'<p>Both sides of this transfer will be reversed.</p>':''}`
       +'<label>Reason <textarea name="reason" required minlength="3" maxlength="500"></textarea></label>','Reverse entry'));
   }
   if('cbHistory' in a) {

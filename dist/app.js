@@ -133,7 +133,7 @@ function billrow(o) {
   const date = new Date(o.d + 'T12:00:00Z');
   return `<div class="entry bill-row"><time datetime="${safe(o.d)}" aria-label="${safe(o.d)}" title="${safe(o.d)}">
     <span>${safe(billDateFormat.format(date))}</span><strong>${safe(o.d.slice(-2))}</strong></time>
-    <div class="bill-description"><h3>${safe(o.b.name)}</h3><small>${safe(o.b.category)} · ${safe(o.d.slice(0,4))}</small></div>
+    <div class="bill-description"><h3>${displayText(o.b.name)}</h3><small>${safe(o.b.category)} · ${safe(o.d.slice(0,4))}</small></div>
     <div class="bill-balance"><b>${money(o.left,o.b.currency)}</b><span class="chip ${o.status==='Overdue'?'alert':o.status==='Partial'?'caution':''}">${o.status}</span></div>
     <button data-detail="${safe(o.b.id)}" data-date="${safe(o.d)}">View bill</button></div>`;
 }
@@ -436,7 +436,7 @@ if(t==='Reports') {
 }
 if(t==='Payments') {
   const billsById = new Map(data.bills.map(bill => [bill.id, bill]));
-  body=`<section class="panel"><label>Search bills<input data-search type="search" value="${safe(search)}" placeholder="Name, category or currency"></label><div id="bill-list">${paymentList(lookup)}</div></section><section class="section panel"><h2>Payment history</h2>${data.payments.map(p=>{let b=billsById.get(p.bill_id);return b?`<div class="entry between"><span>${safe(b.name)} · ${p.paid_date}</span><b>${money(p.amount,b.currency)}</b></div>`:''}).join('')||workspaceEmpty('Your recorded payments will appear here.')}</section>`;
+  body=`<section class="panel"><label>Search bills<input data-search type="search" value="${safe(search)}" placeholder="Name, category or currency"></label><div id="bill-list">${paymentList(lookup)}</div></section><section class="section panel"><h2>Payment history</h2>${data.payments.map(p=>{let b=billsById.get(p.bill_id);return b?`<div class="entry between"><span>${displayText(b.name)} · ${p.paid_date}</span><b>${money(p.amount,b.currency)}</b></div>`:''}).join('')||workspaceEmpty('Your recorded payments will appear here.')}</section>`;
 }
 if(t==='Support') {
   const tickets = data.tickets.map(ticket => line(ticket.subject,ticket.status,action('Open thread','thread',ticket.id)));
@@ -447,7 +447,7 @@ if(t==='Support') {
     '<label>Description<textarea name="message" required maxlength="4000"></textarea></label>','Submit ticket')) +
     box(heading('Your tickets') + (tickets.join('') || workspaceEmpty('No tickets yet.')));
 }
-if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${safe(session.user?.email||'')}</p><a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button></div>`+accountCurrencySettings();
+if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${displayText(session.user?.email||'')}</p><a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button></div>`+accountCurrencySettings();
 if(t==='Settings'&&w.kind!=='Personal')body+=box(heading('Shared workspace currency')+(data.role==='Owner'?form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):'<p>Workspace default · '+safe(w.currency)+'</p>'));
 writeWorkspaceScreen(t,extraBody(t,body,lookup));
 }
@@ -455,7 +455,7 @@ function paymentList(lookup = occurrenceLookup()){return data.bills.filter(b=>[b
 
 
 const cats=['Housing','Utilities','School','Insurance','Loan','Subscription','Family contribution','Other'];
-function showDetail(id,d){let b=data.bills.find(b=>b.id===id),o=occurrence(b,d);modal(safe(b.name),`<p>${d} · ${safe(b.category)} · ${o.status}</p><p>Due <b>${money(b.amount,b.currency)}</b> · Recorded <b>${money(o.paid,b.currency)}</b></p><div class="big">${money(o.left,b.currency)}</div><small>Remaining balance</small><h3>History</h3>${o.rows.map(p=>`<p>${p.paid_date} · ${money(p.amount,b.currency)} · ${safe(p.method)} · Paid by ${safe(p.payer_name)} · Recorded by ${safe(p.recorder_name)} · ${safe(p.reference)} ${proofButton(p)}</p>`).join('')||'<p>No payments recorded for this due date.</p>'}${o.status!=='Paid' && workspaceCanRecord(b)?form('record',`<input type="hidden" name="id" value="${id}"><input type="hidden" name="due" value="${d}"><input type="hidden" name="key" value="${crypto.randomUUID()}">`+amountInput('Amount paid ('+b.currency+')','amount',b.currency,{max:o.left,value:o.left})+field('Actual paid date','paid','date',`max="${today()}" value="${today()}"`)+select('Payment method','method',['EFT','Cash','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label>','Record payment'):''}`)}
+function showDetail(id,d){let b=data.bills.find(b=>b.id===id),o=occurrence(b,d);modal(displayText(b.name),`<p>${d} · ${safe(b.category)} · ${o.status}</p><p>Due <b>${money(b.amount,b.currency)}</b> · Recorded <b>${money(o.paid,b.currency)}</b></p><div class="big">${money(o.left,b.currency)}</div><small>Remaining balance</small><h3>History</h3>${o.rows.map(p=>`<p>${p.paid_date} · ${money(p.amount,b.currency)} · ${safe(p.method)} · Paid by ${displayText(p.payer_name)} · Recorded by ${displayText(p.recorder_name)} · ${displayText(p.reference)} ${proofButton(p)}</p>`).join('')||'<p>No payments recorded for this due date.</p>'}${o.status!=='Paid' && workspaceCanRecord(b)?form('record',`<input type="hidden" name="id" value="${id}"><input type="hidden" name="due" value="${d}"><input type="hidden" name="key" value="${crypto.randomUUID()}">`+amountInput('Amount paid ('+b.currency+')','amount',b.currency,{max:o.left,value:o.left})+field('Actual paid date','paid','date',`max="${today()}" value="${today()}"`)+select('Payment method','method',['EFT','Cash','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label>','Record payment'):''}`)}
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
 if('retry'in a)workspace();
 if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+currencyPicker('Bill currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount due','amount',data.w.currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));

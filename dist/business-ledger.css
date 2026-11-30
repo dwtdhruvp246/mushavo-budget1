@@ -5,7 +5,7 @@
 .biz-screen h2{font-size:clamp(1.25rem,2.2vw,1.65rem);font-weight:730}
 .biz-screen h3,.biz-dialog h3{font-size:1.12rem;margin:18px 0 8px}
 .biz-heading,.biz-panel-head,.biz-row,.biz-attention,.biz-draft,.biz-dialog-actions,.biz-step-actions,.biz-desktop-actions,.biz-page{display:flex;align-items:center;justify-content:space-between;gap:14px}
-.biz-heading{align-items:flex-end;padding:5px 0 2px}
+.biz-heading{flex-wrap:wrap;align-items:flex-end;padding:5px 0 2px}
 .biz-heading p:not(.biz-eyebrow){color:var(--biz-muted);font-size:1rem;margin:.65rem 0 0}
 .biz-eyebrow,.biz-dialog .biz-eyebrow{margin:0 0 9px;color:#206856;text-transform:uppercase;letter-spacing:.125em;font-size:.69rem;font-weight:780;line-height:1.3}
 .biz-desktop-actions time{white-space:nowrap;color:var(--biz-muted);font-weight:600;font-size:.9rem}
@@ -24,18 +24,19 @@
 .biz-metric:first-child small{color:#daece8}
 .biz-overview-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(285px,.8fr);align-items:start;gap:18px}
 .biz-panel,.biz-mini,.biz-steps{background:white;border:1px solid var(--biz-border);border-radius:17px;min-width:0}
-.biz-panel{padding:clamp(15px,2vw,23px)}
+.biz-panel{container:business-panel / inline-size;padding:clamp(15px,2vw,23px)}
 .biz-panel-head{margin-bottom:14px}
 .biz-panel .biz-eyebrow{margin-bottom:5px}
 .biz-link{color:#08674e;font-size:.86rem;font-weight:700;text-underline-offset:3px;white-space:nowrap}
 .biz-row,.biz-draft{border-top:1px solid #cad5d0;padding:13px 0;min-width:0}
+.biz-row,.biz-draft{flex-wrap:wrap}
 .biz-row:last-child{padding-bottom:0}
-.biz-row>div:first-child{min-width:0;overflow-wrap:anywhere}
+.biz-row>div:first-child,.biz-draft>div:first-child{flex:1 1 13rem;min-width:0;overflow-wrap:anywhere}
 .biz-row>div>b{font-size:.98rem;line-height:1.3}
 .biz-meta,.biz-row small,.biz-count,.biz-empty,.biz-detail dt,.biz-mini small{font-size:.83rem;line-height:1.5;color:var(--biz-muted,#496063)}
 .biz-meta{margin-top:4px}
 .biz-row small:empty{display:none}
-.biz-value{text-align:right;display:grid;justify-items:end;align-content:center;gap:6px;flex-shrink:0;max-width:46%;overflow-wrap:anywhere}
+.biz-value{text-align:right;display:grid;justify-items:end;align-content:center;gap:6px;flex:0 1 max-content;max-width:100%;margin-inline-start:auto;overflow-wrap:anywhere}
 .biz-value strong,.biz-attention strong,.biz-mini strong{font-variant-numeric:tabular-nums}
 .biz-badge{display:inline-block;background:#eaf1ef;border:1px solid #b7c9c2;border-radius:99px;font-size:.68rem;line-height:1.45;font-weight:740;color:#284643;padding:1px 7px;vertical-align:middle}
 .biz-badge[data-tone=green]{background:#ddf5e7;border-color:#93c6a9;color:#175b3b}
@@ -73,6 +74,9 @@
 .biz-steps span{border-radius:50%;background:#e0eae4;width:22px;height:22px;display:grid;place-items:center;flex-shrink:0}
 .biz-steps li[aria-current] span{background:#175e49;color:white}
 .biz-screen a:focus-visible,.biz-screen button:focus-visible,.biz-dialog button:focus-visible{outline:3px solid #008865;outline-offset:3px}
+@container business-panel (max-width:24rem) {
+  .biz-row>.biz-value { display:flex; flex:1 1 100%; flex-wrap:wrap; align-items:baseline; justify-content:space-between; text-align:start; }
+}
 @media(max-width:1050px){.biz-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-overview-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.biz-heading .biz-desktop-actions{display:none}.biz-screen{gap:16px}.biz-screen h1{font-size:2.1rem}.biz-metric{min-height:134px;padding:15px}.biz-metrics,.biz-overview-grid{gap:10px}.biz-panel{padding:14px}.biz-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini{padding:10px}.biz-mini>div{padding:0 6px}.biz-row,.biz-panel-head{gap:8px}.biz-metric strong{font-size:clamp(1.24rem,5.5vw,1.9rem)}}
 @media(max-width:420px){.biz-heading{flex-wrap:wrap}.biz-fields-pair{grid-template-columns:1fr}.biz-panel-head{flex-wrap:wrap}.biz-mini{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini>div:last-child{grid-column:1/-1;border:none;padding-top:10px}.biz-meta{font-size:.76rem}}

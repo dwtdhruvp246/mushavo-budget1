@@ -37,7 +37,7 @@
 .cc-screen progress::-webkit-progress-value{background:linear-gradient(90deg,#10b981,#06b6d4);border-radius:10px}
 .cc-screen progress::-moz-progress-bar{background:linear-gradient(90deg,#10b981,#06b6d4);border-radius:10px}
 .cc-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
-.cc-panel {background:rgba(255,255,255,.86);border:1px solid var(--cc-border);border-radius:24px;padding:clamp(14px,1.5vw,24px);box-shadow:0 4px 18px rgba(42,77,85,.05)}
+.cc-panel {container:command-panel / inline-size;background:rgba(255,255,255,.86);border:1px solid var(--cc-border);border-radius:24px;padding:clamp(14px,1.5vw,24px);box-shadow:0 4px 18px rgba(42,77,85,.05)}
 .cc-group,.cc-member {border:1px solid var(--cc-rule);border-radius:15px;margin:10px 0 0;overflow:hidden}
 .cc-group {background:#ecfaf5}
 .cc-group:nth-of-type(4n+2){background:#edfbfd}.cc-group:nth-of-type(4n+3){background:#fff8e9}.cc-group:nth-of-type(4n){background:#f5f2ff}
@@ -72,8 +72,8 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
 .cc-member {padding:13px;background:linear-gradient(125deg,#fff,#f7fbfa)}
 .cc-avatar {width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:.82rem;font-weight:800;background:#c8efe2;color:#126148}
 .cc-avatar-1 {background:#d7eaf9;color:#155687}.cc-avatar-2 {background:#eae1f8;color:#66408b}.cc-avatar-3 {background:#fbedd0;color:#795420}.cc-avatar-4 {background:#f7ddeb;color:#763861}
-.cc-member header {margin-bottom:12px}
-.cc-member header>span:nth-child(2) {display:grid;font-size:.89rem}.cc-member header>.cc-tag {margin-left:auto}
+.cc-member header {flex-wrap:wrap;margin-bottom:12px}
+.cc-member header>span:nth-child(2) {display:grid;flex:1 1 10rem;font-size:.89rem}.cc-member header>.cc-tag {margin-left:auto}
 .cc-member .cc-facts {grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px}
 .cc-member small {display:block;font-size:.72rem}
 .cc-member p {font-size:.81rem;margin:7px 0 4px}
@@ -101,7 +101,16 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
 .cc-dialog .cc-pay-mode input {width:auto;min-height:0}
 @media(max-width:1180px){.cc-columns{grid-template-columns:minmax(0,1fr)}.cc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.cc-head{display:grid}.cc-controls{display:flex;flex-wrap:wrap;width:100%}.cc-controls .cc-add{flex:0 0 100%}.cc-controls label{flex:1 1 max-content;min-width:max-content}.cc-choices{grid-template-columns:1fr}.cc-dialog{padding:18px}.cc-controls input,.cc-controls select{width:auto;min-width:max-content;justify-self:stretch}}
-@media(max-width:680px){.cc-screen{padding:18px;border-radius:20px}.cc-metrics{gap:8px;margin:16px 0}.cc-metric{padding:13px;min-height:112px;border-radius:14px}.cc-metric>span,.cc-metric footer{font-size:.69rem}.cc-metric>strong{font-size:1.38rem}.cc-metric .cc-metric-money{font-size:clamp(1rem,4.5vw,1.38rem)}.cc-columns{gap:14px}.cc-panel{padding:12px;border-radius:16px}.cc-item>summary{grid-template-columns:31px minmax(0,1fr) 8px;gap:3px 7px}.cc-item .cc-date{grid-row:1/3}.cc-item-amount{grid-column:2;grid-row:2}.cc-item summary>.cc-chevron{grid-column:3;grid-row:1/3}.cc-member .cc-facts{grid-template-columns:1fr 1fr}.cc-group>header,.cc-group>summary{padding:9px}.cc-group-total{font-size:.65rem}.cc-dialog form{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){.cc-screen{padding:18px;border-radius:20px}.cc-metrics{gap:8px;margin:16px 0}.cc-metric{padding:13px;min-height:112px;border-radius:14px}.cc-metric>span,.cc-metric footer{font-size:.69rem}.cc-metric>strong{font-size:1.38rem}.cc-metric .cc-metric-money{font-size:clamp(1rem,4.5vw,1.38rem)}.cc-columns{gap:14px}.cc-panel{padding:12px;border-radius:16px}.cc-member .cc-facts{grid-template-columns:1fr 1fr}.cc-group>header,.cc-group>summary{padding:9px}.cc-group-total{font-size:.65rem}.cc-dialog form{grid-template-columns:minmax(0,1fr)}}
+@container command-panel (max-width:32rem) {
+  .cc-item>summary { grid-template-columns:31px minmax(0,1fr) 8px; gap:3px 7px; }
+  .cc-item .cc-date { grid-row:1/3; }
+  .cc-item-amount { grid-column:2; grid-row:2; }
+  .cc-item summary>.cc-chevron { grid-column:3; grid-row:1/3; }
+}
+@container (max-width:24rem) {
+  .cc-metric:has(.cc-metric-money) { grid-column:1/-1; }
+}
 .workspace-content .cc-screen button.cc-add,#dialog.cc-dialog .fields>button[type=submit] {
   background:linear-gradient(135deg,#10b981,#059669);color:white;border-color:#075c47;
 }

@@ -9,7 +9,7 @@
 .bl-workspace dl,.bl-quote dl {margin:0}
 .bl-workspace dd,.bl-quote dd {margin:0;font-weight:720;font-variant-numeric:tabular-nums}
 .bl-eyebrow {display:block;color:#08674f;font-size:.73rem;font-weight:770;letter-spacing:.115em;text-transform:uppercase;line-height:1.5;margin:0 0 .26rem}
-.bl-split,.bl-ownership,.bl-page {display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.bl-split,.bl-ownership,.bl-page {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem}
 .bl-card,.bl-plan,.bl-ownership,.bl-disclosures details {min-width:0;background:#fff;border:1px solid #25372f;border-radius:20px;box-shadow:0 4px 0 #1c3c2610,0 4px 14px #22302308;padding:clamp(1rem,2.4vw,1.44rem)}
 .bl-plan-tag {text-align:right;display:grid;justify-items:end;gap:.23rem}
 .bl-plan-tag strong {font-size:1.13rem}
@@ -30,7 +30,7 @@
 .bl-section {display:grid;gap:.75rem}
 .bl-section > h2+p {margin-top:-.6rem}
 .bl-ownership {border-radius:16px;padding:1rem 1.15rem;align-items:flex-start}
-.bl-ownership>div {flex:1;min-width:0}
+.bl-ownership>div {flex:1 1 15rem;min-width:0}
 .bl-ownership>button {align-self:center}
 .bl-inset {border:1px solid #c4cfc7;border-radius:9px;background:#f3f7f4;margin:.6rem 0 0;padding:.58rem .75rem;display:grid;gap:.16rem}
 .bl-check {display:flex;align-items:center;gap:.65rem;border-bottom:1px solid #c6cfc7;padding:.65rem 0}
@@ -58,7 +58,8 @@
 .bl-plan-limits {border-block:1px solid #c5d0c8;padding:.35rem 0}
 .bl-plan-limits .bl-fact,.bl-rows .bl-fact {display:flex;align-items:baseline;justify-content:space-between;gap:.7rem}
 .bl-plan-limits .bl-fact {padding:.23rem 0;font-size:.88rem}
-.bl-plan-limits dd,.bl-rows dd {text-align:right}
+.bl-plan-limits .bl-fact,.bl-rows .bl-fact {flex-wrap:wrap;row-gap:.15rem}
+.bl-plan-limits dd,.bl-rows dd {margin-inline-start:auto;max-inline-size:100%;text-align:right}
 .bl-features {list-style:none;padding:0;margin:.75rem 0 1rem;display:grid;gap:.29rem;font-size:.85rem}
 .bl-features span {font-size:1rem;font-weight:850;display:inline-block;width:.9em}
 .bl-features .yes {color:#116643}
@@ -100,7 +101,7 @@
 @container catalog (max-width:920px){.bl-plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container catalog (max-width:570px){.bl-plan-grid{grid-template-columns:1fr}}
 @container billing (max-width:850px){.bl-term{grid-template-columns:1fr;gap:.85rem}}
-@container billing (max-width:570px){.bl-ownership,.bl-heading,.bl-card>header.bl-split{align-items:start;flex-direction:column}.bl-plan-tag{justify-items:start;text-align:left}.bl-disclosures,.bl-invoice-facts{grid-template-columns:1fr}.bl-controls{align-items:start;flex-direction:column}.bl-controls p{margin:0}.bl-ownership>button{align-self:start}.bl-facts{gap:.6rem .7rem}.bl-check{align-items:start}.bl-fact dd{font-size:.91rem}}
+@container billing (max-width:570px){.bl-ownership,.bl-heading,.bl-card>header.bl-split{align-items:start;flex-direction:column}.bl-plan-tag{justify-items:start;text-align:left}.bl-disclosures,.bl-invoice-facts{grid-template-columns:1fr}.bl-controls{align-items:start;flex-direction:column}.bl-controls p{margin:0}.bl-ownership>div{flex-basis:auto}.bl-ownership>button{align-self:start}.bl-facts{gap:.6rem .7rem}.bl-check{align-items:start}.bl-fact dd{font-size:.91rem}}
 @media(max-width:1050px){.bl-business-grid{grid-template-columns:1fr}}
 @media(max-width:570px){.bl-fields{grid-template-columns:1fr}.bl-page{justify-content:start}.bl-actions>button{min-height:44px}}
 .bl-check>label {display:flex;align-items:center;gap:.6rem}

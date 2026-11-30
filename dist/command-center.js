@@ -98,7 +98,7 @@ function commandCanWrite(space) {
     Date.parse(space.paid_through)>Date.now();
 }
 const commandMeter = (percent,label) => `<progress max="100" value="${percent}" aria-label="${safe(label)}">${percent}%</progress>`;
-const commandTag = (name,style='') => `<span class="cc-tag ${safe(style)}">${safe(name)}</span>`;
+const commandTag = (name,style='') => `<span class="cc-tag ${safe(style)}">${displayText(name)}</span>`;
 const commandAction = (label,op,key='') => `<button type="button" data-cc-${op}="${safe(key)}">${safe(label)}</button>`;
 function commandMetrics(view) {
   const selected=view.groups[0], totals=commandTotals(selected), all=commandTotals(view.attention);
@@ -123,7 +123,7 @@ function commandMetrics(view) {
 }
 
 function commandFacts(pairs) {
-  return '<dl class="cc-facts">'+pairs.map(([label,value]) => `<div><dt>${safe(label)}</dt><dd>${safe(value)}</dd></div>`).join('')+'</dl>';
+  return '<dl class="cc-facts">'+pairs.map(([label,value]) => `<div><dt>${safe(label)}</dt><dd>${displayText(value)}</dd></div>`).join('')+'</dl>';
 }
 
 function commandDueRow(item) {
@@ -133,8 +133,8 @@ function commandDueRow(item) {
   const date = new Date(d+'T00:00:00Z'), formatted = commandDateFormat.format(date);
   return `<details class="cc-item ${statusStyle}"><summary>
     <span class="cc-date"><b>${date.getUTCDate()}</b><small>${commandMonthChip.format(date)}</small></span>
-    <span class="cc-item-name"><strong>${safe(b.name)}</strong>${commandTag(space.kind,space.kind==='Family'?'cc-family':'cc-personal')}
-    <small>${formatted} · ${item.status}${paid && payers?' · Paid by '+safe(payers):''}</small></span>
+    <span class="cc-item-name"><strong>${displayText(b.name)}</strong>${commandTag(space.kind,space.kind==='Family'?'cc-family':'cc-personal')}
+    <small>${formatted} · ${item.status}${paid && payers?' · Paid by '+displayText(payers):''}</small></span>
     <b class="cc-item-amount">${money(b.amount,b.currency)}</b><i class="cc-chevron" aria-hidden="true"></i></summary>
     <div class="cc-item-body" data-cc-body="${safe(key)}"></div></details>`;
 }
@@ -143,7 +143,7 @@ function commandDueDetails(item) {
   const payers=[...new Set(rows.map(row=>row.payer_name).filter(Boolean))].join(', ');
   return `${commandFacts([['Responsible',member?.name || accountDisplayName(session.user)],['Category',b.category],['Paid',money(item.paid,b.currency)],['Outstanding',money(item.left,b.currency)]])}
     <div class="cc-tags">${commandTag(item.status)}${payers?commandTag('Paid by '+payers):''}${!b.purchase ? commandTag('Daily reminder from '+(b.reminder ?? 3)+' days before') : ''}</div>
-    ${rows.length ? '<ul class="cc-history" aria-label="Payment history">'+rows.map(p=>`<li><span>${safe(p.paid_date)} · ${money(p.amount,b.currency)} · ${safe(p.method)}${p.payer_name?' · Paid by '+safe(p.payer_name):''}${p.recorder_name?' · Recorded by '+safe(p.recorder_name):''}${p.reference?' · '+safe(p.reference):''}${p.notes?' · '+safe(p.notes):''}</span>${p.proof_path ? commandAction('View proof','proof',p.id) : ''}</li>`).join('')+'</ul>' : ''}
+    ${rows.length ? '<ul class="cc-history" aria-label="Payment history">'+rows.map(p=>`<li><span>${safe(p.paid_date)} · ${money(p.amount,b.currency)} · ${safe(p.method)}${p.payer_name?' · Paid by '+displayText(p.payer_name):''}${p.recorder_name?' · Recorded by '+displayText(p.recorder_name):''}${p.reference?' · '+displayText(p.reference):''}${p.notes?' · '+displayText(p.notes):''}</span>${p.proof_path ? commandAction('View proof','proof',p.id) : ''}</li>`).join('')+'</ul>' : ''}
     <div class="cc-actions">${paid ? commandTag('Paid in full','cc-family') : commandCanWrite(space) ? commandAction('Edit','edit',key)+commandAction('Record payment','record',key) : ''}</div>`;
 }
 const commandEmpty = (heading,description) => `<div class="cc-empty"><strong>${heading}</strong><p>${description}</p></div>`;
@@ -180,12 +180,12 @@ function commandWorkload(view) {
     const tint=/^#[a-f0-9]{6}$/i.test(member.colour) ? member.colour : '';
     const avatarStyle=tint ? ' style="background:color-mix(in srgb,'+tint+' 25%,white);border:2px solid '+tint+';color:#152a2a"' : '';
     return `<article class="cc-member"><header><span class="cc-avatar cc-avatar-${color}"${avatarStyle}>${safe(accountInitials(member.name))}</span>
-      <span><strong>${safe(member.name)}</strong><small>${safe(member.relationship || member.role)}</small></span>${commandTag(['Overdue','Partial','Due soon','On track','Paid'][rank])}</header>
+      <span><strong>${displayText(member.name)}</strong><small>${safe(member.relationship || member.role)}</small></span>${commandTag(['Overdue','Partial','Due soon','On track','Paid'][rank])}</header>
       ${commandFacts([['Assigned',items.length],['Total due',totals.display('due')],['Paid',totals.display('paid')],['Outstanding',totals.display('remaining')]])}
       ${commandMeter(totals.percent,'Assigned payments paid')}<small>${totals.percent}% paid${overdue?' · '+overdue+' overdue':''}</small>
-      <p>${next?'<b>Next</b> · '+safe(next.b.name)+' · '+commandDateFormat.format(new Date(next.d)):'All assigned payments are paid'}</p>
+      <p>${next?'<b>Next</b> · '+displayText(next.b.name)+' · '+commandDateFormat.format(new Date(next.d)):'All assigned payments are paid'}</p>
       <details data-cc-member="${safe(id)}"><summary><span class="cc-when-closed">View payments</span><span class="cc-when-open">Hide payments</span><i class="cc-chevron" aria-hidden="true"></i></summary>
-      ${items.map(item=>`<div class="cc-member-item"><span><b>${safe(item.b.name)}</b><small>${safe(item.d)} · ${item.status} · ${money(item.left,item.b.currency)} outstanding</small></span>${item.status!=='Paid' && commandCanWrite(item.space) ? commandAction('Record','record',item.b.id+'/'+item.d):''}</div>`).join('')}</details></article>`;
+      ${items.map(item=>`<div class="cc-member-item"><span><b>${displayText(item.b.name)}</b><small>${safe(item.d)} · ${item.status} · ${money(item.left,item.b.currency)} outstanding</small></span>${item.status!=='Paid' && commandCanWrite(item.space) ? commandAction('Record','record',item.b.id+'/'+item.d):''}</div>`).join('')}</details></article>`;
   }).join('') || commandEmpty('No assigned dues','Assign members to recurring obligations to see responsibility totals.');
 }
 
@@ -265,7 +265,7 @@ function commandPurchase() {
 function commandRecord(item) {
   if (!item || item.status==='Paid' || !commandCanWrite(item.space)) return;
   const {b,d,space}=item;
-  commandDialog('Payment record','Record payment',`<p><b>${safe(b.name)}</b> · ${commandDateFormat.format(new Date(d))} · ${money(item.left,b.currency)} outstanding</p>`+
+  commandDialog('Payment record','Record payment',`<p><b>${displayText(b.name)}</b> · ${commandDateFormat.format(new Date(d))} · ${money(item.left,b.currency)} outstanding</p>`+
     form('cc-record',hidden('key',crypto.randomUUID())+hidden('bill',b.id)+hidden('due',d)+hidden('workspace',space.id)+
       '<fieldset class="cc-pay-mode"><legend>Payment amount</legend><label><input type="radio" name="mode" value="full" checked>Pay in full</label><label><input type="radio" name="mode" value="partial">Partial payment</label></fieldset>'+
       amountInput('Amount paid','amount',b.currency,{value:item.left,max:item.left}).replace('data-money','readonly data-money')+

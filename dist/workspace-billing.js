@@ -10,10 +10,10 @@ const workspaceBilling = (() => {
   let publicIntentKey;
   const date = value => value && Number.isFinite(Date.parse(value)) ? dates.format(new Date(value)) : '—';
   const opt = (value,selected,label=value) => '<option value="'+safe(value)+'"'+(selected===value?' selected':'')+'>'+safe(label)+'</option>';
-  const button = (label,action,extra='',disabled=false,primary=false) => '<button type="button" data-billing-action="'+safe(action)+'" '+extra+(disabled?' disabled':'')+' class="'+(primary?'primary':'')+'">'+safe(label)+'</button>';
+  const button = (label,action,extra='',disabled=false,primary=false) => '<button type="button" data-billing-action="'+safe(action)+'" '+extra+(disabled?' disabled':'')+' class="'+(primary?'primary':'')+'">'+displayText(label)+'</button>';
   const eyebrow = text => '<span class="bl-eyebrow">'+safe(text)+'</span>';
   const badge = (label,good) => '<span class="bl-badge '+(good?'good':'attention')+'">'+safe(label)+'</span>';
-  const fact = (label,value,hint='') => '<div class="bl-fact"><dt>'+safe(label)+'</dt><dd>'+safe(value)+'</dd>'+(hint?'<small>'+safe(hint)+'</small>':'')+'</div>';
+  const fact = (label,value,hint='') => '<div class="bl-fact"><dt>'+safe(label)+'</dt><dd>'+displayText(value)+'</dd>'+(hint?'<small>'+safe(hint)+'</small>':'')+'</div>';
   const activeStatus = w => w.suspended?'Suspended':w.paid_through && Date.parse(w.paid_through)<=Date.now()?'Expired':'Active';
   const heading = (tag,title,sub,level='h2') => '<div>'+eyebrow(tag)+'<'+level+'>'+safe(title)+'</'+level+'><p>'+safe(sub)+'</p></div>';
   const purchaseName = type => ({new:'New workspace',seats:'Additional places',renew:'Subscription term'})[type] || type || 'Plan payment';
@@ -69,7 +69,7 @@ const workspaceBilling = (() => {
     const plan=b.catalog?.find(p=>p.plan===(free?'Free':b.plan));
     const use=family?b.used+' of '+b.seats+' places used':plan?.item_limit!=null?b.active_items+' of '+plan.item_limit+' active':b.active_items+' active';
     const caption=family ? b.active+' active · '+b.pending+' pending · '+Math.max(0,b.seats-b.used)+' available' : 'Payment items';
-    return '<section class="bl-card"><header class="bl-split"><div>'+eyebrow('Selected workspace')+'<h2>'+safe(w.name)+'</h2><p>'+safe(w.kind)+' workspace · '+(owned(w)?'Your subscription':'Plan managed and paid for by the family owner')+'</p></div><div class="bl-plan-tag"><strong>'+safe(b.plan)+'</strong>'+badge(b.status,b.status==='Active')+'</div></header><div class="bl-term"><div class="bl-countdown '+state.tone+'"><span>Time until plan expires</span><strong>'+safe(state.label)+'</strong></div><dl class="bl-facts">'+fact('Subscription started',b.started_at?date(b.started_at):b.plan==='Free'?'No paid subscription':'Not recorded')+fact('Paid through',b.paid_through?date(b.paid_through):'No expiry')+fact('Billing period',b.cycle || (b.started_at?'Not recorded':'No recurring billing'))+fact('Plan usage',use,caption)+'</dl></div></section>';
+    return '<section class="bl-card"><header class="bl-split"><div>'+eyebrow('Selected workspace')+'<h2>'+displayText(w.name)+'</h2><p>'+safe(w.kind)+' workspace · '+(owned(w)?'Your subscription':'Plan managed and paid for by the family owner')+'</p></div><div class="bl-plan-tag"><strong>'+safe(b.plan)+'</strong>'+badge(b.status,b.status==='Active')+'</div></header><div class="bl-term"><div class="bl-countdown '+state.tone+'"><span>Time until plan expires</span><strong>'+safe(state.label)+'</strong></div><dl class="bl-facts">'+fact('Subscription started',b.started_at?date(b.started_at):b.plan==='Free'?'No paid subscription':'Not recorded')+fact('Paid through',b.paid_through?date(b.paid_through):'No expiry')+fact('Billing period',b.cycle || (b.started_at?'Not recorded':'No recurring billing'))+fact('Plan usage',use,caption)+'</dl></div></section>';
   }
   function ownPlans(d) {
     const home=personal(d),families=d.spaces.filter(w=>w.kind==='Family' && owned(w));
@@ -78,15 +78,15 @@ const workspaceBilling = (() => {
     return '<section class="bl-section"><h2>Your plans and family access</h2><p>Choose a workspace from the workspace selector to view its subscription.</p>'+
       (home?'<article class="bl-ownership"><div><h3>Personal workspace</h3><p>'+safe(text(home))+'</p></div></article>':'')+
       '<article class="bl-ownership"><div><h3>Family workspaces you own</h3><p>'+safe(families.length>1?families.length+' Family workspaces':families[0]?.plan || 'None')+'</p>'+
-      families.map(w=>'<div class="bl-inset"><strong>'+safe(w.name)+'</strong><small>'+safe(text(w))+'</small></div>').join('')+'</div>'+
+      families.map(w=>'<div class="bl-inset"><strong>'+displayText(w.name)+'</strong><small>'+safe(text(w))+'</small></div>').join('')+'</div>'+
       button(d.billing.pending_new_family?'Payment review history':families.length?'Start another Family plan':'Start your own Family plan','new-family','',!home || !hasFamily && !d.billing.pending_new_family)+'</article>'+
-      (d.w.kind==='Family' && !owned(d.w)?'<article class="bl-ownership"><div><h3>Family access through membership</h3><strong>'+safe(d.w.name)+'</strong><p>The family owner manages and pays for this plan. Your Personal subscription continues separately.</p></div></article>':'')+'</section>';
+      (d.w.kind==='Family' && !owned(d.w)?'<article class="bl-ownership"><div><h3>Family access through membership</h3><strong>'+displayText(d.w.name)+'</strong><p>The family owner manages and pays for this plan. Your Personal subscription continues separately.</p></div></article>':'')+'</section>';
   }
   function freePanel(d) {
     const b=d.billing, limit=b.catalog?.find(p=>p.plan==='Free')?.item_limit;
     if(!owned(d.w) || d.w.kind!=='Personal' || !(b.plan==='Free' || b.status==='Expired') || !limit || (b.free_items?.length||0)<=limit || b.status==='Suspended')return '';
     const count=b.free_items.filter(p=>p.active).length;
-    return '<section class="bl-card"><h2>Choose your five Free payments</h2><p>Paused payments keep their history and can be deleted. Editing, recording and reminders pause.</p><form data-billing-free data-limit="'+safe(limit)+'">'+b.free_items.map(p=>'<div class="bl-check"><label><input type="checkbox" name="payment" value="'+safe(p.id)+'"'+(p.active?' checked':'')+'><span>'+safe(p.name)+'</span></label><small>'+safe(p.active?'Active':'Paused by plan limit')+'</small>'+(!p.active?button('Delete','remove-item','data-id="'+safe(p.id)+'"'):'')+'</div>').join('')+'<footer class="bl-split"><output aria-live="polite">'+count+' of '+limit+' selected</output><button type="submit" class="primary"'+(count!==limit?' disabled':'')+'>Save my five payments</button></footer></form></section>';
+    return '<section class="bl-card"><h2>Choose your five Free payments</h2><p>Paused payments keep their history and can be deleted. Editing, recording and reminders pause.</p><form data-billing-free data-limit="'+safe(limit)+'">'+b.free_items.map(p=>'<div class="bl-check"><label><input type="checkbox" name="payment" value="'+safe(p.id)+'"'+(p.active?' checked':'')+'><span>'+displayText(p.name)+'</span></label><small>'+safe(p.active?'Active':'Paused by plan limit')+'</small>'+(!p.active?button('Delete','remove-item','data-id="'+safe(p.id)+'"'):'')+'</div>').join('')+'<footer class="bl-split"><output aria-live="polite">'+count+' of '+limit+' selected</output><button type="submit" class="primary"'+(count!==limit?' disabled':'')+'>Save my five payments</button></footer></form></section>';
   }
   function comparisonTarget(d) { return owned(d.w)?d.w:personal(d); }
   function activeBusinesses(d) {return d.spaces.filter(w=>w.kind==='Business' && owned(w) && activeStatus(w)==='Active');}
@@ -165,7 +165,7 @@ const workspaceBilling = (() => {
     if(owner && !b.invoices && !b.invoiceError)queueMicrotask(()=>{if(data===d)void loadInvoices(d);});
     const rows=[['Activation date',b.started_at?date(b.started_at):'Not recorded'],['Billing cycle',b.cycle || 'Not recorded'],['Paid through',b.paid_through?date(b.paid_through):'No expiry'],['Time remaining',remaining(b.paid_through).label],['Current seats',owner?b.seats+' purchased · '+b.used+' used or reserved':b.seats],...(owner && b.next_seats_at?[['Scheduled seats',b.next_seats+' from '+date(b.next_seats_at)]]:[])];
     return heading('Plan & access','Subscription & Billing','Subscription dates, status, and renewal access.','h1')+'<section class="bl-section">'+heading('Plan & access','Subscription & Billing','Business subscription ownership, billing cycle, access state, and renewal date.')+accessNotice(d)+'<div class="bl-business-grid"><article class="bl-card">'+eyebrow('Current access')+'<header class="bl-split"><h2>'+safe(b.plan)+'</h2>'+badge(b.status,b.status==='Active')+'</header><dl class="bl-rows">'+rows.map(([k,v])=>fact(k,v)).join('')+'</dl></article><article class="bl-card">'+eyebrow('Owner billing')+'<h2>Plan and capacity</h2><p>'+safe(renew || 'Renew your term or request additional seats.')+'</p><div class="bl-actions">'+button('Renew subscription','renew','',!!renew,true)+button('Purchase more seats','seats','',!!seats)+button('Refresh status','refresh')+'</div>'+(seats && seats!==renew?'<small>'+safe(seats)+'</small>':'')+'</article></div></section>'+
-      (owner?'<section class="bl-card">'+eyebrow('Payment instructions')+'<h2>Manual payment and review</h2><p class="bl-instructions">'+safe(b.instructions || 'Payment instructions will appear with a configured quote.')+'</p></section><section class="bl-card">'+eyebrow('Invoices and receipts')+'<h2>Billing history</h2><div data-invoice-list>'+invoiceList(b)+'</div></section>':'');
+      (owner?'<section class="bl-card">'+eyebrow('Payment instructions')+'<h2>Manual payment and review</h2><p class="bl-instructions">'+displayText(b.instructions || 'Payment instructions will appear with a configured quote.')+'</p></section><section class="bl-card">'+eyebrow('Invoices and receipts')+'<h2>Billing history</h2><div data-invoice-list>'+invoiceList(b)+'</div></section>':'');
   }
   function render(d) {
     if(!d?.billing || !d.w)return '';
@@ -241,7 +241,7 @@ const workspaceBilling = (() => {
       ['Base plan',amounts(q.base_amount)],...(shared?[['Additional people',Math.max(0,Number(i.seats)-q.included_seats)+' · '+amounts(extraCharge)]]:[]),
       [business?'Total to pay':'Total submitted',amounts(q.amount)]];
     if(extra && business)entries.push(['Total to pay',amounts(q.amount)]);
-    const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl><p class="bl-instructions">'+safe(q.instructions || 'Contact support for manual payment instructions.')+'</p><small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
+    const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl><p class="bl-instructions">'+displayText(q.instructions || 'Contact support for manual payment instructions.')+'</p><small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
     const fields='<div class="bl-fields">'+(positive?'<label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>JPG, PNG, WebP or PDF up to 10 MiB.</small></label>':'')+
       '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
     const existingProof=f.elements.proof;
@@ -391,7 +391,7 @@ const workspaceBilling = (() => {
       const bill=d.billing.free_items?.find(p=>p.id===a.dataset.id && !p.active);
       if(!bill || !owned(d.w) || d.w.kind!=='Personal' || a.dataset.workspaceId && a.dataset.workspaceId!==d.w.id)return;
       if(action==='remove-item') {
-        showDialog('Delete '+safe(bill.name)+'?','<p>This removes the payment from your schedules. Previous installments stay in your payment history.</p><div class="bl-actions">'+button('Delete payment','confirm-remove','data-workspace-id="'+safe(d.w.id)+'" data-id="'+safe(bill.id)+'"')+'<button type="button" data-close>Cancel</button></div>');
+        showDialog('Delete '+displayText(bill.name)+'?','<p>This removes the payment from your schedules. Previous installments stay in your payment history.</p><div class="bl-actions">'+button('Delete payment','confirm-remove','data-workspace-id="'+safe(d.w.id)+'" data-id="'+safe(bill.id)+'"')+'<button type="button" data-close>Cancel</button></div>');
       } else {
         a.disabled=true;
         try {await rpc('remove_free_payment',{p_workspace:d.w.id,p_bill:bill.id});if(data===d){dlg.close();notify('Payment removed from your schedules.');await workspace();}}
@@ -418,7 +418,7 @@ const workspaceBilling = (() => {
         if(!popup)throw Error('Allow a new tab to print the receipt.');
         popup.opener=null;
         popup.document.open();
-        popup.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Mushavo Budget receipt '+safe(row.receipt)+'</title><body><main><h1>Mushavo Budget</h1><h2>Payment receipt</h2><p>'+safe(d.w.name)+'</p><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p><dl>'+invoiceFacts(row)+'</dl></main></body></html>');
+        popup.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Mushavo Budget receipt '+safe(row.receipt)+'</title><body><main><h1>Mushavo Budget</h1><h2>Payment receipt</h2><p>'+displayText(d.w.name)+'</p><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p><dl>'+invoiceFacts(row)+'</dl></main></body></html>');
         popup.document.close();
         popup.document.body.className='bl-print';
         const styles=popup.document.createElement('link');

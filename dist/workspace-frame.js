@@ -69,7 +69,7 @@ function workspaceHeader(w) {
   if (!w) return '<div class="workspace-opening-brand">Mushavo <b>Budget</b></div>';
   const business = w.kind === 'Business';
   return '<a class="pub-skip" href="#workspace-content">Skip to content</a><header class="workspace-topbar">'+
-    (business ? companyMark(w) : workspaceWordmark(w))+'<div class="workspace-top-name"><strong>'+safe(workspaceLabel(w))+
+    (business ? companyMark(w) : workspaceWordmark(w))+'<div class="workspace-top-name"><strong dir="auto" title="'+safe(workspaceLabel(w))+'">'+displayText(workspaceLabel(w))+
     '</strong><small>'+(business?'Business workspace':'Payment workspace')+'</small></div>'+
     (!business?workspaceBell(false):'')+workspaceMenuButton()+'</header>';
 }
@@ -93,12 +93,12 @@ function workspaceSidebar(w,current) {
   const tabs = workspaceSections(w.kind,data.role);
   const links = names => names.filter(name=>tabs.includes(name)).map(name=>workspaceNavLink(name,current)).join('');
   const status = workspaceAccessLabel(w);
-  const profile = '<div class="workspace-profile"><span class="workspace-avatar">'+safe(accountInitials(userName))+
-    '</span><div><strong>'+safe(userName)+'</strong><small>'+safe(workspaceLabel(w)+' · '+(w.plan||w.kind))+'</small></div></div>';
+  const profile = '<div class="workspace-profile"><span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+
+    '</span><div><strong dir="auto">'+displayText(userName)+'</strong><small><bdi>'+displayText(workspaceLabel(w))+'</bdi> · '+safe(w.plan||w.kind)+'</small></div></div>';
   const personalId = spaces.length && data.spaces.find(space=>space.kind==='Personal' && space.owner_id===session.user.id)?.id;
-  const branding = business ? '<div class="company-brand">'+companyMark(w)+'<div><strong>'+safe(workspaceLabel(w))+'</strong>'+
+  const branding = business ? '<div class="company-brand">'+companyMark(w)+'<div><strong dir="auto">'+displayText(workspaceLabel(w))+'</strong>'+
     '<small>Business workspace</small></div></div><p class="company-credit">Powered by Mushavo Budget</p>' :
-    workspaceWordmark(w)+'<span class="rail-eyebrow">Budget workspace</span><strong class="rail-title">'+safe(workspaceLabel(w))+'</strong>';
+    workspaceWordmark(w)+'<span class="rail-eyebrow">Budget workspace</span><strong class="rail-title" dir="auto">'+displayText(workspaceLabel(w))+'</strong>';
   return '<button type="button" class="workspace-backdrop" aria-label="Close menu" tabindex="-1" data-workspace-dismiss></button>'+
     '<aside class="workspace-sidebar" id="workspace-navigation" aria-label="Workspace navigation">'+
     '<button type="button" class="drawer-close" data-workspace-dismiss>Close menu</button>'+branding+

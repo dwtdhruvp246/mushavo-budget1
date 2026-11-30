@@ -65,7 +65,9 @@ function updatePricingView() {
   document.querySelectorAll('[data-plan]').forEach(card => {
     const offer = planOffer(card.dataset.plan, selection, rows, Boolean(session));
     if (card.dataset.plan !== 'Business') {
-      card.querySelector('[data-price]').textContent = offer.price;
+      const price = card.querySelector('[data-price]');
+      price.textContent = offer.price;
+      price.style.setProperty('--price-characters', /\d/.test(offer.price) ? String(offer.price.length) : '1');
       card.querySelector('[data-term]').textContent = offer.term;
     }
     const link = card.querySelector('[data-plan-cta]');
@@ -154,7 +156,7 @@ function confirmEnquiry(form, values) {
   const card = form.closest('.contact-form-card');
   card.innerHTML = `<h2 tabindex="-1">Enquiry received</h2>
     <p>Your <strong>${safe(values.topic.toLowerCase())}</strong> enquiry has reached the Mushavo team.
-    Any follow-up will go to <strong>${safe(values.email)}</strong>.</p>
+    Any follow-up will go to <strong>${displayText(values.email)}</strong>.</p>
     <div class="pub-actions"><a class="btn dark" href="/">Return home</a><a class="pub-link" href="/contact">Send another enquiry</a></div>`;
   card.querySelector('h2').focus();
 }
