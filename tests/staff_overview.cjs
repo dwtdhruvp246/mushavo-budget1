@@ -10,30 +10,19 @@ const json=source=>JSON.parse(run(`JSON.stringify(${source})`));
 async function test(){
   const now=new Date('2026-11-01T00:05:00.000Z');
   context.now=now;
-  context.services=[{key:'tickets',records:[
-    {created_at:'2026-10-02T23:59:59.999Z'},{created_at:'2026-10-03T00:00:00Z'},
-    {created_at:'2026-10-25T23:59:59.999Z'},{created_at:'2026-10-26T00:00:00Z'},
-    {created_at:'2026-11-01T00:05:00Z'},{created_at:'2026-11-01T00:05:01Z'}]}];
+  context.services=[{key:'tickets',buckets:[
+    {day:'2026-10-02',count:50},{day:'2026-10-03',count:2},{day:'2026-10-25',count:7},
+    {day:'2026-10-26',count:3},{day:'2026-11-01',count:4},{day:'2026-11-02',count:8}]}];
   const week=json('staffActivityBuckets(services,now,7)');
-  assert.deepEqual(week.map(bin=>bin.total),[1,0,0,0,0,0,1]);
+  assert.deepEqual(week.map(bin=>bin.total),[3,0,0,0,0,0,4]);
   const month=json('staffActivityBuckets(services,now,30)');
-  assert.equal(month.reduce((sum,b)=>sum+b.total,0),4);
+  assert.equal(month.reduce((sum,b)=>sum+b.total,0),16);
   assert.equal(month[0].start,Date.parse('2026-10-03T00:00:00Z'));
+  const leap=json("staffActivityBuckets([{buckets:[{day:'2024-02-29',count:5}]}],new Date('2024-03-01T00:01:00Z'),7)");
+  assert.deepEqual(leap.map(bin=>bin.total),[0,0,0,0,0,5,0]);
   assert.deepEqual(json("permittedStaffTabs('Support')"),['Dashboard','Enquiries','Support']);
   assert.deepEqual(json("permittedStaffTabs('Finance')"),['Dashboard','Finance']);
   assert.deepEqual(json("permittedStaffTabs('other')"),[]);
-
-  const items=[1,2,3,4,5], offsets=[];
-  context.api=async (url,options)=>{
-    const path=new URL(url,'https://fixture.invalid');
-    const offset=Number(path.searchParams.get('offset'));
-    offsets.push(offset);
-    const rows=items.slice(offset,offset+2);
-    return options?.withTotal?{rows,total:items.length}:rows;
-  };
-  const all=await run("staffRows('tickets',{select:'id',order:'id.asc'})");
-  assert.deepEqual(Array.from(all),items);
-  assert.deepEqual(offsets,[0,2,4],'Use server page size and finish reading every matching row');
 
   const users=[{user_id:'one',email:'one@example.invalid',confirmed:false},
     {user_id:'two',email:'two@example.invalid',confirmed:true}];
@@ -42,17 +31,19 @@ async function test(){
   context.heading=title=>title;
   context.action=(label,attr,id)=>label+' '+attr+' '+id;
   context.box=content=>content;
-  context.api=async url=>{
-    const path=new URL(url,'https://fixture.invalid');
-    assert.equal(path.pathname,'/rest/v1/rpc/customer_access_directory');
-    assert.equal(path.searchParams.get('order'),'email.asc,user_id.asc');
-    assert.equal(path.searchParams.has('approved'),false);
-    return {rows:users.slice(),total:users.length};
-  };
-  const directory=await run("staffSection('Users','Super Admin',now)");
+  context.safe=value=>String(value);
+  context.users={rows:users,total:2};
+  const directory=run("renderStaffPage('Users','Super Admin',users)");
   assert.match(directory.body,/Customer accounts/);
+  assert.ok(!directory.body.includes('pagination'));
   assert.deepEqual(entries,[['one@example.invalid','Email confirmation pending','Family ownership allowance family-allowance one'],
     ['two@example.invalid','Email confirmed','Family ownership allowance family-allowance two']]);
+  context.accountsPage={rows:users,total:52};
+  const lastPage=run("renderStaffPage('Users','Super Admin',accountsPage,50).body");
+  assert.match(lastPage,/51–52 of 52/);
+  assert.match(lastPage,/data-staff-offset="0">Previous/);
+  assert.match(lastPage,/data-staff-offset="100" disabled>Next/);
+  assert.throws(()=>run("renderStaffPage('Users','Support',users)"),/does not have access/);
   const opened=new Date('2026-10-31T23:59:40.000Z');
   const pages=new Map([['Users',{result:directory,fetchedAt:opened}]]);
   context.pages=pages;
@@ -62,18 +53,16 @@ async function test(){
   pages.get('Users').fetchedAt=new Date(now.getTime()-30000);
   assert.equal(run("cachedStaffSection(pages,'Users',now)"),null,'Section freshness expires after 30 seconds');
 
-  context.names=['Personal','Family','Business'];
-  const analyticsReads=[];
-  context.api=async (url,options)=>{
-    analyticsReads.push(new URL(url,'https://fixture.invalid').pathname.split('/').pop());
-    return options?.withTotal ? {rows:[],total:0} : [];
-  };
-  context.dashboard={now,services:[],workspaces:null};
-  const overview=await run("loadStaffOverview(permittedStaffTabs('Super Admin'),'Analytics',now,dashboard)");
-  assert.equal(overview.services,context.dashboard.services);
-  assert.equal(analyticsReads.length,6);
-  assert.ok(analyticsReads.every(resource=>['platform_directory','customer_access_directory','prices'].includes(resource)),
-    'Analytics reuses fresh Dashboard queue counts and activity for the same user and role');
+  const services=['enquiries','tickets','invoices'].map(key=>({key,count:2,buckets:[{day:'2026-11-01',count:2}],recent:[]}));
+  const workspaces={mix:[{kind:'Personal',count:1},{kind:'Family',count:0},{kind:'Business',count:0}],
+    total:1,customers:1,prices:0,directory:[]};
+  context.snapshot={overview:{now:now.toISOString(),services,workspaces}};
+  const analytics=run("renderStaffPage('Analytics','Super Admin',snapshot).overview");
+  assert.equal(analytics.workspaces,workspaces);
+  assert.equal(analytics.now.toISOString(),now.toISOString());
+  assert.deepEqual(Array.from(analytics.services,s=>s.label),['Enquiries','Tickets','Invoices']);
+  assert.deepEqual(json("renderStaffPage('Dashboard','Finance',snapshot).overview.services.map(s=>s.tab)"),['Finance']);
+  assert.equal(run("renderStaffPage('Dashboard','Support',snapshot).overview.workspaces"),null);
   const stored={access_token:'current',user:{id:'fixture-one'},appAccess:{staff_role:'Support'}};
   const state={stored:JSON.stringify(stored),clears:0,closes:0,redirect:null,opens:0};
   Object.assign(context,{state,loc:()=>'/admin',root:{replaceChildren(){state.clears++;}},

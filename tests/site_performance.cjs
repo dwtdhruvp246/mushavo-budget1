@@ -24,7 +24,7 @@ module.exports = async function checkSitePerformance(compareOnly) {
     const startCount = (await traffic()).paths.length;
     const previous = doc();
     const started = performance.now();
-    action();
+    await action();
     let loadingScreen = false;
     await wait(() => {
       loadingScreen ||= /(?:Loading|Opening) (?:workspace|staff console)/i.test(find('#app')?.textContent || '');
@@ -67,7 +67,17 @@ module.exports = async function checkSitePerformance(compareOnly) {
   const dashboard = () => find('#command-center .cc-metric') || (compareOnly && workspaceReady('Dashboard','.exchange-totals'));
   const reports = () => workspaceReady('Reports', '.exchange-totals');
   const payments = () => workspaceReady('Payments', '#bill-list');
-  const users = () => staffReady('Users', '.staff-dashboard-body .entry');
+  const staffBody = {
+    Dashboard:'.staff-metric',Analytics:'.staff-mix-key',Workspaces:'[data-grant]',Users:'[data-family-allowance]',Plans:'[data-price]',
+    Finance:'[data-staff-invoice]',Enquiries:'[data-close-enquiry]',Support:'[data-thread]',Settings:'.staff-dashboard-body .entry'
+  };
+  const readyFor = tab => () => staffReady(tab,staffBody[tab]);
+  const staffBodyRows = () => Array.from(doc().querySelectorAll('.staff-dashboard-body .entry'));
+  const accessPath='/rest/v1/rpc/app_access', navigationPath='/rest/v1/rpc/staff_navigation';
+  function oneRequest(sample,path) {
+    if (!compareOnly) check(sample.paths.length===1 && sample.paths[0]===path,
+      'Expected one '+path+' request, observed '+sample.paths.join(', '));
+  }
 
   const staff = {user:{id:'fixture-staff',email:'staff@example.invalid'},access_token:'fixture-access',refresh_token:'fixture-refresh'};
   const customer = {user:{id:'currency-owner',email:'owner@example.invalid'},access_token:'currency-customer',refresh_token:'fixture-refresh'};
@@ -147,22 +157,100 @@ module.exports = async function checkSitePerformance(compareOnly) {
   await wait(() => doc()?.location.href === 'about:blank', 'Could not leave the customer fixture');
   localStorage.setItem('mb.session', JSON.stringify(staff));
   document.cookie = 'staff_fixture_role=SuperAdmin; path=/';
-  await measure('Staff Dashboard, cold', () => open('/admin'), () => staffReady('Dashboard', '.staff-metric'));
-  await measure('First staff Users', () => staffNav('Users'), users, true);
-  await measure('First staff Plans', () => staffNav('Plans'), () => staffReady('Plans', '[data-price]'), true);
-  const staffReturn = await measure('Warm staff Users', () => staffNav('Users'), users, true);
-  if (!compareOnly) {
-    check(staffReturn.paths.length === 1 && staffReturn.paths[0] === '/rest/v1/rpc/app_access',
-      'Returning to staff Users must recheck access without fetching the directory again');
+  document.cookie = 'analytics_fixture=mixed; path=/';
+  await measure('Staff Dashboard, cold', () => open('/admin'), readyFor('Dashboard'));
+
+  for(const name of ['Users','Plans','Analytics','Workspaces','Finance','Enquiries','Support','Settings']) {
+    const sample=await measure('First staff '+name, () => staffNav(name), readyFor(name), true);
+    oneRequest(sample,navigationPath);
+    if(name==='Users') {
+      const rows=staffBodyRows();
+      results.push({label:'Staff Users, initial visible rows in a 551-account directory',rows:rows.length});
+      if(!compareOnly) {
+        check(rows.length===50,'Opening Users must render only the first 50 accounts');
+        const original=rows[0].textContent;
+        const next=await measure('Next 50 staff Users',()=>find('[data-staff-offset="50"]').click(),
+          ()=>readyFor('Users')() && staffBodyRows()[0]?.textContent!==original,true);
+        oneRequest(next,navigationPath);
+        check(staffBodyRows().length===50,'A second directory page should contain 50 accounts');
+        find('[data-staff-offset="0"]').click();
+        await wait(()=>readyFor('Users')() && staffBodyRows()[0]?.textContent===original,'Previous did not restore the first directory page');
+      }
+    }
+  }
+  const staffSamples=[];
+  for(const name of ['Dashboard','Analytics','Workspaces','Users','Plans','Finance','Enquiries','Support','Settings']) {
+    const sample=await measure('Warm staff '+name,()=>staffNav(name),readyFor(name),true);
+    oneRequest(sample,accessPath);
+    staffSamples.push(sample);
+  }
+  results.push({label:'Warm staff tab, median across nine sections',ms:median(staffSamples.map(s=>s.ms)),
+    apiRequests:median(staffSamples.map(s=>s.paths.length))});
+
+  // Exercise pointer and keyboard focus separately from the timed direct-click benchmark.
+  const identity=doc();
+  const firstLink=find('#staff-sections a[href$="tab=Users"]');
+  const firstCount=(await traffic()).paths.length;
+  const target=firstLink.getBoundingClientRect(), box=frame.getBoundingClientRect();
+  const pointer=new URLSearchParams({x:box.left+frame.clientLeft+target.left+target.width/2,
+    y:box.top+frame.clientTop+target.top+target.height/2});
+  async function input(endpoint) {
+    const response=await fetch('/fixture/'+endpoint,{method:'POST'});
+    check(response.ok,'Chrome could not apply '+endpoint);
+  }
+  await input('move-pointer?'+pointer);
+  check(firstLink.matches(':hover'),'Pointer did not reach the Users link');
+  find('#staff-sections a[href$="tab=Workspaces"]').focus();
+  await input('key/Tab');
+  check(doc().activeElement===firstLink,'Tab did not focus the Users link');
+  await paint();
+  if(!compareOnly) check((await traffic()).paths.length===firstCount,'Hovering or focusing an inactive link fetched private records');
+  const keyboard=await measure('Keyboard Enter to staff Users',()=>input('key/Enter'),readyFor('Users'),true);
+  oneRequest(keyboard,accessPath);
+
+  frame.style.width='390px';
+  await wait(()=>frame.contentWindow.getComputedStyle(find('.staff-menu-toggle')).display!=='none','Mobile admin menu did not appear');
+  const toggle=find('.staff-menu-toggle');
+  toggle.click();
+  check(toggle.getAttribute('aria-expanded')==='true','Mobile staff menu did not open');
+  const mobile=await measure('Mobile staff Support',()=>staffNav('Support'),readyFor('Support'),true);
+  oneRequest(mobile,accessPath);
+  if(!compareOnly) {
+    check(toggle.getAttribute('aria-expanded')==='false','Staff menu stayed open after selecting Support');
+    const back=await measure('Back to staff Users',()=>frame.contentWindow.history.back(),readyFor('Users'),true);
+    oneRequest(back,accessPath);
+    const forward=await measure('Forward to staff Support',()=>frame.contentWindow.history.forward(),readyFor('Support'),true);
+    oneRequest(forward,accessPath);
+    check(doc()===identity,'Back or Forward reloaded the staff console');
+
+    // A delayed older response must not replace the newer destination.
     staffNav('Plans');
-    await wait(() => staffReady('Plans','[data-price]'), 'Could not return to Plans');
+    staffNav('Settings');
+    await wait(readyFor('Settings'),'Rapid staff clicks did not reach Settings');
+    const idleBy=performance.now()+5000;
+    while((await traffic()).pending) {
+      if(performance.now()>idleBy)throw Error('Staff section requests did not finish');
+      await pause(10);
+    }
+    check(readyFor('Settings')(),'A late staff response replaced the selected screen');
+
     document.cookie = 'staff_fixture_role=Finance; path=/';
     staffNav('Users');
-    check(!find('.staff-dashboard-body .entry'), 'Displayed cached directory while checking staff access');
+    check(!find('[data-family-allowance]'), 'Displayed cached directory while checking staff access');
     await wait(() => find('#staff-content [role=alert]') && find('.staff-role')?.textContent === 'Finance',
       'A staff role change should clear cached private content');
-    check(!find('#staff-sections a[href$="tab=Users"]') && !find('.staff-dashboard-body .entry'),
+    check(!find('#staff-sections a[href$="tab=Users"]') && !find('[data-family-allowance]'),
       'Staff role change retained the old directory or navigation');
+
+    staffNav('Finance');
+    await wait(readyFor('Finance'),'Finance staff could not load its permitted section after downgrade');
+    document.cookie='staff_fixture_role=Revoked; path=/';
+    staffNav('Dashboard');
+    check(!find('[data-staff-invoice]'),'Displayed billing records during staff revalidation');
+    await wait(()=>find('form[data-form=login]'),'Revoked staff access should return to sign-in');
+    check(!find('#staff-content') && !find('#staff-sections'),'Revoked staff retained console content');
+    const denied=await (await fetch('/fixture/unauthorized-requests')).json();
+    check(!denied.length,'The staff console requested records outside its role: '+denied.join(', '));
   }
   return ['Chrome navigation benchmark with 100ms simulated latency per API response.',
     ...results.map(result => 'PERF '+JSON.stringify(result))].join('\n');

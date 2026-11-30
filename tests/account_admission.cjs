@@ -167,6 +167,10 @@ async function checkStaff(id) {
   assert.equal((await call('/rest/v1/workspaces?select=id', {token:admin})).status, 403);
   const directory = success(await rpc('customer_access_directory',admin), 'Customer directory');
   assert.ok(directory.some(u=>u.user_id===id && u.approved && u.confirmed), 'New customer appears in the staff directory');
+  const usersPage = success(await rpc('staff_navigation',admin,{p_tab:'Users',p_offset:0}), 'Open Users from the staff console');
+  assert.equal(usersPage.role,'Super Admin');
+  assert.equal(usersPage.total,directory.length);
+  assert.equal(usersPage.rows.length,Math.min(50,directory.length));
   assert.equal(await staffCount('rpc/customer_access_directory?select=user_id&limit=0',admin),directory.length);
   const workspaces=success(await rpc('platform_directory',admin),'Staff workspace directory');
   for(const kind of ['Personal','Family','Business']){
@@ -184,6 +188,11 @@ async function checkStaff(id) {
     success(await grant('staff', {user_id:identity.id,role}), 'Assign limited staff');
     const session = success(await login(account), 'Limited staff login');
     assert.deepEqual(success(await rpc('app_access',session.access_token), 'Limited staff role'), {customer:false,staff_role:role});
+    const restricted = success(await rpc('staff_navigation',session.access_token,{p_tab:'Users'}), 'Check restricted section');
+    assert.deepEqual(restricted,{customer:false,role,rows:[],total:0});
+    const dashboard = success(await rpc('staff_navigation',session.access_token,{p_tab:'Dashboard'}), 'Open permitted dashboard');
+    assert.deepEqual(dashboard.overview.services.map(source=>source.key).sort(),
+      role==='Finance'?['invoices']:['enquiries','tickets']);
     assert.equal((await rpc('customer_access_directory',session.access_token)).status, 403);
   }
   success(await grant('users',{user_id:staff.id}), 'Explicit dual membership');

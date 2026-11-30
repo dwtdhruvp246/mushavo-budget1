@@ -639,3 +639,9 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
 @media (max-width:900px) {
   .staff-layout { grid-template-rows:auto minmax(min-content,1fr); align-content:stretch; }
 }
+
+.staff-loading { margin: .6rem 0; color: var(--admin-muted); animation: staff-loading-reveal .12s .15s backwards; }
+@keyframes staff-loading-reveal { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .staff-loading { animation: none; } }
+.staff-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem; padding-top: .8rem; }
+.staff-pagination button { min-height: 40px; }

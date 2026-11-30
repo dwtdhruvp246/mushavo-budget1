@@ -7,7 +7,7 @@ const { createHash, webcrypto } = require('node:crypto');
 const token = {user:{id:'fixture',email:'test@example.invalid',email_confirmed_at:'2026-01-02T00:00:00Z'},access_token:'fixture-bearer',refresh_token:'fixture-refresh'};
 
 function harness(role, customer, saved = null, emailResponse = null, autoConfirm = false) {
-  const app = {innerHTML:''};
+  const app = {innerHTML:'',replaceChildren(){this.innerHTML='';}};
   const storage = new Map(saved ? [['mb.session',JSON.stringify(saved)]] : []);
   const store = {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const events = {}, redirects = [], calls = [], requests = [], replaced = [];
@@ -37,6 +37,10 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
         payload=path==='/auth/v1/signup' && autoConfirm ? token : {};
       }
       else if (path==='/auth/v1/user') payload=token.user;
+      else if (path==='/rest/v1/rpc/staff_navigation') {
+        assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
+        payload={customer,role,rows:[],total:0};
+      }
       else if (path==='/rest/v1/rpc/app_access') {
         assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
         payload={customer,staff_role:role};

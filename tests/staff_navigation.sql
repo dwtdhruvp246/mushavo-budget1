@@ -1,0 +1,166 @@
+-- Synthetic identities and fixtures in an isolated database. Roll back all writes.
+begin;
+set local timezone to 'Pacific/Auckland';
+do $$
+begin
+  if has_function_privilege('anon','public.staff_navigation(text,integer)','execute')
+     or not has_function_privilege('authenticated','public.staff_navigation(text,integer)','execute')
+     or (select prosecdef from pg_proc where oid='public.staff_navigation(text,integer)'::regprocedure) then
+    raise exception 'Navigation must run with the authenticated caller privileges';
+  end if;
+end $$;
+
+insert into auth.users(id,email) values
+  ('18000000-0000-4000-a000-000000000001','navigation-admin@example.invalid'),
+  ('18000000-0000-4000-a000-000000000002','navigation-support@example.invalid'),
+  ('18000000-0000-4000-a000-000000000003','navigation-customer@example.invalid');
+insert into public.staff(user_id,role) values
+  ('18000000-0000-4000-a000-000000000001','Super Admin'),
+  ('18000000-0000-4000-a000-000000000002','Support');
+delete from public.users where user_id='18000000-0000-4000-a000-000000000001';
+
+-- Include ties across page boundaries and out-of-window rows that remain in queue totals.
+insert into public.enquiries(name,email,country,topic,message,created_at)
+select 'Navigation fixture','sender@example.invalid','NZ','Question '||n,'Synthetic test message',
+       case n when 56 then now()-interval '40 days' when 57 then now()+interval '2 days'
+              else (date_trunc('day',now() at time zone 'UTC') - interval '1 day') at time zone 'UTC' end
+from generate_series(1,57) n;
+insert into public.tickets(workspace_id,subject,message)
+select id,'Navigation subject','Synthetic ticket message' from public.workspaces
+where owner_id='18000000-0000-4000-a000-000000000003' and kind='Personal';
+insert into public.prices(plan,cycle,currency,amount,active)
+values ('Personal','Monthly','KWD',123.456,true)
+on conflict(plan,cycle,currency) do update set amount=excluded.amount,active=true;
+insert into public.invoices(id,user_id,price_id,plan,cycle,currency,amount,status,reference,proof_path,notes)
+select '18000000-0000-4000-a000-000000000010','18000000-0000-4000-a000-000000000003',id,
+       plan,cycle,currency,amount,'In review','Navigation reference','private/proof','Private invoice notes'
+from public.prices where (plan,cycle,currency)=('Personal','Monthly','KWD');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','18000000-0000-4000-a000-000000000001',true);
+select set_config('request.path','/rpc/staff_navigation',true);
+select public.check_app_request();
+do $$
+declare first_page jsonb := public.staff_navigation('Enquiries'); next_page jsonb;
+  data jsonb; service jsonb; overview jsonb; expected jsonb; total bigint;
+  summary_time timestamptz; first_day timestamptz; tab text;
+begin
+  select count(*) into total from public.enquiries;
+  if first_page->>'role' is distinct from 'Super Admin' or first_page->'customer' is distinct from 'false'::jsonb
+     or (first_page->>'total')::bigint is distinct from total or jsonb_array_length(first_page->'rows')<>50 then
+    raise exception 'Incorrect live assignment, exact count or page size';
+  end if;
+  if public.staff_navigation('Enquiries',-20) is distinct from first_page then raise exception 'Invalid offset handling'; end if;
+  next_page := public.staff_navigation('Enquiries',50);
+  select coalesce(jsonb_agg(x.id order by x.created_at desc,x.id desc),'[]') into expected
+    from (select id,created_at from public.enquiries order by created_at desc,id desc offset 50 limit 50) x;
+  if (select jsonb_agg(value->'id' order by ord) from jsonb_array_elements(next_page->'rows') with ordinality a(value,ord))
+     is distinct from expected then raise exception 'Inconsistent pagination with tied timestamps'; end if;
+  data := public.staff_navigation('Enquiries',2147483647);
+  if data->'rows' is distinct from '[]'::jsonb or (data->>'total')::bigint is distinct from total then
+    raise exception 'Out-of-range pagination lost the total';
+  end if;
+
+  foreach tab in array array['Workspaces','Users','Plans','Finance','Support'] loop
+    data := public.staff_navigation(tab);
+    if (data->>'total')::bigint < 1 or jsonb_array_length(data->'rows') < 1 then
+      raise exception 'Missing Super Admin list for %',tab;
+    end if;
+  end loop;
+  if (public.staff_navigation('Settings')->>'total')::bigint is distinct from (select count(*) from public.prices where active)
+    then raise exception 'Published price count mismatch'; end if;
+
+  overview := public.staff_navigation('Dashboard')->'overview';
+  if jsonb_array_length(overview->'services') is distinct from 3 or overview->'workspaces' is distinct from 'null'::jsonb then
+    raise exception 'Incorrect Super Admin dashboard scope';
+  end if;
+  summary_time := (overview->>'now')::timestamptz;
+  first_day := (date_trunc('day',summary_time at time zone 'UTC')-interval '29 days') at time zone 'UTC';
+  select value into strict service from jsonb_array_elements(overview->'services') where value->>'key'='enquiries';
+  select jsonb_agg(to_jsonb(b) order by b.day) into expected
+    from (select (created_at at time zone 'UTC')::date as day,count(*) as count from public.enquiries
+          where created_at between first_day and summary_time group by 1) b;
+  if service->'buckets' is distinct from expected or (service->>'count')::bigint is distinct from
+    (select count(*) from public.enquiries where status='New') then raise exception 'Incorrect UTC activity or queue totals'; end if;
+  select jsonb_agg(to_jsonb(r) order by r.created_at desc,r.id desc) into expected
+    from (select id,created_at,topic as title from public.enquiries where created_at between first_day and summary_time
+          order by created_at desc,id desc limit 5) r;
+  if service->'recent' is distinct from expected then raise exception 'Incorrect recent activity or extra private fields'; end if;
+
+  overview := public.staff_navigation('Analytics')->'overview';
+  data := overview->'workspaces';
+  if (data->>'total')::bigint is distinct from (select count(*) from public.platform_directory())
+     or (data->>'customers')::bigint is distinct from (select count(*) from public.customer_access_directory())
+     or (data->>'prices')::bigint is distinct from (select count(*) from public.prices where active)
+     or jsonb_array_length(data->'mix') is distinct from 3
+     or jsonb_array_length(data->'directory') is distinct from least(4,(data->>'total')::integer)
+     or exists(select from jsonb_array_elements(data->'directory') where value ? 'email')
+     or exists(select from jsonb_array_elements(overview->'services') where value->'recent'<>'[]'::jsonb) then
+    raise exception 'Incorrect or overbroad analytics summary';
+  end if;
+  perform set_config('request.path','/workspaces',true);
+  begin
+    perform public.check_app_request();
+    raise exception 'Staff-only account gained customer endpoint access';
+  exception when sqlstate 'PT403' then null; end;
+end $$;
+
+-- This actor also has customer access. Its customer grants must never expand the staff section list.
+select set_config('request.jwt.claim.sub','18000000-0000-4000-a000-000000000002',true);
+do $$
+declare data jsonb; tab text;
+begin
+  data := public.staff_navigation('Dashboard');
+  if data->>'role' is distinct from 'Support' or data->'customer' is distinct from 'true'::jsonb
+     or (select array_agg(value->>'key' order by value->>'key') from jsonb_array_elements(data#>'{overview,services}'))
+        is distinct from array['enquiries','tickets'] then raise exception 'Incorrect Support dashboard'; end if;
+  foreach tab in array array['Finance','Plans','Users','Workspaces','Settings','Analytics','invalid',null] loop
+    if public.staff_navigation(tab) is distinct from '{"role":"Support","customer":true,"rows":[],"total":0}'::jsonb then
+      raise exception 'Support saw restricted tab %',tab;
+    end if;
+  end loop;
+  if (public.staff_navigation('Support')->>'total')::integer<1
+     or (public.staff_navigation('Enquiries')->>'total')::integer<57 then raise exception 'Support missing its queues'; end if;
+end $$;
+
+-- Change the assignment on an existing session, then remove it without changing the JWT subject.
+reset role;
+update public.staff set role='Finance' where user_id='18000000-0000-4000-a000-000000000002';
+set local role authenticated;
+do $$
+declare data jsonb; inv jsonb;
+begin
+  if public.staff_navigation('Support') is distinct from '{"role":"Finance","customer":true,"rows":[],"total":0}'::jsonb then
+    raise exception 'Previous Support access survived role change'; end if;
+  data := public.staff_navigation('Dashboard');
+  if jsonb_array_length(data#>'{overview,services}') is distinct from 1
+     or data#>>'{overview,services,0,key}' is distinct from 'invoices' then raise exception 'Incorrect Finance dashboard'; end if;
+  select value into strict inv from jsonb_array_elements(public.staff_navigation('Finance')->'rows')
+  where value->>'id'='18000000-0000-4000-a000-000000000010';
+  if inv->'amount' is distinct from '"123.456"'::jsonb or inv->>'reference' is distinct from 'Navigation reference'
+     or inv ?| array['proof_path','notes','user_id','reviewed_by','quote_snapshot']
+     then raise exception 'Invoice summary lost decimal precision or returned private fields'; end if;
+  if public.staff_navigation('Analytics') ? 'overview' then raise exception 'Finance read analytics'; end if;
+end $$;
+
+reset role;
+delete from public.staff where user_id='18000000-0000-4000-a000-000000000002';
+set local role authenticated;
+do $$
+declare tab text;
+begin
+  foreach tab in array array['Dashboard','Finance','Users','Enquiries','Plans','Support'] loop
+    if public.staff_navigation(tab) is distinct from '{"role":null,"customer":true,"rows":[],"total":0}'::jsonb then
+      raise exception 'Former staff account retained data on %',tab;
+    end if;
+  end loop;
+end $$;
+select set_config('request.jwt.claim.sub','18000000-0000-4000-a000-000000000003',true);
+do $$
+begin
+  if not exists(select from public.invoices where id='18000000-0000-4000-a000-000000000010') then
+    raise exception 'Missing customer-owned invoice fixture'; end if;
+  if public.staff_navigation('Finance') is distinct from '{"role":null,"customer":true,"rows":[],"total":0}'::jsonb then
+    raise exception 'Customer invoice access expanded into staff finance access'; end if;
+end $$;
+rollback;

@@ -344,9 +344,53 @@ function staffFixtures(mixed) {
     fixtures.prices.push(price('p1',true),price('p2',true),price('p3',true),price('p4',false));
     fixtures.enquiries.push(event('e1',1,'New',{topic:'Setup'}),event('e2',10,'Open',{topic:'Feedback'}),event('e3',44,'Closed',{topic:'Support'}));
     fixtures.tickets.push(event('t1',2,'Open',{subject:'Receipt question'}),event('t2',12,'Waiting for customer',{subject:'Family seats'}),event('t3',45,'Closed',{subject:'Help'}));
-    fixtures.invoices.push(event('i1',4,'In review',{plan:'Family'}),event('i2',8,'Approved',{plan:'Personal'}),event('i3',28,'Awaiting payment',{plan:'Personal'}));
+    fixtures.invoices.push(event('i1',4,'In review',{plan:'Family',amount:'5.00',currency:'USD'}),event('i2',8,'Approved',{plan:'Personal',amount:'4.00',currency:'USD'}),event('i3',28,'Awaiting payment',{plan:'Personal',amount:'4.00',currency:'USD'}));
   }
   return fixtures;
+}
+
+// Model the authorized navigation response using the same fictional rows as the older REST screens.
+function staffNavigation(fixtures, role, tab, offset) {
+  const payload={role,customer:false,rows:[],total:0};
+  const admin=role==='Super Admin',finance=admin || role==='Finance',support=admin || role==='Support';
+  if(!role)return payload;
+  const prices=fixtures.prices.filter(p=>p.active);
+  const lists={
+    Users:admin && fixtures.customer_access_directory,Workspaces:admin && fixtures.platform_directory,
+    Plans:admin && prices,Finance:finance && fixtures.invoices,Support:support && fixtures.tickets,
+    Enquiries:support && fixtures.enquiries
+  };
+  if(lists[tab]) {
+    payload.total=lists[tab].length;
+    payload.rows=lists[tab].slice(offset,offset+50);
+    return payload;
+  }
+  if(tab==='Settings' && admin)payload.total=prices.length;
+  if(tab!=='Dashboard' && !(tab==='Analytics' && admin))return payload;
+  const now=new Date();
+  const start=new Date(now);
+  start.setUTCHours(0,0,0,0);
+  start.setUTCDate(start.getUTCDate()-29);
+  const services=[];
+  for(const [key,status,title,allowed] of [['enquiries','New','topic',support],['tickets','Open','subject',support],['invoices','In review','plan',finance]]) {
+    if(!allowed)continue;
+    const rows=fixtures[key];
+    const activity=rows.filter(row=>Date.parse(row.created_at)>=start.getTime() && Date.parse(row.created_at)<=now.getTime())
+      .sort((a,b)=>b.created_at.localeCompare(a.created_at));
+    const days=new Map();
+    for(const {created_at} of activity) {
+      const day=created_at.slice(0,10);
+      days.set(day,(days.get(day)||0)+1);
+    }
+    services.push({key,count:rows.filter(row=>row.status===status).length,buckets:[...days].map(([day,count])=>({day,count})),
+      recent:tab==='Dashboard'?activity.slice(0,5).map(row=>({id:row.id,created_at:row.created_at,title:row[title]})):[]});
+  }
+  const directory=fixtures.platform_directory;
+  payload.overview={now:now.toISOString(),services,workspaces:tab==='Analytics'?{
+    mix:['Personal','Family','Business'].map(kind=>({kind,count:directory.filter(w=>w.kind===kind).length})),
+    total:directory.length,customers:fixtures.customer_access_directory.length,prices:prices.length,directory:directory.slice(0,4)
+  }:null};
+  return payload;
 }
 
 function sendStaffRows(req,res,url,rows) {
@@ -399,30 +443,35 @@ const previewSizes = {
   'public-home-desktop':[1536,924], 'customer-dashboard-desktop':[1536,924],
   'customer-dashboard-mobile':[390,900], 'customer-menu-mobile':[390,900], 'customer-reports-desktop':[1536,924]
 };
-async function captureLayout(profile, origin, name) {
-  const [width,height]=previewSizes[name];
+async function chromeCommand(profile, pageUrl, method, params) {
   const port=(await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];
   const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
-  const target=targets.find(tab=>tab.url===origin+'/check?previews');
-  assert.ok(target,'Could not find the layout test page in Chrome');
+  const target=targets.find(tab=>tab.url===pageUrl);
+  assert.ok(target,'Could not find the test page in Chrome');
   const socket=new WebSocket(target.webSocketDebuggerUrl);
   try {
-    const data=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(new Error('Chrome preview timed out')),12000);
-      socket.addEventListener('open',()=>socket.send(JSON.stringify({id:1,method:'Page.captureScreenshot',
-        params:{format:'png',fromSurface:true,captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1}}})));
-      socket.addEventListener('error',()=>{clearTimeout(timer); reject(new Error('Chrome preview connection failed'));});
+    return await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Chrome timed out: '+method)),12000);
+      socket.addEventListener('open',()=>socket.send(JSON.stringify({id:1,method,params})));
+      socket.addEventListener('error',()=>{clearTimeout(timer); reject(new Error('Chrome connection failed'));});
       socket.addEventListener('message',event=>{
         const reply=JSON.parse(event.data);
         if(reply.id!==1)return;
         clearTimeout(timer);
-        if(reply.error)reject(new Error(reply.error.message)); else resolve(reply.result.data);
+        if(reply.error)reject(new Error(reply.error.message)); else resolve(reply.result);
       });
     });
-    const directory=process.env.STAFF_PREVIEW_DIR;
-    await mkdir(directory,{recursive:true});
-    await writeFile(path.join(directory,name+'.png'),Buffer.from(data,'base64'));
   } finally { socket.close(); }
+}
+
+async function captureLayout(profile, origin, name) {
+  const [width,height]=previewSizes[name];
+  const {data}=await chromeCommand(profile,origin+'/check?previews','Page.captureScreenshot',{
+    format:'png',fromSurface:true,captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1}
+  });
+  const directory=process.env.STAFF_PREVIEW_DIR;
+  await mkdir(directory,{recursive:true});
+  await writeFile(path.join(directory,name+'.png'),Buffer.from(data,'base64'));
 }
 
 async function run() {
@@ -437,6 +486,13 @@ async function run() {
   const forbiddenRequests=[];
   const apiTraffic={paths:[],pending:0};
   const single=staffFixtures(false),mixed=staffFixtures(true);
+  if(performanceRun) {
+    for(let n=mixed.customer_access_directory.length+1;n<=551;n++) {
+      const id='directory-'+String(n).padStart(4,'0');
+      mixed.customer_access_directory.push({user_id:id,email:id+'@example.invalid',confirmed:true});
+    }
+    mixed.customer_access_directory.sort((a,b)=>a.email.localeCompare(b.email));
+  }
   let signupCurrencies;
   const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD',additional_currencies:['EUR']};
   const business={id:'design-business',owner_id:'currency-owner',kind:'Business',name:'Studio budget',business_setup_complete:true,paid_through:'2099-12-31T00:00:00Z',plan:'Business',currency:'USD',additional_currencies:[]};
@@ -472,6 +528,22 @@ async function run() {
         res.end(body);
       }
       if (performanceRun) {
+        if (req.method==='POST' && req.headers.origin===origin && url.pathname==='/fixture/move-pointer') {
+          const x=Number(url.searchParams.get('x')),y=Number(url.searchParams.get('y'));
+          if(!Number.isFinite(x)||!Number.isFinite(y))return send('text/plain','Invalid point',400);
+          await chromeCommand(profile,origin+'/check','Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+          return send('text/plain','ok');
+        }
+        if (req.method==='POST' && req.headers.origin===origin && ['/fixture/key/Tab','/fixture/key/Enter'].includes(url.pathname)) {
+          const key=url.pathname.split('/').pop();
+          const keyCode=key==='Enter'?13:9;
+          for (const type of ['rawKeyDown','keyUp']) {
+            await chromeCommand(profile,origin+'/check','Input.dispatchKeyEvent',{
+              type,key,code:key,windowsVirtualKeyCode:keyCode,nativeVirtualKeyCode:keyCode
+            });
+          }
+          return send('text/plain','ok');
+        }
         if (url.pathname === '/fixture/performance') return send('application/json', JSON.stringify(apiTraffic));
         if (/^\/(?:rest|auth)\/v1\/|^\/api\//.test(url.pathname)) {
           apiTraffic.paths.push(url.pathname);
@@ -562,7 +634,15 @@ async function run() {
           return sendStaffRows(req,res,url,rows);
         }
       }
-      const role = /staff_fixture_role=(Finance|Support)/.exec(req.headers.cookie||'')?.[1] || 'Super Admin';
+      const fixtureRole=/staff_fixture_role=(Finance|Support|Revoked)/.exec(req.headers.cookie||'')?.[1];
+      const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
+      const staffRowsFixture=/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
+      if (url.pathname === '/rest/v1/rpc/staff_navigation' && req.method==='POST') {
+        const chunks=[];
+        for await (const chunk of req)chunks.push(chunk);
+        const request=JSON.parse(Buffer.concat(chunks).toString());
+        return send('application/json',JSON.stringify(staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0)));
+      }
       if (url.pathname === '/rest/v1/rpc/app_access') {
         return send('application/json', JSON.stringify({customer:false,staff_role:role}));
       }
@@ -582,7 +662,7 @@ async function run() {
           forbiddenRequests.push(role+' /'+resource);
           return send('application/json',JSON.stringify({message:'Role does not have access to this resource'}),403);
         }
-        const rows=(/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single)[resource];
+        const rows=staffRowsFixture[resource];
         if(rows)return sendStaffRows(req,res,url,rows);
       }
       if (url.pathname.startsWith('/rest/v1/')) return send('application/json','[]');
@@ -597,7 +677,8 @@ async function run() {
   origin = 'http://127.0.0.1:' + server.address().port;
   const child = spawn(chrome, ['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
     '--no-first-run','--no-default-browser-check','--window-size=2048,1024','--user-data-dir='+profile,
-    ...(process.env.STAFF_PREVIEW_DIR && !performanceRun?['--remote-debugging-port=0',origin+'/check?previews']:[origin+'/check'])], {stdio:'ignore'});
+    ...(process.env.STAFF_PREVIEW_DIR || performanceRun?['--remote-debugging-port=0']:[]),
+    process.env.STAFF_PREVIEW_DIR && !performanceRun?origin+'/check?previews':origin+'/check'], {stdio:'ignore'});
   child.once('error', rejectResult);
   const ended = new Promise(resolve => child.once('close', resolve));
   child.once('exit', code => rejectResult(new Error('Chrome exited before the staff layout checks completed ('+code+').')));

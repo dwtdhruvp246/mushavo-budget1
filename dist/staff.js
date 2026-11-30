@@ -7,15 +7,15 @@ const staffGroups = [
   {label:'Configuration', tabs:['Settings']}
 ];
 const serviceSources = [
-  {key:'enquiries',tab:'Enquiries',label:'Enquiries',queue:'New enquiries',status:'New',title:'topic',tone:'mint'},
-  {key:'tickets',tab:'Support',label:'Tickets',queue:'Open tickets',status:'Open',title:'subject',tone:'blue'},
-  {key:'invoices',tab:'Finance',label:'Invoices',queue:'Invoices in review',status:'In review',title:'plan',tone:'amber'}
+  {key:'enquiries',tab:'Enquiries',label:'Enquiries',queue:'New enquiries',tone:'mint'},
+  {key:'tickets',tab:'Support',label:'Tickets',queue:'Open tickets',tone:'blue'},
+  {key:'invoices',tab:'Finance',label:'Invoices',queue:'Invoices in review',tone:'amber'}
 ];
 const workspaceTones = {Personal:'#0fa974', Family:'#00338d', Business:'#e2a23e'};
 const utcDay = 86400000;
 const staffNumber = new Intl.NumberFormat(undefined,{maximumFractionDigits:0});
 const staffUtcDate = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',timeZone:'UTC'});
-const staffPageSize = 250;
+const staffPageSize = 50;
 const staffCacheMs = 30000;
 let staffRequest = 0;
 
@@ -69,53 +69,8 @@ function staffNotice(error) {
 function staffQuery(resource, params) {
   return q(resource+'?'+new URLSearchParams(params));
 }
-async function staffCount(resource, column, filter) {
-  const page=await api(staffQuery(resource,{select:column,...filter,limit:'0'}),{
-    headers:{Prefer:'count=exact'}, withTotal:true
-  });
-  return page.total;
-}
-async function staffRows(resource, params) {
-  const paramsFor = offset=>staffQuery(resource,{...params,offset,limit:staffPageSize});
-  const {rows,total}=await api(paramsFor(0),{headers:{Prefer:'count=exact'},withTotal:true});
-  while(rows.length<total){
-    const page=await api(paramsFor(rows.length));
-    if(!page.length)break;
-    rows.push(...page);
-  }
-  return rows;
-}
 function firstUtcDay(now, days) {
   return Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())-(days-1)*utcDay;
-}
-async function serviceOverview(source, now, includeTitles) {
-  const fields=includeTitles?'id,created_at,'+source.title:'id,created_at';
-  const [count,records]=await Promise.all([
-    staffCount(source.key,'id',{status:'eq.'+source.status}),
-    staffRows(source.key,{select:fields,created_at:'gte.'+new Date(firstUtcDay(now,30)).toISOString(),
-      and:'(created_at.lte.'+now.toISOString()+')',order:'created_at.desc,id.desc'})
-  ]);
-  return {...source,count,records};
-}
-async function workspaceOverview() {
-  const [mix,customers,prices,directory]=await Promise.all([
-    Promise.all(names.map(async kind=>({kind,count:await staffCount('rpc/platform_directory','wid',{kind:'eq.'+kind})}))),
-    staffCount('rpc/customer_access_directory','user_id'),
-    staffCount('prices','id',{active:'eq.true'}),
-    api(staffQuery('rpc/platform_directory',{select:'wid,workspace,kind,plan',order:'workspace.asc,wid.asc',limit:'4'}))
-  ]);
-  return {mix,total:mix.reduce((n,row)=>n+row.count,0),customers,prices,directory};
-}
-async function loadStaffOverview(allowed, tab, now, recentDashboard) {
-  if (tab === 'Analytics' && recentDashboard) {
-    return {...recentDashboard, workspaces:await workspaceOverview()};
-  }
-  const sources=serviceSources.filter(source=>allowed.includes(source.tab));
-  const [services,workspaces]=await Promise.all([
-    Promise.all(sources.map(source=>serviceOverview(source,now,tab==='Dashboard'))),
-    tab==='Analytics'?workspaceOverview():null
-  ]);
-  return {now,services,workspaces};
 }
 function staffMetric(label,count,tab,tone) {
   return `<a class="card staff-metric" data-tone="${tone}" href="${staffHref(tab)}">
@@ -160,11 +115,14 @@ function staffActivityBuckets(services, now, days) {
   const bins=Array.from({length:days/span},(_,i)=>({
     start:start+i*span*utcDay, end:start+((i+1)*span-1)*utcDay, counts:services.map(()=>0),total:0
   }));
-  services.forEach(({records},sourceIndex)=>{
-    for(const record of records){
-      const date=Date.parse(record.created_at);
+  services.forEach(({buckets},sourceIndex)=>{
+    for(const {day,count} of buckets){
+      const date=Date.parse(day+'T00:00:00Z');
       const bin=bins[Math.floor((date-start)/(span*utcDay))];
-      if(bin&&date<=now.getTime()){bin.counts[sourceIndex]++;bin.total++;}
+      if(bin && date<=now.getTime()) {
+        bin.counts[sourceIndex]+=count;
+        bin.total+=count;
+      }
     }
   });
   return bins;
@@ -216,8 +174,8 @@ function directoryPreview(w) {
       <tbody>${rows}</tbody></table>`:'<p class="staff-empty">Workspaces will appear here when created.</p>'}</article>`;
 }
 function latestActivity(data) {
-  const records=data.services.flatMap(s=>s.records.slice(0,5).map(record=>({
-    tab:s.tab,tone:s.tone,kind:s.label,date:Date.parse(record.created_at),title:record[s.title]||s.label
+  const records=data.services.flatMap(s=>s.recent.map(record=>({
+    tab:s.tab,tone:s.tone,kind:s.label,date:Date.parse(record.created_at),title:record.title||s.label
   }))).filter(r=>Number.isFinite(r.date)).sort((a,b)=>b.date-a.date).slice(0,5);
   return `<article class="staff-panel">${staffPanelHead('Recent records','Latest entries from the past 30 days')}
     ${records.length?`<div class="staff-queue-list">${records.map(row=>`<a class="staff-queue" href="${staffHref(row.tab)}">
@@ -232,53 +190,61 @@ function renderStaffOverview(data) {
     +(data.workspaces?`<div class="staff-lower-grid">${workQueues(data.services)}${directoryPreview(data.workspaces)}</div>`:'');
 }
 
-function sectionRows(title,items,empty,button='') {
-  return box(heading(title,button)+(items.join('')||`<p class="staff-empty">${safe(empty)}</p>`));
+function staffPagination(tab, offset, count, total) {
+  if (total<=staffPageSize && offset===0) return '';
+  const lastOffset=Math.max(0, Math.floor((total-1)/staffPageSize)*staffPageSize);
+  const previous=Math.min(lastOffset, Math.max(0, offset-staffPageSize));
+  const next=offset+staffPageSize;
+  const range=count ? staffNumber.format(offset+1)+'–'+staffNumber.format(offset+count)+' of '+staffNumber.format(total) : 'No records on this page';
+  return '<nav class="row staff-pagination" aria-label="'+safe(tab)+' pagination">'+
+    '<button type="button" data-staff-offset="'+previous+'"'+(offset===0?' disabled':'')+'>Previous</button>'+
+    '<span role="status">'+range+'</span>'+
+    '<button type="button" data-staff-offset="'+next+'"'+(next>=total?' disabled':'')+'>Next</button></nav>';
 }
-async function staffSection(tab,role,now,recentDashboard) {
-  switch(tab){
-    case 'Dashboard':
-    case 'Analytics': {
-      const overview=await loadStaffOverview(permittedStaffTabs(role),tab,now,recentDashboard);
-      return {overview};
-    }
-    case 'Workspaces': {
-      const directory=await staffRows('rpc/platform_directory',{select:'wid,workspace,kind,plan,email',order:'workspace.asc,wid.asc'});
-      return {body:sectionRows('Workspace directory',directory.map(w=>line(w.workspace,[w.kind,w.plan,w.email].join(' · '))),
+function renderStaffPage(tab, role, payload, offset=0) {
+  const tabs=permittedStaffTabs(role);
+  if (!tabs.includes(tab)) throw Error('Your staff role does not have access to this section.');
+
+  if (tab==='Dashboard' || tab==='Analytics') {
+    const {services,workspaces,now}=payload.overview;
+    const allowed=serviceSources.filter(source=>tabs.includes(source.tab));
+    const byKey=new Map(services.map(service=>[service.key,service]));
+    return {overview:{now:new Date(now),services:allowed.map(source=>({...byKey.get(source.key),...source})),
+      workspaces:tab==='Analytics'?workspaces:null}};
+  }
+
+  const {rows,total}=payload;
+  function list(title, renderRow, empty, button='') {
+    const entries=rows.map(renderRow).join('');
+    const message=offset>0 && total>0?'No records on this page.':empty;
+    return box(heading(title,button)+(entries||'<p class="staff-empty">'+safe(message)+'</p>')+
+      staffPagination(tab,offset,rows.length,total));
+  }
+
+  switch(tab) {
+    case 'Workspaces':
+      return {body:list('Workspace directory',w=>line(w.workspace,[w.kind,w.plan,w.email].join(' · ')),
         'No workspaces have been created.',action('Grant plan','grant'))};
-    }
-    case 'Users': {
-      const users=await staffRows('rpc/customer_access_directory',{select:'user_id,email,confirmed',order:'email.asc,user_id.asc'});
-      return {body:sectionRows('Customer accounts',users.map(user=>line(user.email,
-        user.confirmed?'Email confirmed':'Email confirmation pending',
-        role==='Super Admin'?action('Family ownership allowance','family-allowance',user.user_id):'')),'No customer accounts yet.')};
-    }
-    case 'Plans': {
-      const prices=await staffRows('prices',{select:'id,plan,cycle,currency,amount:amount::text,included_seats,monthly_seat_price:monthly_seat_price::text,term_seat_price:term_seat_price::text,payment_instructions',active:'eq.true',order:'plan.asc,cycle.asc,currency.asc'});
-      return {prices,body:sectionRows('Published prices',prices.map(p=>line(p.plan,p.cycle+' · '+money(p.amount,p.currency),action('Edit price','price',p.id))),
+    case 'Users':
+      return {body:list('Customer accounts',user=>line(user.email,
+        user.confirmed?'Email confirmed':'Email confirmation pending',action('Family ownership allowance','family-allowance',user.user_id)),
+        'No customer accounts yet.')};
+    case 'Plans':
+      return {prices:rows,body:list('Published prices',p=>line(p.plan,p.cycle+' · '+money(p.amount,p.currency),action('Edit price','price',p.id)),
         'No paid prices have been published.',action('Add price','price'))};
-    }
-    case 'Finance': {
-      const invoices=await staffRows('invoices',{select:'id,plan,workspace_name,currency,amount:amount::text,status,reference',order:'created_at.desc,id.desc'});
-      return {invoices,body:sectionRows('Subscription invoices',invoices.map(i=>line(i.plan+' · '+money(i.amount,i.currency),
-        [i.workspace_name,i.status,i.reference || i.id].filter(Boolean).join(' · '),action(i.status==='In review'?'Review payment':'View invoice','staff-invoice',i.id))),
+    case 'Finance':
+      return {invoices:rows,body:list('Subscription invoices',i=>line(i.plan+' · '+money(i.amount,i.currency),
+        [i.workspace_name,i.status,i.reference || i.id].filter(Boolean).join(' · '),action(i.status==='In review'?'Review payment':'View invoice','staff-invoice',i.id)),
         'New subscription invoices will appear here.')};
-    }
-    case 'Enquiries': {
-      const enquiries=await staffRows('enquiries',{select:'id,name,topic,email,country,status,message',order:'created_at.desc,id.desc'});
-      return {body:sectionRows('Customer enquiries',enquiries.map(i=>line(i.name+' · '+i.topic,
-        [i.email,i.country,i.status,i.message].join(' · '),i.status!=='Closed'?action('Close enquiry','close-enquiry',i.id):'')),
-        'New contact enquiries will appear here.')};
-    }
-    case 'Support': {
-      const tickets=await staffRows('tickets',{select:'id,subject,status,message',order:'created_at.desc,id.desc'});
-      return {tickets,body:sectionRows('Support tickets',tickets.map(i=>line(i.subject,i.status,action('Open thread','thread',i.id))),
+    case 'Enquiries':
+      return {body:list('Customer enquiries',i=>line(i.name+' · '+i.topic,[i.email,i.country,i.status,i.message].join(' · '),
+        i.status!=='Closed'?action('Close enquiry','close-enquiry',i.id):''),'New contact enquiries will appear here.')};
+    case 'Support':
+      return {tickets:rows,body:list('Support tickets',i=>line(i.subject,i.status,action('Open thread','thread',i.id)),
         'New support tickets will appear here.')};
-    }
-    case 'Settings': {
-      const prices=await staffCount('prices','id',{active:'eq.true'});
-      return {body:sectionRows('Platform settings',[line('Staff access',role),line('Version','1.0.0'),line('Published prices',staffNumber.format(prices))],'')};
-    }
+    case 'Settings':
+      return {body:box(heading('Platform settings')+line('Staff access',role)+line('Version','1.0.0')+
+        line('Published prices',staffNumber.format(total)))};
   }
 }
 function cachedStaffSection(pages, tab, now) {
@@ -288,10 +254,10 @@ function cachedStaffSection(pages, tab, now) {
   return entry.result;
 }
 
-function beginStaffNavigation(tab) {
+function beginStaffNavigation(tab, refreshing) {
   const main = document.getElementById('staff-content');
   main.querySelector('h1').textContent = tab;
-  main.querySelector('.staff-dashboard-body').innerHTML = '<p role="status">Fetching section details…</p>';
+  main.querySelector('.staff-dashboard-body').innerHTML = '<p class="staff-loading" role="status">Loading '+safe(tab)+'…</p>';
   main.setAttribute('aria-busy', 'true');
   for (const link of root.querySelectorAll('#staff-sections a')) {
     if (link.getAttribute('href') === staffHref(tab)) link.setAttribute('aria-current', 'page');
@@ -301,7 +267,7 @@ function beginStaffNavigation(tab) {
   menu.setAttribute('aria-expanded', 'false');
   menu.querySelector('.staff-menu-section').textContent = tab;
   const refresh = main.querySelector('[data-staff-refresh]');
-  if (refresh.disabled) {
+  if (refresh.disabled && !refreshing) {
     refresh.disabled = false;
     refresh.innerHTML = staffIcon('refresh') + 'Refresh';
   }
@@ -309,39 +275,70 @@ function beginStaffNavigation(tab) {
   main.focus({preventScroll:true});
 }
 
+function staffPageOffset() {
+  const raw = new URLSearchParams(location.search).get('offset');
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 && value <= 2147483647
+    ? value - value % staffPageSize : 0;
+}
+
 async function adminPage(mode = 'reload') {
   if (!session) { location.replace('/app.html'); return; }
   const request = ++staffRequest;
   const userId = session.user.id;
   const tab = selectedTab() || 'Dashboard';
+  const offset = staffPageOffset();
+  const key = tab + '/' + offset;
   const current = () => request === staffRequest && session?.user?.id === userId;
   const previous = adminData?.userId === userId ? adminData : null;
   const hasShell = previous && root.querySelector('.staff-layout');
   if (mode !== 'navigate') previous?.pages.clear();
+  if (dlg.open) dlg.close();
+  if (hasShell) {
+    // Clear active record actions and visible private rows before checking this visit.
+    adminData = {userId, role:previous.role, pages:previous.pages};
+    beginStaffNavigation(tab, mode === 'refresh');
+  } else root.innerHTML = staffNotice();
 
-  if (!hasShell) root.innerHTML = staffNotice();
-  else if (mode === 'navigate') beginStaffNavigation(tab);
-  else document.getElementById('staff-content').setAttribute('aria-busy','true');
   let role, allowed;
   try {
-    ({staff_role:role} = await checkAccess());
-    if (!current()) return;
-    if (!role) { adminData = null; location.replace('/workspace'); return; }
-    allowed = permittedStaffTabs(role);
-    const pages = previous?.role === role ? previous.pages : new Map();
-    if (!allowed.includes(tab)) throw Error('Your staff role does not have access to this section.');
     const now = new Date();
-    let result = cachedStaffSection(pages, tab, now);
-    if (!result) {
-      const recentDashboard = tab === 'Analytics' ? cachedStaffSection(pages, 'Dashboard', now)?.overview : null;
-      result = await staffSection(tab, role, now, recentDashboard);
+    let result = previous && cachedStaffSection(previous.pages,key,now);
+    let access, payload;
+    if (result) {
+      const live = await rpc('app_access',{});
       if (!current()) return;
-      pages.set(tab, {result,fetchedAt:recentDashboard?.now || now});
+      access = live;
+      if (live.staff_role !== previous.role) {
+        previous.pages.clear();
+        result = null;
+      }
+    }
+    if (!result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
+      // The server verifies the current role before it selects this page.
+      payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
+      if (!current()) return;
+      access = {customer:payload.customer,staff_role:payload.role};
+    }
+    role = access.staff_role;
+    allowed = permittedStaffTabs(role);
+    if (!allowed.length && access.customer !== true) throw sessionError(accountUnavailable,'account_unavailable');
+    if (session.appAccess?.staff_role !== role || session.appAccess?.customer !== access.customer) {
+      setSession({...session,appAccess:access});
+    }
+    if (!allowed.length) { clearStaffView(); location.replace('/workspace'); return; }
+    if (!allowed.includes(tab)) throw Error('Your staff role does not have access to this section.');
+
+    const pages = previous?.role === role ? previous.pages : new Map();
+    if (!result) {
+      result = renderStaffPage(tab,role,payload,offset);
+      // Discard expired pages as the operator moves through long directories.
+      for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
+      pages.set(key,{result,fetchedAt:now});
     }
     adminData = {...result,userId,role,pages};
     const body = result.overview ? renderStaffOverview(result.overview) : result.body;
-    // Keep the sidebar and keyboard context when moving between sections.
-    if (hasShell && previous.role === role && mode === 'navigate') {
+    if (hasShell && previous.role === role) {
       const main = document.getElementById('staff-content');
       main.querySelector('.staff-dashboard-body').innerHTML = body;
       main.removeAttribute('aria-busy');
@@ -349,12 +346,18 @@ async function adminPage(mode = 'reload') {
       root.innerHTML = staffLayout(role,allowed,tab,body,now);
     }
     document.title = tab + ' · Platform Admin | Mushavo Budget';
-    if (mode === 'refresh') root.querySelector('[data-staff-refresh]')?.focus({preventScroll:true});
+    if (mode === 'refresh') {
+      const refresh = root.querySelector('[data-staff-refresh]');
+      refresh.disabled = false;
+      refresh.innerHTML = staffIcon('refresh') + 'Refresh';
+      refresh.focus({preventScroll:true});
+    }
   } catch (error) {
-    if (!current() || redirectSessionError(error)) return;
-    if (role && allowed) {
+    if (!current()) return;
+    if (redirectSessionError(error)) { clearStaffView(); return; }
+    if (allowed?.length) {
       adminData = {userId,role,pages:new Map()};
-      const message = `<p role="alert">${safe(error.message)}</p><button type="button" data-staff-refresh>Try again</button>`;
+      const message = '<p role="alert">'+safe(error.message)+'</p><button type="button" data-staff-refresh>Try again</button>';
       root.innerHTML = staffLayout(role,allowed,tab,message,new Date());
     } else {
       adminData = null;
@@ -367,7 +370,7 @@ function navigateStaffSection(event) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
       event.shiftKey || event.altKey) return;
   const link = event.target.closest('a[href]');
-  if (!link || !link.closest('.staff-app') || link.target || link.hasAttribute('download')) return;
+  if (!link || !link.closest('.staff-app') || link.target || link.hasAttribute('download') || link.getAttribute('href').startsWith('#')) return;
   const target = new URL(link.href);
   if (target.origin !== location.origin || target.pathname.replace(/\/$/, '') !== '/admin') return;
   event.preventDefault();
@@ -415,6 +418,16 @@ globalThis.addEventListener?.('popstate', () => {
 document.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button)return;
+  if(button.hasAttribute('data-staff-offset') && !button.disabled) {
+    const target = new URL(location.href);
+    const offset = Number(button.dataset.staffOffset);
+    if (offset) target.searchParams.set('offset',String(offset));
+    else target.searchParams.delete('offset');
+    history.pushState(null,'',target.href);
+    adminPage('navigate');
+    window.scrollTo(0,0);
+    return;
+  }
   if(button.matches?.('.staff-menu-toggle')){
     button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));
   }
