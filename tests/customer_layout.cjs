@@ -137,6 +137,12 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
         expect(width<=720 ? balance.top>=picker.bottom-1 : balance.left>=picker.right-1,'Cashbook account/balance layout at '+width);
         expect(i.top===o.top && o.left>=i.right-1,'Cashbook entry controls separated at '+width);
         if(width<=480)expect(Math.round(rect('.cb-row .cb-in').width)===78 && Math.round(rect('.cb-row .cb-out').width)===88,'Cashbook mobile amount columns changed');
+        const available=Math.min(1180,rect('#workspace-content').width);
+        expect(rect('#cashbook-ledger').width>=available-2,'Cashbook only filled part of its workspace at '+width);
+        for(const tab of doc().querySelectorAll('[data-cb-section]')) {
+          expect(tab.scrollWidth<=tab.clientWidth+1 && frame.contentWindow.getComputedStyle(tab).whiteSpace==='nowrap',
+            'Cashbook section label wrapped or overflowed at '+width);
+        }
         checkFit('Populated Cashbook',width);
       }
       await preview('cashbook-desktop',1440,1000);
@@ -223,11 +229,17 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   await until(()=>q('.fh-summary'),'Owner roster summary did not open');
   expect(q('.fh-summary').textContent.includes('3 of 4 places reserved') && q('.fh-metrics').textContent.includes('Available1'),
     'The pending family invitation was not counted as a reserved place');
+  await resize(1440);
+  const wide=selector=>q(selector).getBoundingClientRect().width>=q('#workspace-content').getBoundingClientRect().width-2;
+  expect(wide('.family-hub'),'Family hub lost its desktop content width');
+  const inviteStyle=frame.contentWindow.getComputedStyle(q('[data-family-action=invite]'));
+  expect(inviteStyle.color==='rgb(255, 255, 255)' && inviteStyle.backgroundColor!=='rgb(255, 255, 255)','Primary family invitation action lost its colour');
   await preview('family-members-desktop',1440,924);
   await preview('family-members-mobile',390,900);
   await resize(1440);
   q('#workspace-navigation a[data-section=Subscription]').click();
   await until(()=>q('[data-billing-root=owned-family]'),'Owner plan did not open');
+  expect(wide('[data-billing-root]'),'Subscription lost its desktop content width');
   await preview('family-subscription-desktop',1440,924);
   change(q('[data-space]'),'currency-personal');
   await until(()=>q('[data-billing-root=currency-personal]'),'Switch back lost the Personal plan');
