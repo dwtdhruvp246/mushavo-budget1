@@ -3,7 +3,7 @@ import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {refresh,parseSnapshot} from '../workers/exchange-rates/worker.mjs';
-import {onRequestGet} from '../functions/api/exchange-rates.js';
+import {readRates} from '../workers/exchange-rates/read.mjs';
 
 // D1 uses SQLite. Exercise the slot claim and last-good snapshot against a real temporary database.
 const temp=mkdtempSync(join(process.cwd(),'mushavo-rate-cache-'));
@@ -59,10 +59,10 @@ try {
   assert.deepEqual(JSON.parse(read().snapshot),snap);
   const realFetch=globalThis.fetch;
   const cache={prepare:query=>({first:()=>sql(query).rows[0]})};
-  const getRates=(token,codes='EUR,JPY',env={FX_RATES:cache})=>onRequestGet({
+  const getRates=(token,codes='EUR,JPY',env={FX_RATES:cache})=>readRates({
     request:new Request('https://app.example.invalid/api/exchange-rates?currencies='+encodeURIComponent(codes),
       {headers:token?{Authorization:'Bearer '+token}:{}}),env
-  });
+  },{url:'https://fixture.invalid',key:'fixture-publishable'});
   let authCalls=0;
   try {
     globalThis.fetch=async(url,options)=>{

@@ -54,5 +54,5 @@
 }
 
 @media print {
-  .exchange-panel { display: none; }
+  .exchange-panel, #workspace-exchange { display: none; }
 }

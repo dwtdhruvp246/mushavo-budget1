@@ -160,5 +160,5 @@ fixture.payments = [];
 html = panel(null);
 for (const label of ['Due','Recorded','Remaining']) assert.ok(html.includes(metric(label, money('0','KWD'))));
 assert.doesNotMatch(html, /Missing exchange rates/);
-assert.match(fs.readFileSync('dist/exchange.css', 'utf8'), /@media print\s*\{\s*\.exchange-panel\s*\{\s*display:\s*none/);
+assert.match(fs.readFileSync('dist/exchange.css', 'utf8'), /@media print\s*\{\s*\.exchange-panel, #workspace-exchange\s*\{\s*display:\s*none/);
 console.log('Exact cross rates, mixed-currency month totals, cached and missing rates, original amounts and converter interactions passed.');
