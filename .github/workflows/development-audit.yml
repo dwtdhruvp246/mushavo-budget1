@@ -18,12 +18,12 @@ jobs:
           persist-credentials: false
       - name: Build the site and verify financial views
         run: sh routes.sh
+      - name: Check two-tab release updates and unsaved payment drafts in Chrome
+        run: node tests/release_update_browser.cjs
       - name: Check responsive layouts, workspace menus and currency selection in Chrome
         run: node tests/staff_layout.cjs
         env:
           STAFF_PREVIEW_DIR: ${{ runner.temp }}/staff-console
-      - name: Check two-tab release updates and unsaved payment drafts in Chrome
-        run: node tests/release_update_browser.cjs
       - name: Exercise billing quotes and retry recovery in Chrome
         run: node tests/workspace_billing_ui.cjs
       - name: Save customer, public and staff layout previews

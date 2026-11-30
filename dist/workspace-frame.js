@@ -152,6 +152,7 @@ function setWorkspaceDrawer(open, trigger) {
     if (workspaceMenuTrigger?.isConnected) workspaceMenuTrigger.focus({preventScroll:true});
     workspaceMenuTrigger=null;
   }
+  document.dispatchEvent(new Event('workspace-drawer-change'));
 }
 document.addEventListener('keydown',event=>{
   if (dlg.open || !workspaceMenuTrigger) return;
@@ -161,7 +162,13 @@ document.addEventListener('keydown',event=>{
   const edge=event.shiftKey?controls[0]:controls.at(-1);
   if(edge===document.activeElement){event.preventDefault();(event.shiftKey?controls.at(-1):controls[0]).focus();}
 });
-for (const limit of [760,1180]) window.matchMedia?.('(max-width: '+limit+'px)')?.addEventListener('change',()=>setWorkspaceDrawer(false));
+for (const limit of [760,1180]) {
+  const mobile=window.matchMedia?.('(max-width: '+limit+'px)');
+  mobile?.addEventListener('change',()=>{
+    const frame=document.querySelector('.workspace-screen.drawer-open');
+    if (frame && !mobile.matches && limit===(frame.classList.contains('business-frame')?760:1180)) setWorkspaceDrawer(false);
+  });
+}
 document.addEventListener('click',async event=>{
   const b=event.target.closest?.('button');
   if(!b)return;

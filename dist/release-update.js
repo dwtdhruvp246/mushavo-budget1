@@ -69,16 +69,21 @@
     notice.setAttribute('aria-atomic','true');
     if (typeof notice.showPopover === 'function') notice.setAttribute('popover','manual');
 
-    // The app can replace all of #app or the contents of its shared modal.
-    // Mount the same notice inside an open dialog so its action remains reachable.
+    // Keep the action in the active focus trap, including the workspace drawer.
     const dialog = document.getElementById('dialog');
     function mount() {
-      const host = dialog?.open ? dialog : document.body;
+      const host = dialog?.open ? dialog : document.querySelector('#workspace-navigation[aria-modal="true"]') || document.body;
       if (notice.parentNode !== host) host.append(notice);
       if (notice.hasAttribute('popover') && !notice.matches(':popover-open')) notice.showPopover();
     }
     mount();
-    if (dialog) new MutationObserver(mount).observe(dialog,{attributes:true,attributeFilter:['open'],childList:true});
+    document.addEventListener('workspace-drawer-change',mount);
+    const app = document.getElementById('app');
+    if (dialog || app) {
+      const observer = new MutationObserver(mount);
+      if (dialog) observer.observe(dialog,{attributes:true,attributeFilter:['open'],childList:true});
+      if (app) observer.observe(app,{childList:true});
+    }
 
     const copy = document.createElement('div');
     copy.className = 'release-update-copy';

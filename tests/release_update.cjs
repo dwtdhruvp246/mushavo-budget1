@@ -24,10 +24,10 @@ function worker(state = 'activated') {
 
 // Each call creates an independent window. Both windows can observe the same worker.
 function clientPage({url = 'https://fixture.invalid/workspace?workspace=household&tab=Payments',
-  controlled = true, hasActive = controlled, waiting = null, online = true, native, supported = true, registrationFailures = 0} = {}) {
+  controlled = true, hasActive = controlled, waiting = null, online = true, native, supported = true, registrationFailures = 0, workspaceUI = false} = {}) {
   let now = 300000, updateCount = 0, failCheck = false, timerId = 0;
   const registrations = [], reloads = [], intervals = new Map();
-  const elements = [];
+  const elements = [], observers = new Map();
   class Element extends EventTarget {
     constructor(tagName) {
       super();
@@ -42,6 +42,7 @@ function clientPage({url = 'https://fixture.invalid/workspace?workspace=househol
     hasAttribute(key) { return this.attributes.has(key); }
     append(...children) {
       for (const child of children) {
+        if (child.parentNode) child.parentNode.children=child.parentNode.children.filter(node=>node!==child);
         child.parentNode = child.parentElement = this;
         this.children.push(child);
       }
@@ -56,8 +57,18 @@ function clientPage({url = 'https://fixture.invalid/workspace?workspace=househol
     body:new Element('body'),
     createElement:tag=>new Element(tag),
     getElementById:id=>elements.find(el=>el.id===id) || null,
+    querySelector(selector) {
+      return selector==='#workspace-navigation[aria-modal="true"]' && rail?.getAttribute('aria-modal')==='true' ? rail : null;
+    },
     querySelectorAll:selector=>selector.includes('[data-install-promotion]') ? [promotion] : []
   });
+  let app, rail, dialog;
+  if (workspaceUI) {
+    app=new Element('div'); app.id='app';
+    rail=new Element('aside'); rail.id='workspace-navigation'; app.append(rail);
+    dialog=new Element('dialog'); dialog.id='dialog'; dialog.open=false;
+    document.body.append(app,dialog);
+  }
   const registration = Object.assign(new EventTarget(), {waiting, installing:null, active:hasActive ? worker() : null,
     async update() { updateCount++; if (failCheck) throw Error('Unavailable update check'); return this; }});
   const serviceWorker = Object.assign(new EventTarget(), {controller:controlled ? registration.active : null,
@@ -73,7 +84,10 @@ function clientPage({url = 'https://fixture.invalid/workspace?workspace=househol
   const events = new EventTarget();
   const context = {
     window:null, document, navigator, location, console, URL, URLSearchParams, queueMicrotask,
-    HTMLElement:Element, Date:class extends Date {static now() {return now;}},
+    HTMLElement:Element, MutationObserver:class {
+      constructor(callback) {this.callback=callback;}
+      observe(target) {observers.set(target,this.callback);}
+    }, Date:class extends Date {static now() {return now;}},
     performance:{now:()=>now},
     setInterval(fn, delay) { intervals.set(++timerId,{fn,delay,next:now+delay}); return timerId; },
     clearInterval(id) { intervals.delete(id); },
@@ -83,7 +97,13 @@ function clientPage({url = 'https://fixture.invalid/workspace?workspace=househol
   context.window = context;
   vm.runInNewContext(load('release-update'),context);
   return {
-    registrations, reloads, document, promotion,
+    registrations, reloads, document, promotion, rail, dialog,
+    drawer(open) {
+      rail.setAttribute('aria-modal',String(open));
+      fire(document,'workspace-drawer-change');
+    },
+    modal(open) {dialog.open=open; observers.get(dialog)?.();},
+    replaceWorkspace() {rail=null; app.children=[]; observers.get(app)?.();},
     advance(ms) {
       const end=now+ms;
       for (;;) {
@@ -176,6 +196,17 @@ async function lifecycle() {
   assert.equal(first.reloads.length,0);
   first.click();
   assert.deepEqual(first.reloads,['https://fixture.invalid/workspace?workspace=household&tab=Payments']);
+
+  const overlay=clientPage({workspaceUI:true,waiting:worker('installed')}); await settle();
+  const [sameNotice]=overlay.notices();
+  assert.equal(sameNotice.parentNode,overlay.document.body);
+  overlay.drawer(true); assert.equal(sameNotice.parentNode,overlay.rail,'Notice outside the mobile menu keyboard scope');
+  overlay.modal(true); assert.equal(sameNotice.parentNode,overlay.dialog,'Open dialog must take priority over the drawer');
+  overlay.modal(false); assert.equal(sameNotice.parentNode,overlay.rail);
+  overlay.drawer(false); assert.equal(sameNotice.parentNode,overlay.document.body);
+  overlay.drawer(true); overlay.replaceWorkspace();
+  assert.deepEqual(overlay.notices(),[sameNotice]);
+  assert.equal(sameNotice.parentNode,overlay.document.body,'Shell replacement discarded the notice');
 
   const waiting=worker('installed');
   const firstWithWaitingUpdate=clientPage({controlled:false,hasActive:true,waiting}); await settle();
