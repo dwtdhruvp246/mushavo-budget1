@@ -25,4 +25,6 @@ Multi-currency preferences and exchange estimates activate controls 23–28, 36,
 
 USD default checks exercise direct signup, signup from a published price, approval with missing or invalid currency metadata, and staff-created workspaces. Fixtures retain a previously saved ZAR preference and a non-USD invoice.
 
+Email form checks cover controls 6–9 and 23–28. The sign-in suite reproduces simultaneous submissions and verifies that signup, confirmation resend and password recovery each issue one request. It also checks form values, earlier confirmation links and retry guidance with and without a provider-supplied delay.
+
 Staff overview changes cover controls 10–24, 44–47 and 65–73. The full-width layout, role-specific queries, exact directory counts and UTC activity periods are checked against single-workspace, empty, populated and paginated fixtures. The disposable backend compares overview counts against the underlying staff directory.

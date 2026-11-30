@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const { createHash, webcrypto } = require('node:crypto');
 const token = {user:{id:'fixture',email:'test@example.invalid',email_confirmed_at:'2026-01-02T00:00:00Z'},access_token:'fixture-bearer',refresh_token:'fixture-refresh'};
 
-function harness(role, customer, saved = null) {
+function harness(role, customer, saved = null, emailResponse = null) {
   const app = {innerHTML:''};
   const storage = new Map(saved ? [['mb.session',JSON.stringify(saved)]] : []);
   const store = {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
@@ -30,7 +30,10 @@ function harness(role, customer, saved = null) {
         } else if(parsed.searchParams.get('grant_type')==='pkce' && !role && !customer){
           status=403; payload={msg:'Your account is waiting for access approval.'};
         } else payload=token;
-      } else if(['/auth/v1/signup','/auth/v1/resend','/auth/v1/recover'].includes(path)) payload={};
+      } else if(['/auth/v1/signup','/auth/v1/resend','/auth/v1/recover'].includes(path)) {
+        if(emailResponse)return emailResponse();
+        payload={};
+      }
       else if (path==='/auth/v1/user') payload=token.user;
       else if (path==='/rest/v1/rpc/app_access') {
         assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
@@ -41,16 +44,52 @@ function harness(role, customer, saved = null) {
   });
   const run=s=>vm.runInContext(s,context);
   for(const f of ['currency-data.js','currencies.js','public-content.js','app.js','public-ui.js','cashbook.js','exchange.js','staff.js','shared.js']) run(fs.readFileSync('dist/'+f,'utf8'));
-  async function submit(type) {
+  function emailForm(type) {
     const error={hidden:true},button={disabled:false};
-    const form={dataset:{form:type},values:{email:'test@example.invalid',password:'fixture-password',confirm:'fixture-password',currency:'KWD',selected_currencies:'KWD,EUR,JPY'},
+    return {dataset:{form:type},values:{email:'test@example.invalid',password:'fixture-password',confirm:'fixture-password',currency:'KWD',selected_currencies:'KWD,EUR,JPY'},
       querySelector:q=>q==='.error'?error:button};
-    for(const handler of events.submit) await handler({target:form,preventDefault(){}});
-    return error;
   }
-  return {location,storage,redirects,calls,requests,replaced,run,submit,app};
+  async function submit(type, form=emailForm(type)) {
+    for(const handler of events.submit) await handler({target:form,preventDefault(){}});
+    return form.querySelector('.error');
+  }
+  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app};
 }
 async function test() {
+  for(const type of ['signup','resend','forgot']){
+    let retryAfter='120';
+    const limited=harness(null,false,null,async()=>({
+      ok:false,status:429,headers:new Headers(retryAfter ? {'Retry-After':retryAfter} : {}),
+      text:async()=>JSON.stringify({code:'over_email_send_rate_limit',msg:'email rate limit exceeded'})
+    }));
+    const form=limited.emailForm(type), initialValues={...form.values};
+    limited.storage.set('mb.email-verifier','prior-request-verifier');
+    await Promise.all([limited.submit(type,form),limited.submit(type,form)]);
+    assert.equal(limited.requests.length,1,'Repeated submit sent multiple emails for '+type);
+    const alert=form.querySelector('.error');
+    assert.equal(alert.hidden,false);
+    assert.match(alert.textContent,/inbox/i);
+    assert.match(alert.textContent,/2 minutes/);
+    assert.equal(form.innerHTML,undefined,'Rate limit replaced the form');
+    assert.deepEqual(form.values,initialValues);
+    assert.equal(limited.storage.get('mb.email-verifier'),'prior-request-verifier');
+    await limited.submit(type,form);
+    assert.equal(limited.requests.length,1,'Provider retry time was ignored');
+    limited.run('Date = class extends Date { static now(){ return super.now() + 121000; } };');
+    await limited.submit(type,form);
+    assert.equal(limited.requests.length,2,'Form remained delayed after the provider retry time');
+    retryAfter=null;
+    form.values.email='different@example.invalid';
+    await limited.submit(type,form);
+    assert.equal(limited.requests.length,3);
+    assert.match(alert.textContent,/try again later/i);
+    assert.doesNotMatch(alert.textContent,/\d+ (seconds?|minutes?)/);
+  }
+  const retryTimes=harness(null,false);
+  retryTimes.run('Date = class extends Date { static now(){ return 0; } };');
+  assert.equal(retryTimes.run("emailRetryTime('Thu, 01 Jan 1970 00:01:00 GMT','')"),60000);
+  assert.equal(retryTimes.run("emailRetryTime(null,'For security purposes, you can only request this after 45 seconds.')"),45000);
+  assert.equal(retryTimes.run("emailRetryTime('invalid','email rate limit exceeded')"),0);
   for (const role of ['Super Admin','Finance','Support']) {
     const staff=harness(role,false);
     staff.location.pathname='/app.html';staff.location.search='?next=support';
@@ -181,6 +220,7 @@ async function test() {
   assert.deepEqual(fallback.redirects,[]);
   assert.ok(!fallback.storage.has('mb.session'));
   console.log('Confirmation and resend callbacks preserve approval, show email status and handle expired or cross-device links.');
+  console.log('Signup, confirmation resend and password reset preserve form values and honor provider rate limits and in-flight requests.');
   console.log('Staff, customer and pending sign-ins, cached sessions, deep links and recovery use approved destinations.');
 }
 test().catch(error=>{console.error(error.message);process.exitCode=1;});

@@ -32,6 +32,25 @@ function setSession(next) {
 }
 const approvalMessage = 'Your account is waiting for access approval.';
 const emailVerifierKey = 'mb.email-verifier';
+const emailRetryWindows = new WeakMap();
+function emailRetryTime(header, message) {
+  const seconds = /^\d+$/.test(header || '') ? Number(header) : NaN;
+  if (Number.isSafeInteger(seconds)) return Date.now() + seconds * 1000;
+  const date = /[A-Za-z]/.test(header || '') ? Date.parse(header) : NaN;
+  if (Number.isFinite(date)) return date;
+  const wait = /\bafter (\d+) seconds?\b/i.exec(message);
+  return wait && Number.isSafeInteger(Number(wait[1])) ? Date.now() + Number(wait[1]) * 1000 : 0;
+}
+function emailLimitMessage(retryAt) {
+  const seconds = Math.ceil((retryAt - Date.now()) / 1000);
+  let advice = 'Try again later.';
+  if (seconds > 0 && Number.isFinite(seconds)) {
+    const count = seconds < 60 ? seconds : Math.ceil(seconds / 60);
+    const unit = seconds < 60 ? 'second' : 'minute';
+    advice = 'Try again in ' + count + ' ' + unit + (count === 1 ? '' : 's') + '.';
+  }
+  return 'Email requests are temporarily limited. Check your inbox and spam folder for an earlier email. ' + advice;
+}
 function emailRedirect(endpoint, path) {
   const destination = new URL(path, config.siteOrigin || location.origin);
   return '/auth/v1/' + endpoint + '?redirect_to=' + encodeURIComponent(destination.href);
@@ -98,6 +117,10 @@ async function api(path, opts = {}, retry = true) {
   if (!res.ok) {
     const message = value?.message || value?.msg || value?.error_description || 'The request failed. Please retry.';
     const code = message.includes(approvalMessage) ? 'approval_required' : value?.error_code || value?.code;
+    if (/^\/auth\/v1\/(signup|resend|recover)\?/.test(path) && (res.status === 429 || code === 'over_email_send_rate_limit')) {
+      const retryAt = emailRetryTime(res.headers?.get('Retry-After'), message);
+      throw Object.assign(new Error(emailLimitMessage(retryAt)), {code, status:res.status, retryAt});
+    }
     throw Object.assign(new Error(message), {status:res.status, code});
   }
   if (opts.withTotal) {
@@ -236,7 +259,18 @@ if ('export' in a) {
 });
 document.addEventListener('input',e=>{if(e.target.name==='message'&&document.querySelector('#count'))document.querySelector('#count').textContent=e.target.value.length+' / 5,000';if(e.target.hasAttribute('data-search')){search=e.target.value;document.querySelector('#bill-list').innerHTML=paymentList()}});
 document.addEventListener('change',e=>{let el=e.target;if(el.name==='viewCurrency'){currency=el.value;localStorage.setItem('mb.currency.'+data.w.id,currency);drawWorkspace()}if(el.name==='status'){filter=el.value;drawWorkspace()}if(el.hasAttribute('data-month')&&el.value){month=el.value;drawWorkspace()}});
-document.addEventListener('submit',async e=>{let f=e.target;if(!f.dataset.form)return;e.preventDefault();let button=f.querySelector('button[type=submit]'),err=f.querySelector('.error'),v=Object.fromEntries(new FormData(f)),type=f.dataset.form;button.disabled=true;err.hidden=true;
+document.addEventListener('submit',async e=>{let f=e.target;if(!f.dataset.form)return;e.preventDefault();
+const button=f.querySelector('button[type=submit]');
+if(!button || button.disabled)return;
+let err=f.querySelector('.error'),v=Object.fromEntries(new FormData(f)),type=f.dataset.form;
+const emailKey=v.email?.trim().toLowerCase();
+const previousLimit=emailRetryWindows.get(f);
+if(previousLimit && previousLimit.email===emailKey && previousLimit.until>Date.now()){
+  err.hidden=false;
+  err.textContent=emailLimitMessage(previousLimit.until);
+  return;
+}
+button.disabled=true;err.hidden=true;
 try{if(v.confirm&&v.password!==v.confirm)throw Error('The passwords must match.');
 if (type === 'signup') {
   const price = new URLSearchParams(location.search).get('price');
@@ -277,7 +311,12 @@ if(type==='record'){await post(q('rpc/record_payment'),{p_id:v.key,p_bill:v.id,p
 if(type==='movement'){await post(q('movements'),{workspace_id:data.w.id,label:v.label,amount:v.direction==='Cash In'?v.amount:'-'+v.amount,currency:v.currency,value_date:v.date})}
 if(type==='ticket'){await post(q('tickets'),{workspace_id:data.w.id,...v})}
 if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')
-}catch(ex){if(type!=='login'&&type!=='signup'&&redirectSessionError(ex))return;err.hidden=false;err.textContent=ex.code==='approval_required'?approvalMessage:ex.message||'Check your connection and retry.'}finally{button.disabled=false}});
+}catch(ex){
+  if(type!=='login'&&type!=='signup'&&redirectSessionError(ex))return;
+  if(ex.retryAt>Date.now())emailRetryWindows.set(f,{email:emailKey,until:ex.retryAt});
+  err.hidden=false;
+  err.textContent=ex.code==='approval_required'?approvalMessage:ex.message||'Check your connection and retry.';
+}finally{button.disabled=false}});
 function linkMessage(title, message, actions) {
   document.title=title+' | Mushavo Budget';
   return '<section class="auth">'+pagehead(title)+'<div class="panel"><p role="status">'+message+
