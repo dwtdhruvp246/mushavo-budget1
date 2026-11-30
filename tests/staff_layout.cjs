@@ -54,6 +54,9 @@ async function exerciseConsole() {
   async function resize(width) {
     frame.style.width = width + 'px';
     await until(() => frame.contentWindow.innerWidth === width, 'Resize failed at ' + width);
+    // The child closes its drawer on breakpoint changes. Let its media-query
+    // listeners finish before a test opens and measures the new mobile menu.
+    await new Promise(resolve => frame.contentWindow.requestAnimationFrame(resolve));
   }
   async function checkBrand(container, account) {
     const image = q(container)?.querySelector('img[src="/assets/mushavo-budget-wb2.png"]');
@@ -63,7 +66,9 @@ async function exerciseConsole() {
     expect(image.naturalWidth===180 && image.naturalHeight===180, label+' did not load the full artwork');
     const bounds=image.getBoundingClientRect(), style=frame.contentWindow.getComputedStyle(image);
     expect(Math.min(bounds.width,bounds.height)>=40 && Math.abs(bounds.width-bounds.height)<=1 &&
-      style.objectFit==='contain', label+' is too small, cropped or stretched');
+      style.objectFit==='contain', label+' is too small, cropped or stretched: '+bounds.width+'×'+bounds.height+
+      ', object-fit '+style.objectFit+', display '+style.display+', connected '+image.isConnected+
+      ', drawer '+(q('[data-workspace-menu]')?.getAttribute('aria-expanded') ?? 'none'));
     expect(bounds.left>=0 && bounds.right<=frame.contentWindow.innerWidth+1, label+' exceeds the viewport');
     for (let el=image; el && el!==doc().body; el=el.parentElement) {
       const css=frame.contentWindow.getComputedStyle(el);
