@@ -18,7 +18,7 @@ const policyContent = (() => {
     return page('Privacy policy', 'How Mushavo Budget uses your information, who can see a receipt and how to ask about your data.', [
       section('information', 'What you share with Mushavo', `
         <p>When you create an account, we use your name, email address and sign-in details to give you access. Your currency choices help us display your budget. You decide which bills, amounts, due dates, cash movements, names, notes and receipt files to enter.</p>
-        <p>We use those records to show balances, payment history and reports. For a subscription, we use the invoice, payment reference and any proof you submit to review the payment.</p>`),
+        <p>We use those records to show balances, payment history and reports. For a subscription, Finance and Super Admin staff can see the submitting account, the payer name you enter, the invoice, the payment reference and any proof you submit to review the payment.</p>`),
       section('receipts', 'Who can see a receipt?', `
         <dl class="policy-facts">
           <div><dt>Personal payments</dt><dd>Receipts you attach to a Personal payment stay in that workspace. Joining a Family or Business keeps your Personal bills and receipts separate.</dd></div>
@@ -27,7 +27,7 @@ const policyContent = (() => {
         </dl>
         <p>Receipt files use private storage. Opening one in the app creates a temporary access link. Anyone you share that link with can use it until it expires. Downloaded receipts, CSV exports and printed reports stay wherever you save or share them.</p>`),
       section('services', 'How the service runs', `
-        <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. Account emails, such as a requested password reset, go to your sign-in address. Your browser keeps a sign-in session so you can move between pages. Sign out after using a shared device.</p>`),
+        <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. To help with account and workspace enquiries, Super Admin staff can see when an account joined and last signed in. We also keep the latest recorded visit time for each account and each workspace. Account emails, such as a requested password reset, go to your sign-in address. Your browser keeps a sign-in session so you can move between pages. Sign out after using a shared device.</p>`),
       section('contact', 'When you contact us', `
         <p>Support and Super Admin staff can read enquiries and support tickets. We use your message, topic, reply email and any other details you provide to handle your question. The contact form also uses hourly identifiers derived from the reply email and network address to limit repeated submissions.</p>`),
       section('requests', 'Access, corrections and deletion', `

@@ -197,7 +197,7 @@ reverse:()=>rpc('reverse_cash',{p_id:v.id,p_reason:v.reason}),
 invite:()=>post(q('invites'),{workspace_id:data.w.id,email:v.email.trim().toLowerCase(),role:v.role}),
 request:()=>post(q('requests'),{workspace_id:data.w.id,...v}),
 budget:()=>post(q('budgets'),{workspace_id:data.w.id,...v,month:v.month+'-01'}),
-invoice:()=>rpc('submit_invoice',{p_id:v.id,p_ref:v.reference}),
+invoice:()=>rpc('submit_invoice',{p_id:v.id,p_ref:v.reference,p_payer_name:v.payerName?.trim() || null}),
 grant:()=>rpc('staff_grant',{p_email:v.email,p_kind:v.kind,p_name:v.name,p_until:v.until,p_seats:v.seats}),
 price:()=>writeStaffPrice(v),
 reply:async()=>{await post(q('ticket_messages'),{ticket_id:v.id,body:v.body});if(v.status)await api(q('tickets?id=eq.'+v.id),{method:'PATCH',body:{status:v.status}})},
@@ -216,7 +216,7 @@ let finish;
 try{if('purchase'in a)modal('Record a payment already made',form('purchase',hidden('key',crypto.randomUUID())+field('Purchase name','name','text','maxlength="160"')+currencyPicker('Purchase currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount paid','amount',data.w.currency)+select('Category','category',['Groceries','Transport','Entertainment',...cats])+field('Paid date','date','date',`value="${today()}" max="${today()}"`)+select('Method','method',['Cash','EFT','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label><label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save purchase'));
 if('budget'in a)modal('Add a monthly budget',form('budget',field('Month','month','month',`value="${month}"`)+currencyPicker('Budget currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Planned amount','amount',data.w.currency),'Save budget'));
 if('request'in a)modal('New company request',form('request',field('Description','title')+currencyPicker('Request currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency),'Submit request'));
-if('invoice'in a)modal('Submit a subscription payment',form('invoice',hidden('id',a.invoice)+field('External payment reference','reference','text','minlength="2"'),'Submit for review'));
+if('invoice'in a)modal('Submit a subscription payment',form('invoice',hidden('id',a.invoice)+(a.paymentRequired==='false'?'':field('Name on payment (person or company)','payerName','text','maxlength="160"'))+field('External payment reference','reference','text','minlength="2"'),'Submit for review'));
 if('grant'in a)modal('Grant a workspace plan',form('grant',field('Verified owner email','email','email')+select('Workspace type','kind',names)+field('Workspace name','name')+field('Paid through','until','date')+field('Total places','seats','number','min="1" max="100" value="5"'),'Grant plan'));
 if('price'in a && typeof staffPriceForm==='function')staffPriceForm(a.price);
 if('attach'in a){dlg.close();modal('Attach proof',form('proof',hidden('id',a.attach)+field('Receipt (up to 10 MiB)','file','file','accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="receipt-audience"')+'<small id="receipt-audience">'+receiptAudience(data.w)+'</small>','Upload proof'))}

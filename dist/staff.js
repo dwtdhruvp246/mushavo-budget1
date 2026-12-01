@@ -24,7 +24,13 @@ function permittedStaffTabs(role) {
   if (role==='Support') return ['Dashboard','Enquiries','Support'];
   return role==='Finance' ? ['Dashboard','Finance'] : [];
 }
-function staffHref(tab) { return '/admin?tab='+encodeURIComponent(tab); }
+function staffHref(tab, record='', offset=0, paymentsOffset=0) {
+  const params = new URLSearchParams({tab});
+  if (record) params.set('record',record);
+  if (offset) params.set('offset',String(offset));
+  if (paymentsOffset) params.set('payments',String(paymentsOffset));
+  return '/admin?'+params;
+}
 function staffHeader(now=new Date()) {
   const date = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',year:'numeric'}).format(now);
   return `<a class="pub-skip" href="#staff-content">Skip to content</a>
@@ -68,9 +74,6 @@ function staffNotice(error) {
   return `<div class="staff-app">${staffHeader()}<main class="staff-notice" id="staff-content" tabindex="-1">${body}</main></div>`;
 }
 
-function staffQuery(resource, params) {
-  return q(resource+'?'+new URLSearchParams(params));
-}
 function firstUtcDay(now, days) {
   return Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())-(days-1)*utcDay;
 }
@@ -169,7 +172,7 @@ function workQueues(services) {
 }
 function directoryPreview(w) {
   const link=`<a class="staff-panel-link" href="${staffHref('Workspaces')}">View directory</a>`;
-  const rows=w.directory.map(row=>`<tr><th scope="row" data-label="Workspace"><span dir="auto">${displayText(row.workspace)}</span></th>
+  const rows=w.directory.map(row=>`<tr><th scope="row" data-label="Workspace">${staffRecordLink('Workspaces',row.wid,row.workspace)}</th>
     <td data-label="Type">${safe(row.kind)}</td><td data-label="Plan"><span class="staff-plan">${safe(row.plan)}</span></td></tr>`).join('');
   return `<article class="staff-panel">${staffPanelHead('Workspace directory','',link)}
     ${rows?`<table class="staff-table"><thead><tr><th scope="col">Workspace</th><th scope="col">Type</th><th scope="col">Plan</th></tr></thead>
@@ -177,10 +180,10 @@ function directoryPreview(w) {
 }
 function latestActivity(data) {
   const records=data.services.flatMap(s=>s.recent.map(record=>({
-    tab:s.tab,tone:s.tone,kind:s.label,date:Date.parse(record.created_at),title:record.title||s.label
+    tab:s.tab,id:s.tab==='Finance'?record.id:null,tone:s.tone,kind:s.label,date:Date.parse(record.created_at),title:record.title||s.label
   }))).filter(r=>Number.isFinite(r.date)).sort((a,b)=>b.date-a.date).slice(0,5);
   return `<article class="staff-panel">${staffPanelHead('Recent records','Latest entries from the past 30 days')}
-    ${records.length?`<div class="staff-queue-list">${records.map(row=>`<a class="staff-queue" href="${staffHref(row.tab)}">
+    ${records.length?`<div class="staff-queue-list">${records.map(row=>`<a class="staff-queue" href="${safe(staffHref(row.tab,row.id))}">
       <span class="staff-queue-icon" data-tone="${row.tone}">${staffIcon(row.tab)}</span>
       <span><bdi>${displayText(row.title)}</bdi><small class="staff-record-type">${safe(row.kind)}</small></span>
       <time datetime="${new Date(row.date).toISOString()}">${safe(staffUtcDate.format(row.date))}</time></a>`).join('')}</div>`:
@@ -190,6 +193,145 @@ function renderStaffOverview(data) {
   return overviewMetrics(data)+`<div class="staff-insights">${activityChart(data,activityPeriod())}
     ${data.workspaces?workspaceMix(data.workspaces):latestActivity(data)}</div>`
     +(data.workspaces?`<div class="staff-lower-grid">${workQueues(data.services)}${directoryPreview(data.workspaces)}</div>`:'');
+}
+
+const staffDetailSections = {Finance:'Subscription invoices',Workspaces:'Workspace directory',Users:'Customer accounts'};
+const staffPaymentPageSize = 20;
+const staffDateFormat = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'});
+const staffTimeFormat = new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',
+  hour:'numeric',minute:'2-digit',timeZone:'UTC',timeZoneName:'short'});
+
+function staffRecordLink(tab,id,label,offset=0) {
+  const text='<bdi>'+displayText(label)+'</bdi>';
+  return id ? '<a class="staff-record-link" data-staff-record'+(tab==='Finance'?' data-staff-invoice="'+safe(id)+'"':'')+
+    ' href="'+safe(staffHref(tab,id,offset))+'">'+text+'</a>' : text;
+}
+function staffRecordRow(tab,id,title,detail,offset=0,control='') {
+  return '<div class="entry between staff-record-row"><div><b>'+staffRecordLink(tab,id,title,offset)+
+    '</b><div class="muted">'+displayText(detail)+'</div></div>'+control+'</div>';
+}
+function staffInvoiceRow(i,offset=0) {
+  const detail=[i.workspace_name,i.status,i.payer_name?'Reported payer: '+i.payer_name:null,
+    i.account_email?(i.status==='Awaiting payment'?'Requested by ':'Submitted by ')+i.account_email:null,i.reference||i.id].filter(Boolean).join(' · ');
+  return staffRecordRow('Finance',i.id,i.plan+' · '+money(i.amount,i.currency),detail,offset);
+}
+function staffRecordBack(tab,offset) {
+  return '<a class="staff-record-back" href="'+safe(staffHref(tab,'',offset))+'">Back to '+safe(staffDetailSections[tab].toLowerCase())+'</a>';
+}
+function staffRecordDate(value) {
+  if (!value) return '';
+  const time=new Date(value);
+  if (!Number.isFinite(time.getTime())) return '';
+  const format=/^\d{4}-\d{2}-\d{2}$/.test(value)?staffDateFormat:staffTimeFormat;
+  return '<time datetime="'+safe(value)+'">'+safe(format.format(time))+'</time>';
+}
+// Each value is escaped by the text, link or date formatter that supplies it.
+function staffFact(label,html,fallback='Not recorded') {
+  return '<div><dt>'+safe(label)+'</dt><dd>'+(html||'<span class="muted">'+safe(fallback)+'</span>')+'</dd></div>';
+}
+function staffFacts(title,facts) {
+  return '<section class="staff-panel"><h3>'+safe(title)+'</h3><dl class="staff-facts">'+facts.join('')+'</dl></section>';
+}
+function staffPerson(person,canOpen) {
+  if (!person) return '';
+  const text=person.name || person.email || person.id;
+  return text?staffRecordLink('Users',canOpen && person.id,text)+
+    (person.email && person.email!==text?'<small class="staff-identity-email" dir="auto">'+displayText(person.email)+'</small>':''):'';
+}
+function staffWorkspaceName(id,name,canOpen) {
+  if (!id && !name) return '';
+  return staffRecordLink('Workspaces',canOpen && id,name||id);
+}
+function staffInvoiceDetail(i,role) {
+  const admin=role==='Super Admin',free=/^0+(\.0+)?$/.test(String(i.amount));
+  const payment=staffFacts('Payment details',[
+    staffFact('Payer name (reported)',displayText(i.payer_name),free?'No payment required':'Not recorded'),
+    staffFact(i.status==='Awaiting payment'?'Requested by':'Submitted by',staffPerson(i.account,admin)),
+    staffFact('Amount',displayText(money(i.amount,i.currency))),
+    staffFact('Payment method',displayText(i.method),free?'No payment required':'Not recorded'),
+    staffFact('Payment date',staffRecordDate(i.payment_date)),
+    staffFact('Payment reference',displayText(i.reference)),
+    staffFact('Payment notes',displayText(i.notes)),
+    staffFact('Proof of payment',i.proof_path?action('View proof','staff-invoice-proof',i.id):'',free?'No payment required':'No proof attached')
+  ]);
+  const subscription=staffFacts('Subscription details',[
+    staffFact('Workspace',staffWorkspaceName(i.workspace_id,i.workspace_name,admin)),
+    ...(i.source_workspace_id && i.source_workspace_id!==i.workspace_id?[staffFact('Requested from',staffWorkspaceName(i.source_workspace_id,i.source_workspace_name,admin))]:[]),
+    staffFact('Plan',displayText(i.plan)),staffFact('Purchase',displayText(i.purchase_type)),
+    staffFact('Billing cycle',displayText(i.cycle)),staffFact('Seats',displayText(i.seats)),
+    staffFact('Term starts',staffRecordDate(i.term_start)),staffFact('Term ends',staffRecordDate(i.term_end))
+  ]);
+  const review=staffFacts('Invoice review',[
+    staffFact('Status',displayText(i.status)),staffFact('Invoice ID',displayText(i.id)),
+    staffFact('Invoice created',staffRecordDate(i.created_at)),staffFact('Reviewed by',staffPerson(i.reviewer,false)),
+    staffFact('Reviewed',staffRecordDate(i.reviewed_at)),staffFact('Review reason',displayText(i.review_reason)),
+    staffFact('Receipt number',displayText(i.receipt))
+  ]);
+  const reviewAction=i.status==='In review'?action('Review payment','staff-start-payment-review',i.id):'';
+  return {title:i.plan+' · '+money(i.amount,i.currency),control:reviewAction,
+    body:'<div class="staff-detail-grid">'+payment+subscription+review+'</div>',invoice:i};
+}
+function staffRecordItems(title,total,items,render,empty) {
+  return '<section class="staff-panel"><h3>'+safe(title)+' <span class="staff-count">'+safe(staffNumber.format(total))+'</span></h3>'+
+    (items.length?'<ul class="staff-related-list">'+items.map(item=>'<li>'+render(item)+'</li>').join('')+'</ul>':
+      '<p class="staff-empty">'+safe(empty)+'</p>')+'</section>';
+}
+function staffWorkspaceDetail(w) {
+  const details=staffFacts('Workspace details',[
+    staffFact('Created',staffRecordDate(w.created_at)),
+    staffFact('Last used',staffRecordDate(w.last_used_at),'No usage recorded'),
+    staffFact('Owner',staffPerson({id:w.owner_id,name:w.owner_name,email:w.owner_email},true)),
+    staffFact('Workspace type',displayText(w.kind)),staffFact('Plan',displayText(w.plan)),
+    staffFact('Subscription status',displayText(w.status)),staffFact('Billing cycle',displayText(w.billing_cycle)),
+    staffFact('Paid through',staffRecordDate(w.paid_through)),staffFact('Seats',displayText(w.seats)),
+    staffFact('Billing currency',displayText(w.billing_currency)),staffFact('Workspace currency',displayText(w.currency)),
+    staffFact('Workspace ID',displayText(w.id))
+  ]);
+  const members=staffRecordItems('Members',w.member_count,w.members,person=>
+    staffPerson(person,true)+'<span class="staff-related-meta">'+displayText(person.role)+
+    (person.joined_at?' · Joined '+staffRecordDate(person.joined_at):'')+'</span>','No members recorded.');
+  return {title:w.name,body:'<div class="staff-detail-grid">'+details+members+'</div>'};
+}
+function staffUserDetail(user) {
+  const profile=staffFacts('Account details',[
+    staffFact('Email address',displayText(user.email)),staffFact('Email status',user.confirmed?'Confirmed':'Confirmation pending'),
+    staffFact('Joined',staffRecordDate(user.joined_at)),
+    staffFact('Last used',staffRecordDate(user.last_used_at),'No usage recorded'),
+    staffFact('Last sign-in',staffRecordDate(user.last_sign_in_at),'No sign-in recorded'),
+    staffFact('User ID',displayText(user.id))
+  ]);
+  const workspaces=staffRecordItems('Workspaces',user.workspace_count,user.workspaces,w=>
+    staffRecordLink('Workspaces',w.id,w.name)+'<span class="staff-related-meta">'+
+    displayText([w.kind,w.plan,w.role].filter(Boolean).join(' · '))+
+    (w.joined_at?' · Joined '+staffRecordDate(w.joined_at):'')+'</span>','This account has no workspaces.');
+  return {title:user.name||user.email,control:action('Family ownership allowance','family-allowance',user.id),
+    body:'<div class="staff-detail-grid">'+profile+workspaces+'</div>'};
+}
+function staffInvoiceHistory(tab,id,listOffset,paymentsOffset,payload) {
+  const {invoices,invoice_total:total}=payload;
+  const rows=invoices.map(i=>'<li>'+staffRecordLink('Finance',i.id,i.plan+' · '+money(i.amount,i.currency))+
+    '<span class="staff-related-meta">'+displayText([i.workspace_name,i.status,i.reference,i.relation].filter(Boolean).join(' · '))+
+    (i.created_at?' · '+staffRecordDate(i.created_at):'')+'</span></li>').join('');
+  const pageLink=(label,offset)=>'<a href="'+safe(staffHref(tab,id,listOffset,offset))+'">'+label+'</a>';
+  const pagination=total>staffPaymentPageSize || paymentsOffset>0
+    ? '<nav aria-label="Subscription invoice history" class="staff-detail-pagination">'+
+      (paymentsOffset>0?pageLink('Previous invoices',Math.min(Math.max(0,Math.floor((total-1)/staffPaymentPageSize)*staffPaymentPageSize),paymentsOffset-staffPaymentPageSize)):'')+
+      (invoices.length?'<span>'+safe(staffNumber.format(paymentsOffset+1))+'–'+safe(staffNumber.format(paymentsOffset+invoices.length))+' of '+safe(staffNumber.format(total))+'</span>':'')+
+      (paymentsOffset+invoices.length<total?pageLink('Next invoices',paymentsOffset+staffPaymentPageSize):'')+'</nav>' : '';
+  const title=tab==='Users'?'Account subscription invoices':'Subscription invoices';
+  const empty=total?'No invoices on this page.':tab==='Users'?'No subscription invoices for this account.':'No subscription invoices for this workspace.';
+  return '<section class="staff-panel"><h3>'+title+'</h3>'+(rows?'<ul class="staff-related-list">'+rows+'</ul>':'<p class="staff-empty">'+empty+'</p>')+pagination+'</section>';
+}
+function renderStaffRecord(tab,role,payload,id,offset,paymentsOffset) {
+  const back=staffRecordBack(tab,offset);
+  if (tab!=='Finance' && !payload.record)
+    return {body:back+'<p class="staff-empty" role="status">This record is unavailable.</p>'};
+  const view=tab==='Finance'?staffInvoiceDetail(payload,role):
+    tab==='Workspaces'?staffWorkspaceDetail(payload.record):staffUserDetail(payload.record);
+  const history=tab==='Finance'?'':staffInvoiceHistory(tab,id,offset,paymentsOffset,payload);
+  const body='<section data-staff-detail>'+back+'<header class="staff-record-head"><h2 class="staff-record-name" tabindex="-1" dir="auto">'+
+    displayText(view.title)+'</h2>'+(view.control||'')+'</header>'+view.body+history+'</section>';
+  return {body,invoice:view.invoice};
 }
 
 function staffPagination(tab, offset, count, total) {
@@ -225,18 +367,17 @@ function renderStaffPage(tab, role, payload, offset=0) {
 
   switch(tab) {
     case 'Workspaces':
-      return {body:list('Workspace directory',w=>line(w.workspace,[w.kind,w.plan,w.email].join(' · ')),
+      return {body:list('Workspace directory',w=>staffRecordRow(tab,w.wid,w.workspace,[w.kind,w.plan,w.email].filter(Boolean).join(' · '),offset),
         'No workspaces have been created.',action('Grant plan','grant'))};
     case 'Users':
-      return {body:list('Customer accounts',user=>line(user.email,
-        user.confirmed?'Email confirmed':'Email confirmation pending',action('Family ownership allowance','family-allowance',user.user_id)),
+      return {body:list('Customer accounts',user=>staffRecordRow(tab,user.user_id,user.email,
+        user.confirmed?'Email confirmed':'Email confirmation pending',offset,action('Family ownership allowance','family-allowance',user.user_id)),
         'No customer accounts yet.')};
     case 'Plans':
       return {prices:rows,body:list('Published prices',p=>line(p.plan,p.cycle+' · '+money(p.amount,p.currency),action('Edit price','price',p.id)),
         'No paid prices have been published.',action('Add price','price'))};
     case 'Finance':
-      return {invoices:rows,body:list('Subscription invoices',i=>line(i.plan+' · '+money(i.amount,i.currency),
-        [i.workspace_name,i.status,i.reference || i.id].filter(Boolean).join(' · '),action(i.status==='In review'?'Review payment':'View invoice','staff-invoice',i.id)),
+      return {body:list('Subscription invoices',i=>staffInvoiceRow(i,offset),
         'New subscription invoices will appear here.')};
     case 'Enquiries':
       return {body:list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
@@ -279,11 +420,11 @@ function beginStaffNavigation(tab, refreshing) {
   main.focus({preventScroll:true});
 }
 
-function staffPageOffset() {
-  const raw = new URLSearchParams(location.search).get('offset');
+function staffPageOffset(param='offset',size=staffPageSize) {
+  const raw = new URLSearchParams(location.search).get(param);
   const value = Number(raw);
   return Number.isInteger(value) && value > 0 && value <= 2147483647
-    ? value - value % staffPageSize : 0;
+    ? value - value % size : 0;
 }
 
 async function adminPage(mode = 'reload') {
@@ -292,6 +433,8 @@ async function adminPage(mode = 'reload') {
   const userId = session.user.id;
   const tab = selectedTab() || 'Dashboard';
   const offset = staffPageOffset();
+  const record = Object.hasOwn(staffDetailSections,tab) && new URLSearchParams(location.search).get('record');
+  const paymentsOffset = staffPageOffset('payments',staffPaymentPageSize);
   const key = tab + '/' + offset;
   const current = () => request === staffRequest && session?.user?.id === userId;
   const previous = adminData?.userId === userId ? adminData : null;
@@ -307,7 +450,7 @@ async function adminPage(mode = 'reload') {
   let role, allowed;
   try {
     const now = new Date();
-    let result = previous && cachedStaffSection(previous.pages,key,now);
+    let result = !record && previous && cachedStaffSection(previous.pages,key,now);
     let access, payload;
     if (result) {
       const live = await rpc('app_access',{});
@@ -321,7 +464,9 @@ async function adminPage(mode = 'reload') {
     }
     if (!result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
       // The server verifies the current role before it selects this page.
-      payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
+      if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
+      else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
+      else payload = await rpc('staff_directory_detail',{p_kind:tab==='Users'?'user':'workspace',p_id:record,p_offset:paymentsOffset});
       if (!current()) return;
       access = {customer:payload.customer,staff_role:payload.role};
     }
@@ -335,7 +480,9 @@ async function adminPage(mode = 'reload') {
     if (!allowed.includes(tab)) throw Error('Your staff role does not have access to this section.');
 
     const pages = previous?.role === role ? previous.pages : new Map();
-    if (!result) {
+    if (record) {
+      result=renderStaffRecord(tab,role,payload,record,offset,paymentsOffset);
+    } else if (!result) {
       result = renderStaffPage(tab,role,payload,offset);
       // Discard expired pages as the operator moves through long directories.
       for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
@@ -350,7 +497,9 @@ async function adminPage(mode = 'reload') {
     } else {
       root.innerHTML = staffLayout(role,allowed,tab,body,now);
     }
-    document.title = tab + ' · Platform Admin | Mushavo Budget';
+    const detailName=root.querySelector('.staff-record-name');
+    document.title = (detailName?detailName.textContent+' · ':'')+tab+' · Platform Admin | Mushavo Budget';
+    if (detailName && mode==='navigate') detailName.focus({preventScroll:true});
     if (mode === 'refresh') {
       const refresh = root.querySelector('[data-staff-refresh]');
       refresh.disabled = false;
@@ -361,9 +510,24 @@ async function adminPage(mode = 'reload') {
     if (!current()) return;
     if (error.code==='staff_mfa_required') { await staffCodeGate(current); return; }
     if (redirectSessionError(error)) { clearStaffView(); return; }
+    // On missing or inaccessible deep links the server can reject before returning a role.
+    if (record && !allowed) {
+      try {
+        const access=await rpc('app_access',{});
+        if (!current()) return;
+        if (access.staff_mfa_required) { await staffCodeGate(current); return; }
+        role=access.staff_role;
+        allowed=permittedStaffTabs(role);
+        if (!allowed.length && access.customer===true) { clearStaffView(); location.replace('/workspace'); return; }
+      } catch (accessError) {
+        if (!current()) return;
+        if (redirectSessionError(accessError)) { clearStaffView(); return; }
+      }
+    }
     if (allowed?.length) {
       adminData = {userId,role,pages:new Map()};
-      const message = '<p role="alert">'+safe(error.message)+'</p><button type="button" data-staff-refresh>Try again</button>';
+      const back=record && allowed.includes(tab)?staffRecordBack(tab,offset):'';
+      const message=back+'<p role="alert">'+safe(error.message)+'</p><button type="button" data-staff-refresh>Try again</button>';
       root.innerHTML = staffLayout(role,allowed,tab,message,new Date());
     } else {
       adminData = null;
@@ -468,36 +632,25 @@ document.addEventListener('change',event=>{
 
 
 document.addEventListener('click',async event=>{
-  const button=event.target.closest?.('[data-staff-invoice],[data-staff-invoice-proof]');
-  if(!button || !['Finance','Super Admin'].includes(adminData?.role))return;
-  const i=adminData.invoices?.find(row=>row.id===(button.dataset.staffInvoice || button.dataset.staffInvoiceProof));
-  if(!i)return;
-  if(button.hasAttribute('data-staff-invoice-proof')) {
+  const button=event.target.closest?.('[data-staff-start-payment-review],[data-staff-invoice-proof]');
+  if (!button || !['Finance','Super Admin'].includes(adminData?.role)) return;
+  const view=adminData, i=view.invoice;
+  if (!i || i.id!==(button.dataset.staffStartPaymentReview || button.dataset.staffInvoiceProof)) return;
+  if (button.hasAttribute('data-staff-invoice-proof')) {
+    if (!i.proof_path) return;
     const popup=window.open('about:blank','_blank');
-    if(!popup){notify('Allow a new tab to view the proof.');return;}
+    if (!popup) { notify('Allow a new tab to view the proof.'); return; }
     popup.opener=null;
     try {
       const signed=await post('/storage/v1/object/sign/billing-proofs/'+i.proof_path.split('/').map(encodeURIComponent).join('/'),{expiresIn:60});
+      if (adminData!==view || !button.isConnected) { popup.close(); return; }
       popup.location.replace(backendUrl('/storage/v1'+signed.signedURL));
-    } catch(error){popup.close();notify(error.message);}
+    } catch(error) { popup.close(); notify(error.message); }
     return;
   }
-  const view=adminData;
-  button.disabled=true;
-  try {
-    const [record]=await api(staffQuery('invoices',{select:'id,plan,workspace_name,currency,amount:amount::text,status,reference,purchase_type,seats,cycle,method,payment_date,notes,proof_path,term_start,term_end,review_reason,receipt',id:'eq.'+i.id,limit:1}));
-    if(adminData!==view || !button.isConnected)return;
-    if(!record)throw Error('This invoice is no longer available.');
-    Object.assign(i,record);
-  } catch(error){notify(error.message);return;}
-  finally {button.disabled=false;}
-  const facts=[['Invoice',i.id],['Workspace',i.workspace_name],['Plan',i.plan],['Purchase',i.purchase_type],
-    ['Seats',i.seats],['Billing period',i.cycle],['Amount',money(i.amount,i.currency)],['Status',i.status],
-    ['Method',i.method],['Payment date',i.payment_date],['Reference',i.reference],['Notes',i.notes],
-    ['Term starts',i.term_start?.slice(0,10)],['Term ends',i.term_end?.slice(0,10)],['Review reason',i.review_reason],['Receipt',i.receipt]];
-  const details=facts.filter(([,value])=>value!=null && value!=='').map(([label,value])=>line(label,value)).join('');
-  modal('Subscription payment',details+(i.proof_path?action('View proof','staff-invoice-proof',i.id):'')+
-    (i.status==='In review'?'<form class="fields" data-staff-payment-review="'+safe(i.id)+'"><label>Review reason<textarea name="reason" maxlength="1000"></textarea></label><p class="error" role="alert" hidden></p><div class="row"><button type="submit" class="primary" value="approve">Approve payment</button><button type="submit" value="decline">Decline payment</button></div></form>':''));
+  if (i.status!=='In review') return;
+  modal('Review subscription payment',line(i.plan,money(i.amount,i.currency)+' · '+(i.reference || i.id))+
+    '<form class="fields" data-staff-payment-review="'+safe(i.id)+'"><label>Review reason<textarea name="reason" maxlength="1000"></textarea></label><p class="error" role="alert" hidden></p><div class="row"><button type="submit" class="primary" value="approve">Approve payment</button><button type="submit" value="decline">Decline payment</button></div></form>');
 });
 document.addEventListener('submit',async event=>{
   const f=event.target;

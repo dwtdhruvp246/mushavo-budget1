@@ -99,7 +99,9 @@ module.exports = async function checkSitePerformance(compareOnly) {
   await measure('Sign-in, cold', () => open('/sign-in/'), () => find('form[data-form=login]'));
   if (!compareOnly) check(!assetPaths().includes('/staff.js'), 'Sign-in downloaded the staff console');
   localStorage.setItem('mb.session', JSON.stringify(customer));
-  await measure('Workspace Dashboard, cold', () => open('/workspace?tab=Dashboard'), dashboard);
+  const openedWorkspace = await measure('Workspace Dashboard, cold', () => open('/workspace?tab=Dashboard'), dashboard);
+  if (!compareOnly) check(openedWorkspace.paths.filter(path=>path==='/rest/v1/rpc/record_workspace_visit').length===1,
+    'Opening the customer workspace must register one visit');
   const first = await measure('First Dashboard to Reports', () => workspaceNav('Reports'), reports, true);
   await measure('First Reports to Payments', () => workspaceNav('Payments'), payments, true);
   const samples = [];

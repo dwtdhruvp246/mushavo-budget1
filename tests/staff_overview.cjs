@@ -26,24 +26,40 @@ async function test(){
 
   const users=[{user_id:'one',email:'one@example.invalid',confirmed:false},
     {user_id:'two',email:'two@example.invalid',confirmed:true}];
-  const entries=[];
-  context.line=(...args)=>{entries.push(args);return args.join(' ');};
   context.heading=title=>title;
   context.action=(label,attr,id)=>label+' '+attr+' '+id;
   context.box=content=>content;
-  context.safe=value=>String(value);
+  context.safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  context.displayText=context.safe;
+  context.money=(amount,currency)=>currency+' '+amount;
   context.users={rows:users,total:2};
   const directory=run("renderStaffPage('Users','Super Admin',users)");
   assert.match(directory.body,/Customer accounts/);
   assert.ok(!directory.body.includes('pagination'));
-  assert.deepEqual(entries,[['one@example.invalid','Email confirmation pending','Family ownership allowance family-allowance one'],
-    ['two@example.invalid','Email confirmed','Family ownership allowance family-allowance two']]);
+  for (const [id,confirmation] of [['one','Email confirmation pending'],['two','Email confirmed']]) {
+    assert.ok(directory.body.includes('href="/admin?tab=Users&amp;record='+id+'"'));
+    assert.ok(directory.body.includes(id+'@example.invalid') && directory.body.includes(confirmation));
+    assert.ok(directory.body.includes('Family ownership allowance family-allowance '+id));
+  }
   context.accountsPage={rows:users,total:52};
   const lastPage=run("renderStaffPage('Users','Super Admin',accountsPage,50).body");
   assert.match(lastPage,/51–52 of 52/);
   assert.match(lastPage,/data-staff-offset="0">Previous/);
   assert.match(lastPage,/data-staff-offset="100" disabled>Next/);
+  assert.match(lastPage,/record=one&amp;offset=50/,'A record link retains its directory page');
   assert.throws(()=>run("renderStaffPage('Users','Support',users)"),/does not have access/);
+  context.invoice={id:'invoice-a',user_id:'buyer',workspace_id:'space-a',workspace_name:'Fixture space',
+    plan:'Family',currency:'KWD',amount:'123.456',status:'In review',account:{id:'buyer',email:'buyer@example.invalid'},
+    payer_name:'Someone <else>',created_at:'2026-11-04T00:00:00Z',payment_date:'2026-11-02'};
+  const full=run("staffInvoiceDetail(invoice,'Super Admin').body");
+  assert.match(full,/Someone &lt;else&gt;/);
+  assert.ok(!full.includes('<else>'));
+  assert.ok(full.includes('buyer@example.invalid') && full.includes('123.456'));
+  assert.ok(full.includes('tab=Users&amp;record=buyer') && full.includes('tab=Workspaces&amp;record=space-a'));
+  const finance=run("staffInvoiceDetail(invoice,'Finance').body");
+  assert.ok(!finance.includes('tab=Users') && !finance.includes('tab=Workspaces'));
+  assert.match(run("staffInvoiceDetail({...invoice,payer_name:null},'Finance').body"),/Payer name \(reported\)<\/dt><dd><span class="muted">Not recorded/);
+  assert.match(run("staffInvoiceDetail({...invoice,payer_name:null,amount:'0.000'},'Finance').body"),/No payment required/);
   const opened=new Date('2026-10-31T23:59:40.000Z');
   const pages=new Map([['Users',{result:directory,fetchedAt:opened}]]);
   context.pages=pages;

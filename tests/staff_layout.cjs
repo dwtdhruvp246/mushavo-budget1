@@ -8,6 +8,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
+const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=require('./staff_record_details.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
@@ -231,6 +232,7 @@ async function exerciseConsole() {
   expect(fits(320), 'A long customer email overflows on mobile');
   expect([...doc().querySelectorAll('.staff-content .panel')].every(hasBorder), 'Users panels lost their borders');
 
+  await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits},recordIds);
   await go('/admin?tab=Plans','Plans');
   q('[data-price]').click();
   const billingInput=q('dialog .currency-query');
@@ -633,6 +635,7 @@ async function run() {
           return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
         }
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
+          ';const checkStaffRecordDetails='+checkStaffRecordDetails.toString()+';const recordIds='+JSON.stringify(recordIds)+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
           ';const livePlans='+JSON.stringify(livePlans)+';('+
@@ -671,7 +674,7 @@ async function run() {
           const selected=[personal,family,ownedFamily,business].find(w=>w.id===(params.p_workspace || params.w)) || personal;
           const owner=selected.owner_id===personal.owner_id,role=owner?'Owner':'Member';
           const replies={
-            member_role:role,free_payment_states:[],command_roster:[],roster:[],family_notifications:[],family_cleanup_paths:[],
+            record_workspace_visit:null,member_role:role,free_payment_states:[],command_roster:[],roster:[],family_notifications:[],family_cleanup_paths:[],
             family_hub:{owned:1,limit:1,subscribed:true,editable:selected.id===ownedFamily.id,owner:selected.id===ownedFamily.id,
               people:selected.kind==='Family'?[{id:selected.owner_id,name:'Jamie Mokoena',role:'Owner',status:'Active',assigned:1},
                 {id:'m2',name:'Alex Mokoena',role:'Member',status:'Active',assigned:0}]:[],invitations:[],active:2,pending:1,paid:4,available:1,payments:1,started:'2026-11-01',paid_through:selected.paid_through},
@@ -718,7 +721,18 @@ async function run() {
       }
       const fixtureRole=/staff_fixture_role=(Finance|Support|Revoked)/.exec(req.headers.cookie||'')?.[1];
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
-      const staffRowsFixture=textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
+      const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
+      const staffRpc=url.pathname.split('/').pop();
+      if (['staff_invoice_detail','staff_directory_detail'].includes(staffRpc) && req.method==='POST') {
+        const chunks=[];
+        for await (const chunk of req) chunks.push(chunk);
+        const params=JSON.parse(Buffer.concat(chunks).toString());
+        if (staffRpc==='staff_invoice_detail' && !['Finance','Super Admin'].includes(role))
+          return send('application/json',JSON.stringify({message:'Finance or Super Admin access required'}),403);
+        const payload=staffRecordReply(staffRpc,params,role);
+        return payload?send('application/json',JSON.stringify(payload)):
+          send('application/json',JSON.stringify({message:'Invoice unavailable'}),404);
+      }
       if (url.pathname === '/rest/v1/rpc/staff_navigation' && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req)chunks.push(chunk);

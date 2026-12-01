@@ -121,7 +121,7 @@ const workspaceBilling = (() => {
   function invoiceFacts(i) {
     return [ ['Invoice',i.id],['Purchase',purchaseName(i.purchase_type)],['Seats',i.seats],['Billing period',i.cycle],
       ['Submitted',date(i.created_at)],['Payment date',i.payment_date && date(i.payment_date)],['Payment method',i.method],
-      ['Reference',i.reference],['Term',i.term_end && (date(i.term_start)+' – '+date(i.term_end))],['Review reason',i.review_reason],['Receipt',i.receipt]
+      ['Name on payment',i.payer_name],['Reference',i.reference],['Term',i.term_end && (date(i.term_start)+' – '+date(i.term_end))],['Review reason',i.review_reason],['Receipt',i.receipt]
     ].filter(([,v])=>v!=null && v!=='').map(([k,v])=>fact(k,v)).join('');
   }
   function invoiceList(b) {
@@ -131,7 +131,7 @@ const workspaceBilling = (() => {
     const start=b.invoicePage*invoicePageSize+1;
     return b.invoices.map(i=>'<article class="bl-invoice"><header class="bl-split"><strong>'+safe(i.plan)+' · '+safe(money(i.amount,i.currency))+'</strong>'+badge(i.status,i.status==='Approved')+'</header><dl class="bl-invoice-facts">'+invoiceFacts(i)+'</dl><div class="bl-actions">'+
       (i.receipt && i.status==='Approved'?button('Print / Save receipt PDF','receipt','data-id="'+safe(i.id)+'"'):'')+
-      (i.status==='Awaiting payment'?'<button type="button" data-invoice="'+safe(i.id)+'">Submit payment reference</button>':'')+
+      (i.status==='Awaiting payment'?'<button type="button" data-invoice="'+safe(i.id)+'" data-payment-required="'+(minorUnits(i.amount,i.currency)>0n)+'">Submit payment reference</button>':'')+
       (i.proof_path?button('View proof','proof','data-id="'+safe(i.id)+'"'):'')+'</div></article>').join('')+
       '<nav class="bl-page" aria-label="Billing history pages">'+button('Previous','page','data-page="'+(b.invoicePage-1)+'"',b.invoicePage===0)+'<span>'+start+'–'+(start+b.invoices.length-1)+' of '+b.invoiceTotal+'</span>'+button('Next','page','data-page="'+(b.invoicePage+1)+'"',start+b.invoices.length>b.invoiceTotal)+'</nav>';
   }
@@ -245,7 +245,7 @@ const workspaceBilling = (() => {
       [business?'Total to pay':'Total submitted',amounts(q.amount)]];
     if(extra && business)entries.push(['Total to pay',amounts(q.amount)]);
     const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl><p class="bl-instructions">'+displayText(q.instructions || 'Contact support for manual payment instructions.')+'</p><small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
-    const fields='<div class="bl-fields">'+(positive?'<label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" aria-describedby="billing-proof-audience" accept="image/jpeg,image/png,image/webp,application/pdf"><small id="billing-proof-audience">JPG, PNG, WebP or PDF up to 10 MiB. You and authorised Finance or Super Admin staff can view proof attached to this invoice.</small></label>':'')+
+    const fields='<div class="bl-fields">'+(positive?'<label>Name on payment (person or company)<input name="payerName" required maxlength="160" value="'+safe(i.notes.payerName || '')+'"></label><label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" aria-describedby="billing-proof-audience" accept="image/jpeg,image/png,image/webp,application/pdf"><small id="billing-proof-audience">JPG, PNG, WebP or PDF up to 10 MiB. You and authorised Finance or Super Admin staff can view proof attached to this invoice.</small></label>':'')+
       '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
     const existingProof=f.elements.proof;
     f.querySelector('[data-billing-details]').innerHTML=business || extra?summary+fields:fields+summary;
@@ -257,7 +257,7 @@ const workspaceBilling = (() => {
     submit.textContent=positive?business?'Submit for admin review':extra?'Submit payment for review':'Submit for review':extra && !business?'Request free remaining days':'Request no-charge admin approval';
   }
   function observe(i,f) {
-    for(const k of ['method','paymentDate','reference','notes'])if(f.elements[k])i.notes[k]=f.elements[k].value;
+    for(const k of ['payerName','method','paymentDate','reference','notes'])if(f.elements[k])i.notes[k]=f.elements[k].value;
     if(f.elements.workspaceName)i.name=f.elements.workspaceName.value;
     if(f.elements.seats)i.seats=f.elements.seats.value;
   }
@@ -313,7 +313,7 @@ const workspaceBilling = (() => {
         const proof=file ? await uploadReceipt(f,'billing-proofs',i.userId+'/'+i.requestId,file) : null;
         requireIntent(i,f);
         const positive=minorUnits(i.quote.amount,i.quote.currency)>0n;
-        payload={...args,p_quote:i.quote,p_id:i.requestId,p_method:positive?i.notes.method:null,p_date:positive?i.notes.paymentDate:null,p_ref:positive?i.notes.reference:null,p_proof:proof,p_notes:i.notes.notes || null};
+        payload={...args,p_quote:i.quote,p_id:i.requestId,p_payer_name:positive?i.notes.payerName.trim():null,p_method:positive?i.notes.method:null,p_date:positive?i.notes.paymentDate:null,p_ref:positive?i.notes.reference:null,p_proof:proof,p_notes:i.notes.notes || null};
         i.payload=payload;
       }
       await rpc('billing_submit',payload);

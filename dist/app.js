@@ -141,6 +141,23 @@ const workspaceFreshMs = 30000;
 let openingWorkspace;
 let workspaceVisit = 0;
 let renderedGeneration = null;
+const visitRecordedUntil = new Map();
+
+function recordWorkspaceVisit(scope) {
+  const key = scope.userId + '/' + scope.w.id;
+  const now = Date.now();
+  if (visitRecordedUntil.get(key) > now) return;
+  for (const [entry,expiry] of visitRecordedUntil) {
+    if (expiry <= now) visitRecordedUntil.delete(entry);
+  }
+  const expiry = now + 5 * 60000;
+  visitRecordedUntil.set(key,expiry);
+  // Opening the page never waits for usage reporting. Retry a failed report
+  // on subsequent navigation, without adding a request to every tab switch.
+  void rpc('record_workspace_visit',{p_workspace:scope.w.id}).catch(() => {
+    if (visitRecordedUntil.get(key) === expiry) visitRecordedUntil.set(key,Date.now() + 30000);
+  });
+}
 
 function isWorkspaceRoute(path = loc()) {
   return ['/workspace','/v1'].includes(path.replace(/\/$/, ''));
@@ -315,6 +332,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       }
     }
     drawWorkspace();
+    recordWorkspaceVisit(scope);
     if (navigation && !missing.length) focusWorkspaceSection(scrollTop);
   } catch (error) {
     if (visit !== workspaceVisit || redirectSessionError(error)) return;
