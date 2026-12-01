@@ -19,17 +19,21 @@ create function mushavo_internal.deletion_impact(subject uuid) returns jsonb
 language sql stable security invoker set search_path='' as $$
   with affected as (
     select w.id,w.name,w.kind,w.owner_id,(w.owner_id=subject) as owned,
+      coalesce(w.owner_id<>subject and membership.invitation_membership,false) as needs_mailbox,
       case when w.owner_id=subject then coalesce((select jsonb_agg(m.user_id order by m.user_id)
         from public.members m where m.workspace_id=w.id and m.user_id<>subject),'[]') else '[]'::jsonb end as members,
       case when w.owner_id=subject then coalesce((select jsonb_agg(i.id order by i.id)
         from public.invites i where i.workspace_id=w.id and i.status='Pending'),'[]') else '[]'::jsonb end as invites
-    from public.workspaces w
-    where w.owner_id=subject or exists(select from public.members m where m.workspace_id=w.id and m.user_id=subject)
+    from public.workspaces w left join public.members membership
+      on membership.workspace_id=w.id and membership.user_id=subject
+    where w.owner_id=subject or membership.user_id is not null
   )
   select jsonb_build_object(
     'owned',coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'kind',kind,'members',jsonb_array_length(members),
       'invitations',jsonb_array_length(invites)) order by id) filter(where owned),'[]'),
-    'joined',coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'kind',kind) order by id) filter(where not owned),'[]'),
+    'joined',coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'kind',kind) order by id)
+      filter(where not owned and auth.uid()=subject and public.member_role(id) is not null),'[]'),
+    'requires_mailbox',coalesce(bool_or(needs_mailbox),false),
     'signature',encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(a) order by id),'[]')::text,'UTF8')),'hex')
   ) from affected a;
 $$;
@@ -37,7 +41,7 @@ revoke all on function mushavo_internal.deletion_impact(uuid) from public,anon,a
 
 create function public.account_deletion_preview() returns jsonb
 language plpgsql stable security definer set search_path='' as $$
-declare subject uuid:=auth.uid(); impact jsonb; request jsonb;
+declare subject uuid:=auth.uid(); impact jsonb; request jsonb; restricted boolean;
 begin
   if not exists(select from public.users where user_id=subject) then
     raise insufficient_privilege using message='Sign in to your customer account to review a deletion request.';
@@ -47,10 +51,16 @@ begin
     'stale',(r.status='Pending review' and r.scope_signature<>(impact->>'signature')))
     into request from mushavo_internal.account_deletion_requests r
     where r.user_id=subject order by r.submitted_at desc,r.id desc limit 1;
-  return jsonb_build_object('scope',impact,'request',request);
+  -- The confirmation digest covers hidden memberships for stale-review checks.
+  -- Expose it to the client only after it can see the entire list being confirmed.
+  restricted:=(impact->>'requires_mailbox')::boolean and not public.invitation_mailbox_verified();
+  return jsonb_build_object('scope',(impact-'requires_mailbox') || jsonb_build_object(
+    'restricted',restricted,'signature',case when not restricted then impact->>'signature' end,
+    'review_session',case when (impact->>'requires_mailbox')::boolean and not restricted then auth.jwt()->>'session_id' end
+  ),'request',request);
 end $$;
 
-create function public.request_account_deletion(p_id uuid,p_signature text) returns void
+create function public.request_account_deletion(p_id uuid,p_signature text,p_review_session uuid default null) returns void
 language plpgsql security definer set search_path='' as $$
 declare subject uuid:=auth.uid(); claims jsonb:=auth.jwt(); impact jsonb; reply_to text; active_signature text;
 begin
@@ -67,6 +77,15 @@ begin
   -- Replaying an earlier operation never reopens it or queues a second review.
   if exists(select from mushavo_internal.account_deletion_requests where id=p_id and user_id=subject) then return; end if;
   impact:=mushavo_internal.deletion_impact(subject);
+  -- Password reauthentication uses a new session. Check that the caller still
+  -- holds a live same-account mailbox proof from the session which showed the scope.
+  if (impact->>'requires_mailbox')::boolean and not exists(
+    select from mushavo_internal.invitation_mailboxes v
+      join auth.sessions s on s.id=v.session_id and s.user_id=v.user_id
+      join auth.users u on u.id=v.user_id and lower(u.email)=v.email
+      where v.user_id=subject and v.session_id=p_review_session and v.email=lower(claims->>'email')
+        and (s.not_after is null or s.not_after>clock_timestamp())
+  ) then raise insufficient_privilege using message='Verify your email and review the full workspace list before confirming.'; end if;
   if p_signature is distinct from (impact->>'signature') then raise sqlstate 'PT409' using message='Workspace access changed. Review the updated list before confirming.'; end if;
   select scope_signature into active_signature from mushavo_internal.account_deletion_requests where user_id=subject and status='Pending review';
   if found then
@@ -79,7 +98,7 @@ begin
   end if;
   select email into strict reply_to from auth.users where id=subject;
   insert into public.enquiries(id,email,topic,message) values(p_id,reply_to,'Account deletion request',
-    'A signed-in customer confirmed account ownership and reviewed their affected workspaces. Contact them about retention and the next steps. Recheck workspace ownership before any fulfillment. Closing this enquiry records only the outcome of the review.');
+    'The customer confirmed their sign-in password and reviewed the affected workspaces. Independently verify the requester and current ownership, and address retention before any fulfillment. Closing this enquiry records only the outcome of the review.');
   insert into mushavo_internal.account_deletion_requests(id,user_id,scope_signature) values(p_id,subject,p_signature);
 end $$;
 
@@ -123,7 +142,7 @@ revoke all on function mushavo_internal.record_deletion_review() from public,ano
 create trigger record_deletion_review before update of status on public.enquiries for each row
   when (old.topic='Account deletion request') execute function mushavo_internal.record_deletion_review();
 
-revoke all on function public.account_deletion_preview(),public.request_account_deletion(uuid,text),public.cancel_account_deletion_request(uuid) from public,anon,authenticated;
-grant execute on function public.account_deletion_preview(),public.request_account_deletion(uuid,text),public.cancel_account_deletion_request(uuid) to authenticated;
+revoke all on function public.account_deletion_preview(),public.request_account_deletion(uuid,text,uuid),public.cancel_account_deletion_request(uuid) from public,anon,authenticated;
+grant execute on function public.account_deletion_preview(),public.request_account_deletion(uuid,text,uuid),public.cancel_account_deletion_request(uuid) to authenticated;
 notify pgrst,'reload schema';
 commit;

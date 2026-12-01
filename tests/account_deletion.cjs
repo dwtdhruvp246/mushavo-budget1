@@ -47,7 +47,9 @@ async function run() {
       assert.equal(options.token,'fixture-fresh');
       if(url==='/rest/v1/rpc/request_account_deletion') {
         assert.equal(options.body.p_signature,space.signature);
-        assert.deepEqual(Object.keys(options.body).sort(),['p_id','p_signature']);
+        const keys=space.review_session?['p_id','p_review_session','p_signature']:['p_id','p_signature'];
+        assert.deepEqual(Object.keys(options.body).sort(),keys);
+        if (space.review_session) assert.equal(options.body.p_review_session,space.review_session);
         latest={id:options.body.p_id,status:'Pending review',stale:false};
       } else assert.equal(url,'/auth/v1/logout?scope=local');
     }
@@ -69,6 +71,18 @@ async function run() {
   assert.match(host.innerHTML,/Other company/);
   assert.match(host.innerHTML,/name="impact" required/);
   await assert.rejects(submit(undefined),/confirm/i);
+  space.restricted=true;
+  space.signature=null;
+  space.review_session=null;
+  await action('open');
+  assert.match(host.innerHTML,/verify.*email/i);
+  assert.doesNotMatch(host.innerHTML,/data-form="account-deletion"/);
+  await assert.rejects(submit('on'),/verify.*email/i);
+  assert.equal(calls.some(c=>c.url.includes('grant_type=password')),false);
+  space.restricted=false;
+  space.signature='fixture-signature';
+  space.review_session='fixture-verified-session';
+  await action('open');
   proofOwner='another-user';
   await assert.rejects(submit('on'),/account changed/i);
   assert.equal(countSubmissions(),0);

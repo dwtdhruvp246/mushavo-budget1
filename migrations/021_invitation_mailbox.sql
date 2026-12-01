@@ -17,6 +17,8 @@ create function mushavo_internal.invalidate_invitation_mailbox() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
   delete from mushavo_internal.invitation_mailboxes where user_id=new.id;
+  -- Links issued to the former address must not create proof for its replacement.
+  delete from auth.flow_state where user_id=new.id and authentication_method='magiclink' and provider_type='magiclink';
   insert into mushavo_internal.mailbox_changes(user_id,changed_at) values(new.id,clock_timestamp())
     on conflict(user_id) do update set changed_at=excluded.changed_at;
   return new;
@@ -62,7 +64,8 @@ grant execute on function public.invitation_mailbox_verified(),public.verify_inv
 -- Directly provisioned memberships keep their existing access. No membership is removed.
 alter table public.members add column invitation_membership boolean not null default false;
 update public.members m set invitation_membership=true where exists(select from public.invites i
-  where i.workspace_id=m.workspace_id and i.recipient_id=m.user_id and i.status='Accepted');
+  where i.workspace_id=m.workspace_id and i.status='Accepted' and (i.recipient_id=m.user_id or
+    (i.recipient_id is null and lower(i.email)=(select lower(u.email) from auth.users u where u.id=m.user_id))));
 alter policy own on public.members using(user_id=auth.uid() and
   (not invitation_membership or (select public.invitation_mailbox_verified())));
 alter policy invited on public.invites using(exists(select from public.users where user_id=auth.uid()) and

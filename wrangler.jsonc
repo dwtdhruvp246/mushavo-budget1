@@ -2,6 +2,7 @@
   "name": "mushavobudget",
   "main": "workers/site.mjs",
   "compatibility_date": "2026-11-27",
+  "previews": {},
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",

@@ -53,6 +53,18 @@ do $$begin
   begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Unverified invitation accepted'; exception when no_data_found then null; end;
   begin perform public.manage_invite('fa300000-0000-4000-a000-000000000001','Declined'); raise exception 'Unverified invitation declined'; exception when no_data_found then null; end;
 end$$;
+do $$declare example record;
+begin
+  for example in select * from (values ('password',now()),('otp',now()),('oauth',now()),('magiclink',now()-interval '11 minutes')) cases(method,at_time)
+  loop
+    perform set_config('request.jwt.claims',jsonb_build_object('session_id','fa400000-0000-4000-a000-000000000001','email','family-member@example.invalid',
+      'amr',jsonb_build_array(jsonb_build_object('method',example.method,'timestamp',floor(extract(epoch from example.at_time)))))::text,true);
+    begin
+      perform public.verify_invitation_mailbox();
+      raise exception 'Unverified or stale method trusted';
+    exception when insufficient_privilege then null; end;
+  end loop;
+end$$;
 select set_config('request.jwt.claims',jsonb_build_object('session_id','fa400000-0000-4000-a000-000000000001','email','family-member@example.invalid',
   'amr',jsonb_build_array(jsonb_build_object('method','magiclink','timestamp',floor(extract(epoch from now())))))::text,true);
 select public.verify_invitation_mailbox();
@@ -110,5 +122,22 @@ do $$begin
   assert not exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000001');
   assert exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000003' and name='Second family');
   assert exists(select from public.workspaces where kind='Personal' and owner_id=auth.uid());
+end$$;
+reset role;
+insert into auth.flow_state(id,user_id,provider_type,authentication_method,auth_code,code_challenge,code_challenge_method,created_at,updated_at) values
+ ('fa500000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000002','magiclink','magiclink','fixture-old-mail','fixture-challenge','s256',now(),now()),
+ ('fa500000-0000-4000-a000-000000000002','fa100000-0000-4000-a000-000000000002','recovery','recovery','fixture-recovery','fixture-challenge','s256',now(),now()),
+ ('fa500000-0000-4000-a000-000000000003','fa100000-0000-4000-a000-000000000003','magiclink','magiclink','fixture-other-mail','fixture-challenge','s256',now(),now());
+update auth.users set email='changed-family-member@example.invalid' where id='fa100000-0000-4000-a000-000000000002';
+do $$begin
+  assert not exists(select from auth.flow_state where id='fa500000-0000-4000-a000-000000000001');
+  assert (select count(*) from auth.flow_state where id in ('fa500000-0000-4000-a000-000000000002','fa500000-0000-4000-a000-000000000003'))=2;
+end$$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$begin
+  assert not public.invitation_mailbox_verified();
+  assert public.family_notifications()='[]'::jsonb;
+  begin perform public.verify_invitation_mailbox(); raise exception 'An earlier mailbox session survived an address change'; exception when insufficient_privilege then null; end;
 end$$;
 rollback;

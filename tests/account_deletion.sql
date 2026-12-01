@@ -6,10 +6,13 @@ insert into auth.users(id,email,raw_app_meta_data) values
  ('24000000-0000-4000-a000-000000000001','deletion-owner@example.invalid','{}'),
  ('24000000-0000-4000-a000-000000000002','deletion-household@example.invalid','{}'),
  ('24000000-0000-4000-a000-000000000003','deletion-outsider@example.invalid','{}'),
- ('24000000-0000-4000-a000-000000000004','deletion-support@example.invalid','{"staff_only":true}');
-insert into auth.sessions(id,user_id) values
- ('24100000-0000-4000-a000-000000000001','24000000-0000-4000-a000-000000000001'),
- ('24100000-0000-4000-a000-000000000002','24000000-0000-4000-a000-000000000002');
+ ('24000000-0000-4000-a000-000000000004','deletion-support@example.invalid','{"staff_only":true}'),
+ ('24000000-0000-4000-a000-000000000005','invited-deletion@example.invalid','{}'),
+ ('24000000-0000-4000-a000-000000000006','new-invitee@example.invalid','{}');
+insert into auth.sessions(id,user_id,created_at) values
+ ('24100000-0000-4000-a000-000000000001','24000000-0000-4000-a000-000000000001',now()),
+ ('24100000-0000-4000-a000-000000000002','24000000-0000-4000-a000-000000000002',now()),
+ ('24100000-0000-4000-a000-000000000003','24000000-0000-4000-a000-000000000001',now());
 insert into public.staff(user_id,role) values ('24000000-0000-4000-a000-000000000004','Support');
 insert into public.workspaces(id,owner_id,kind,name,plan,currency,paid_through) values
  ('24200000-0000-4000-a000-000000000001','24000000-0000-4000-a000-000000000001','Family','Owned family','Family','USD',now()+interval '1 year'),
@@ -28,6 +31,8 @@ begin
   perform set_config('request.jwt.claim.sub',subject,true);
   perform set_config('request.jwt.claims',jsonb_build_object(
     'sub',subject,'role','authenticated','aal','aal1',
+    'email',case n when 1 then 'deletion-owner@example.invalid' when 2 then 'deletion-household@example.invalid'
+      when 3 then 'deletion-outsider@example.invalid' when 4 then 'deletion-support@example.invalid' end,
     'session_id','24100000-0000-4000-a000-'||lpad(sid::text,12,'0'),
     'amr',jsonb_build_array(jsonb_build_object('method',method,
       'timestamp',floor(extract(epoch from clock_timestamp()))-age_seconds)))::text,true);
@@ -35,7 +40,7 @@ end $$;
 do $$
 begin
   if has_function_privilege('anon','public.account_deletion_preview()','execute')
-    or has_function_privilege('anon','public.request_account_deletion(uuid,text)','execute')
+    or has_function_privilege('anon','public.request_account_deletion(uuid,text,uuid)','execute')
     or has_function_privilege('anon','public.cancel_account_deletion_request(uuid)','execute')
     or has_table_privilege('authenticated','mushavo_internal.account_deletion_requests','SELECT,INSERT,UPDATE,DELETE') then
     raise exception 'Deletion requests must be account scoped through the signed-in operations';
@@ -135,6 +140,46 @@ do $$ begin
      (select count(*) from mushavo_internal.account_deletion_requests where user_id='24000000-0000-4000-a000-000000000001')<>3 or
      (select count(*) from public.enquiries where topic='Account deletion request' and email='deletion-owner@example.invalid')<>3 then
     raise exception 'The review changed live records or produced duplicate enquiries';
+  end if;
+end $$;
+
+-- An invitation-derived membership can exist even though this particular session has
+-- not verified the mailbox. The impact must track it without revealing the shared space.
+insert into public.workspaces(id,owner_id,kind,name,plan,currency,paid_through) values
+ ('24200000-0000-4000-a000-000000000003','24000000-0000-4000-a000-000000000003','Family','Invitation-only family','Family','USD',now()+interval '1 year');
+insert into public.members(workspace_id,user_id,role,invitation_membership) values
+ ('24200000-0000-4000-a000-000000000003','24000000-0000-4000-a000-000000000001','Member',true);
+set local role authenticated;
+select pg_temp.deletion_identity(1,1);
+do $$
+declare unverified jsonb:=public.account_deletion_preview()->'scope'; verified jsonb;
+begin
+  if (unverified->>'restricted') is distinct from 'true' or unverified->>'signature' is not null
+     or unverified->>'review_session' is not null
+     or unverified::text like '%Invitation-only family%' or unverified::text like '%24200000-0000-4000-a000-000000000003%'
+     or not (unverified->'joined' @> '[{"id":"24200000-0000-4000-a000-000000000002"}]') then
+    raise exception 'Password-only preview exposed an invitation-derived workspace or lost a direct membership';
+  end if;
+  begin
+    perform public.request_account_deletion('24400000-0000-4000-a000-000000000004',unverified->>'signature');
+    raise exception 'Unreviewed membership impact was accepted';
+  exception when insufficient_privilege or sqlstate 'PT403' or sqlstate 'PT409' then null; end;
+  perform pg_temp.deletion_identity(1,3,'magiclink');
+  perform public.verify_invitation_mailbox();
+  verified:=public.account_deletion_preview()->'scope';
+  if not (verified->'joined' @> '[{"id":"24200000-0000-4000-a000-000000000003","name":"Invitation-only family"}]')
+     or (verified->>'restricted') is distinct from 'false' or nullif(verified->>'signature','') is null
+     or verified->>'review_session' is distinct from '24100000-0000-4000-a000-000000000003' then
+    raise exception 'Verified mailbox must reveal its workspace and authorise review of the full impact';
+  end if;
+  perform pg_temp.deletion_identity(1,1);
+  begin
+    perform public.request_account_deletion('24400000-0000-4000-a000-000000000004',verified->>'signature','24100000-0000-4000-a000-000000000002');
+    raise exception 'Another person’s session was accepted as a workplace review';
+  exception when insufficient_privilege then null; end;
+  perform public.request_account_deletion('24400000-0000-4000-a000-000000000004',verified->>'signature',(verified->>'review_session')::uuid);
+  if public.account_deletion_preview()#>>'{request,status}' is distinct from 'Pending review' then
+    raise exception 'Password confirmation did not accept an authorized mailbox review for this customer';
   end if;
 end $$;
 rollback;
