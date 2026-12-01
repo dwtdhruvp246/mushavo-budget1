@@ -50,7 +50,8 @@ function staffLayout(role, allowed, tab, body, now) {
           ${staffIcon('menu')}Menu<span class="staff-menu-section">${safe(tab)}</span></button></div>
       <nav id="staff-sections" aria-label="Admin sections">${nav}
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
-          <strong dir="auto">${displayText(displayName)}</strong><span class="staff-role">${safe(role)}</span></div>
+          <strong dir="auto">${displayText(displayName)}</strong><span class="staff-role">${safe(role)}</span>
+          ${appVersionLabel()}</div>
         <button type="button" data-staff-authenticator>Sign-in security</button>
       </nav></aside>
       <main class="staff-content" id="staff-content" tabindex="-1">
@@ -243,9 +244,11 @@ function renderStaffPage(tab, role, payload, offset=0) {
     case 'Support':
       return {tickets:rows,body:list('Support tickets',i=>line(i.subject,i.status,action('Open thread','thread',i.id)),
         'New support tickets will appear here.')};
-    case 'Settings':
-      return {body:box(heading('Platform settings')+line('Staff access',role)+line('Version','1.0.0')+
+    case 'Settings': {
+      const version=appVersion();
+      return {body:box(heading('Platform settings')+line('Staff access',role)+(version?line('Version',version):'')+
         line('Published prices',staffNumber.format(total)))};
+    }
   }
 }
 function cachedStaffSection(pages, tab, now) {

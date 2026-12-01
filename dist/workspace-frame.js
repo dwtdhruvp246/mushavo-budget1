@@ -114,7 +114,7 @@ function workspaceSidebar(w,current) {
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(6)):links(tabs))+'</nav>'+
     profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+
     '<button type="button" class="rail-action" data-signout>Sign out</button>'+
-    (business?'':'<footer><a href="'+workspaceUrl('Support')+'">Contact support</a><small>Mushavo Budget</small></footer>')+'</aside>';
+    '<footer>'+(business?'':'<a href="'+workspaceUrl('Support')+'">Contact support</a>')+appVersionLabel()+'</footer></aside>';
 }
 
 function workspaceNavLink(name,current,label=name) {

@@ -27,9 +27,10 @@
 .workspace-avatar {width:34px;height:34px;background:#d6ece4;color:#125a44;border:1px solid #809f92}
 .workspace-profile strong,.workspace-profile small,.workspace-top-name strong,.workspace-top-name small,.company-brand strong,.company-brand small {display:block;overflow-wrap:anywhere;line-height:1.25}
 .workspace-profile strong {font-size:.88rem}
-.workspace-profile small,.workspace-sidebar footer small {color:var(--frame-soft);font-size:.73rem}
-.workspace-sidebar footer {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 2px 0;margin-top:8px;border-top:1px solid #a3b3ac;font-size:.77rem}
+.workspace-profile small {color:var(--frame-soft);font-size:.73rem}
+.workspace-sidebar footer {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;padding:12px 2px 0;margin-top:8px;border-top:1px solid #a3b3ac;font-size:.77rem}
 .workspace-sidebar footer a {color:#086550;font-weight:680}
+.workspace-sidebar .app-version {color:var(--frame-soft);font-size:.8rem;font-variant-numeric:tabular-nums}
 .workspace-bell svg {width:19px;height:19px;flex:none}
 [data-notification-count]:not([hidden]) {border-radius:50px;background:#075a47;color:white;font-size:.68rem;padding:2px 6px}
 .workspace-topbar,.workspace-backdrop,.workspace-sidebar .drawer-close,.business-bottom {display:none}
@@ -52,6 +53,8 @@
 .business-frame .workspace-sidebar a[data-section]:hover,.business-frame .workspace-sidebar .rail-action:hover {color:white;background:#2a4c4d}
 .business-frame .workspace-sidebar nav a[aria-current="page"] {background:#1c584c;border-color:#5a9881;color:white}
 .business-frame .workspace-sidebar .workspace-profile {margin-top:auto}
+.business-frame .workspace-sidebar footer {border-color:#53706e}
+.business-frame .workspace-sidebar .app-version {color:#c3d4d2}
 .workspace-drawer-open {overflow:hidden}
 
 @media(max-width:1180px) {

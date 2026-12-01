@@ -6,18 +6,22 @@ const site = require('../dist/public-content.js');
 
 const dist = path.resolve(__dirname, '../dist');
 const shell = fs.readFileSync(path.join(__dirname, 'page-shell.html'), 'utf8');
+const releaseHeading = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8').split(/\r?\n/, 1)[0];
+const releaseVersion = /^# Mushavo Budget (\d+\.\d+\.\d+)$/.exec(releaseHeading)?.[1];
+if (!releaseVersion) throw Error('Expected the release number in the Mushavo Budget README heading.');
 const escapeAttribute = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 const currencyCore = ['currency-data','currency-core'];
 const currencyInputs = [...currencyCore,'currencies'];
 
-function writePage(file, scripts, styles, {page, route, callback = false} = {}) {
+function writePage(file, scripts, styles, {page, route, callback = false, appMenu = false} = {}) {
   const directory = path.dirname(path.join(dist, file));
   fs.mkdirSync(directory, {recursive:true});
   const metadata = page
     ? '<title>' + escapeAttribute(page.title) + '</title><meta name="description" content="' + escapeAttribute(page.description) + '">'
     : '<title>Mushavo Budget</title>';
   const html = shell
-    .replace('{{metadata}}', () => (callback ? '<meta name="referrer" content="no-referrer">' : '') + metadata)
+    .replace('{{metadata}}', () => (callback ? '<meta name="referrer" content="no-referrer">' : '') + metadata
+      + (appMenu ? '<meta name="application-version" content="' + releaseVersion + '">' : ''))
     .replace('{{styles}}', () => ['style', ...styles].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
     .replace('{{scripts}}', () => [
       'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, 'boot',
@@ -44,6 +48,6 @@ for (const route of ['app.html','signup.html','sign-in','create-account','forgot
 
 for (const route of ['workspace','v1']) {
   writePage(route + '/index.html', [...currencyInputs,'workspace-frame','app','exchange','shared'],
-    ['exchange','workspace-content','workspace-nav']);
+    ['exchange','workspace-content','workspace-nav'], {appMenu:true});
 }
-writePage('admin/index.html', [...currencyInputs,'staff','shared'], ['staff']);
+writePage('admin/index.html', [...currencyInputs,'staff','shared'], ['staff'], {appMenu:true});

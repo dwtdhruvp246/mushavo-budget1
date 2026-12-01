@@ -80,6 +80,13 @@ for (const callback of ['/account-link*','/confirm-email*']) {
 
 const updateScript = '<script src="/release-update.js"></script>';
 const guardScript = '<script src="/unsaved-work.js"></script>';
+const releaseHeading = fs.readFileSync('README.md','utf8').split(/\r?\n/,1)[0];
+for (const route of ['workspace','v1','admin']) {
+  const html = fs.readFileSync('dist/'+route+'/index.html','utf8');
+  const versions = [...html.matchAll(/<meta name="application-version" content="(\d+\.\d+\.\d+)">/g)];
+  assert.equal(versions.length, 1, 'Expected one version on /'+route);
+  assert.equal('# Mushavo Budget '+versions[0][1], releaseHeading, 'Release number on /'+route);
+}
 for (const file of ['index.html','about/index.html','pricing/index.html','contact/index.html','signup.html',
   'app.html',...['sign-in','create-account','forgot-password','resend','workspace','v1','admin'].map(route=>route+'/index.html')]) {
   const page=fs.readFileSync('dist/'+file,'utf8');

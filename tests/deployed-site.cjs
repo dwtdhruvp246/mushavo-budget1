@@ -96,6 +96,9 @@ async function verify() {
   }
   assert.match(await get('/confirm-email/'), /id="app"/, 'The direct confirmation link must open the app');
   const analytics = await get('/admin?tab=Analytics');
+  const versionTag = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="[\d.]+">/)[0];
+  const workspaceShells = await Promise.all(['/workspace/','/v1/'].map(get));
+  assert.ok([analytics, ...workspaceShells].every(html => html.includes(versionTag)), 'Waiting for the release number on the signed-in menus');
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
   assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
     'Analytics must load the staff console from a direct link');

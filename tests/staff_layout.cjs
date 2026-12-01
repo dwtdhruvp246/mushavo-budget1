@@ -58,6 +58,19 @@ async function exerciseConsole() {
     // listeners finish before a test opens and measures the new mobile menu.
     await new Promise(resolve => frame.contentWindow.requestAnimationFrame(resolve));
   }
+  function checkMenuVersion(menu, account) {
+    const release=q('meta[name="application-version"]')?.content;
+    const labels=[...doc().querySelectorAll('.app-version')].filter(visible);
+    const context=account+' menu at '+frame.contentWindow.innerWidth+'px';
+    expect(release && labels.length===1 && menu.contains(labels[0]), 'Missing or duplicate version in '+context);
+    const label=labels[0];
+    expect(label.textContent.trim()==='Version '+release, 'Incorrect release in '+context);
+    expect(!label.closest('[aria-hidden="true"],[inert]') &&
+      frame.contentWindow.getComputedStyle(label).visibility==='visible', 'Version is concealed in '+context);
+    const bounds=label.getBoundingClientRect();
+    expect(bounds.width>0 && bounds.left>=0 && bounds.right<=frame.contentWindow.innerWidth+1,
+      'Version is clipped in '+context);
+  }
   async function checkBrand(container, account) {
     const image = q(container)?.querySelector('img[src="/assets/mushavo-budget-wb2.png"]');
     const label = account+' WB2 logo at '+frame.contentWindow.innerWidth+'px';
@@ -157,7 +170,7 @@ async function exerciseConsole() {
     } else {
       expect(!visible(menu) && visible(nav), 'Desktop navigation should be visible at ' + width);
     }
-
+    checkMenuVersion(nav,'Super Admin');
     expect(nav.querySelectorAll('a').length === 9, 'Super Admin is missing a section');
     expect(nav.querySelector('[aria-current="page"]')?.textContent.trim() === 'Dashboard', 'Current page missing');
     const cards = [...doc().querySelectorAll('.staff-content .staff-metric')];
@@ -242,6 +255,10 @@ async function exerciseConsole() {
     for (const width of [1440,320]) {
       await resize(width);
       await checkBrand('.staff-identity',role);
+      const toggle=q('.staff-menu-toggle');
+      if (visible(toggle)) toggle.click();
+      checkMenuVersion(q('#staff-sections'),role);
+      if (visible(toggle)) toggle.click();
       expect(fits(width),role+' header overflows at '+width);
     }
     // Changing pages makes the next navigation wait for a fresh document.
@@ -334,7 +351,7 @@ async function exerciseConsole() {
   checkPublicPlans(doc(), livePlans, 5);
   document.cookie='pricing_fixture=off; path=/';
 
-  await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand});
+  await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand,checkMenuVersion});
   frame.src='/workspace?tab=Settings';
   const settingsSelector='form[data-form=account-currencies]';
   await until(()=>q(settingsSelector),'Customer could not open currency Settings');

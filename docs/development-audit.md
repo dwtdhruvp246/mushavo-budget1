@@ -59,3 +59,5 @@ The private register retains the 123 original IDs, including the activation trig
 | 61–68, 73, 83 | Check empty, populated and settled dashboards with fictional workspaces. At phone width verify the next action is reachable before detailed filters and totals. Check borders, keyboard focus, status text, the mobile menu and the saved bill on return. |
 
 Receipt recovery, accounting retries, dashboard totals, signup and explicit refresh remain covered by the established release suites. A disposable restore establishes fixture recoverability. A production-backup restore, staff enrolment and recovery, provider credential and password settings, and platform billing, support or backup retention require their own dated operator evidence. The release run identifies the commit and records which checks actually completed.
+
+The workspace and staff menus display the release number from the current document. The build takes that number from the README release heading. Release checks compare all three signed-in entry pages with that heading and check the published pages on mushavobudget.com. Mobile and desktop layout checks cover the displayed menu label.

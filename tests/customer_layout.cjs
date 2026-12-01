@@ -1,7 +1,7 @@
 'use strict';
 
 // Runs in the loopback Chrome fixture alongside the staff and currency checks.
-module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand}) {
+module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand,checkMenuVersion}) {
   const customerWidths = [320, 390, 768, 1180, 1181, 1440, 1920];
   async function open(url,selector) {
     const previous=doc();
@@ -41,6 +41,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
         q('[data-workspace-menu]').click();
       }
       await checkBrand('.workspace-sidebar',account+' navigation');
+      checkMenuVersion(q('#workspace-navigation'),account);
       checkFit(account+' navigation',width);
       if (width===320) q('.drawer-close').click();
     }
@@ -80,6 +81,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       expect(menu.getAttribute('aria-controls')===nav.id,'Menu references the wrong panel');
     }
     await checkBrand('.workspace-sidebar','Personal navigation');
+    checkMenuVersion(nav,'Personal');
     expect(profileIncludes('Jamie Mokoena') && profileIncludes('Personal') && profileIncludes('Free'),
       'Workspace profile lost the signed-in name or selected account');
     const support=nav.querySelector('a[href$="Support"]');

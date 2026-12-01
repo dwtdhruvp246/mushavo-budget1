@@ -195,6 +195,7 @@
   border-top: 1px solid #6b8e9b;
 }
 .staff-account .staff-role { grid-area: role; max-width: 100%; }
+.staff-account .app-version { grid-column: 1 / -1; color: #bfd2da; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .staff-account strong { grid-area: name; min-width: 0; max-width: 100%; font-size: .92rem; line-height: 1.35; overflow-wrap: anywhere; text-wrap: pretty; }
 .staff-avatar {
   grid-area: avatar;

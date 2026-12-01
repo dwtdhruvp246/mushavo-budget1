@@ -1,6 +1,13 @@
 'use strict';
 const root=document.querySelector('#app'),dlg=document.querySelector('#dialog'),config=window.MUSHAVO_CONFIG;
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function appVersion() {
+  return document.querySelector('meta[name="application-version"]')?.content || '';
+}
+function appVersionLabel() {
+  const number = appVersion();
+  return number ? '<span class="app-version">Version ' + safe(number) + '</span>' : '';
+}
 // Format visible HTML text only. Optional breaks add no characters to copied values.
 function displayText(value) {
   const text = String(value ?? '');
