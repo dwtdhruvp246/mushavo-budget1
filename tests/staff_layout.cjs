@@ -217,6 +217,9 @@ async function exerciseConsole() {
   document.cookie = 'analytics_fixture=single; path=/';
   await go('/admin?tab=Settings','Settings');
   checkCanvas(1920,'Settings');
+  const releaseRow=[...doc().querySelectorAll('main .entry')].find(row=>row.querySelector('b')?.textContent==='Version');
+  expect(releaseRow?.querySelector('.muted')?.textContent===q('meta[name="application-version"]')?.content,
+    'Platform settings and the staff menu must identify the same release');
   await resize(320);
   q('.staff-menu-toggle').click();
   q('a[href="/admin?tab=Users"]').click();
