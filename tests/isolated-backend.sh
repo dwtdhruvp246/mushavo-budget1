@@ -73,9 +73,14 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
+sql_failures=()
 for suite in financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments cashbook_ledger workspace_billing family_hub business_ledger staff_navigation public_plan_comparison staff_mfa public_contact account_deletion; do
-  db <"$repo/tests/$suite.sql" >/dev/null
-  echo "$suite SQL checks passed on the fresh local schema."
+  if db <"$repo/tests/$suite.sql" >/dev/null; then
+    echo "$suite SQL checks passed on the fresh local schema."
+  else
+    sql_failures+=("$suite")
+    echo "::error::$suite SQL checks failed."
+  fi
 done
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" confirm-email
 recovery backup
@@ -93,3 +98,8 @@ recovery restore
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" immediate
+
+if ((${#sql_failures[@]})); then
+  echo "Failed SQL suites: ${sql_failures[*]}" >&2
+  exit 1
+fi

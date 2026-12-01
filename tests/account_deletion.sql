@@ -14,14 +14,12 @@ insert into auth.sessions(id,user_id,created_at) values
  ('24100000-0000-4000-a000-000000000002','24000000-0000-4000-a000-000000000002',now()),
  ('24100000-0000-4000-a000-000000000003','24000000-0000-4000-a000-000000000001',now());
 insert into public.staff(user_id,role) values ('24000000-0000-4000-a000-000000000004','Support');
-insert into public.workspaces(id,owner_id,kind,name,plan,currency,paid_through) values
- ('24200000-0000-4000-a000-000000000001','24000000-0000-4000-a000-000000000001','Family','Owned family','Family','USD',now()+interval '1 year'),
- ('24200000-0000-4000-a000-000000000002','24000000-0000-4000-a000-000000000002','Family','Joined family','Family','USD',now()+interval '1 year');
+insert into public.workspaces(id,owner_id,kind,name,plan,currency,seats,term_started_at,paid_through) values
+ ('24200000-0000-4000-a000-000000000001','24000000-0000-4000-a000-000000000001','Family','Owned family','Family','USD',5,now(),now()+interval '1 year'),
+ ('24200000-0000-4000-a000-000000000002','24000000-0000-4000-a000-000000000002','Family','Joined family','Family','USD',5,now(),now()+interval '1 year');
 insert into public.members(workspace_id,user_id,role) values
  ('24200000-0000-4000-a000-000000000001','24000000-0000-4000-a000-000000000002','Member'),
  ('24200000-0000-4000-a000-000000000002','24000000-0000-4000-a000-000000000001','Member');
-insert into public.invites(workspace_id,email,role) values
- ('24200000-0000-4000-a000-000000000001','invited-deletion@example.invalid','Member');
 
 -- Prepare the same subject/session and authentication-method claims supplied by Auth.
 create function pg_temp.deletion_identity(n integer, sid integer default null, method text default 'password', age_seconds integer default 0)
@@ -49,6 +47,8 @@ end $$;
 
 set local role authenticated;
 select pg_temp.deletion_identity(1,1);
+select public.family_invite('24200000-0000-4000-a000-000000000001','24500000-0000-4000-a000-000000000001',
+  'invited-deletion@example.invalid','Adult');
 insert into public.bills(workspace_id,name,amount,currency,category,due_date,recurrence)
  select id,'Deletion fixture bill',120,'USD','Utilities','2026-06-12','Once-off'
  from public.workspaces where owner_id=auth.uid() and kind='Personal';
@@ -100,15 +100,11 @@ begin
   end if;
   perform public.request_account_deletion('24400000-0000-4000-a000-000000000002',scope->>'signature');
 end $$;
-reset role;
-
 -- Replace one invitation with another. Equal counts do not prove the scope is unchanged.
-delete from public.invites where workspace_id='24200000-0000-4000-a000-000000000001';
-insert into public.invites(workspace_id,email,role) values
- ('24200000-0000-4000-a000-000000000001','new-invitee@example.invalid','Member');
-
-set local role authenticated;
 select pg_temp.deletion_identity(1,1);
+select public.manage_invite('24500000-0000-4000-a000-000000000001','Cancelled');
+select public.family_invite('24200000-0000-4000-a000-000000000001','24500000-0000-4000-a000-000000000002',
+  'new-invitee@example.invalid','Adult');
 do $$ begin
   if public.account_deletion_preview()#>>'{request,stale}' is distinct from 'true' then
     raise exception 'A change in affected people requires reconfirmation';
