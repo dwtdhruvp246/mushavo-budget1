@@ -27,9 +27,9 @@
 .fh-notice strong{font-size:1.02rem}
 .fh-notice p{font-size:.9rem}
 .fh-ledgers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:22px}
-.fh-list{container-type:inline-size;display:grid;gap:12px}
+.fh-list{container-type:inline-size;display:grid}
 .fh-panel>.fh-list{margin-top:16px}
-.fh-record,.fh-empty{border:1px solid var(--fh-edge);border-radius:22px;padding:14px;background:#fcfdfb;min-width:0;box-shadow:0 3px 8px #172d220b}
+.fh-record,.fh-empty{min-width:0;padding:14px 0;border-top:1px solid #c6d4cd}
 .fh-record{display:flex;gap:.65rem;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .fh-record strong,.fh-record p{overflow-wrap:anywhere}
 .fh-record p,.fh-empty p{font-size:.85rem}

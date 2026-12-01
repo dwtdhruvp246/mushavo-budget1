@@ -28,6 +28,13 @@ body:has(.pub-header) { background: #eef3f5; }
 .pub-header .actions { gap: .5rem; }
 .pub-footer { margin-top: clamp(2.5rem, 5vw, 4.2rem); padding-block: 1.35rem; border-top: 2px solid var(--deep); }
 .pub-footer .links a { font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+.policy-body { max-width: 52rem; margin-inline: auto; padding: clamp(1rem, 3vw, 2.5rem); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.policy-section + .policy-section, .policy-date { border-top: 1px solid var(--rule); margin-top: 1.5rem; padding-top: 1.5rem; }
+.policy-section h2 { font-size: clamp(1.35rem, 3vw, 1.8rem); }
+.policy-section p, .policy-facts > div { margin-top: .75rem; }
+.policy-facts dt { font-weight: 700; }
+.policy-facts dd { margin: .25rem 0 0; }
+.policy-date { font-size: .9rem; color: var(--muted); }
 :is(.public-page,.pub-header,.auth) :is(.btn,button) { border: 1px solid #718793; border-radius: 8px; color: var(--ink); background: var(--paper); }
 :is(.public-page,.pub-header,.auth) :is(.btn,button):hover { background: #e5f1ee; border-color: #406a67; }
 :is(.public-page,.pub-header,.auth) :is(.btn.dark,button.dark,.btn.primary) { color: white; border-color: #005246; background: #006653; }
@@ -193,6 +200,8 @@ body:has(.pub-header) { background: #eef3f5; }
 }
 .plan-card[data-plan="Business"] .plan-amount { color: var(--navy); }
 .plan-term { margin-top: .3rem !important; font-size: .89rem; color: var(--muted); }
+.plan-choice { display: flex; flex-direction: column; justify-content: end; align-items: stretch; gap: .65rem; }
+.plan-activation { font-size: .9rem; color: var(--muted); }
 .plan-limits {
   display: grid; gap: .45rem; align-content: start; padding-block: .9rem;
   border-block: 1px solid var(--rule); font-size: .89rem;
@@ -208,10 +217,7 @@ body:has(.pub-header) { background: #eef3f5; }
   color: #075640; background: #d5eee3;
 }
 .plan-features [data-included="false"] { color: var(--muted); }
-.plan-free :is([data-feature="CSV export"], [data-feature="Print and PDF reports"]) .plan-feature-label::after {
-  content: "*"; margin-inline-start: .12rem; font-size: .8em; vertical-align: super;
-}
-.plan-feature-note { margin-top: .9rem !important; padding-top: .75rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: .84rem; }
+.plan-scope { display: block; font-size: .86rem; color: var(--muted); }
 .plan-features [data-included="false"] .feature-symbol, .feature-symbol[data-excluded] { color: #445962; background: #e6edef; }
 .contact-layout { grid-template-columns: minmax(0,1.4fr) minmax(0,.8fr); }
 .contact-form-card { padding: clamp(1.15rem, 2.8vw, 2.35rem); }

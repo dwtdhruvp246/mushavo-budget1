@@ -6,14 +6,35 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { productionUrl } = require('../scripts/pages-config.cjs');
 
 const production = process.env.GITHUB_REF_NAME === 'main';
-const origin = production ? 'https://mushavo-budget1.pages.dev' : 'https://audit-development-checks.mushavo-budget1.pages.dev';
+const origin = production ? 'https://mushavobudget.com' : 'https://audit-development-checks.mushavo-budget1.pages.dev';
 async function get(path) {
   const response = await fetch(origin + path, { signal: AbortSignal.timeout(12000), cache:'no-store' });
   assert.ok(response.ok, `Could not open ${path} on the deployment`);
   return response.text();
 }
+async function verifyStaticHeaders(site) {
+  const routes = ['/', '/admin/', '/workspace/', '/v1/', '/account-link/', '/confirm-email/'];
+  await Promise.all(routes.map(async path => {
+    const response = await fetch(site + path, {method:'HEAD', cache:'no-store', signal:AbortSignal.timeout(12000)});
+    assert.ok(response.ok, 'Could not check headers for '+path);
+    const headers = response.headers;
+    assert.equal(headers.get('referrer-policy'), 'no-referrer', 'Referrer policy on '+path);
+    assert.equal(headers.get('x-content-type-options'), 'nosniff', 'Content type handling on '+path);
+    const csp = headers.get('content-security-policy') || '';
+    for (const directive of ["base-uri 'none'", "object-src 'none'"]) {
+      assert.ok(csp.split(/[;,]/).some(part => part.trim() === directive), 'Missing '+directive+' on '+path);
+    }
+    if (path !== '/') {
+      assert.match(headers.get('x-robots-tag') || '', /\bnoindex\b/i, 'Search indexing on '+path);
+      assert.equal(headers.get('x-frame-options')?.toUpperCase(), 'SAMEORIGIN', 'Framing policy on '+path);
+    }
+    if (path === '/account-link/' || path === '/confirm-email/') {
+      assert.match(headers.get('cache-control') || '', /\bno-store\b/i, 'Account callback cache setting for '+path);
+    }
+  }));
+}
 async function verifyConfirmationRedirect() {
-  const callback = new URL('/confirm-email/', origin);
+  const callback = new URL('/confirm-email/', require('../config/production.json').siteOrigin);
   const endpoint = new URL('/auth/v1/verify', productionUrl);
   endpoint.search = new URLSearchParams({
     type: 'signup', token: 'mushavo-release-check-invalid', redirect_to: callback.href
@@ -27,6 +48,7 @@ async function verifyConfirmationRedirect() {
   console.log('Hosted Auth returns an invalid confirmation link to the production confirmation page.');
 }
 async function verify() {
+  await verifyStaticHeaders(origin);
   const sources = fs.readdirSync('dist').filter(name => /\.(css|js)$/.test(name) && name !== 'config.js');
   await Promise.all(sources.map(async name => {
     assert.equal(await get('/' + name) === fs.readFileSync('dist/' + name, 'utf8'), true,
@@ -43,6 +65,10 @@ async function verify() {
   const homepage = await get('/');
   assert.match(homepage, /<h1>/);
   assert.match(homepage, /Mushavo Budget/i);
+  await Promise.all(['/privacy','/terms'].map(async route => {
+    assert.ok(homepage.includes('href="'+route+'"'), 'Missing public footer link to '+route);
+    assert.equal(await get(route+'/'), fs.readFileSync('dist'+route+'/index.html','utf8'), 'Waiting for the current '+route+' notice');
+  }));
   assert.ok(homepage.includes('<script src="/release-update.js"></script>'), 'The deployed home page must check for updates');
   const worker = await fetch(origin+'/sw.js', {cache:'no-store',signal:AbortSignal.timeout(12000)});
   assert.equal(worker.status,200);

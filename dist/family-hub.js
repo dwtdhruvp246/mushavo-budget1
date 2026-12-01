@@ -55,6 +55,9 @@ function familyInviteRow(invite) {
 function familyEmpty(title, detail) {
   return '<div class="fh-empty"><strong>'+title+'</strong><p>'+detail+'</p></div>';
 }
+function invitationVerificationLink() {
+  return '<p><a class="btn" href="/sign-in/?next=invitations">Verify email for shared workspaces</a></p>';
+}
 function familyHubScreen(scope) {
   const w=scope.w,h=scope.familyHub;
   if (!h) return '<section class="fh-panel"><h1>Family &amp; Members</h1><p role="status">Loading family details…</p></section>';
@@ -71,7 +74,8 @@ function familyHubScreen(scope) {
     (h.owner?familyOwnerSummary(w,h):'')+familyCreatePanel(w,h)+availability+
     '<div class="fh-ledgers"><section class="fh-panel"><p class="fh-eyebrow">Roster</p><h2>Family members</h2><p>Active people in the selected family.</p><div class="fh-list">'+
     (h.people.map(p=>familyRosterRow(p,h)).join('')||familyEmpty('No family members yet','Invite registered users and they will appear here after accepting.'))+
-    '</div></section><section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p><div class="fh-list">'+
+    '</div></section><section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p>'+
+    (h.mailbox_verified===false?invitationVerificationLink():'')+'<div class="fh-list">'+
     (h.invitations.map(familyInviteRow).join('')||familyEmpty('No family invitations','Invites you send or receive will appear here.'))+'</div></section></div></div>';
 }
 
@@ -105,10 +109,12 @@ async function refreshFamilyNotifications(force=false) {
 async function openFamilyNotifications() {
   try {
     const user=session?.user?.id;
-    const rows=await refreshFamilyNotifications(familyNoticeRequest?.user!==user);
+    const [rows,verified]=await Promise.all([refreshFamilyNotifications(familyNoticeRequest?.user!==user),rpc('invitation_mailbox_verified',{})]);
     if (user!==session?.user?.id) return;
     if (dlg.open) dlg.close();
-    modal('Notifications','<section class="fh-list fh-notifications">'+(rows.map(familyInviteRow).join('')||familyEmpty('No workspace invitations','Pending invitations appear here.'))+'</section>');
+    const empty=verified ? familyEmpty('No workspace invitations','Pending invitations appear here.') :
+      familyEmpty('Check for invitations','Verify your email to view invitations sent to your address.')+invitationVerificationLink();
+    modal('Notifications','<section class="fh-list fh-notifications">'+(rows.map(familyInviteRow).join('')||empty)+'</section>');
   } catch(error) {notify(error.message||'Notifications could not be loaded.');}
 }
 

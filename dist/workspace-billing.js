@@ -100,8 +100,12 @@ const workspaceBilling = (() => {
     const label=awaiting?'Awaiting approval':free?isCurrent?'Current plan':'Included on Personal':closed?'Coming soon':unavailable?'Price unavailable':target?.kind===plan.plan?'Renew plan':plan.plan==='Family'?'Start Family plan':'Choose plan';
     const included=price?.included_seats ?? plan.included_seats;
     const extraPrice=business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
-    const features=new Set(plan.features || []);
-    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+planComparison.labels.map(f=>'<li><span class="'+(features.has(f)?'yes':'no')+'" aria-label="'+(features.has(f)?'Included':'Unavailable')+'">'+(features.has(f)?'✓':'×')+'</span> '+safe(f)+'</li>').join('')+'</ul><footer>'+button(label,'choose','data-plan="'+safe(plan.plan)+'"',!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
+    const features=planComparison.featureRows(plan.plan,plan.features).map(({label,available,scope})=>
+      '<li><span class="'+(available?'yes':'no')+'" role="img" aria-label="'+(available?'Included':'Not included')+'">'+
+      (available?'✓':'×')+'</span> '+safe(label)+(scope?'<small class="bl-feature-scope">'+safe(scope)+'</small>':'')+'</li>').join('');
+    const instructions=canBuy?'<p class="bl-plan-activation" id="billing-activation-'+safe(plan.plan)+'">'+safe(planComparison.paidActivation)+'</p>':'';
+    const choiceAttrs='data-plan="'+safe(plan.plan)+'"'+(canBuy?' aria-describedby="billing-activation-'+safe(plan.plan)+'"':'');
+    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+features+'</ul><footer>'+instructions+button(label,'choose',choiceAttrs,!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
   }
   function catalogue(d) {
     const options=optionsFor(d),b=d.billing,target=comparisonTarget(d);
@@ -241,7 +245,7 @@ const workspaceBilling = (() => {
       [business?'Total to pay':'Total submitted',amounts(q.amount)]];
     if(extra && business)entries.push(['Total to pay',amounts(q.amount)]);
     const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl><p class="bl-instructions">'+displayText(q.instructions || 'Contact support for manual payment instructions.')+'</p><small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
-    const fields='<div class="bl-fields">'+(positive?'<label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>JPG, PNG, WebP or PDF up to 10 MiB.</small></label>':'')+
+    const fields='<div class="bl-fields">'+(positive?'<label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" aria-describedby="billing-proof-audience" accept="image/jpeg,image/png,image/webp,application/pdf"><small id="billing-proof-audience">JPG, PNG, WebP or PDF up to 10 MiB. You and authorised Finance or Super Admin staff can view proof attached to this invoice.</small></label>':'')+
       '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
     const existingProof=f.elements.proof;
     f.querySelector('[data-billing-details]').innerHTML=business || extra?summary+fields:fields+summary;
@@ -260,7 +264,6 @@ const workspaceBilling = (() => {
   function invalidate(i,f) {
     ++i.revision;
     i.quote=null;
-    i.upload=null;
     i.requestId=crypto.randomUUID();
     f.querySelector('[data-billing-details]').replaceChildren();
     f.querySelector('[type=submit]').hidden=true;
@@ -283,17 +286,6 @@ const workspaceBilling = (() => {
     return JSON.stringify([q.price_id,q.currency,q.plan,q.cycle,q.purchase_type,q.name,q.seats,q.included_seats,q.current_seats,
       q.amount,q.base_amount,q.monthly_seat_price,q.term_seat_price,q.full_months,q.term_start?.slice(0,10),q.term_end?.slice(0,10),
       q.billing_month_start?.slice(0,10),q.billing_month_end?.slice(0,10),q.instructions]);
-  }
-  async function uploadProof(i,file) {
-    if(!file?.size)return null;
-    if(file.size>10485760 || !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');
-    if(i.upload?.file===file)return i.upload.path;
-    const filename=file.name.replace(/[^a-zA-Z0-9_.-]/g,'-').slice(-80) || 'proof';
-    const path=i.userId+'/'+i.requestId+'/'+crypto.randomUUID()+'-'+filename;
-    const response=await fetch(backendUrl('/storage/v1/object/billing-proofs/'+path),{method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});
-    if(!response.ok)throw Error('The proof could not be uploaded. Please retry.');
-    i.upload={path,file};
-    return path;
   }
   function requireIntent(i,f) {
     if(!current(i,f))throw Error('The selected workspace changed. Open a new quote in your current workspace.');
@@ -318,7 +310,7 @@ const workspaceBilling = (() => {
           i.quote=fresh;quoteFields(i,fresh,f);
           throw Error('Your quote has been updated. Review the new details before submitting.');
         }
-        const proof=await uploadProof(i,file);
+        const proof=file ? await uploadReceipt(f,'billing-proofs',i.userId+'/'+i.requestId,file) : null;
         requireIntent(i,f);
         const positive=minorUnits(i.quote.amount,i.quote.currency)>0n;
         payload={...args,p_quote:i.quote,p_id:i.requestId,p_method:positive?i.notes.method:null,p_date:positive?i.notes.paymentDate:null,p_ref:positive?i.notes.reference:null,p_proof:proof,p_notes:i.notes.notes || null};

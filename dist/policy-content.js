@@ -1,0 +1,58 @@
+'use strict';
+
+// The build renders these notices as HTML. Only their own pages load this script.
+const policyContent = (() => {
+  function section(id, title, content) {
+    return `<section id="${id}" class="policy-section" aria-labelledby="${id}-title">
+      <h2 id="${id}-title">${title}</h2>${content}</section>`;
+  }
+  function page(title, intro, sections) {
+    return `<header class="public-heading"><h1>${title}</h1><p class="pub-lede">${intro}</p></header>
+      <div class="policy-body">${sections.join('')}
+      <p class="policy-date">Updated <time datetime="2026-12-01">1 December 2026</time></p></div>`;
+  }
+  function privacy() {
+    return page('Privacy policy', 'How Mushavo Budget uses your information, who can see a receipt and how to ask about your data.', [
+      section('information', 'What you share with Mushavo', `
+        <p>When you create an account, we use your name, email address and sign-in details to give you access. Your currency choices help us display your budget. You decide which bills, amounts, due dates, cash movements, names, notes and receipt files to enter.</p>
+        <p>We use those records to show balances, payment history and reports. For a subscription, we use the invoice, payment reference and any proof you submit to review the payment.</p>`),
+      section('receipts', 'Who can see a receipt?', `
+        <dl class="policy-facts">
+          <div><dt>Personal payments</dt><dd>Receipts you attach to a Personal payment stay in that workspace. Joining a Family or Business keeps your Personal bills and receipts separate.</dd></div>
+          <div><dt>Shared payments</dt><dd>A receipt follows the payment it belongs to. People whose workspace role lets them open that payment can also open its receipt. Check the workspace and cover unrelated personal details before you upload.</dd></div>
+          <div><dt>Subscription payments</dt><dd>You can open proof you submit for your subscription. Staff with the Finance or Super Admin role can view it when it is attached to your invoice.</dd></div>
+        </dl>
+        <p>Receipt files use private storage. Opening one in the app creates a temporary access link. Anyone you share that link with can use it until it expires. Downloaded receipts, CSV exports and printed reports stay wherever you save or share them.</p>`),
+      section('services', 'How the service runs', `
+        <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. Account emails, such as a requested password reset, go to your sign-in address. Your browser keeps a sign-in session so you can move between pages. Sign out after using a shared device.</p>`),
+      section('contact', 'When you contact us', `
+        <p>Support and Super Admin staff can read enquiries and support tickets. We use your message, topic, reply email and any other details you provide to handle your question. The contact form also uses hourly identifiers derived from the reply email and network address to limit repeated submissions.</p>`),
+      section('requests', 'Access, corrections and deletion', `
+        <p>To ask for a copy of your information, correct a record or request account deletion, use the contact form with your account email and tell us what you need. You can reach it while signed out. Keep passwords, receipts and identity documents out of the message.</p>
+        <p>Removing a member from a Family ends their workspace access. The Family keeps its existing payment history, including recorded payer names and attached receipts.</p>
+        <p>The team needs to confirm account ownership before acting on a request. A request involving a shared workspace also needs a review of its owner, other members’ payment history, and any billing or support records. You can ask which records and backup copies can be removed and how long they are kept.</p>
+        <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>`)
+    ]);
+  }
+  function terms() {
+    return page('Terms of use', 'Using your workspace, recording payments and choosing a Mushavo Budget subscription.', [
+      section('recording', 'Recording bills and payments', `
+        <p>Mushavo Budget keeps a record of bills you schedule and payments you make. Pay the person or supplier through your usual bank, card, mobile-money service or cash arrangement. Then enter the amount, date and any receipt in Mushavo. Check your records against the original bill or payment confirmation.</p>
+        <p>Converted totals are estimates. Use the original amount and currency on a bill when checking what you owe.</p>`),
+      section('workspaces', 'Using your account and sharing records', `
+        <p>Use your own sign-in and keep it private. Add records and files you have permission to share. In a Family or Business, check the workspace and the people who have access before recording a shared payment or attaching a file.</p>
+        <p>Workspace owners manage invitations and roles. Read the <a class="pub-link" href="/privacy#receipts">receipt privacy information</a> before uploading proof.</p>`),
+      section('subscriptions', 'Plans, payment and renewal', `
+        <p>You can start with Personal Free. The <a class="pub-link" href="/pricing">pricing page</a> shows the available plans, schedule limits and included people. Check the plan, workspace, term, currency and total on the quote in Subscription before paying.</p>
+        <p>Use the payment instructions on your quote and submit the reference for review. Approval applies the purchase to the quoted workspace and creates a billing receipt. You can check the review status, paid-through date and renewal options in Subscription. Renewals use the manual billing process.</p>
+        <p>If paid Personal access expires, up to five bill schedules stay active on Free. Extra schedules keep their history and pause. An expired paid shared workspace becomes read-only until renewal. When choosing places for a shared workspace, count the owner, current members and pending invitations.</p>
+        <p>For a question about a charge, cancellation or refund, contact the team with your invoice reference. Include only the details needed to identify the invoice.</p>`),
+      section('support', 'Getting help', `
+        <p>Use workspace Support for a question about a bill. For sign-in trouble, a billing question or a question about these terms, you can also use the public contact form.</p>
+        <p><a class="pub-link" href="/contact?topic=Support">Contact the Mushavo Budget team</a></p>`)
+    ]);
+  }
+  return {privacy,terms};
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = policyContent;

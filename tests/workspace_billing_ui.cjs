@@ -56,6 +56,15 @@ async function examples() {
   };
   paint(home);
   check(select('[data-billing-root=personal]') && select('[data-billing-action=pay]'),'Owner should have billing controls.');
+  const freeRows=[...choose('Free').closest('article').querySelectorAll('.bl-features li')];
+  for (const feature of ['CSV export','Print and PDF reports']) {
+    const row=freeRows.find(li=>li.textContent.includes(feature));
+    check(row?.querySelector('[aria-label=Included]') && row.querySelector('small')?.textContent==='Monthly bill breakdown only',
+      'Free must show the monthly scope directly in the '+feature+' row.');
+  }
+  const paidNote=document.getElementById(choose('Personal').getAttribute('aria-describedby'));
+  check(paidNote && choose('Personal').closest('footer').contains(paidNote) && /payment reference.*approves the payment/.test(paidNote.textContent),
+    'A paid choice must describe manual payment review before purchase.');
   const freeForm=select('[data-billing-free]');
   const boxes=freeForm.querySelectorAll('input');
   boxes[0].click();

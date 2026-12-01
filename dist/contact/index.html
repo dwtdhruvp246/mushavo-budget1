@@ -8,12 +8,12 @@
     <div class="contact-layout">
       <section class="contact-form-card" aria-labelledby="enquiry-title"><h2 id="enquiry-title">Send an enquiry</h2>
         <form class="fields" method="post" action="/contact" data-form="contact">
-          <p class="form-intro">All fields are required. Use an email address where the team can reach you.</p>
-          <div class="form-pair"><label>Full name<input name="name" autocomplete="name" required maxlength="120"></label>
-          <label>Reply email<input name="email" type="email" autocomplete="email" required></label></div>
-          <div class="form-pair"><label>Country or region<input name="country" autocomplete="country-name" required></label>
-          <label>Enquiry type<select name="topic" required><option>Support</option><option>Sales</option><option>Subscription renewal</option><option>Setup help</option><option>Country availability</option><option>Partnership</option></select></label></div>
-          <div class="message-field"><label for="enquiry-message">Your message</label><p class="field-hint" id="topic-hint">Tell us which page you were using, what you tried and what appeared on screen.</p>
+          <p class="form-intro">Send your question and the email address where we can reply.</p>
+          <div class="form-pair"><label>Reply email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+          <label>Your name (optional)<input name="name" autocomplete="name" maxlength="120"></label></div>
+          <div class="form-pair"><label>What’s your question about?<select name="topic"><option>Support</option><option>Sales</option><option>Subscription renewal</option><option>Setup help</option><option>Country availability</option><option>Partnership</option><option>Privacy</option></select></label>
+          <label hidden>Country or region<input name="country" autocomplete="country-name" maxlength="100" disabled></label></div>
+          <div class="message-field"><label for="enquiry-message">Your message</label><p class="field-hint" id="topic-hint">What can we help you with? If something went wrong, tell us which page you were on.</p>
             <textarea id="enquiry-message" name="message" required minlength="10" maxlength="5000" aria-describedby="topic-hint message-limit"></textarea></div>
           <div class="message-limits"><span id="message-limit">10–5,000 characters</span><span id="count">0 / 5,000</span></div>
           <p role="alert" class="error" hidden></p>
@@ -28,5 +28,5 @@
         <section><h2>After you send your message</h2><p>You’ll see a confirmation when your enquiry reaches the team. Any follow-up on this form goes to the email address you entered.</p></section>
       </aside>
     </div></main><footer class="wrap foot pub-footer"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
-      <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a></nav>
+      <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
     </footer></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/unsaved-work.js"></script><script src="/runtime.js"></script><script src="/public-content.js"></script><script src="/currency-data.js"></script><script src="/currency-core.js"></script><script src="/public-ui.js"></script><script src="/boot.js"></script><script src="/release-update.js"></script></body></html>

@@ -457,7 +457,7 @@ if(t==='Support') {
     '<label>Description<textarea name="message" required maxlength="4000"></textarea></label>','Submit ticket')) +
     box(heading('Your tickets') + (tickets.join('') || workspaceEmpty('No tickets yet.')));
 }
-if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${displayText(session.user?.email||'')}</p><a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button></div>`+accountCurrencySettings();
+if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${displayText(session.user?.email||'')}</p><a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button><p><a href="/privacy#requests">Privacy and account data requests</a> · <a href="/terms">Terms of use</a></p></div>`+accountCurrencySettings();
 if(t==='Settings'&&w.kind!=='Personal')body+=box(heading('Shared workspace currency')+(data.role==='Owner'?form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):'<p>Workspace default · '+safe(w.currency)+'</p>'));
 writeWorkspaceScreen(t,extraBody(t,body,lookup));
 }

@@ -1,0 +1,15 @@
+{
+  "name": "mushavobudget",
+  "main": "workers/site.mjs",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/config.js"]
+  },
+  "d1_databases": [{
+    "binding": "FX_RATES",
+    "database_name": "mushavo-budget2-exchange-rates",
+    "database_id": "f57d0011-40c2-4275-9b08-6c718e07f31a"
+  }]
+}

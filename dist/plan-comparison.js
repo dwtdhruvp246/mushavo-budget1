@@ -14,7 +14,17 @@ const planComparison = (() => {
     Family:   {features:labels.slice(0,7), item_limit:null, included_seats:5},
     Business: {features:labels.slice(),    item_limit:null, included_seats:5}
   };
-  return {labels, plans};
+  function featureRows(plan, features) {
+    const included = new Set(features);
+    return labels.map(label => {
+      const monthlyOnly = plan === 'Free' && !included.has(label) &&
+        (label === 'CSV export' || label === 'Print and PDF reports');
+      return {label, available: included.has(label) || monthlyOnly,
+        scope: monthlyOnly ? 'Monthly bill breakdown only' : ''};
+    });
+  }
+  const paidActivation = 'Review your invoice summary, pay outside Mushavo, then submit your payment reference. Paid access starts after the team approves the payment.';
+  return {labels, plans, featureRows, paidActivation};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = planComparison;

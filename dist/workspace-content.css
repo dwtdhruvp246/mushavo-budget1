@@ -4,6 +4,7 @@
   --ws-muted: #435d6b;
   --ws-teal: #006b58;
   --ws-line: #879ba5;
+  --ws-divider: #c5d1d4;
   --ws-light: #f1f6f6;
   --ws-pad: clamp(1rem, 2vw, 1.55rem);
   min-width: 0;
@@ -120,7 +121,7 @@
 .workspace-content .panel > :last-child { margin-bottom: 0; }
 .workspace-content .entry {
   padding: .8rem 0;
-  border-bottom: 1px solid #a5b4bb;
+  border-bottom: 1px solid var(--ws-divider);
 }
 .workspace-content .entry:last-child { border-bottom: 0; }
 .workspace-content .chip {
@@ -272,7 +273,7 @@
 .workspace-content .exchange-calculator,
 .workspace-content .exchange-breakdown { border-top-color: var(--ws-line); }
 .workspace-content .exchange-breakdown th,
-.workspace-content .exchange-breakdown td { border-bottom-color: #abb9be; }
+.workspace-content .exchange-breakdown td { border-bottom-color: var(--ws-divider); }
 .workspace-content .exchange-output output {
   border-bottom: 2px solid var(--ws-teal);
   padding: .55rem .2rem;

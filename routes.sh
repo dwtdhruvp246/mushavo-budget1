@@ -6,7 +6,9 @@ node scripts/build-worker.cjs
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
+node tests/site-worker.mjs
 node tests/ui.cjs
+node tests/public_contact.cjs
 node tests/signin.cjs
 node tests/staff_overview.cjs
 node tests/financial_views.cjs

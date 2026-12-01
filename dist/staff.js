@@ -51,6 +51,7 @@ function staffLayout(role, allowed, tab, body, now) {
       <nav id="staff-sections" aria-label="Admin sections">${nav}
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
           <strong dir="auto">${displayText(displayName)}</strong><span class="staff-role">${safe(role)}</span></div>
+        <button type="button" data-staff-authenticator>Sign-in security</button>
       </nav></aside>
       <main class="staff-content" id="staff-content" tabindex="-1">
         <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1></div>
@@ -237,7 +238,7 @@ function renderStaffPage(tab, role, payload, offset=0) {
         [i.workspace_name,i.status,i.reference || i.id].filter(Boolean).join(' · '),action(i.status==='In review'?'Review payment':'View invoice','staff-invoice',i.id)),
         'New subscription invoices will appear here.')};
     case 'Enquiries':
-      return {body:list('Customer enquiries',i=>line(i.name+' · '+i.topic,[i.email,i.country,i.status,i.message].join(' · '),
+      return {body:list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
         i.status!=='Closed'?action('Close enquiry','close-enquiry',i.id):''),'New contact enquiries will appear here.')};
     case 'Support':
       return {tickets:rows,body:list('Support tickets',i=>line(i.subject,i.status,action('Open thread','thread',i.id)),
@@ -308,6 +309,7 @@ async function adminPage(mode = 'reload') {
     if (result) {
       const live = await rpc('app_access',{});
       if (!current()) return;
+      if (live.staff_mfa_required) { await staffCodeGate(current); return; }
       access = live;
       if (live.staff_role !== previous.role) {
         previous.pages.clear();
@@ -354,6 +356,7 @@ async function adminPage(mode = 'reload') {
     }
   } catch (error) {
     if (!current()) return;
+    if (error.code==='staff_mfa_required') { await staffCodeGate(current); return; }
     if (redirectSessionError(error)) { clearStaffView(); return; }
     if (allowed?.length) {
       adminData = {userId,role,pages:new Map()};
@@ -579,4 +582,87 @@ pageForms.set('staff-family-allowance',async (_type,values)=>{
   await rpc('staff_family_allowance',{p_user_id:values.user_id,p_limit:limit});
   dlg.close();
   notify('Family ownership allowance saved.');
+});
+
+const staffCodeInput='<label>Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>';
+
+async function staffCodeGate(current) {
+  adminData=null;
+  root.innerHTML='<div class="staff-app">'+staffHeader()+'<main class="staff-notice" id="staff-content"><h1>Verify your staff sign-in</h1><div data-staff-code-gate role="status">Loading authenticators…</div></main></div>';
+  const mount=root.querySelector('[data-staff-code-gate]');
+  try {
+    const {factors=[]}=await api('/auth/v1/user');
+    if (!current() || !mount.isConnected) return;
+    mount.removeAttribute('role');
+    const verified=factors.filter(f=>f.status==='verified' && f.factor_type==='totp');
+    if (!verified.length) {
+      mount.textContent='No supported authenticator is available for this account. Contact the operator responsible for staff account recovery.';
+      return;
+    }
+    const choices=verified.map((f,i)=>'<option value="'+safe(f.id)+'">'+safe(f.friendly_name||'Authenticator '+(i+1))+'</option>').join('');
+    mount.innerHTML='<form class="fields" data-staff-code>'+ (verified.length===1?
+      '<input type="hidden" name="factor" value="'+safe(verified[0].id)+'">':'<label>Authenticator<select name="factor">'+choices+'</select></label>')+
+      staffCodeInput+'<p role="alert" class="error"></p><button type="submit">Verify and open staff console</button></form>'+
+      '<p>Lost your device? Use the authenticator restored from your secure backup, or contact your account recovery operator.</p>';
+  } catch(error) {
+    if(current() && mount.isConnected) root.innerHTML=staffNotice(error);
+  }
+}
+
+document.addEventListener('click',event=>{
+  if(!event.target.closest?.('[data-staff-authenticator]') || !adminData?.role) return;
+  modal('Staff sign-in security','<form class="fields" data-staff-enrol><label>Authenticator name<input name="label" placeholder="My phone" maxlength="64" required></label>'+
+    '<p>Add an authenticator app for staff sign-in. Have a separate secure place to keep the setup key so you can recover access if this device is lost.</p>'+
+    '<p role="alert" class="error"></p><button type="submit">Set up authenticator</button></form>');
+});
+document.addEventListener('close',event=>{
+  // Discard the one-time setup key as soon as the operator leaves this dialog.
+  if(event.target===dlg && !dlg.open && dlg.querySelector('[data-staff-enrol],[data-staff-code]')) dlg.replaceChildren();
+},true);
+document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(!form.matches?.('[data-staff-enrol],[data-staff-code]')) return;
+  event.preventDefault();
+  const submit=form.querySelector('[type=submit]');
+  if(submit.disabled) return;
+  const userId=session?.user?.id;
+  const current=()=>userId && session?.user?.id===userId && form.isConnected && (!form.closest('dialog') || dlg.open);
+  submit.disabled=true;
+  const errorText=form.querySelector('[role=alert]');
+  errorText.textContent='';
+  const finish=globalThis.unsavedWork?.begin(form);
+  let saved=false;
+  try {
+    if(form.hasAttribute('data-staff-enrol')) {
+      if(!adminData?.role) throw Error('Open the staff console again to verify access.');
+      const factor=await api('/auth/v1/factors',{method:'POST',body:{factor_type:'totp',issuer:'Mushavo Budget',friendly_name:form.elements.label.value.trim()}});
+      if(!current()) return;
+      if(!factor.id || !factor.totp?.secret) throw Error('Authenticator setup could not start.');
+      form.innerHTML='<input type="hidden" name="factor" value="'+safe(factor.id)+'"><p>In your authenticator app, add a time-based key for Mushavo Budget. Enter this setup key and save a copy in a separate, secure location.</p>'+
+        '<p><code translate="no">'+safe(factor.totp.secret)+'</code></p>'+
+        '<label><input type="checkbox" required> I can recover this key if I lose my authenticator device.</label>'+staffCodeInput+
+        '<p role="alert" class="error"></p><button type="submit">Verify and finish setup</button>';
+      form.removeAttribute('data-staff-enrol');
+      form.setAttribute('data-staff-code','');
+      saved=true;
+      return;
+    }
+    const factorPath='/auth/v1/factors/'+encodeURIComponent(form.elements.factor.value);
+    const challenge=await api(factorPath+'/challenge',{method:'POST',body:{}});
+    if(!current()) return;
+    const verified=await api(factorPath+'/verify',{method:'POST',body:{challenge_id:challenge.id,code:form.elements.code.value}});
+    // Verification rotates the session. Keep the new tokens even if the dialog
+    // closed while the provider was responding, but never switch accounts.
+    if(session?.user?.id!==userId || !verified.access_token || !verified.refresh_token || (verified.user && verified.user.id!==userId)) return;
+    setSession({...session,...verified,user:verified.user||session.user});
+    saved=true;
+    if(!current()) return;
+    if(dlg.open) dlg.close();
+    await adminPage();
+  } catch(error) {
+    if(current()) errorText.textContent=error.message;
+  } finally {
+    finish?.(saved);
+    if(current()) submit.disabled=false;
+  }
 });

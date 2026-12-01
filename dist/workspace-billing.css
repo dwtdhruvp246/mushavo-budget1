@@ -64,6 +64,7 @@
 .bl-features span {font-size:1rem;font-weight:850;display:inline-block;width:.9em}
 .bl-features .yes {color:#116643}
 .bl-features .no {color:#ab3840}
+.bl-feature-scope {display:block;margin-inline-start:1.2rem;color:var(--muted);font-size:.85rem}
 .bl-plan footer {margin-top:auto;display:grid;gap:.45rem}
 .bl-plan footer button {width:100%}
 .bl-disclosures {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}

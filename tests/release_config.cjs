@@ -56,6 +56,28 @@ function auditDirectory(directory) {
   }
 }
 auditDirectory('dist');
+
+const headerRules = new Map(fs.readFileSync('dist/_headers','utf8').trim().split(/\r?\n\s*\r?\n/).map(block => {
+  const [route, ...lines] = block.split(/\r?\n/);
+  return [route, new Set(lines.map(line => line.trim()))];
+}));
+for (const header of ['Referrer-Policy: no-referrer','X-Content-Type-Options: nosniff']) {
+  assert.ok(headerRules.get('/*')?.has(header), 'Missing site-wide header '+header);
+}
+const csp = [...headerRules.get('/*')].find(line => line.startsWith('Content-Security-Policy:')) || '';
+const directives = csp.slice('Content-Security-Policy:'.length).split(';').map(part => part.trim());
+for (const required of ["base-uri 'none'", "object-src 'none'"]) {
+  assert.ok(directives.includes(required), 'Missing site-wide CSP directive '+required);
+}
+for (const route of ['/workspace*','/v1*','/admin*','/account-link*','/confirm-email*']) {
+  const headers = headerRules.get(route);
+  assert.ok(headers?.has('X-Robots-Tag: noindex') && headers.has('X-Frame-Options: SAMEORIGIN'),
+    'Missing private navigation headers for '+route);
+}
+for (const callback of ['/account-link*','/confirm-email*']) {
+  assert.ok(headerRules.get(callback).has('Cache-Control: no-store'), 'Sensitive callback must not be cached '+callback);
+}
+
 const updateScript = '<script src="/release-update.js"></script>';
 const guardScript = '<script src="/unsaved-work.js"></script>';
 for (const file of ['index.html','about/index.html','pricing/index.html','contact/index.html','signup.html',

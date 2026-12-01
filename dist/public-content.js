@@ -26,6 +26,18 @@ const publicSite = (() => {
       title: 'Contact the Mushavo Budget team',
       description: 'Ask about plans, setup, availability or renewals. Find workspace support, reset your password or send the team an enquiry.',
       content: contact
+    },
+    '/privacy': {
+      label: 'Privacy', footerOnly: true,
+      title: 'Privacy policy | Mushavo Budget',
+      description: 'See who can access a receipt, how Mushavo Budget uses workspace data and how to ask for access, corrections or account deletion.',
+      content: () => policies().privacy()
+    },
+    '/terms': {
+      label: 'Terms', footerOnly: true,
+      title: 'Terms of use | Mushavo Budget',
+      description: 'Read the terms for recording bills, sharing workspace records, and purchasing or renewing a Mushavo Budget subscription.',
+      content: () => policies().terms()
     }
   };
 
@@ -38,12 +50,13 @@ const publicSite = (() => {
     bolt: '<path d="m13 2-9 12h7l-1 8 10-13h-7z"/>'
   };
   const topics = {
-    'Support': 'Tell us which page you were using, what you tried and what appeared on screen.',
+    'Support': 'What can we help you with? If something went wrong, tell us which page you were on.',
     'Sales': 'Which plan are you considering? For a household or team, tell us how many people need access.',
     'Subscription renewal': 'Tell us your plan and the term you want to renew. An invoice reference is helpful if you have one.',
     'Setup help': 'What would you like to track first? A bill name and how often it comes due are enough to start.',
-    'Country availability': 'Tell us where you plan to use Mushavo and which currency you need.',
-    'Partnership': 'Tell us about your organisation, who you work with and what you would like to do together.'
+    'Country availability': 'Tell us which currencies or local features you would like to use.',
+    'Partnership': 'Tell us about your organisation, who you work with and what you would like to do together.',
+    'Privacy': 'Tell us what you would like to know or request about your information. Please leave out passwords, payment details and receipts.'
   };
   const demoDue = 120;
   const firstInstallment = 50;
@@ -60,8 +73,12 @@ const publicSite = (() => {
     return `<span class="pub-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg></span>`;
   }
 
+  function policies() {
+    return typeof module !== 'undefined' && module.exports ? require('./policy-content.js') : policyContent;
+  }
+
   function header(path, signedIn = false, staff = false) {
-    const links = Object.entries(pages).map(([href, page]) =>
+    const links = Object.entries(pages).filter(([,page]) => !page.footerOnly).map(([href, page]) =>
       `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${page.label}</a>`
     ).join('');
     return `<header class="top pub-header"><div class="wrap nav">${logo}
@@ -73,7 +90,7 @@ const publicSite = (() => {
 
   function footer() {
     return `<footer class="wrap foot pub-footer">${logo}
-      <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a></nav>
+      <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
     </footer>`;
   }
 
@@ -177,13 +194,11 @@ const publicSite = (() => {
     return typeof module !== 'undefined' && module.exports ? require('./plan-comparison.js') : planComparison;
   }
 
-  function planFeatures(features) {
-    const included = new Set(features);
-    return comparisonData().labels.map(label => {
-      const hasFeature = included.has(label);
-      return `<li data-feature="${label}" data-included="${hasFeature}">
-        <span class="feature-symbol" aria-hidden="true">${hasFeature ? '✓' : '×'}</span>
-        <span class="plan-feature-label">${label}</span><span class="pub-sr-only"> — ${hasFeature ? 'Included' : 'Not included'}</span>
+  function planFeatures(name, features) {
+    return comparisonData().featureRows(name, features).map(({label, available, scope}) => {
+      return `<li data-feature="${label}" data-included="${available}">
+        <span class="feature-symbol" aria-hidden="true">${available ? '✓' : '×'}</span>
+        <span><span class="plan-feature-label">${label}</span><span class="pub-sr-only"> — ${available ? 'Included' : 'Not included'}</span>${scope ? `<small class="plan-scope">${scope}</small>` : ''}</span>
       </li>`;
     }).join('');
   }
@@ -202,14 +217,13 @@ const publicSite = (() => {
     return `<article class="plan-card${free ? ' plan-free' : ''}" id="${name.toLowerCase()}" data-plan="${name}" aria-labelledby="plan-title-${name}">
       <header><h2 id="plan-title-${name}">${name}</h2><p class="plan-description">${description}</p></header>
       <div class="plan-quote"><div class="plan-amount" data-price>${price}</div><p class="plan-term" data-term>${term}</p></div>
-      <a class="btn ${free ? 'dark' : ''}" data-plan-cta href="${href}">${cta}</a>
+      <div class="plan-choice">${!free && !business ? `<p id="activation-${name}" class="plan-activation">${comparisonData().paidActivation}</p>` : ''}
+        <a class="btn ${free ? 'dark' : ''}" data-plan-cta href="${href}"${!free && !business ? ` aria-describedby="activation-${name}"` : ''}>${cta}</a></div>
       <dl class="plan-limits">
         <div><dt>Active schedules</dt><dd data-plan-limit>${planLimit(plan.item_limit)}</dd></div>
         <div><dt>Included people</dt><dd data-plan-seats>${plan.included_seats}</dd></div>
       </dl>
-      <div><ul class="plan-features" aria-label="${name} plan features" data-plan-features="${name}"${free ? ' aria-describedby="free-export-note"' : ''}>${planFeatures(plan.features)}</ul>
-        ${free ? '<p class="plan-feature-note" id="free-export-note"><span aria-hidden="true">*</span> On Free, you can export the monthly bill breakdown to CSV, print it or save it as a PDF.</p>' : ''}
-      </div>
+      <ul class="plan-features" aria-label="${name} plan features" data-plan-features="${name}">${planFeatures(name, plan.features)}</ul>
     </article>`;
   }
 
@@ -237,7 +251,7 @@ const publicSite = (() => {
     <section class="pub-section faq-layout"><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
-        <details><summary>When does a paid plan start?</summary><p>After signing up, open <strong>Subscription</strong> to choose a published price and create an invoice. After paying externally, submit the payment reference. Approval activates the plan and adds a receipt to your invoice history.</p></details>
+        <details><summary>When does a paid plan start?</summary><p>Your account starts with a Free Personal workspace. In <strong>Subscription</strong>, you can review the amount due and the payment instructions for a paid plan. Once the team approves your payment, you can find the receipt in your invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
       </div>
     </section>`;
@@ -250,11 +264,11 @@ const publicSite = (() => {
     <div class="contact-layout">
       <section class="contact-form-card" aria-labelledby="enquiry-title"><h2 id="enquiry-title">Send an enquiry</h2>
         <form class="fields" method="post" action="/contact" data-form="contact">
-          <p class="form-intro">All fields are required. Use an email address where the team can reach you.</p>
-          <div class="form-pair"><label>Full name<input name="name" autocomplete="name" required maxlength="120"></label>
-          <label>Reply email<input name="email" type="email" autocomplete="email" required></label></div>
-          <div class="form-pair"><label>Country or region<input name="country" autocomplete="country-name" required></label>
-          <label>Enquiry type<select name="topic" required>${Object.keys(topics).map(topic => `<option>${topic}</option>`).join('')}</select></label></div>
+          <p class="form-intro">Send your question and the email address where we can reply.</p>
+          <div class="form-pair"><label>Reply email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+          <label>Your name (optional)<input name="name" autocomplete="name" maxlength="120"></label></div>
+          <div class="form-pair"><label>What’s your question about?<select name="topic">${Object.keys(topics).map(topic => `<option>${topic}</option>`).join('')}</select></label>
+          <label hidden>Country or region<input name="country" autocomplete="country-name" maxlength="100" disabled></label></div>
           <div class="message-field"><label for="enquiry-message">Your message</label><p class="field-hint" id="topic-hint">${topics.Support}</p>
             <textarea id="enquiry-message" name="message" required minlength="10" maxlength="5000" aria-describedby="topic-hint message-limit"></textarea></div>
           <div class="message-limits"><span id="message-limit">10–5,000 characters</span><span id="count">0 / 5,000</span></div>

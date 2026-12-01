@@ -20,25 +20,38 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
     expect(rows.length===allFeatures.length, plan.plan+' is missing its complete feature list');
     for (const name of allFeatures) {
       const row = rows.find(el=>el.dataset.feature===name);
-      const included = plan.features.includes(name);
+      const monthlyOnly = plan.plan==='Free' && !plan.features.includes(name) && ['CSV export','Print and PDF reports'].includes(name);
+      const included = plan.features.includes(name) || monthlyOnly;
       expect(row?.dataset.included===String(included), 'Wrong public availability for '+name+' on '+plan.plan);
       const label = row.querySelector('.plan-feature-label');
       expect(label?.textContent.trim()===name, 'Missing visible feature label for '+name);
-      const status = [...row.children].find(el=>el.textContent.trim().replace(/^—\s*/,'')===(included?'Included':'Not included'));
-      expect(status && !status.closest('[hidden],[aria-hidden=true]'), 'Missing accessible status for '+name);
+      const status = row.querySelector('.pub-sr-only');
+      expect(status?.textContent.trim().replace(/^—\s*/,'')===(included?'Included':'Not included') &&
+        !status.closest('[hidden],[aria-hidden=true]'), 'Missing accessible status for '+name);
+      const scope = row.querySelector('.plan-scope');
+      expect(monthlyOnly ? scope?.textContent==='Monthly bill breakdown only' && !scope.closest('[hidden],[aria-hidden=true]') : !scope,
+        'Wrong export scope for '+name+' on '+plan.plan);
       if (measureLayout) {
         const range=page.createRange();
-        range.selectNodeContents(label);
         const box=card.getBoundingClientRect();
-        const lines=[...range.getClientRects()];
-        expect(lines.length>0 && lines.every(rect=>rect.width>0 && rect.left>=box.left-1 && rect.right<=box.right+1 &&
-          rect.top>=box.top-1 && rect.bottom<=box.bottom+1), name+' is clipped on '+plan.plan);
+        for (const text of [label,scope].filter(Boolean)) {
+          range.selectNodeContents(text);
+          const lines=[...range.getClientRects()];
+          expect(lines.length>0 && lines.every(rect=>rect.width>0 && rect.left>=box.left-1 && rect.right<=box.right+1 &&
+            rect.top>=box.top-1 && rect.bottom<=box.bottom+1), name+' is clipped on '+plan.plan);
+        }
       }
     }
     const seats = plan.plan==='Family'?familySeats:plan.included_seats;
     expect(card.querySelector('[data-plan-seats]')?.textContent.match(/\d+/)?.[0]===String(seats), 'Wrong included people on '+plan.plan);
     const limit=card.querySelector('[data-plan-limit]')?.textContent || '';
     expect(plan.item_limit===null?/unlimited/i.test(limit):limit.includes(String(plan.item_limit)), 'Wrong payment limit on '+plan.plan);
+    if (['Personal','Family'].includes(plan.plan)) {
+      const instructionId = card.querySelector('[data-plan-cta]').getAttribute('aria-describedby');
+      const copy = page.getElementById(instructionId);
+      expect(copy && card.contains(copy) && !copy.closest('[hidden]') && /invoice summary.*outside Mushavo.*payment reference.*approves the payment/i.test(copy.textContent),
+        'Missing paid activation steps beside the '+plan.plan+' choice');
+    }
   }
   const business=page.querySelector('#business');
   expect(/coming soon/i.test(business.textContent) && business.querySelector('[data-plan-cta]')?.getAttribute('href').startsWith('/contact?'),

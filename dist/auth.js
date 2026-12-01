@@ -1,5 +1,7 @@
 'use strict';
 const emailVerifierKey = 'mb.email-verifier';
+const invitationVerifierKey = 'mb.invitation-verifier';
+const invitationEntry = '/sign-in/?next=invitations';
 
 function authPage(mode) {
   const titles = {
@@ -16,7 +18,8 @@ function authPage(mode) {
     const currency = new URLSearchParams(location.search).get('currency');
     const name = field('Full name', 'name', 'text', 'maxlength="120" autocomplete="name"');
     fields = `<div class="auth-pair">${name}${email}</div><div class="auth-pair">${newPassword}${confirm}</div>`
-      + currencyPreferencesFields(currency, []);
+      + currencyPreferencesFields(currency, [])
+      + '<p>Before you create an account, read our <a class="pub-link" href="/privacy" target="_blank" rel="noopener">Privacy policy<span class="pub-sr-only"> (opens in a new tab)</span></a> and <a class="pub-link" href="/terms" target="_blank" rel="noopener">Terms of use<span class="pub-sr-only"> (opens in a new tab)</span></a>.</p>';
     action = title;
   } else if (mode === 'login') {
     fields += field('Password', 'password', 'password', 'autocomplete="current-password"');
@@ -40,6 +43,13 @@ function emailRedirect(endpoint, path) {
   const destination = new URL(path, config.siteOrigin || location.origin);
   return '/auth/v1/' + endpoint + '?redirect_to=' + encodeURIComponent(destination.href);
 }
+function invitationEmailPage() {
+  const email = session?.user?.email;
+  if (!email) return authPage('login');
+  return '<section class="auth">'+pagehead('Verify your email for shared workspaces')+
+    '<div class="panel"><p>We’ll email a one-time link to '+displayText(email)+'. Open it in this browser to see your invitations and shared workspaces.</p>'+
+    form('invitation-verification','','Send verification link')+'</div></section>';
+}
 function base64Url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
@@ -50,13 +60,36 @@ async function submitSignup(fields) {
   }
   return sendConfirmationEmail('signup', fields);
 }
-async function sendConfirmationEmail(endpoint, fields) {
+async function emailChallenge() {
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return {verifier,fields:{code_challenge:base64Url(new Uint8Array(digest)),code_challenge_method:'s256'}};
+}
+async function sendConfirmationEmail(endpoint, fields) {
+  const challenge = await emailChallenge();
   const result=await api(emailRedirect(endpoint,'/confirm-email/'), {method:'POST', token:null,
-    body:{...fields,code_challenge:base64Url(new Uint8Array(digest)),code_challenge_method:'s256'}});
-  if (!result?.access_token) localStorage.setItem(emailVerifierKey,verifier);
+    body:{...fields,...challenge.fields}});
+  if (!result?.access_token) localStorage.setItem(emailVerifierKey,challenge.verifier);
   return result;
+}
+
+async function completeInvitationEmail(code) {
+  const unavailable = () => linkMessage('Verification link unavailable',
+    'Open a fresh verification link in the browser where you requested it.',
+    btn('Check for invitations',invitationEntry,'primary'));
+  try {
+    const saved=JSON.parse(localStorage.getItem(invitationVerifierKey) || 'null');
+    if (!saved || session?.user?.id!==saved.userId) return unavailable();
+    const candidate=await api('/auth/v1/token?grant_type=pkce',{method:'POST',token:null,
+      body:{auth_code:code,code_verifier:saved.verifier}},false);
+    if (candidate?.user?.id!==saved.userId || candidate.user.email?.toLowerCase()!==saved.email ||
+        session?.user?.id!==saved.userId) return unavailable();
+    await api('/rest/v1/rpc/verify_invitation_mailbox',{method:'POST',body:{},token:candidate.access_token},false);
+    await checkAccess(candidate);
+    localStorage.removeItem(invitationVerifierKey);
+    return linkMessage('Email verified','Open Notifications in your Personal workspace to review Family and Business invitations. Workspaces you have joined are available in the workspace menu.',
+      btn('Open my workspace','/workspace','primary'));
+  } catch { return unavailable(); }
 }
 
 function linkMessage(title, message, actions) {
@@ -86,6 +119,7 @@ async function accountLinkPage(path,query,fragment) {
     return unavailableAccountLink(recovery,!signup && !type);
   }
   const code=query.get('code');
+  if (path==='/account-link' && code && !recovery) return completeInvitationEmail(code);
   const verifier=code && localStorage.getItem(emailVerifierKey);
   const signupFallback=path!=='/account-link' && (type==='signup'||type==='email'||(!type && verifier));
   if ((signup || signupFallback) && code && !recovery) {
@@ -138,7 +172,20 @@ if (type === 'signup') {
 if (type === 'login') {
   const signedIn = await api('/auth/v1/token?grant_type=password', {method:'POST', token:null, body:{email:v.email,password:v.password}});
   const access = await checkAccess(signedIn);
-  return {redirectTo:landingPath(access, new URLSearchParams(location.search).get('next'))};
+  const next=new URLSearchParams(location.search).get('next');
+  return {redirectTo:access.customer && next==='invitations' ? invitationEntry : landingPath(access,next)};
+}
+if (type==='invitation-verification') {
+  const user=session?.user;
+  if (!user?.email) throw Error('Sign in again to request a verification link.');
+  const challenge=await emailChallenge(), email=user.email.toLowerCase();
+  const callback=new URL('/account-link/',location.origin).href;
+  await api('/auth/v1/otp?redirect_to='+encodeURIComponent(callback),{method:'POST',token:null,
+    body:{email,create_user:false,...challenge.fields}});
+  if (session?.user?.id!==user.id) throw Error('The signed-in account changed.');
+  localStorage.setItem(invitationVerifierKey,JSON.stringify({userId:user.id,email,verifier:challenge.verifier}));
+  f.innerHTML='<p role="status">Check your inbox and open the latest link in this browser.</p>';
+  return;
 }
 if(type==='forgot'||type==='resend'){
   if(type==='forgot')await api(emailRedirect('recover','/account-link/'),{method:'POST',token:null,body:{email:v.email}});
@@ -148,4 +195,4 @@ if(type==='forgot'||type==='resend'){
 }
 if(type==='reset'){await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});return {redirectTo:landingPath(await checkAccess())}}
 }
-for (const type of ['signup','login','forgot','resend','reset']) pageForms.set(type,saveAuthForm);
+for (const type of ['signup','login','forgot','resend','reset','invitation-verification']) pageForms.set(type,saveAuthForm);

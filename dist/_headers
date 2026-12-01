@@ -1,5 +1,32 @@
+/*
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: base-uri 'none'; object-src 'none'
+
 /assets/*
   Cache-Control: public, max-age=86400
 
 /sw.js
   Cache-Control: no-cache, max-age=0, must-revalidate
+
+/workspace*
+  X-Robots-Tag: noindex
+  X-Frame-Options: SAMEORIGIN
+
+/admin*
+  X-Robots-Tag: noindex
+  X-Frame-Options: SAMEORIGIN
+
+/v1*
+  X-Robots-Tag: noindex
+  X-Frame-Options: SAMEORIGIN
+
+/confirm-email*
+  X-Robots-Tag: noindex
+  X-Frame-Options: SAMEORIGIN
+  Cache-Control: no-store
+
+/account-link*
+  X-Robots-Tag: noindex
+  X-Frame-Options: SAMEORIGIN
+  Cache-Control: no-store

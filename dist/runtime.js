@@ -120,8 +120,8 @@ async function api(path, opts = {}, retry = true) {
   }
   if (!res.ok) {
     const message = value?.message || value?.msg || value?.error_description || 'The request failed. Please retry.';
-    const code = message.includes(accountUnavailable) ? 'account_unavailable' : value?.error_code || value?.code;
-    if (/^\/auth\/v1\/(signup|resend|recover)\?/.test(path) && (res.status === 429 || code === 'over_email_send_rate_limit')) {
+    const code = res.status===403 && value?.details==='staff_mfa_required' ? 'staff_mfa_required' : message.includes(accountUnavailable) ? 'account_unavailable' : value?.error_code || value?.code;
+    if (/^\/auth\/v1\/(signup|resend|recover|otp)\?/.test(path) && (res.status === 429 || code === 'over_email_send_rate_limit')) {
       const retryAt = emailRetryTime(res.headers?.get('Retry-After'), message);
       throw Object.assign(new Error(emailLimitMessage(retryAt)), {code, status:res.status, retryAt});
     }
@@ -140,7 +140,7 @@ async function checkAccess(candidate) {
   const opts = {method:'POST', body:{}};
   if (candidate) opts.token = candidate.access_token;
   const access = await api('/rest/v1/rpc/app_access', opts, !candidate);
-  if (access?.customer !== true && !['Super Admin','Finance','Support'].includes(access?.staff_role)) {
+  if (access?.customer !== true && access?.staff_mfa_required !== true && !['Super Admin','Finance','Support'].includes(access?.staff_role)) {
     throw sessionError(accountUnavailable, 'account_unavailable');
   }
   if (!candidate && current.user?.id !== session?.user?.id) throw sessionError('Please sign in again.', 'session_expired');
@@ -148,7 +148,7 @@ async function checkAccess(candidate) {
   return access;
 }
 function landingPath(access, next) {
-  if (access.staff_role) return '/admin';
+  if (access.staff_role || access.staff_mfa_required) return '/admin';
   return next === 'support' ? '/workspace?tab=Support' : '/workspace';
 }
 const post=(p,b)=>api(p,{method:'POST',body:b});

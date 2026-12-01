@@ -121,7 +121,7 @@ async function loadPublicCatalogue() {
       for (const card of document.querySelectorAll('[data-plan]')) {
         const plan = publicPlanDetails.get(card.dataset.plan);
         if (!plan) continue;
-        card.querySelector('[data-plan-features]').innerHTML = publicSite.planFeatures(plan.features);
+        card.querySelector('[data-plan-features]').innerHTML = publicSite.planFeatures(plan.plan, plan.features);
         card.querySelector('[data-plan-limit]').textContent = publicSite.planLimit(plan.item_limit);
       }
     } else {
@@ -152,12 +152,20 @@ function setDemoStep(nextStep) {
     `${state.status}. Recorded ${publicSite.usd(state.recorded)}. Remaining ${publicSite.usd(remaining)} USD.`;
 }
 
+function showContactTopic(fields) {
+  const needsCountry = fields.topic.value === 'Country availability';
+  fields.country.disabled = !needsCountry;
+  fields.country.required = needsCountry;
+  fields.country.closest('label').hidden = !needsCountry;
+  document.getElementById('topic-hint').textContent = publicSite.topics[fields.topic.value];
+}
+
 function initialiseContact(params) {
   const form = document.querySelector('[data-form="contact"]');
   const fields = form.elements;
   const topic = params.get('topic');
   if (Object.hasOwn(publicSite.topics, topic)) fields.topic.value = topic;
-  document.getElementById('topic-hint').textContent = publicSite.topics[fields.topic.value];
+  showContactTopic(fields);
   const plan = params.get('plan');
   if (topic === 'Sales' && publicPlans.includes(plan) && !fields.message.value) {
     const cycle = params.get('cycle');
@@ -212,7 +220,7 @@ document.addEventListener('change', event => {
     updatePricingView();
   }
   if (target.name === 'topic' && target.closest('[data-form="contact"]')) {
-    document.getElementById('topic-hint').textContent = publicSite.topics[target.value];
+    showContactTopic(target.form.elements);
   }
 });
 
@@ -221,10 +229,30 @@ document.addEventListener('input', event => {
   const counter = document.querySelector('#count');
   if (counter) counter.textContent = event.target.value.length + ' / 5,000';
 });
+const contactAttempts = new WeakMap();
 pageForms.set('contact', async (_type, values, contactForm) => {
-  const enquiry = Object.fromEntries(['name', 'email', 'country', 'topic', 'message'].map(key => [key, values[key].trim()]));
-  if (!enquiry.name || !enquiry.country) throw Error('Enter your name and country or region.');
+  const enquiry = {
+    email:values.email.trim(), message:values.message.trim(), topic:values.topic || 'Support',
+    name:values.name?.trim() || null,
+    country:values.topic==='Country availability' ? values.country?.trim() : null
+  };
+  if (enquiry.topic==='Country availability' && !enquiry.country) throw Error('Enter your country or region.');
   if (enquiry.message.length < 10) throw Error('Please describe your question in at least 10 characters.');
-  await post(q('enquiries'), enquiry);
+  // Keep a lost response from creating another message while this form is open.
+  const draft = JSON.stringify(enquiry);
+  let attempt = contactAttempts.get(contactForm);
+  if (!attempt || attempt.draft !== draft) {
+    attempt = {draft, id:crypto.randomUUID()};
+    contactAttempts.set(contactForm,attempt);
+  }
+  try {
+    await api(q('rpc/submit_contact'), {method:'POST', token:null, body:{
+      p_request_id:attempt.id, p_email:enquiry.email, p_message:enquiry.message,
+      p_topic:enquiry.topic, p_name:enquiry.name, p_country:enquiry.country
+    }});
+  } catch (error) {
+    if ([400,413,429].includes(error.status)) throw error;
+    throw Error('We couldn’t confirm delivery. Your message is still here. Please try again.');
+  }
   confirmEnquiry(contactForm, enquiry);
 });

@@ -82,9 +82,56 @@ async function run() {
       p_id:payment, p_workspace:spaces[0].id, p_name:'Fixture purchase', p_amount:12.34,
       p_currency:'USD', p_category:'Other', p_date:'2024-02-29', p_method:'Cash', p_ref:'', p_notes:'', p_payer:null
     } });
-    const proof = payment + '/fixture.pdf';
+    const proof = payment + '/fixture.pdf', otherProof=payment+'/second.pdf';
+    const sign=path=>request('/storage/v1/object/sign/payment-proofs/'+path,{method:'POST',body:{expiresIn:60}});
+    const discard=path=>request('/storage/v1/object/payment-proofs',{method:'DELETE',body:{prefixes:[path]}});
+    async function deniedDiscard(path) {
+      // Depending on the Storage version, filtered objects return [] or an access error.
+      try { await discard(path); } catch(error) { assert.match(error.message,/returned (400|403|404)\b/); }
+    }
     await request('/storage/v1/object/payment-proofs/' + proof, {method:'POST', body:receipt});
+    await request('/storage/v1/object/payment-proofs/' + otherProof, {method:'POST', body:receipt});
+    // No object is eligible for disposal until a different permanent path exists.
+    await deniedDiscard(otherProof);
+    await sign(otherProof);
     await request('/rest/v1/rpc/attach_proof', {method:'POST', body:{p_id:payment, p_path:proof}});
+    await request('/rest/v1/rpc/attach_proof', {method:'POST', body:{p_id:payment, p_path:proof}});
+    await assert.rejects(request('/rest/v1/rpc/attach_proof', {method:'POST',body:{p_id:payment,p_path:otherProof}}), /MB409/);
+    await deniedDiscard(proof);
+    await sign(proof);
+    const otherCredentials={email:'fixture-other@example.com',password:randomBytes(24).toString('base64url')};
+    await provision('/auth/v1/admin/users',{...otherCredentials,email_confirm:true});
+    const second=await request('/auth/v1/token?grant_type=password',{method:'POST',body:otherCredentials});
+    token=second.access_token;
+    await assert.rejects(sign(proof), /returned 4\d\d/);
+    await assert.rejects(sign(otherProof), /returned 4\d\d/);
+    await deniedDiscard(otherProof);
+    token=signedIn.access_token;
+    await sign(otherProof);
+    await discard(otherProof);
+    await assert.rejects(sign(otherProof),/returned 4\d\d/);
+    const family=randomUUID(),sharedPayment=randomUUID(),familyProof=sharedPayment+'/sample.pdf';
+    await provision('/rest/v1/workspaces',{id:family,owner_id:signedIn.user.id,name:'Receipt rehearsal',kind:'Family',plan:'Family',
+      currency:'USD',seats:3,paid_through:'2099-01-01T00:00:00Z'});
+    await provision('/rest/v1/members',{workspace_id:family,user_id:second.user.id,role:'Member'});
+    await request('/rest/v1/rpc/record_purchase',{method:'POST',body:{p_id:sharedPayment,p_workspace:family,p_name:'Receipt rehearsal',
+      p_amount:1,p_currency:'USD',p_category:'Other',p_date:'2024-02-29',p_method:'Cash',p_ref:'',p_notes:'',p_payer:null}});
+    await request('/storage/v1/object/payment-proofs/'+familyProof,{method:'POST',body:receipt});
+    token=second.access_token;
+    assert.equal((await request('/rest/v1/payments?select=id&id=eq.'+sharedPayment)).length,1);
+    await assert.rejects(sign(familyProof),/returned 4\d\d/,'Another member cannot open an unlinked receipt');
+    token=signedIn.access_token;
+    await request('/rest/v1/rpc/attach_proof',{method:'POST',body:{p_id:sharedPayment,p_path:familyProof}});
+    token=second.access_token;
+    await sign(familyProof);
+    token=signedIn.access_token;
+    await request('/rest/v1/rpc/remove_member',{method:'POST',body:{p_workspace:family,p_member:second.user.id}});
+    token=second.access_token;
+    await assert.rejects(sign(familyProof),/returned 4\d\d/,'A removed member cannot mint a new receipt link');
+    token=signedIn.access_token;
+    await request('/rest/v1/rpc/family_delete',{method:'POST',body:{p_workspace:family,p_name:'Receipt rehearsal'}});
+    await discard(familyProof);
+    assert.deepEqual(await request('/rest/v1/rpc/family_cleanup_paths',{method:'POST',body:{}}),[]);
     const original = await receiptAsOwner(payment);
     await require('./cash_retries.cjs')(request, spaces[0].id, payment);
     fs.writeFileSync(objectBackup, original, {mode:0o600});

@@ -12,6 +12,7 @@ insert into public.staff(user_id,role) values
 insert into public.workspaces(id,owner_id,name,kind,plan,currency,seats,term_started_at,paid_through)
   values('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000001','Green family','Family','Family','USD',2,now(),now()+interval '1 year'),
         ('fa200000-0000-4000-a000-000000000002','fa100000-0000-4000-a000-000000000003','Blue family','Family','Family','USD',5,now(),now()+interval '1 year');
+insert into auth.sessions(id,user_id,created_at,updated_at) values('fa400000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000002',now(),now());
 set local role authenticated;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000005',true);
 do $$begin
@@ -44,6 +45,18 @@ do $$begin
   begin perform public.family_delete('fa200000-0000-4000-a000-000000000001','Green family'); raise exception 'Outsider deleted'; exception when no_data_found then null; end;
 end$$;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$begin
+  assert not public.invitation_mailbox_verified();
+  assert public.family_notifications()='[]'::jsonb;
+  assert public.family_hub((select id from public.workspaces where kind='Personal' and owner_id=auth.uid()))->'invitations'='[]'::jsonb;
+  assert not exists(select from public.invites where id='fa300000-0000-4000-a000-000000000001');
+  begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Unverified invitation accepted'; exception when no_data_found then null; end;
+  begin perform public.manage_invite('fa300000-0000-4000-a000-000000000001','Declined'); raise exception 'Unverified invitation declined'; exception when no_data_found then null; end;
+end$$;
+select set_config('request.jwt.claims',jsonb_build_object('session_id','fa400000-0000-4000-a000-000000000001','email','family-member@example.invalid',
+  'amr',jsonb_build_array(jsonb_build_object('method','magiclink','timestamp',floor(extract(epoch from now())))))::text,true);
+select public.verify_invitation_mailbox();
+
 do $$declare h jsonb;begin
   h:=public.family_hub((select id from public.workspaces where kind='Personal' and owner_id=auth.uid()));
   assert h->'people'='[]'::jsonb and (h->'invitations'->0->>'incoming')='true';

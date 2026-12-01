@@ -58,8 +58,17 @@ select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000001'
 insert into public.invites(workspace_id,email,role) values('ed020000-0000-4000-8000-000000000001','new-company-member@example.invalid','Member');
 reset role;
 insert into auth.users(id,email) values('ed010000-0000-4000-8000-000000000004','new-company-member@example.invalid');
+insert into auth.sessions(id,user_id,created_at,updated_at) values(
+  'ed040000-0000-4000-8000-000000000001','ed010000-0000-4000-8000-000000000004',now(),now());
 set local role authenticated;
 select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000004',true);
+do $$begin
+  assert public.family_notifications()='[]'::jsonb;
+  assert not exists(select from public.invites where workspace_id='ed020000-0000-4000-8000-000000000001');
+end$$;
+select set_config('request.jwt.claims',jsonb_build_object('session_id','ed040000-0000-4000-8000-000000000001','email','new-company-member@example.invalid',
+  'amr',jsonb_build_array(jsonb_build_object('method','magiclink','timestamp',floor(extract(epoch from now())))))::text,true);
+select public.verify_invitation_mailbox();
 do $$declare invite jsonb; w uuid:='ed020000-0000-4000-8000-000000000001';
 begin
   invite:=public.family_notifications()->0;
@@ -68,6 +77,13 @@ begin
   perform public.accept_invite((invite->>'id')::uuid);
   perform public.accept_invite((invite->>'id')::uuid);
   if public.member_role(w) is distinct from 'Member' or jsonb_array_length(public.family_notifications())<>0 then raise exception 'Invitation acceptance failed';end if;
+end$$;
+select set_config('request.jwt.claims','{}',true);
+do $$begin
+  assert public.member_role('ed020000-0000-4000-8000-000000000001') is null;
+  assert public.business_book('ed020000-0000-4000-8000-000000000001') is null;
+  assert not exists(select from public.members where workspace_id='ed020000-0000-4000-8000-000000000001');
+  begin perform public.billing_summary('ed020000-0000-4000-8000-000000000001'); raise exception 'Unverified session retained billing access'; exception when no_data_found then null; end;
 end$$;
 select set_config('request.jwt.claim.sub','ed010000-0000-4000-8000-000000000001',true);
 select public.company_member_role('ed020000-0000-4000-8000-000000000001','ed010000-0000-4000-8000-000000000004','Viewer');

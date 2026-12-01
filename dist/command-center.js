@@ -35,35 +35,41 @@ function commandData(scope, userId, period, status, day) {
   const fallback = [...members.values()].find(member => member.role === 'Owner') ||
     {id:'household',name:'Household account',role:'Unassigned family payments'};
   const end = months.at(-1), asOf = Date.parse(day);
+  const byDate = (a,b) => a.d.localeCompare(b.d) || a.b.name.localeCompare(b.b.name);
+  let next = null;
+  let firstBill = selected.length > 0 && selected.every(source => Array.isArray(source.bills));
   for (const source of selected) {
-    const byDate = groupRows(source.payments || [], row => row.bill_id + '/' + row.due_date);
+    const paymentsByDue = groupRows(source.payments || [], row => row.bill_id + '/' + row.due_date);
     for (const bill of source.bills || []) {
-      if (bill.workspace_id !== source.w.id || bill.paused || bill.plan_paused) continue;
+      if (bill.workspace_id !== source.w.id) continue;
+      firstBill = false;
+      if (bill.paused || bill.plan_paused) continue;
       // Calculate only months this schedule can reach. One-time records never scan historical months.
       const start = bill.due_date.slice(0,7);
       const step = {Monthly:1,Quarterly:3,Yearly:12,'Every N months':Number(bill.interval_count)}[bill.recurrence] || 1;
       for (let m=start; m<=end; m=commandMonthAfter(m,step)) {
         for (const date of monthDates(bill,m)) {
-          const item = occurrence(bill,date,byDate.get(bill.id+'/'+date) || [],asOf);
+          const item = occurrence(bill,date,paymentsByDue.get(bill.id+'/'+date) || [],asOf);
           const daysLeft = (Date.parse(date)-asOf)/86400000;
           item.reminder = daysLeft <= (bill.reminder ?? 3);
           item.space = source.w;
           item.member = source.w.kind === 'Family' ? members.get(bill.responsible) || fallback : null;
+          const matches = status === 'All statuses' || item.status === status;
+          if (matches && item.status !== 'Paid' && (!next || byDate(item,next)<0)) next = item;
           if (m < period) {
             if (item.status !== 'Paid') previous.push(item);
-          } else if (status === 'All statuses' || item.status === status) groups[months.indexOf(m)].push(item);
+          } else if (matches) groups[months.indexOf(m)].push(item);
         }
         if (bill.recurrence === 'Once-off') break;
       }
     }
   }
-  const byDate = (a,b) => a.d.localeCompare(b.d) || a.b.name.localeCompare(b.b.name);
   previous.sort(byDate);
   for (const group of groups) group.sort((a,b) => commandPriority.indexOf(a.status)-commandPriority.indexOf(b.status) || byDate(a,b));
   const attention = [...previous,...groups[0]];
   const workloads = groupRows(attention.filter(item => item.member), item => item.member.id);
   const byId = new Map([previous,...groups].flatMap(rows => rows.map(item => [item.b.id+'/'+item.d,item])));
-  return {scope,period,status,months,previous,groups,attention,workloads,byId};
+  return {scope,period,status,months,previous,groups,attention,workloads,byId,next,firstBill};
 }
 
 function commandTotals(items) {
@@ -108,9 +114,9 @@ function commandMetrics(view) {
   const helper = !open.length ? 'All clear' : all.remaining === null ? 'Original currencies' :
     all.foreign ? 'Converted to '+currency : 'Still outstanding';
   const cards = [
-    ['Due this month',totals.display('due'),selected.length ? totals.percent+'% paid this month' : 'No dues yet',commandMeter(totals.percent,'Paid this month')],
-    ['Outstanding',all.display('remaining'),helper,''],['Overdue',late,late?'Needs follow-up':'No overdue dues',''],
-    ['Assigned to me',assigned,'This month','']
+    ['Due this month',totals.display('due'),selected.length ? totals.percent+'% paid this month' : 'No bills in this view',commandMeter(totals.percent,'Paid this month')],
+    ['Outstanding',all.display('remaining'),helper,''],['Overdue',late,late?'Due date has passed':'No overdue bills',''],
+    view.scope.w.kind==='Family' ? ['Assigned to me',assigned,'Including earlier bills',''] : ['Bills left',open.length,'Including earlier bills','']
   ];
   return cards.map(([label,value,caption,meter]) => {
     // Currency codes may wrap apart from their numbers. Keep locale-specific thousands separators intact.
@@ -118,7 +124,7 @@ function commandMetrics(view) {
     const amount=typeof value==='string'
       ? `<strong class="cc-metric-money" title="${full}">${full.replace(/([A-Z]{3})[\u00a0\u202f]|[\u00a0\u202f]([A-Z]{3})/gu,(_,prefix,suffix)=>prefix?prefix+' ':' '+suffix)}</strong>`
       : `<strong>${full}</strong>`;
-    return `<article class="cc-metric"><span>${label}</span>${amount}<footer>${meter}${safe(caption)}</footer></article>`;
+    return `<article class="cc-metric${label==='Overdue' && late ? ' cc-metric-alert' : ''}"><span>${label}</span>${amount}<footer>${meter}${safe(caption)}</footer></article>`;
   }).join('');
 }
 
@@ -186,29 +192,56 @@ function commandWorkload(view) {
       <p>${next?'<b>Next</b> · '+displayText(next.b.name)+' · '+commandDateFormat.format(new Date(next.d)):'All assigned payments are paid'}</p>
       <details data-cc-member="${safe(id)}"><summary><span class="cc-when-closed">View payments</span><span class="cc-when-open">Hide payments</span><i class="cc-chevron" aria-hidden="true"></i></summary>
       ${items.map(item=>`<div class="cc-member-item"><span><b>${displayText(item.b.name)}</b><small>${safe(item.d)} · ${item.status} · ${money(item.left,item.b.currency)} outstanding</small></span>${item.status!=='Paid' && commandCanWrite(item.space) ? commandAction('Record','record',item.b.id+'/'+item.d):''}</div>`).join('')}</details></article>`;
-  }).join('') || commandEmpty('No assigned dues','Assign members to recurring obligations to see responsibility totals.');
+  }).join('') || commandEmpty('No family bills in this view','Family bills for the selected month and earlier unpaid bills appear here under the person looking after them.');
+}
+
+function commandSpotlight(view) {
+  const space = view.scope.w;
+  if (view.firstBill) {
+    if (!commandCanWrite(space)) return commandEmpty('No bills scheduled yet','Bills added to this workspace will appear here.');
+    return `<section class="cc-spotlight cc-first-bill" aria-labelledby="cc-first-title"><div>
+      <h2 id="cc-first-title">Start with a bill you know</h2><p>Enter the amount and due date for rent, electricity or another bill you pay.</p></div>
+      <div class="cc-actions"><button class="cc-add" type="button" data-cc-schedule>Schedule your first bill</button>
+      ${commandAction('Record a purchase','purchase')}</div></section>`;
+  }
+  const item = view.next;
+  if (!item) return '';
+  const key = item.b.id+'/'+item.d;
+  const label = space.kind==='Personal' ? 'Your next bill' : item.space.kind==='Family' ? 'Next family bill' : 'Next personal bill';
+  const writable = commandCanWrite(item.space);
+  return `<section class="cc-spotlight" aria-labelledby="cc-next-title"><div><p class="cc-eyebrow">${label}</p>
+    <h2 id="cc-next-title">${displayText(item.b.name)}</h2><p>Due ${commandDateFormat.format(new Date(item.d))} · ${money(item.left,item.b.currency)} left · ${safe(item.status)}</p></div>
+    <div class="cc-actions">${writable ? commandAction('Record payment','record',key) : commandAction('View bill','view',key)}</div></section>`;
 }
 
 function commandCenter() {
-  commandView = commandData(data,session.user.id,month,filter,today());
-  return `<section class="cc-screen" id="command-center"><header class="cc-head"><div><p class="cc-eyebrow">Command center</p><h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>
-    <div class="cc-controls">${commandCanWrite(data.w)?'<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>':''}
-    <label><span>Month</span><input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div></header>
-    <div class="cc-metrics">${commandMetrics(commandView)}</div><div class="cc-columns"><section class="cc-panel"><p class="cc-eyebrow">Next up</p><h2>Due now and coming up</h2>
-    ${commandView.previous.length?commandGroup(commandView,-1):''}${commandView.groups.map((_,i)=>commandGroup(commandView,i)).join('')}</section>
-    <section class="cc-panel"><p class="cc-eyebrow">Responsibility</p><h2>Member workload</h2><div class="cc-workload">${commandWorkload(commandView)}</div></section></div></section>`;
+  const day = today();
+  const view = commandView = commandData(data,session.user.id,month,filter,day);
+  const family = data.w.kind === 'Family';
+  const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
+  const header = `<header class="cc-head"><div><p class="cc-eyebrow">${month===day.slice(0,7)?'This month':'Selected month'}</p>
+    <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${add}</header>`;
+  const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}`;
+  if (view.firstBill) return start + '</section>';
+  return start + `<div class="cc-controls"><label><span>Month</span>
+    <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
+    <div class="cc-metrics">${commandMetrics(view)}</div><div class="cc-columns${family?'':' cc-personal-bills'}">
+    <section class="cc-panel"><h2>Bill schedule</h2>${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
+    ${family?'<section class="cc-panel"><h2>Who’s looking after each bill?</h2><div class="cc-workload">'+commandWorkload(view)+'</div></section>':''}</div></section>`;
 }
 
 function refreshCommandRates() {
   const screen = document.getElementById('command-center');
-  if (!screen || commandView?.scope !== data) return;
+  if (!screen || commandView?.scope !== data || commandView.firstBill) return;
   screen.querySelector('.cc-metrics').innerHTML=commandMetrics(commandView);
   for (const el of screen.querySelectorAll('[data-cc-group-total]')) {
     const i=Number(el.dataset.ccGroupTotal);
     el.textContent=commandGroupAmount(i<0 ? commandView.previous : commandView.groups[i]);
   }
+  const workload = screen.querySelector('.cc-workload');
+  if (!workload) return;
   const open = [...screen.querySelectorAll('[data-cc-member][open]')].map(el=>el.dataset.ccMember);
-  screen.querySelector('.cc-workload').innerHTML=commandWorkload(commandView);
+  workload.innerHTML=commandWorkload(commandView);
   for (const el of screen.querySelectorAll('[data-cc-member]')) el.open=open.includes(el.dataset.ccMember);
 }
 
@@ -243,7 +276,6 @@ function commandSelect(label,name,items,value,extra='') {
 }
 const commandSpaceName = w => w.kind==='Personal' ? 'Personal budget' : w.name;
 const commandNote = (label,name,value='') => `<label class="cc-wide">${label}<textarea name="${name}" maxlength="1000">${safe(value)}</textarea></label>`;
-const commandReceipt = '<label class="cc-wide">Receipt or proof (optional)<input name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>JPG, PNG, WebP or PDF · up to 10 MiB</small></label>';
 function commandPayer(space) {
   if (space.kind==='Personal') return field('Paid by','payer_name','text','readonly value="'+safe(accountDisplayName(session.user))+'"');
   return commandSelect('Paid by','payer',data.roster.map(m=>[m.id,m.name]),session.user.id,'required');
@@ -251,7 +283,7 @@ function commandPayer(space) {
 function commandPaymentFields(space) {
   return commandPayer(space)+field('Payment date','date','date',`value="${today()}" max="${today()}"`)+
     select('Method','method',commandMethods)+'<label>Reference<input name="reference" maxlength="160"></label>'+
-    commandNote('Payment details','notes')+commandReceipt;
+    commandNote('Payment details','notes')+`<label class="cc-wide">Receipt or proof (optional)<input name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="receipt-audience"></label><small class="cc-wide" id="receipt-audience">JPG, PNG, WebP or PDF up to 10 MiB. ${receiptAudience(space)}</small>`;
 }
 function commandPurchase() {
   const w=data.w;
@@ -284,9 +316,9 @@ function commandSchedule(item) {
     !space.suspended && (space.kind==='Personal' ? space.owner_id===session.user.id : space.kind==='Family' && Date.parse(space.paid_through)>Date.now()));
   const historic = !!b && [data,...(data.commandPersonal ? [data.commandPersonal] : [])].some(src=>src.payments?.some(p=>p.bill_id===b.id));
   const cadence = b?.recurrence||'Monthly';
-  commandDialog('Payment details',b?'Edit payment':'Add payment',form('cc-schedule',
-    hidden('key',key)+hidden('edit',b?'yes':'no')+field('Payment name','name','text',`maxlength="160" value="${safe(b?.name)}"`)+
-    commandSelect('Show this payment in','workspace',spaces.map(s=>[s.id,commandSpaceName(s)]),w.id,b?'disabled':'required')+
+  commandDialog('Bill details',b?'Edit bill':'Schedule a bill',form('cc-schedule',
+    hidden('key',key)+hidden('edit',b?'yes':'no')+field('Bill name','name','text',`maxlength="160" value="${safe(b?.name)}"`)+
+    commandSelect('Workspace','workspace',spaces.map(s=>[s.id,commandSpaceName(s)]),w.id,b?'disabled':'required')+
     (b?hidden('workspace',w.id):'')+
     (historic?'<p class="cc-wide">This schedule has recorded payments. Its amount, currency and dates are fixed to preserve payment history.</p>':'')+
     amountInput('Amount due','amount',b?.currency||w.currency,{value:b?.amount||''})+
@@ -296,7 +328,7 @@ function commandSchedule(item) {
     select('Repeats','recurrence',commandCadences,cadence)+
     '<div data-cc-interval '+(!cadence.startsWith('Every N')?'hidden':'')+'>'+field('Interval','interval_count','number',`min="1" max="${cadence==='Every N months'?120:3650}" value="${safe(b?.interval_count||1)}"`)+'</div>'+
     field('Due day','day','number',`min="1" max="31" value="${b?.schedule_day ?? Number(start.slice(8))}"`)+field('Schedule starts','start','month',`value="${safe(start.slice(0,7))}"`)+
-    field('Remind days before (daily until due date)','reminder','number',`min="0" max="30" value="${b?.reminder??3}"`)+commandNote('Notes','notes',b?.notes),b?'Save changes':'Add payment'));
+    field('Remind days before (daily until due date)','reminder','number',`min="0" max="30" value="${b?.reminder??3}"`)+commandNote('Notes','notes',b?.notes),b?'Save changes':'Save bill'));
   if (historic) {
     const f=dlg.querySelector('form');
     for (const name of ['amount','day','start','interval_count']) f.elements[name].readOnly=true;
@@ -351,6 +383,10 @@ document.addEventListener('click',async event=>{
     if ('ccSchedule' in a) commandSchedule();
     if ('ccPurchase' in a) commandPurchase();
     if ('ccRecord' in a) commandRecord(commandView.byId.get(a.ccRecord));
+    if ('ccView' in a) {
+      const item = commandView.byId.get(a.ccView);
+      if (item) commandDialog('Due '+commandDateFormat.format(new Date(item.d)),item.b.name,commandDueDetails(item));
+    }
     if ('ccEdit' in a) {
       const item=commandView.byId.get(a.ccEdit);
       if (item) commandSchedule(item);
@@ -382,9 +418,7 @@ async function commandSave(type,v,f) {
       p_recurrence:v.recurrence,p_interval:Number(v.interval_count||1),p_due:due,p_day:monthly?day:null,p_reminder:Number(v.reminder),p_notes:v.notes||''});
   } else {
     const file=f.elements.file.files[0];
-    if (file && (file.size>10485760 || !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))) {
-      throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');
-    }
+    if (file) validateReceipt(file);
     if (!f.dataset.saved) {
       if (type==='cc-purchase') await rpc('record_purchase',{p_id:v.key,p_workspace:v.workspace,p_name:v.name,p_amount:v.amount,
         p_currency:v.currency,p_category:v.category,p_date:v.date,p_method:v.method,p_ref:v.reference,p_notes:v.notes,p_payer:v.payer||null});
@@ -394,15 +428,15 @@ async function commandSave(type,v,f) {
     }
     if (file) {
       try {
-        if (!f.dataset.uploaded) {
-          const path=v.key+'/'+crypto.randomUUID();
-          const response=await fetch(backendUrl('/storage/v1/object/payment-proofs/'+path),{method:'POST',
-            headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});
-          if (!response.ok) throw Error('Upload failed.');
-          f.dataset.uploaded=path;
+        await attachPaymentReceipt(f,v.key,file);
+      } catch (error) {
+        if (error.code==='MB409') {
+          delete f.dataset.refreshOnClose;
+          if (dlg.open) dlg.close();
+          await workspace();
+          notify('Your payment was saved with the receipt already attached to it.');
+          return;
         }
-        await rpc('attach_proof',{p_id:v.key,p_path:f.dataset.uploaded});
-      } catch {
         // The committed payment has a stable ID. Retry only the remaining receipt operation.
         for (const input of f.querySelectorAll('input:not([type=hidden]),select,textarea')) input.disabled=true;
         f.querySelector('button[type=submit]').textContent='Retry receipt';

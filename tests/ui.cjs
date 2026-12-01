@@ -8,6 +8,10 @@ for (const [route, page] of Object.entries(publicSite.pages)) {
   assert.ok(html.includes(`<title>${page.title}</title>`), route);
   assert.ok(html.includes(publicSite.render(route)), `Rebuild the static ${route} page`);
   assert.equal((html.match(/<h1>/g) || []).length, 1, route);
+  const footer = html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
+  for (const policy of ['/privacy', '/terms']) assert.ok(footer.includes('href="'+policy+'"'), route+' footer');
+  assert.equal(html.includes('<script src="/policy-content.js"></script>'), ['/privacy','/terms'].includes(route),
+    'Load policy copy only on its own pages');
 }
 assert.deepEqual(publicSite.demoSteps.map(step => publicSite.usd(publicSite.demoDue - step.recorded)),
   ['$120.00', '$120.00', '$70.00', '$0.00']);
@@ -50,6 +54,13 @@ for (const [search, expected] of [['', 'USD'], ['?currency=unknown', 'USD'], ['?
   assert.ok(signup.includes(`name="selected_currencies" value="${expected}"`));
 }
 ctx.location.search = '';
+const signupForm = evaluate("authPage('signup')").match(/<form[\s\S]*?<\/form>/)[0];
+for (const route of ['/privacy','/terms']) {
+  assert.ok(signupForm.indexOf('href="'+route+'"') >= 0 && signupForm.indexOf('href="'+route+'"') < signupForm.indexOf('type="submit"'));
+}
+evaluate(fs.readFileSync('dist/policy-content.js','utf8'));
+assert.match(evaluate("publicSite.render('/privacy', true)"), /href="\/contact\?topic=Privacy"/);
+assert.match(evaluate("publicSite.render('/terms', false)"), /href="\/privacy#receipts"/);
 
 ctx.prices = [
   {plan:'Family', cycle:'Monthly', currency:'USD', amount:9, id:'monthly-fixture'},
@@ -70,6 +81,8 @@ assert.equal(evaluate("datesFor({due_date:'2024-01-31',recurrence:'Monthly'},'20
 assert.equal(evaluate("datesFor({due_date:'2024-01-31',recurrence:'Monthly'},'2024-03')"), '2024-03-31');
 assert.equal(evaluate("monthDates({due_date:'2024-01-21',recurrence:'Every N days',interval_count:10},'2024-01').join(',')"), '2024-01-21,2024-01-31');
 evaluate("session={user:{id:'actor',email:'fixture@example.invalid'}};data={w:{id:'fixture',owner_id:'actor',name:'Personal budget',kind:'Personal',plan:'Free',currency:'USD'},spaces:[],bills:[],payments:[],familyHub:{people:[],invitations:[]},billing:{plan:'Free',status:'Active',prices:[],catalog:[],history:[]},movements:[],tickets:[],accounts:[],staff:[],prices:[],invoices:[],invites:[],roster:[]}");
+assert.match(evaluate('commandPaymentFields(data.w)'), /aria-describedby="receipt-audience"[\s\S]*Personal payment/);
+assert.match(evaluate("commandPaymentFields({kind:'Family'})"), /aria-describedby="receipt-audience"[\s\S]*shared workspace can also open/);
 for (const tab of ['Dashboard','Payments','Cashbook','Family & Members','Reports','Subscription','Settings','Support']) {
   ctx.location.search = '?tab=' + encodeURIComponent(tab);
   evaluate('drawWorkspace()');

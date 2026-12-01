@@ -4,6 +4,54 @@ const action=(label,attr,id='')=>`<button data-${attr}="${safe(id)}">${label}</b
 const heading=(title,action='')=>`<div class="between"><h2>${title}</h2>${action}</div>`;
 const box=content=>`<div class="panel section">${content}</div>`;
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${safe(value)}">`;
+function receiptAudience(workspace) {
+  return workspace.kind === 'Personal'
+    ? 'This receipt stays with your Personal payment. Joining a shared workspace keeps it private from other members.'
+    : 'People who can view this payment in the shared workspace can also open its receipt.';
+}
+const receiptUploads = new WeakMap();
+function validateReceipt(file) {
+  if (!file?.size || file.size>10485760 || !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)) {
+    throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');
+  }
+}
+async function uploadReceipt(form,bucket,prefix,file) {
+  validateReceipt(file);
+  const user=session.user.id;
+  let upload=receiptUploads.get(form);
+  if (!upload || upload.file!==file || upload.prefix!==prefix || upload.bucket!==bucket || upload.user!==user) {
+    upload={file,prefix,bucket,user,path:prefix+'/'+crypto.randomUUID()};
+    receiptUploads.set(form,upload);
+  }
+  if (upload.ready) return upload.path;
+  const retry=upload.attempted;
+  upload.attempted=true;
+  const response=await fetch(backendUrl('/storage/v1/object/'+bucket+'/'+upload.path),{method:'POST',
+    headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});
+  if (!response.ok) {
+    const error=await response.json().catch(()=>({}));
+    // A lost response may mean the exact immutable key was already written.
+    const duplicate=['Duplicate','ResourceAlreadyExists','KeyAlreadyExists'].includes(error.code || error.error) ||
+      error.message==='The resource already exists' || error.message==='Asset Already Exists';
+    if (!retry || ![400,409].includes(response.status) || !duplicate) throw Error('The receipt could not be uploaded. Please retry.');
+  }
+  if (session?.user?.id!==user) throw Error('The signed-in account changed. Open the payment again.');
+  upload.ready=true;
+  return upload.path;
+}
+async function attachPaymentReceipt(form,id,file) {
+  const path=await uploadReceipt(form,'payment-proofs',id,file);
+  try {
+    await rpc('attach_proof',{p_id:id,p_path:path});
+  } catch (error) {
+    if (error.code==='MB409') {
+      // The database confirmed a different receipt won. Its delete policy checks
+      // the same permanent link again and limits this request to the losing key.
+      await api('/storage/v1/object/payment-proofs',{method:'DELETE',body:{prefixes:[path]}});
+    }
+    throw error;
+  }
+}
 function choice(label,name,items) {
   return '<label>'+safe(label)+'<select required name="'+safe(name)+'">'+
     items.map(([id,text])=>'<option value="'+safe(id)+'">'+safe(text)+'</option>').join('')+'</select></label>';
@@ -94,7 +142,7 @@ function extraBody(section,body) {
   const people=data.roster.map(member=>line(member.name,member.role,member.id!==w.owner_id?
     action('Change role','company-role',member.id)+action('Remove','company-remove',member.id):'')).join('');
   return box(heading('Company team')+'<p>'+active+' active · '+pending+' invited · '+Math.max(0,places)+' available places</p>')+
-    box(heading('Invite a member')+(places>0?'<p>The invitation appears in Notifications when the recipient signs in or creates an account with this email.</p>'+invitation:
+    box(heading('Invite a member')+(places>0?'<p>The recipient can verify this email in Notifications to view and accept the invitation.</p>'+invitation:
       workspaceEmpty('All available places are in use.')))+
     box(heading('Company invitations')+(invites.map(row=>line(row.email,row.role+' · '+row.status,
       row.status==='Pending'?action('Cancel','cancel-invite',row.id):'')).join('')||workspaceEmpty('No company invitations.')))+
@@ -153,7 +201,7 @@ invoice:()=>rpc('submit_invoice',{p_id:v.id,p_ref:v.reference}),
 grant:()=>rpc('staff_grant',{p_email:v.email,p_kind:v.kind,p_name:v.name,p_until:v.until,p_seats:v.seats}),
 price:()=>writeStaffPrice(v),
 reply:async()=>{await post(q('ticket_messages'),{ticket_id:v.id,body:v.body});if(v.status)await api(q('tickets?id=eq.'+v.id),{method:'PATCH',body:{status:v.status}})},
-proof:async()=>{let file=f.elements.file.files[0];if(!file||file.size>10485760||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');let path=v.id+'/'+crypto.randomUUID();let response=await fetch(backendUrl('/storage/v1/object/payment-proofs/'+path),{method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});if(!response.ok)throw Error('Upload failed. Please retry.');await rpc('attach_proof',{p_id:v.id,p_path:path})}};
+proof:()=>attachPaymentReceipt(f,v.id,f.elements.file.files[0])};
 if(!jobs[type])return false;await jobs[type]();if(dlg.open)dlg.close();await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.');return true}
 document.addEventListener('change',e=>{if(e.target.hasAttribute('data-space'))void switchToWorkspaceScreen(e.target.value,undefined,{userNavigation:true})});
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
@@ -164,7 +212,7 @@ if('request'in a)modal('New company request',form('request',field('Description',
 if('invoice'in a)modal('Submit a subscription payment',form('invoice',hidden('id',a.invoice)+field('External payment reference','reference','text','minlength="2"'),'Submit for review'));
 if('grant'in a)modal('Grant a workspace plan',form('grant',field('Verified owner email','email','email')+select('Workspace type','kind',names)+field('Workspace name','name')+field('Paid through','until','date')+field('Total places','seats','number','min="1" max="100" value="5"'),'Grant plan'));
 if('price'in a && typeof staffPriceForm==='function')staffPriceForm(a.price);
-if('attach'in a){dlg.close();modal('Attach proof',form('proof',hidden('id',a.attach)+field('Receipt (up to 10 MiB)','file','file','accept="image/jpeg,image/png,image/webp,application/pdf"'),'Upload proof'))}
+if('attach'in a){dlg.close();modal('Attach proof',form('proof',hidden('id',a.attach)+field('Receipt (up to 10 MiB)','file','file','accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="receipt-audience"')+'<small id="receipt-audience">'+receiptAudience(data.w)+'</small>','Upload proof'))}
 if('proof'in a){let p=data.payments.find(p=>p.id===a.proof),v=await post('/storage/v1/object/sign/payment-proofs/'+p.proof_path,{expiresIn:60});let link=document.createElement('a');link.href=config.url+'/storage/v1'+v.signedURL;link.target='_blank';link.rel='noopener';link.click()}
 if ('thread' in a) {
   const staff = loc() === '/admin';

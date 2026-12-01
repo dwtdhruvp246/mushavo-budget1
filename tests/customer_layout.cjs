@@ -98,6 +98,14 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     for (const selector of ['.workspace-sidebar','#command-center','.cc-panel']) {
       checkBorder(q(selector),selector+' at '+width);
     }
+    const next=q('.cc-spotlight'), nextAction=next?.querySelector('[data-cc-record]');
+    expect(visible(nextAction) && next.getBoundingClientRect().bottom<=q('.cc-controls').getBoundingClientRect().top+1,
+      'Next bill and payment action should appear above filters at '+width);
+    for(const selector of ['.cc-panel .cc-group','.cc-panel .cc-item']) {
+      const css=frame.contentWindow.getComputedStyle(q(selector));
+      expect(parseFloat(css.borderTopWidth)>=1 && parseFloat(css.borderInlineStartWidth)===0,
+        'Bill groups and rows need a divider inside the main panel at '+width);
+    }
     const metrics=q('.cc-metrics')?.querySelectorAll('.cc-metric');
     expect(metrics?.length===4,'Missing monthly summary cards');
     for (const metric of metrics) checkBorder(metric,'Monthly summary card');
@@ -123,13 +131,19 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     }
     const first=metrics[0].getBoundingClientRect(), third=metrics[2].getBoundingClientRect();
     expect(mobile ? third.top>=first.bottom : third.top===first.top,'Incorrect summary card columns at '+width);
-    const panels=[...doc().querySelectorAll('.cc-panel')].map(p=>p.getBoundingClientRect());
-    expect(mobile ? panels[1].top>=panels[0].bottom : panels[0].top===panels[1].top,'Incorrect dashboard panel layout at '+width);
+    const columns=q('.cc-columns'), panel=columns.querySelector('.cc-panel');
+    expect(columns.children.length===1 && Math.abs(panel.getBoundingClientRect().width-columns.getBoundingClientRect().width)<2,
+      'Personal bill schedule should use the full width at '+width);
     checkFit('Dashboard',width);
   }
 
   await preview('customer-dashboard-desktop',1536,924);
   await resize(390);
+  const nextName=q('#cc-next-title').textContent;
+  q('.cc-spotlight [data-cc-record]').click();
+  await until(()=>q('#dialog[open] form[data-form=cc-record]'),'Next bill action did not open the payment form');
+  expect(q('#dialog[open]').textContent.includes(nextName),'Next bill action opened another bill');
+  q('#dialog [data-close]').click();
   await preview('customer-dashboard-mobile',390,900);
   q('[data-workspace-menu]').click();
   await preview('customer-menu-mobile',390,900);
@@ -243,6 +257,9 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   change(q('[data-space]'),'design-family');
   await until(()=>q('#command-center') && profileIncludes('Mokoena household'),'Family Cashbook fallback failed');
   expect(!q('#workspace-navigation a[data-section=Cashbook]'),'Family lists a Personal-only Cashbook');
+  const familyPanels=[...doc().querySelectorAll('.cc-columns>.cc-panel')];
+  expect(familyPanels.length===2 && familyPanels[1].querySelector('h2')?.textContent==='Who’s looking after each bill?',
+    'Family dashboard lost the household responsibility panel');
   frame.contentWindow.history.back();
   await until(()=>q('#cashbook-ledger') && profileIncludes('Personal'),'Back lost the Personal workspace or Cashbook');
   q('#workspace-navigation a[data-section=Subscription]').click();
