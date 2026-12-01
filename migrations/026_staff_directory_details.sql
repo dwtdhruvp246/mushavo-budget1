@@ -64,6 +64,8 @@ begin
       'id',w.id,'name',w.name,'kind',w.kind,'plan',w.plan,'currency',w.currency,
       'created_at',w.created_at,'last_used_at',activity.last_used_at,
       'owner_id',owner.id,'owner_email',owner.email,
+      'owner_profile_available',owner.deleted_at is null and owner.email is not null
+        and exists(select from public.users c where c.user_id=owner.id),
       'owner_name',coalesce(nullif(trim(owner.raw_user_meta_data->>'full_name'),''),nullif(trim(owner.raw_user_meta_data->>'name'),'')),
       'status',case when w.suspended then 'Suspended'
         when w.paid_through<=now() or (w.kind<>'Personal' and w.paid_through is null) then 'Expired' else 'Active' end,
@@ -78,7 +80,8 @@ begin
     cross join lateral (
       select jsonb_agg(jsonb_build_object('id',u.id,'email',u.email,
         'name',coalesce(nullif(trim(u.raw_user_meta_data->>'full_name'),''),nullif(trim(u.raw_user_meta_data->>'name'),'')),
-        'role',m.role,'joined_at',m.joined_at) order by (m.role='Owner') desc,lower(u.email),u.id) as people
+        'role',m.role,'joined_at',m.joined_at,'profile_available',u.deleted_at is null and u.email is not null
+          and exists(select from public.users c where c.user_id=u.id)) order by (m.role='Owner') desc,lower(u.email),u.id) as people
       from (
         select w.owner_id as user_id,'Owner'::text as role,w.created_at as joined_at
         union all

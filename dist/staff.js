@@ -235,7 +235,7 @@ function staffFacts(title,facts) {
 function staffPerson(person,canOpen) {
   if (!person) return '';
   const text=person.name || person.email || person.id;
-  return text?staffRecordLink('Users',canOpen && person.id,text)+
+  return text?staffRecordLink('Users',canOpen && person.profile_available===true && person.id,text)+
     (person.email && person.email!==text?'<small class="staff-identity-email" dir="auto">'+displayText(person.email)+'</small>':''):'';
 }
 function staffWorkspaceName(id,name,canOpen) {
@@ -280,7 +280,7 @@ function staffWorkspaceDetail(w) {
   const details=staffFacts('Workspace details',[
     staffFact('Created',staffRecordDate(w.created_at)),
     staffFact('Last used',staffRecordDate(w.last_used_at),'No usage recorded'),
-    staffFact('Owner',staffPerson({id:w.owner_id,name:w.owner_name,email:w.owner_email},true)),
+    staffFact('Owner',staffPerson({id:w.owner_id,name:w.owner_name,email:w.owner_email,profile_available:w.owner_profile_available},true)),
     staffFact('Workspace type',displayText(w.kind)),staffFact('Plan',displayText(w.plan)),
     staffFact('Subscription status',displayText(w.status)),staffFact('Billing cycle',displayText(w.billing_cycle)),
     staffFact('Paid through',staffRecordDate(w.paid_through)),staffFact('Seats',displayText(w.seats)),
@@ -498,7 +498,7 @@ async function adminPage(mode = 'reload') {
       root.innerHTML = staffLayout(role,allowed,tab,body,now);
     }
     const detailName=root.querySelector('.staff-record-name');
-    document.title = (detailName?detailName.textContent+' · ':'')+tab+' · Platform Admin | Mushavo Budget';
+    document.title = (detailName?'Record details · ':'')+tab+' · Platform Admin | Mushavo Budget';
     if (detailName && mode==='navigate') detailName.focus({preventScroll:true});
     if (mode === 'refresh') {
       const refresh = root.querySelector('[data-staff-refresh]');

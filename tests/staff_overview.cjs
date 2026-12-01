@@ -49,13 +49,15 @@ async function test(){
   assert.match(lastPage,/record=one&amp;offset=50/,'A record link retains its directory page');
   assert.throws(()=>run("renderStaffPage('Users','Support',users)"),/does not have access/);
   context.invoice={id:'invoice-a',user_id:'buyer',workspace_id:'space-a',workspace_name:'Fixture space',
-    plan:'Family',currency:'KWD',amount:'123.456',status:'In review',account:{id:'buyer',email:'buyer@example.invalid'},
+    plan:'Family',currency:'KWD',amount:'123.456',status:'In review',account:{id:'buyer',email:'buyer@example.invalid',profile_available:true},
     payer_name:'Someone <else>',created_at:'2026-11-04T00:00:00Z',payment_date:'2026-11-02'};
   const full=run("staffInvoiceDetail(invoice,'Super Admin').body");
   assert.match(full,/Someone &lt;else&gt;/);
   assert.ok(!full.includes('<else>'));
   assert.ok(full.includes('buyer@example.invalid') && full.includes('123.456'));
   assert.ok(full.includes('tab=Users&amp;record=buyer') && full.includes('tab=Workspaces&amp;record=space-a'));
+  const former=run("staffInvoiceDetail({...invoice,account:{...invoice.account,profile_available:false}},'Super Admin').body");
+  assert.ok(former.includes('buyer@example.invalid') && !former.includes('tab=Users&amp;record=buyer'));
   const finance=run("staffInvoiceDetail(invoice,'Finance').body");
   assert.ok(!finance.includes('tab=Users') && !finance.includes('tab=Workspaces'));
   assert.match(run("staffInvoiceDetail({...invoice,payer_name:null},'Finance').body"),/Payer name \(reported\)<\/dt><dd><span class="muted">Not recorded/);

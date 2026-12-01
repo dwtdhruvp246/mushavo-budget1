@@ -78,7 +78,9 @@ begin
     'method',i.method,'payment_date',i.payment_date,'notes',i.notes,'proof_path',i.proof_path,'term_start',i.term_start,
     'term_end',i.term_end,'review_reason',i.review_reason,'payer_name',i.payer_name,
     'account',jsonb_build_object('id',buyer.id,'name',coalesce(nullif(btrim(buyer.raw_user_meta_data->>'full_name'),''),
-      nullif(btrim(buyer.raw_user_meta_data->>'name'),'')),'email',buyer.email),
+      nullif(btrim(buyer.raw_user_meta_data->>'name'),'')),'email',buyer.email,
+      'profile_available',case when access_state->>'staff_role'='Super Admin' then buyer.deleted_at is null
+        and buyer.email is not null and exists(select from public.users c where c.user_id=buyer.id) end),
     'reviewer',case when reviewer.id is not null then jsonb_build_object('id',reviewer.id,
       'name',coalesce(nullif(btrim(reviewer.raw_user_meta_data->>'full_name'),''),nullif(btrim(reviewer.raw_user_meta_data->>'name'),'')),
       'email',reviewer.email) end

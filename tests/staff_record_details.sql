@@ -178,4 +178,23 @@ begin
   begin perform public.staff_invoice_detail(staff_detail_fixture.id(20)); raise exception 'Finance detail bypassed MFA';
   exception when insufficient_privilege then null; end;
 end $$;
+-- Revoked customers keep their historical invoice and workspace identity, but no longer have a directory profile.
+reset role;
+delete from public.users where user_id=staff_detail_fixture.id(3);
+set local role authenticated;
+select staff_detail_fixture.actor(1);
+do $$
+declare buyer jsonb:=public.staff_invoice_detail(staff_detail_fixture.id(20))->'account';
+        workspace jsonb:=public.staff_directory_detail('workspace',staff_detail_fixture.id(10))->'record';
+begin
+  if buyer->>'email' is distinct from 'subscriber@example.invalid' or buyer->'profile_available' is distinct from 'false'::jsonb
+    or workspace->'owner_profile_available' is distinct from 'false'::jsonb
+    or not exists (select from jsonb_array_elements(workspace->'members') m
+      where m->>'id'=staff_detail_fixture.id(3)::text and m->'profile_available'='false'::jsonb)
+    or not exists (select from jsonb_array_elements(workspace->'members') m
+      where m->>'id'=staff_detail_fixture.id(4)::text and m->'profile_available'='true'::jsonb)
+    or public.staff_directory_detail('user',staff_detail_fixture.id(3))->'record' is distinct from 'null'::jsonb then
+    raise exception 'Historical participant profile links differ from the customer directory';
+  end if;
+end $$;
 rollback;
