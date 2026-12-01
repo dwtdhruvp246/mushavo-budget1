@@ -249,7 +249,7 @@ async function run() {
     assert.equal(await personal.evaluate('document.querySelectorAll('+JSON.stringify(notice)+').length'),1);
     const accessBefore=mock.accessChecks();
     await personal.click(button);
-    await personal.wait('document.documentElement.dataset.testRelease==="2" && document.querySelector("#bill-list")?.textContent.includes('+JSON.stringify(draftName+' saved')+')','fresh checked workspace with saved bill');
+    await personal.wait('document.documentElement?.dataset.testRelease==="2" && document.querySelector("#bill-list")?.textContent.includes('+JSON.stringify(draftName+' saved')+')','fresh checked workspace with saved bill');
     assert.equal(await personal.evaluate('location.pathname+location.search'),personalPath);
     assert.equal(await personal.evaluate('!!document.querySelector('+JSON.stringify(notice)+')'),false);
     assert.ok(mock.accessChecks()>accessBefore,'Reload must run the usual account check');
@@ -262,7 +262,7 @@ async function run() {
     assert.equal(await company.evaluate('document.querySelectorAll('+JSON.stringify(notice)+').length'),1);
     await company.evaluate('document.querySelector("form[data-form=invite]").reset()');
     await company.click(button);
-    await company.wait('document.documentElement.dataset.testRelease==="2" && !!document.querySelector('+JSON.stringify(inviteInput)+')','Business opt-in reload');
+    await company.wait('document.documentElement?.dataset.testRelease==="2" && !!document.querySelector('+JSON.stringify(inviteInput)+')','Business opt-in reload');
     assert.equal(await company.evaluate('location.pathname+location.search'),businessPath);
     assert.equal(await company.evaluate('!!document.querySelector('+JSON.stringify(notice)+')'),false);
     assert.equal(dialogs.length,1,'Reset form should no longer warn');
