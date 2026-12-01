@@ -97,7 +97,7 @@ function readWorkspaceResource(name, scope) {
     case 'roster': return rpc(scope.w.kind==='Family'?'command_roster':'roster',{p_workspace:id});
     case 'payments': return read(name,'&bills.workspace_id=eq.'+id+'&order=paid_date.desc',',bills!inner(workspace_id)',true);
     case 'bills': {
-      const rows=read(name,scoped+'&order=due_date','',true);
+      const rows=read(name,scoped+'&order=due_date',scope.w.kind==='Family'?',responsible_name':'',true);
       if(scope.w.kind!=='Personal' || scope.w.plan!=='Free' && workspaceAccessLabel(scope.w)!=='Expired')return rows;
       return Promise.all([rows,rpc('free_payment_states',{p_workspace:id})]).then(([bills,states])=>{
         const paused=new Set(states.filter(item=>!item.active).map(item=>item.id));
@@ -169,7 +169,12 @@ for(const operation of ['company-role','company-remove'])pageForms.set(operation
   if(dlg.open)dlg.close();
   await workspace();notify('Company team updated.');
 });
-function proofButton(p){return p.proof_path?action('View proof','proof',p.id):p.recorder===session.user.id && workspaceCanRecord(data.bills.find(b=>b.id===p.bill_id))?action('Attach proof','attach',p.id):''}
+function proofButton(p,bill) {
+  if (p.proof_path) return action('View proof','proof',p.id);
+  if (p.recorder!==session.user.id) return '';
+  const target=bill || data.bills.find(b=>b.id===p.bill_id);
+  return target && workspaceCanRecord(target)?action('Attach proof','attach',p.id):'';
+}
 async function handleExtra(type,v,f){const jobs={
 'account-currencies':async()=>{
   const home=personalCurrencyWorkspace();

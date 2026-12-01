@@ -129,13 +129,23 @@ function workspaceEmpty(message) {
 }
 
 const billDateFormat = new Intl.DateTimeFormat(undefined, {month:'short', timeZone:'UTC'});
+function paymentHistoryUrl(bill, payment) {
+  return workspaceUrl('Payments')+'&bill='+encodeURIComponent(bill)+(payment?'&payment='+encodeURIComponent(payment):'');
+}
+
 function billrow(o) {
+  const paymentsPage=tab()==='Payments';
+  const name=paymentsPage
+    ? '<a class="payment-history-link" data-bill-history="'+safe(o.b.id)+'" href="'+safe(paymentHistoryUrl(o.b.id))+'">'+displayText(o.b.name)+'</a>'
+    : displayText(o.b.name);
+  const dueAction=!paymentsPage || o.status!=='Paid' && workspaceCanRecord(o.b)
+    ? '<button data-detail="'+safe(o.b.id)+'" data-date="'+safe(o.d)+'">'+(paymentsPage?'Record payment':'View bill')+'</button>' : '';
   const date = new Date(o.d + 'T12:00:00Z');
   return `<div class="entry bill-row"><time datetime="${safe(o.d)}" aria-label="${safe(o.d)}" title="${safe(o.d)}">
     <span>${safe(billDateFormat.format(date))}</span><strong>${safe(o.d.slice(-2))}</strong></time>
-    <div class="bill-description"><h3>${displayText(o.b.name)}</h3><small>${safe(o.b.category)} · ${safe(o.d.slice(0,4))}</small></div>
+    <div class="bill-description"><h3>${name}</h3><small>${safe(o.b.category)} · ${safe(o.d.slice(0,4))}</small></div>
     <div class="bill-balance"><b>${money(o.left,o.b.currency)}</b><span class="chip ${o.status==='Overdue'?'alert':o.status==='Partial'?'caution':''}">${o.status}</span></div>
-    <button data-detail="${safe(o.b.id)}" data-date="${safe(o.d)}">View bill</button></div>`;
+    ${dueAction}</div>`;
 }
 const workspaceFreshMs = 30000;
 let openingWorkspace;
@@ -233,9 +243,9 @@ function workspaceCanRecord(bill) {
 }
 
 function writeWorkspaceScreen(section, body, ready = true) {
-  const fullHeader = !!workspaceFeature(section,data.w.kind);
+  const fullHeader = section!=='Payments' && !!workspaceFeature(section,data.w.kind);
   const heading = fullHeader && ready ? '' : '<div class="workspace-heading workspace-page-head between"><h1>'+safe(section)+'</h1>'+
-    (ready && section==='Payments' && workspaceCanRecord()?'<div class="row"><button data-purchase>Record a purchase</button><button class="primary" data-add>Schedule a bill</button></div>':'')+'</div>';
+    (ready && section==='Payments' && !new URLSearchParams(location.search).has('bill') && workspaceCanRecord()?'<div class="row"><button data-purchase>Record a purchase</button><button class="primary" data-add>Schedule a bill</button></div>':'')+'</div>';
   const main = document.getElementById('workspace-content');
   const frameKey = [data.generation,data.w.id,data.role || ''].join('/');
   if (main && renderedGeneration === frameKey) {
@@ -266,6 +276,17 @@ function writeWorkspaceScreen(section, body, ready = true) {
   }
 }
 
+function hideUnavailablePaymentHistory() {
+  ++loadGeneration;
+  openingWorkspace=null;
+  renderedGeneration=null;
+  data=null;
+  if (dlg.open) dlg.close();
+  root.innerHTML=workspaceHeader()+'<main class="wrap" id="workspace-content" tabindex="-1"><h1>Payments</h1>'+
+    '<p role="status">This payment history is unavailable.</p><a data-history-back href="/workspace?tab=Payments">Back to payments</a></main>';
+  focusWorkspaceSection(true);
+}
+
 function focusWorkspaceSection(scrollTop) {
   const main = document.getElementById('workspace-content');
   if (main) main.focus({preventScroll:true});
@@ -276,7 +297,8 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
   const visit = ++workspaceVisit;
   if (!session?.user) { location.replace('/app.html'); return; }
   try {
-    if (refresh || !freshWorkspace()) {
+    const warm = !refresh && freshWorkspace();
+    if (!warm) {
       if (data && (!wantedWorkspaceId() || wantedWorkspaceId()===data.w.id) && document.getElementById('workspace-navigation')) {
         writeWorkspaceScreen(tab(),workspaceLoading(tab()),false);
         if (navigation) focusWorkspaceSection(scrollTop);
@@ -301,15 +323,35 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       if (visit!==workspaceVisit || scope!==data || scope.generation!==loadGeneration) return;
     }
     let section = tab();
+    const params=new URLSearchParams(location.search);
+    // Normal navigation may fall back to Personal. A bill URL belongs only to
+    // its requested workspace and must never be silently opened in that fallback.
+    if (section==='Payments' && params.has('bill') && (scope.w.kind==='Business' ||
+        params.has('workspace') && params.get('workspace')!==scope.w.id)) {
+      hideUnavailablePaymentHistory();
+      return;
+    }
     const legal = workspaceSections(scope.w.kind,scope.role,scope.w);
     if (!legal.includes(section)) section=legal[0];
-    const params=new URLSearchParams(location.search);
-    if(params.get('workspace')!==scope.w.id || params.get('tab')!==section) {
+    const strayHistory=section!=='Payments' && (params.has('bill') || params.has('payment'));
+    if(params.get('workspace')!==scope.w.id || params.get('tab')!==section || strayHistory) {
+      if (strayHistory) { params.delete('bill'); params.delete('payment'); }
       params.set('workspace',scope.w.id);
       params.set('tab',section);
       history.replaceState(null,'','/workspace?'+params);
     }
     localStorage.setItem('mb.workspace.'+session.user.id,scope.w.id);
+    const detail = section==='Payments' && params.has('bill');
+    if (detail && warm) {
+      // Recheck current membership before displaying cached financial records from a deep link.
+      writeWorkspaceScreen(section,workspaceLoading('payment history'),false);
+      const role=await rpc('member_role',{w:scope.w.id});
+      if (visit!==workspaceVisit || data!==scope || scope.generation!==loadGeneration) return;
+      if (!role) { hideUnavailablePaymentHistory(); return; }
+      if (scope.role && role!==scope.role) {
+        return showWorkspaceSection({refresh:true,navigation,scrollTop});
+      }
+    }
     const feature=workspaceFeature(section,scope.w.kind);
     const missing = workspaceResources(section,scope.w.kind).filter(name => !Object.hasOwn(scope,name));
     if (missing.length || feature && !loadedWorkspaceFeatures.has(feature)) {
@@ -318,6 +360,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       await Promise.all([ensureWorkspaceFeature(feature),...missing.map(name => loadWorkspaceResource(name,scope))]);
       if (visit !== workspaceVisit || data !== scope || scope.generation !== loadGeneration) return;
     }
+    if (detail && scope.w.kind==='Family' && !scope.role) { hideUnavailablePaymentHistory(); return; }
     const showsTotals = scope.w.kind!=='Business' && (section === 'Dashboard' || section === 'Reports');
     if (showsTotals && !workspaceCurrencies().includes(currency)) currency = scope.w.currency;
     const dashboardFx = section==='Dashboard' && [scope.bills,scope.commandPersonal?.bills].some(rows=>
@@ -333,7 +376,11 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     drawWorkspace();
     recordWorkspaceVisit(scope);
-    if (navigation && !missing.length) focusWorkspaceSection(scrollTop);
+    const selected = detail && document.querySelector('[data-history-installment][aria-current="true"]');
+    if (selected) {
+      selected.focus({preventScroll:true});
+      selected.scrollIntoView({block:'center'});
+    } else if (navigation && (!missing.length || detail)) focusWorkspaceSection(scrollTop);
   } catch (error) {
     if (visit !== workspaceVisit || redirectSessionError(error)) return;
     const message = `<div class="panel"><p role="alert">${safe(error.message)}</p><button data-retry>Retry</button></div>`;
@@ -463,8 +510,19 @@ if(t==='Reports') {
     '</section><div id="workspace-exchange">'+exchangeContents(lookup)+'</div>';
 }
 if(t==='Payments') {
-  const billsById = new Map(data.bills.map(bill => [bill.id, bill]));
-  body=`<section class="panel"><label>Search bills<input data-search type="search" value="${safe(search)}" placeholder="Name, category or currency"></label><div id="bill-list">${paymentList(lookup)}</div></section><section class="section panel"><h2>Payment history</h2>${data.payments.map(p=>{let b=billsById.get(p.bill_id);return b?`<div class="entry between"><span>${displayText(b.name)} · ${p.paid_date}</span><b>${money(p.amount,b.currency)}</b></div>`:''}).join('')||workspaceEmpty('Your recorded payments will appear here.')}</section>`;
+  const params=new URLSearchParams(location.search);
+  if(params.has('bill')) return writeWorkspaceScreen(t,paymentHistoryDetail(params.get('bill'),params.get('payment')));
+  const billsById=new Map(data.bills.map(bill=>[bill.id,bill]));
+  const history=data.payments.map(p=>{
+    const b=billsById.get(p.bill_id);
+    if (!b) return '';
+    const payer=w.kind==='Family' && p.payer_name?' · Paid by '+displayText(p.payer_name):'';
+    return '<a class="entry payment-history-row" data-payment-history="'+safe(p.id)+'" href="'+safe(paymentHistoryUrl(b.id,p.id))+'">'+
+      '<span><strong>'+displayText(b.name)+'</strong><small>Paid '+safe(p.paid_date)+payer+'</small></span><b>'+money(p.amount,b.currency)+'</b></a>';
+  }).join('');
+  body='<section class="panel"><label>Search bills<input data-search type="search" value="'+safe(search)+'" placeholder="Name, category or currency"></label>'+
+    '<div id="bill-list">'+paymentList(lookup)+'</div></section><section class="section panel"><h2>Payment history</h2>'+
+    (history||workspaceEmpty('Your recorded payments will appear here.'))+'</section>';
 }
 if(t==='Support') {
   const tickets = data.tickets.map(ticket => line(ticket.subject,ticket.status,action('Open thread','thread',ticket.id)));

@@ -1,4 +1,4 @@
-# Mushavo Budget 1.2.0
+# Mushavo Budget 1.3.0
 
 Buildless web client with Supabase Auth, Postgres and private receipt storage. The public trial bill is fictional. Account data is stored in the separately provisioned Mushavo Budget 2 project.
 
@@ -19,7 +19,7 @@ Serve dist/ over HTTPS. For local development, use Node.js and run `sh routes.sh
 | /create-account, /signup.html | Submit name, email, currency and password | Signup creates a Personal workspace. When email confirmation is enabled, follow the confirmation link to sign in. |
 | /forgot-password, /resend, /account-link | Request and consume Auth email links | Verified session for recovery and account access. |
 | /workspace, /v1 | Select accessible workspace and navigation tab | Refresh and switch requery the selected records. |
-| Dashboard, Payments | Schedule a bill, record a dated installment or purchase, attach proof | Workspace membership. Due date and bill link records to History and Reports. |
+| Dashboard, Payments | Schedule a bill, record an installment or purchase, open its payment history and view proof | Workspace membership. Due date and bill link records to History and Reports. |
 | Cashbook | Open account, cash in, link payment, transfer, reverse | Personal owner. Balances exclude reversed movements. |
 | Family & Members, Team | Invite a registered family member, accept or decline, inspect roster | Active shared workspace, owner and seat checks. |
 | Reports | Select a month and original currency, view a converted estimate, and export | The estimate uses dated exchange rates and the account default. CSV exports keep the original amounts. |

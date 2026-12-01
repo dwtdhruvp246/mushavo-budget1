@@ -11,6 +11,7 @@ const workspaceIcons = {
 const featureAssets = new Map();
 const loadedWorkspaceFeatures = new Set();
 const workspaceFeatures = {
+  'payment-history': () => typeof paymentHistoryDetail === 'function',
   'command-center': () => typeof commandCenter === 'function',
   cashbook: () => typeof cashbook === 'function',
   'family-hub': () => typeof familyHubScreen === 'function',
@@ -44,7 +45,7 @@ function ensureWorkspaceFeature(feature) {
 function workspaceFeature(section,kind) {
   if (section === 'Subscription' || section === 'Subscription & Billing') return 'workspace-billing';
   if (kind === 'Business') return section === 'Team' ? null : 'business-ledger';
-  return {Dashboard:'command-center',Cashbook:'cashbook','Family & Members':'family-hub'}[section];
+  return {Dashboard:'command-center',Payments:'payment-history',Cashbook:'cashbook','Family & Members':'family-hub'}[section];
 }
 
 const workspaceLabel = space => space.kind === 'Personal' ? 'Personal budget' : space.name || space.kind;

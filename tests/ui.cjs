@@ -29,7 +29,7 @@ const ctx = vm.createContext({
   window: {MUSHAVO_CONFIG: {}}, setTimeout:()=>0, clearTimeout,queueMicrotask
 });
 const evaluate = source => vm.runInContext(source, ctx);
-for (const file of ['currency-data.js','currency-core.js','currencies.js','plan-comparison.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','command-center.js','family-hub.js','workspace-billing.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
+for (const file of ['currency-data.js','currency-core.js','currencies.js','plan-comparison.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','payment-history.js','command-center.js','family-hub.js','workspace-billing.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
   vm.runInContext(fs.readFileSync('dist/' + file, 'utf8'), ctx);
 }
 for (const value of ['morgan472@gmail.com', 'accounts+east@departments.example.org',

@@ -596,9 +596,26 @@ async function run() {
       {id:'electricity-1',bill_id:'electricity',due_date:'2026-11-16',paid_date:'2026-11-10',decimal_value:'40.00'}]
   };
 
+  // Exercise paid, partial and legacy Family entries without changing other screen fixtures.
+  const familyBill={...bill,workspace_id:family.id,id:'school-fees',name:'School fees',category:'School',
+    currency:'KWD',decimal_value:'60.005',due_date:'2026-10-05',recurrence:'Monthly',
+    responsible:'assigned-family',responsible_name:'Nandi Mokoena'};
+  const familyPayments=[
+    {id:'school-oct',due_date:'2026-10-05',paid_date:'2026-10-03',created_at:'2026-10-04T15:20:00Z',decimal_value:'60.005',
+      reference:'OCT-HIST',payer:null,payer_name:null,recorder_name:null,responsible_name:null},
+    {id:'school-first',due_date:'2026-11-05',paid_date:'2026-11-01',created_at:'2026-11-02T09:20:00Z',decimal_value:'10.005',
+      reference:'NOV-A',payer:'former-member',payer_name:'Thandi Khumalo',recorder_name:'Owen Dube',responsible_name:'Gugu Dube'},
+    {id:'school-second',due_date:'2026-11-05',paid_date:'2026-11-10',created_at:'2026-11-11T10:20:00Z',decimal_value:'15.000',
+      reference:'NOV-B',payer:'former-member',payer_name:'Thandi Khumalo',recorder_name:'Owen Dube',responsible_name:'Gugu Dube',
+      notes:'Mid-month contribution',proof_path:'school-second/receipt.pdf'}
+  ].map(p=>({...p,bill_id:familyBill.id,method:'EFT',bills:{workspace_id:family.id}}));
+  const familyHistoryRows={bills:[familyBill],payments:familyPayments};
+  const assignedMember={id:'assigned-family',name:'Nandi Mokoena',role:'Member'};
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, origin);
+      const familyHistory=/\bhistory_fixture=1\b/.test(req.headers.cookie || '');
+      const leftFamily=familyHistory && /\bhistory_family_left=1\b/.test(req.headers.cookie || '');
       const textLayout=/\btext_layout=1\b/.test(req.headers.cookie || '');
       function send(type, body, status = 200) {
         res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store'});
@@ -672,9 +689,10 @@ async function run() {
           for await(const chunk of req) chunks.push(chunk);
           const params=JSON.parse(Buffer.concat(chunks).toString() || '{}');
           const selected=[personal,family,ownedFamily,business].find(w=>w.id===(params.p_workspace || params.w)) || personal;
-          const owner=selected.owner_id===personal.owner_id,role=owner?'Owner':'Member';
+          const owner=selected.owner_id===personal.owner_id;
+          const role=owner?'Owner':leftFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
-            record_workspace_visit:null,member_role:role,free_payment_states:[],command_roster:[],roster:[],family_notifications:[],family_cleanup_paths:[],
+            record_workspace_visit:null,member_role:role,free_payment_states:[],command_roster:familyHistory && selected.id===family.id?[assignedMember]:[],roster:[],family_notifications:[],family_cleanup_paths:[],
             family_hub:{owned:1,limit:1,subscribed:true,editable:selected.id===ownedFamily.id,owner:selected.id===ownedFamily.id,
               people:selected.kind==='Family'?[{id:selected.owner_id,name:'Jamie Mokoena',role:'Owner',status:'Active',assigned:1},
                 {id:'m2',name:'Alex Mokoena',role:'Member',status:'Active',assigned:0}]:[],invitations:[],active:2,pending:1,paid:4,available:1,payments:1,started:'2026-11-01',paid_through:selected.paid_through},
@@ -702,7 +720,7 @@ async function run() {
             personal.additional_currencies=body.additional_currencies;
           }
           const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,family,ownedFamily,business];
-          return send('application/json', JSON.stringify(accounts));
+          return send('application/json', JSON.stringify(leftFamily?accounts.filter(w=>w.id!==family.id):accounts));
         }
         if (url.pathname==='/api/exchange-rates') {
           const requested=url.searchParams.get('currencies')?.split(',') || [];
@@ -714,6 +732,7 @@ async function run() {
           const scope=url.searchParams.get('workspace_id') || url.searchParams.get('bills.workspace_id');
           const table=url.pathname.split('/').pop();
           let rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[table]||[]);
+          if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
           if (textLayout && table==='accounts') rows=rows.map(row=>row.id==='ledger-savings'
             ? {...row,name:specimens.account,decimal_value:specimens.amount} : row);
           return sendStaffRows(req,res,url,rows);

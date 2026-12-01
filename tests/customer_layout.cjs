@@ -48,6 +48,91 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     await resize(initialWidth);
   }
 
+  async function checkPaymentHistory() {
+    const detail='[data-payment-history-detail]';
+    const installment=id=>'[data-history-installment="'+id+'"]';
+    const personalUrl='/workspace?workspace=currency-personal&tab=Payments';
+    const familyUrl='/workspace?workspace=design-family&tab=Payments';
+    function activate(selector) {
+      const link=q(selector);
+      expect(link?.matches('a[href]'),'Payment history needs a link: '+selector);
+      link.focus();
+      expect(doc().activeElement===link,'Payment history link must accept keyboard focus');
+      link.click();
+    }
+    activate('#bill-list [data-bill-history="insurance"]');
+    await until(()=>q(detail) && q(detail).textContent.includes('Home insurance'),'Unpaid schedule did not open');
+    expect(!q('[data-history-installment]') && /no .*payment|no .*instal/i.test(q(detail).textContent),
+      'An unpaid schedule needs an empty history');
+    q('[data-history-back]').click();
+    await until(()=>q('#bill-list [data-bill-history="electricity"]'),'Back to payments did not restore schedules');
+    activate('[data-payment-history="electricity-1"]');
+    await until(()=>q(installment('electricity-1'))?.getAttribute('aria-current')==='true','Personal payment did not open its installment');
+    const personalRecord=q(installment('electricity-1')).textContent;
+    expect(personalRecord.includes('40.00') && !q(detail).textContent.includes('NOV-B'),'Personal history included an incorrect amount or workspace');
+
+    document.cookie='history_fixture=1; path=/';
+    await resize(320);
+    await open(familyUrl,'#bill-list [data-bill-history="school-fees"]');
+    const listDocument=doc();
+    activate('#bill-list [data-bill-history="school-fees"]');
+    await until(()=>q(detail)?.textContent.includes('School fees'),'Family schedule did not open');
+    const oct='details[data-history-due="2026-10-05"]', nov='details[data-history-due="2026-11-05"]';
+    expect(q(detail).textContent.includes('Nandi Mokoena') && q(oct) && q(nov),'Missing current responsibility or recurring due periods');
+    if (!q(oct).open) q(oct+' summary').click();
+    await until(()=>q(installment('school-oct')),'Opening the earlier due period did not reveal its payment history');
+    expect(q(oct).querySelectorAll('[data-history-installment]').length===1 &&
+      q(nov).querySelectorAll('[data-history-installment]').length===2,'Installments from different due dates were mixed');
+    expect(q(nov).textContent.includes('25.005') && q(nov).textContent.includes('35.000'),'Partial installment totals lost exact KWD precision');
+    expect(!q(detail).querySelector('form[data-form=record]'),'Read-only history offered the viewer an installment form');
+    frame.contentWindow.history.back();
+    await until(()=>q('#bill-list') && !q(detail),'Browser Back did not return to Payments');
+    expect(doc()===listDocument,'Opening payment history reloaded the whole workspace');
+    activate('[data-payment-history="school-second"]');
+    await until(()=>q(installment('school-second'))?.getAttribute('aria-current')==='true','Recorded payment did not select its installment');
+    const selected=q(installment('school-second'));
+    expect(visible(selected) && q(nov).open,'Selected installment was hidden inside a closed due period');
+    for(const value of ['Thandi Khumalo','Owen Dube','Gugu Dube','NOV-B','EFT','Mid-month contribution','15.000']) {
+      expect(selected.textContent.includes(value),'Selected Family payment missing '+value);
+    }
+    const fact=(record,label)=>[...record.querySelectorAll('dt')].find(dt=>dt.textContent===label)?.nextElementSibling?.textContent;
+    for (const [label,value] of [['Paid by','Thandi Khumalo'],['Recorded by','Owen Dube'],['Responsible when recorded','Gugu Dube']]) {
+      expect(fact(selected,label)===value,'Family history attributed the wrong person to '+label);
+    }
+    expect(fact(q(detail),'Currently responsible')==='Nandi Mokoena' && selected.querySelector('[data-proof="school-second"]'),
+      'Current bill assignment or proof link was lost');
+    const dates=[...selected.querySelectorAll('time[datetime]')].map(t=>t.dateTime);
+    expect(dates.includes('2026-11-10') && dates.some(value=>value.startsWith('2026-11-11')),
+      'Family payment lost its paid or recorded date');
+    if (!q(oct).open) q(oct+' summary').click();
+    await until(()=>q(installment('school-oct')),'Earlier installment failed to open');
+    const legacy=q(installment('school-oct')).textContent;
+    expect(fact(q(installment('school-oct')),'Responsible when recorded')==='Not recorded' &&
+      !legacy.includes('Nandi Mokoena') && !legacy.includes('Gugu Dube') && !legacy.includes('Thandi Khumalo'),
+      'Historical Family records inferred an unrecorded person');
+    checkFit('Family payment history',320);
+    await resize(1440);
+    checkFit('Family payment history',1440);
+    const url=new URL(doc().location.href);
+    expect(url.searchParams.get('workspace')==='design-family' && url.searchParams.get('bill')==='school-fees' &&
+      url.searchParams.get('payment')==='school-second','Selected installment URL lost its workspace or record');
+    await open(url.pathname+url.search,installment('school-second')+'[aria-current="true"]');
+    q('[data-history-back]').click();
+    await until(()=>q('[data-payment-history="school-second"]'),'Recent payment list was not restored');
+    document.cookie='history_family_left=1; path=/';
+    activate('[data-payment-history="school-second"]');
+    await until(()=>q('[role=status]') && /unavailable/i.test(q('#app').textContent) && !q(detail),
+      'Reopening a cached payment after membership ended displayed its old history');
+    expect(!q('#app').textContent.includes('Thandi Khumalo'),'Cached payer survived removal from the Family workspace');
+    document.cookie='history_family_left=; path=/; max-age=0';
+    url.searchParams.set('workspace','currency-personal');
+    await open(url.pathname+url.search,'[data-history-back]');
+    expect(!q(installment('school-second')) && !q('#workspace-content').textContent.includes('Thandi Khumalo'),
+      'Following an out-of-workspace link exposed the Family installment');
+    document.cookie='history_fixture=; path=/; max-age=0';
+    await open(personalUrl,'#bill-list');
+  }
+
   for (const [url,panel] of [
     ['/', '.demo-receipt'], ['/about/', '.history-card'], ['/pricing/', '.plan-card'], ['/contact/', '.contact-form-card'],
     ['/app.html', '.auth .panel'], ['/signup.html', '.auth .panel'], ['/forgot-password/', '.auth .panel']
@@ -158,6 +243,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   for (const [section,selector] of [['Payments','#bill-list'],['Cashbook','#cashbook-ledger'],['Family & Members','.family-hub'],
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
+    if(section==='Payments') await checkPaymentHistory();
     if(section==='Cashbook') {
       change(q('[data-cb-account]'),'ledger-wallet');
       const rect=selector=>q(selector).getBoundingClientRect();

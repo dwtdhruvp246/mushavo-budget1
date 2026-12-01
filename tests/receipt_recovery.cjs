@@ -118,7 +118,12 @@ async function run() {
       p_amount:1,p_currency:'USD',p_category:'Other',p_date:'2024-02-29',p_method:'Cash',p_ref:'',p_notes:'',p_payer:null}});
     await request('/storage/v1/object/payment-proofs/'+familyProof,{method:'POST',body:receipt});
     token=second.access_token;
-    assert.equal((await request('/rest/v1/payments?select=id&id=eq.'+sharedPayment)).length,1);
+    const familyBillsPath='/rest/v1/bills?select=*,decimal_value:amount::text,responsible_name&workspace_id=eq.'+family+'&order=due_date,id&limit=500';
+    const familyBills=await request(familyBillsPath);
+    assert.equal(familyBills[0].id,sharedPayment);
+    assert.equal(familyBills[0].responsible_name,credentials.email,'A Family member can read the assigned name with the normal bill projection');
+    const installments=await request('/rest/v1/payments?select=id,responsible_name&id=eq.'+sharedPayment);
+    assert.deepEqual(installments,[{id:sharedPayment,responsible_name:credentials.email}]);
     await assert.rejects(sign(familyProof),/returned 4\d\d/,'Another member cannot open an unlinked receipt');
     token=signedIn.access_token;
     await request('/rest/v1/rpc/attach_proof',{method:'POST',body:{p_id:sharedPayment,p_path:familyProof}});
@@ -130,6 +135,7 @@ async function run() {
     token=signedIn.access_token;
     await request('/rest/v1/rpc/remove_member',{method:'POST',body:{p_workspace:family,p_member:second.user.id}});
     token=second.access_token;
+    assert.deepEqual(await request(familyBillsPath),[],'The former member no longer sees Family history');
     await assert.rejects(sign(familyProof),/returned 4\d\d/,'A removed member cannot mint a new receipt link');
     await delay(3200);
     await assert.rejects(request(shortRoute,{bytes:true}),/returned 4\d\d/,'An already-issued link expires even when the object still exists');
