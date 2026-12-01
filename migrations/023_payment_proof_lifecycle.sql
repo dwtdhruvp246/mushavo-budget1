@@ -3,7 +3,7 @@
 alter policy read_proof on storage.objects using (
   bucket_id='payment-proofs' and exists (
     select from public.payments p
-    where p.id::text=(storage.foldername(storage.objects.name))[1] and
+    where p.id=substring(storage.objects.name from '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/')::uuid and
       (p.proof_path=storage.objects.name or (p.recorder=(select auth.uid()) and storage.objects.owner_id=(select auth.uid())::text))
   )
 );
@@ -13,7 +13,7 @@ alter policy read_proof on storage.objects using (
 alter policy upload_proof on storage.objects with check (
   bucket_id='payment-proofs' and exists (
     select from public.payments p join public.bills b on b.id=p.bill_id
-    where p.id::text=(storage.foldername(storage.objects.name))[1] and p.recorder=(select auth.uid())
+    where p.id=substring(storage.objects.name from '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/')::uuid and p.recorder=(select auth.uid())
       and (p.proof_path is null or p.proof_path=storage.objects.name)
       and public.member_role(b.workspace_id) in ('Owner','Reviewer','Member')
   )
@@ -25,7 +25,7 @@ alter policy upload_proof on storage.objects with check (
 create policy discard_superseded_payment_upload on storage.objects for delete to authenticated using (
   bucket_id='payment-proofs' and owner_id=(select auth.uid())::text and exists (
     select from public.payments p
-    where p.id::text=(storage.foldername(storage.objects.name))[1] and p.recorder=(select auth.uid())
+    where p.id=substring(storage.objects.name from '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/')::uuid and p.recorder=(select auth.uid())
       and p.proof_path is not null and p.proof_path<>storage.objects.name
   )
 );
@@ -35,8 +35,18 @@ create policy discard_superseded_payment_upload on storage.objects for delete to
 create or replace function public.family_cleanup_permitted(p_path text)
 returns boolean language sql stable security definer set search_path='' as $$
   select exists(select from mushavo_internal.family_receipt_cleanup c where c.owner_id=auth.uid() and c.path=p_path)
-    and not exists(select from public.payments p where p.id::text=split_part(p_path,'/',1));
+    and not exists(select from public.payments p where p.id=substring(p_path from '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/')::uuid);
 $$;
+create or replace function public.family_cleanup_paths() returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin
+  delete from mushavo_internal.family_receipt_cleanup c where c.owner_id=auth.uid()
+    and not exists(select from storage.objects o where o.bucket_id='payment-proofs' and o.name=c.path);
+  return (select coalesce(jsonb_agg(chunk.path),'[]'::jsonb) from (
+    select c.path from mushavo_internal.family_receipt_cleanup c where c.owner_id=auth.uid()
+      and public.family_cleanup_permitted(c.path) order by c.path limit 100
+  ) chunk);
+end $$;
 
 create or replace function public.attach_proof(p_id uuid,p_path text)
 returns void language plpgsql security definer set search_path='' as $$

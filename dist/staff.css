@@ -173,6 +173,15 @@
 .staff-sidebar nav a[aria-current="page"] .staff-symbol { color: #115244; }
 .staff-sidebar :where(a,button):focus-visible { outline-color: #b9f3d3; }
 .staff-menu-toggle { display: none; }
+.staff-sidebar [data-staff-authenticator] {
+  justify-self: start; margin-inline: .7rem; padding: .4rem .8rem; min-height: 2.75rem;
+  color: #eff4f9; border-color: #91adb8; background: transparent;
+}
+.staff-sidebar [data-staff-authenticator]:hover { background: #ffffff14; }
+[data-staff-code-gate] { max-width: 30rem; }
+[data-staff-code] code { overflow-wrap: anywhere; user-select: all; }
+#dialog [data-staff-code] input[type="checkbox"] { width: 1.2rem; min-height: 1.2rem; }
+
 .staff-account {
   grid-column: 1 / -1;
   display: grid;

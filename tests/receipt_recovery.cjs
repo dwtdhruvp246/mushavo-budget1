@@ -124,10 +124,15 @@ async function run() {
     await request('/rest/v1/rpc/attach_proof',{method:'POST',body:{p_id:sharedPayment,p_path:familyProof}});
     token=second.access_token;
     await sign(familyProof);
+    const shortLink=await request('/storage/v1/object/sign/payment-proofs/'+familyProof,{method:'POST',body:{expiresIn:2}});
+    const shortRoute='/storage/v1'+shortLink.signedURL;
+    assert.equal(hash(await request(shortRoute,{bytes:true})),hash(receipt));
     token=signedIn.access_token;
     await request('/rest/v1/rpc/remove_member',{method:'POST',body:{p_workspace:family,p_member:second.user.id}});
     token=second.access_token;
     await assert.rejects(sign(familyProof),/returned 4\d\d/,'A removed member cannot mint a new receipt link');
+    await delay(3200);
+    await assert.rejects(request(shortRoute,{bytes:true}),/returned 4\d\d/,'An already-issued link expires even when the object still exists');
     token=signedIn.access_token;
     await request('/rest/v1/rpc/family_delete',{method:'POST',body:{p_workspace:family,p_name:'Receipt rehearsal'}});
     await discard(familyProof);

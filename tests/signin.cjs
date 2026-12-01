@@ -32,7 +32,7 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
         if(requests.at(-1).body?.auth_code==='invalid-code'){
           status=400; payload={error_code:'flow_state_not_found',msg:'Authorization code could not be found'};
         } else payload=token;
-      } else if(['/auth/v1/signup','/auth/v1/resend','/auth/v1/recover'].includes(path)) {
+      } else if(['/auth/v1/signup','/auth/v1/resend','/auth/v1/recover','/auth/v1/otp'].includes(path)) {
         if(emailResponse)return emailResponse();
         payload=path==='/auth/v1/signup' && autoConfirm ? token : {};
       }
@@ -40,6 +40,10 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
       else if (path==='/rest/v1/rpc/staff_navigation') {
         assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
         payload={customer,role,rows:[],total:0};
+      }
+      else if (path==='/rest/v1/rpc/verify_invitation_mailbox') {
+        assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
+        payload=true;
       }
       else if (path==='/rest/v1/rpc/app_access') {
         assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
@@ -62,6 +66,44 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
   return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app};
 }
 async function test() {
+  const invited=harness(null,true,token);
+  invited.location.pathname='/sign-in/';
+  invited.location.search='?next=invitations';
+  await invited.run('start()');
+  assert.match(invited.app.innerHTML,/Send verification link/);
+  await invited.submit('invitation-verification');
+  const request=invited.requests.find(r=>r.url.pathname==='/auth/v1/otp');
+  assert.equal(request.body.email,token.user.email);
+  assert.equal(request.body.create_user,false);
+  assert.equal(request.body.code_challenge_method,'s256');
+  assert.equal(request.url.searchParams.get('redirect_to'),invited.location.origin+'/account-link/');
+  invited.location.pathname='/account-link/';
+  invited.location.search='?code=fixture-mailbox';
+  await invited.run('start()');
+  assert.match(invited.app.innerHTML,/Email verified/);
+  assert.ok(invited.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
+  assert.ok(!invited.storage.has('mb.invitation-verifier'));
+  const otherInvitationDevice=harness(null,true,token);
+  otherInvitationDevice.location.origin='https://mushavobudget.com';
+  otherInvitationDevice.location.pathname='/account-link/';
+  otherInvitationDevice.location.search='?code=fixture-mailbox';
+  await otherInvitationDevice.run('start()');
+  assert.match(otherInvitationDevice.app.innerHTML,/Verification link unavailable/);
+  assert.ok(!otherInvitationDevice.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
+  const bridge=harness(null,true);
+  bridge.location.origin='https://mushavo-budget1.pages.dev';
+  bridge.location.pathname='/account-link/';
+  bridge.location.search='?intent=invitation&code=fixture-mailbox';
+  await bridge.run('start()');
+  assert.match(bridge.app.innerHTML,/href="https:\/\/mushavobudget\.com\/account-link\/\?code=fixture-mailbox"/);
+  assert.ok(!bridge.calls.includes('/auth/v1/token'));
+  bridge.location.search='?intent=invitation&code=fixture-mailbox&type=recovery';
+  await bridge.run('start()');
+  assert.doesNotMatch(bridge.app.innerHTML,/Continue on mushavobudget\.com/);
+  bridge.location.search='?intent=invitation&code=fixture-mailbox';
+  bridge.location.hash='#access_token=fixture-token';
+  await bridge.run('start()');
+  assert.doesNotMatch(bridge.app.innerHTML,/Continue on mushavobudget\.com/);
   for(const type of ['signup','resend','forgot']){
     let retryAfter='120';
     const limited=harness(null,false,null,async()=>({

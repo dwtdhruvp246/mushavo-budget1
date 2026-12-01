@@ -619,7 +619,7 @@ document.addEventListener('close',event=>{
   // Discard the one-time setup key as soon as the operator leaves this dialog.
   if(event.target===dlg && !dlg.open && dlg.querySelector('[data-staff-enrol],[data-staff-code]')) dlg.replaceChildren();
 },true);
-document.addEventListener('submit',async event=>{
+async function submitStaffAuthenticator(event) {
   const form=event.target;
   if(!form.matches?.('[data-staff-enrol],[data-staff-code]')) return;
   event.preventDefault();
@@ -653,7 +653,8 @@ document.addEventListener('submit',async event=>{
     const verified=await api(factorPath+'/verify',{method:'POST',body:{challenge_id:challenge.id,code:form.elements.code.value}});
     // Verification rotates the session. Keep the new tokens even if the dialog
     // closed while the provider was responding, but never switch accounts.
-    if(session?.user?.id!==userId || !verified.access_token || !verified.refresh_token || (verified.user && verified.user.id!==userId)) return;
+    if(session?.user?.id!==userId) return;
+    if(!verified.access_token || !verified.refresh_token || (verified.user && verified.user.id!==userId)) throw Error('Could not verify this session. Sign in and try again.');
     setSession({...session,...verified,user:verified.user||session.user});
     saved=true;
     if(!current()) return;
@@ -665,4 +666,5 @@ document.addEventListener('submit',async event=>{
     finish?.(saved);
     if(current()) submit.disabled=false;
   }
-});
+}
+document.addEventListener('submit',submitStaffAuthenticator);

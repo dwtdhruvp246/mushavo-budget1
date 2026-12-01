@@ -149,6 +149,7 @@ async function checkAccess(candidate) {
 }
 function landingPath(access, next) {
   if (access.staff_role || access.staff_mfa_required) return '/admin';
+  if (access.customer && next === 'privacy') return '/privacy#requests';
   return next === 'support' ? '/workspace?tab=Support' : '/workspace';
 }
 const post=(p,b)=>api(p,{method:'POST',body:b});

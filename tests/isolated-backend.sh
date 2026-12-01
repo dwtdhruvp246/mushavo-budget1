@@ -26,6 +26,7 @@ start_stack() {
     mkdir -p supabase/.temp
     printf '%s' 'v2.199.0' >supabase/.temp/gotrue-version
     sed -i 's|^additional_redirect_urls = .*|additional_redirect_urls = ["http://127.0.0.1:3000/confirm-email/", "http://127.0.0.1:3000/account-link/"]|' supabase/config.toml
+    sed -i '/^\[auth.mfa.totp\]$/,/^\[/s/^\(enroll_enabled\|verify_enabled\) = .*/\1 = true/' supabase/config.toml
     sed -i '/^\[auth.rate_limit\]$/,/^\[/s/^email_sent = .*/email_sent = 8/' supabase/config.toml
     sed -i "/^\\[auth.email\\]$/,/^\\[/s/^enable_confirmations = .*/enable_confirmations = $confirm_email/" supabase/config.toml
     cat >>supabase/config.toml <<'HOOK'
@@ -72,7 +73,7 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
-for suite in financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments cashbook_ledger workspace_billing family_hub business_ledger staff_navigation public_plan_comparison public_contact; do
+for suite in financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments cashbook_ledger workspace_billing family_hub business_ledger staff_navigation public_plan_comparison staff_mfa public_contact account_deletion; do
   db <"$repo/tests/$suite.sql" >/dev/null
   echo "$suite SQL checks passed on the fresh local schema."
 done

@@ -1,13 +1,13 @@
 'use strict';
 
 // scripts/build-worker.cjs stamps this line from the built frontend.
-const cacheName = 'mushavo-shell-be7a451e6522e1f897ff';
+const cacheName = 'mushavo-shell-9719e7461a59612cf85f';
 const publicPages = ['/', '/about/', '/pricing/', '/contact/', '/privacy/', '/terms/'];
 const shellPages = new Set([...publicPages, '/app.html', '/signup.html',
   ...['sign-in','create-account','forgot-password','resend','workspace','v1','admin'].map(path => '/' + path + '/')]);
 const publicAssets = ['/style.css','/public.css','/config.js','/runtime.js','/plan-comparison.js','/public-content.js','/policy-content.js','/public-ui.js',
   '/currency-data.js','/currency-core.js','/boot.js','/release-update.js','/unsaved-work.js','/assets/dm-sans-latin.woff2','/assets/mushavo-budget.png'];
-const staticAssets = new Set([...publicAssets, '/currencies.js','/auth.js','/app.js','/cashbook.js','/staff.js',
+const staticAssets = new Set([...publicAssets, '/privacy-requests.js','/currencies.js','/auth.js','/app.js','/cashbook.js','/staff.js',
   '/workspace-frame.js', ...['command-center','business-ledger','workspace-billing','cashbook','family-hub'].flatMap(name=>['/'+name+'.js','/'+name+'.css']),
   '/exchange.js','/shared.js','/staff.css','/exchange.css','/workspace-nav.css','/workspace-content.css',
   '/assets/mushavo-m-budget.png','/assets/mushavo-budget-wb2.png','/assets/dm-sans-variable.woff2','/assets/mushavo-app-192.png',

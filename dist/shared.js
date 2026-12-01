@@ -202,7 +202,14 @@ grant:()=>rpc('staff_grant',{p_email:v.email,p_kind:v.kind,p_name:v.name,p_until
 price:()=>writeStaffPrice(v),
 reply:async()=>{await post(q('ticket_messages'),{ticket_id:v.id,body:v.body});if(v.status)await api(q('tickets?id=eq.'+v.id),{method:'PATCH',body:{status:v.status}})},
 proof:()=>attachPaymentReceipt(f,v.id,f.elements.file.files[0])};
-if(!jobs[type])return false;await jobs[type]();if(dlg.open)dlg.close();await (loc()==='/admin'?adminPage():workspace());notify('Saved successfully.');return true}
+if(!jobs[type])return false;
+let message='Saved successfully.';
+try { await jobs[type](); }
+catch(error) {
+  if(type!=='proof' || error.code!=='MB409')throw error;
+  message='Another receipt is already attached. Open payment history to view it.';
+}
+if(dlg.open)dlg.close();await (loc()==='/admin'?adminPage():workspace());notify(message);return true}
 document.addEventListener('change',e=>{if(e.target.hasAttribute('data-space'))void switchToWorkspaceScreen(e.target.value,undefined,{userNavigation:true})});
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
 let finish;

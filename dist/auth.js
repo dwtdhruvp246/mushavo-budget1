@@ -2,6 +2,8 @@
 const emailVerifierKey = 'mb.email-verifier';
 const invitationVerifierKey = 'mb.invitation-verifier';
 const invitationEntry = '/sign-in/?next=invitations';
+const invitationDomain = 'https://mushavobudget.com';
+const invitationCallbackHost = 'https://mushavo-budget1.pages.dev';
 
 function authPage(mode) {
   const titles = {
@@ -119,7 +121,22 @@ async function accountLinkPage(path,query,fragment) {
     return unavailableAccountLink(recovery,!signup && !type);
   }
   const code=query.get('code');
-  if (path==='/account-link' && code && !recovery) return completeInvitationEmail(code);
+  if (path==='/account-link' && code && !recovery) {
+    const bridge = location.origin===invitationCallbackHost && query.get('intent')==='invitation' &&
+      [...query.keys()].every(key=>['code','intent','type'].includes(key)) &&
+      query.getAll('code').length===1 && query.getAll('intent').length===1 &&
+      !fragment.toString() && (!type || type==='magiclink') && /^[A-Za-z0-9_-]{8,256}$/.test(code);
+    if (bridge) {
+      // Return only the single-use PKCE code to the fixed origin holding the verifier.
+      // Implicit tokens, ordinary recovery flows and arbitrary return URLs never enter this path.
+      const destination=new URL('/account-link/',invitationDomain);
+      destination.searchParams.set('code',code);
+      return linkMessage('Continue email verification','Continue on mushavobudget.com in the browser where you requested the email.',
+        '<a class="btn primary" rel="noreferrer" href="'+safe(destination.href)+'">Continue on mushavobudget.com</a>');
+    }
+    if (localStorage.getItem(invitationVerifierKey)) return completeInvitationEmail(code);
+    if (location.origin===invitationDomain) return completeInvitationEmail(code);
+  }
   const verifier=code && localStorage.getItem(emailVerifierKey);
   const signupFallback=path!=='/account-link' && (type==='signup'||type==='email'||(!type && verifier));
   if ((signup || signupFallback) && code && !recovery) {
@@ -179,7 +196,8 @@ if (type==='invitation-verification') {
   const user=session?.user;
   if (!user?.email) throw Error('Sign in again to request a verification link.');
   const challenge=await emailChallenge(), email=user.email.toLowerCase();
-  const callback=new URL('/account-link/',location.origin).href;
+  const callback=new URL('/account-link/',location.origin===invitationDomain ? invitationCallbackHost : location.origin);
+  if (location.origin===invitationDomain) callback.searchParams.set('intent','invitation');
   await api('/auth/v1/otp?redirect_to='+encodeURIComponent(callback),{method:'POST',token:null,
     body:{email,create_user:false,...challenge.fields}});
   if (session?.user?.id!==user.id) throw Error('The signed-in account changed.');

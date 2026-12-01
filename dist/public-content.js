@@ -31,7 +31,7 @@ const publicSite = (() => {
       label: 'Privacy', footerOnly: true,
       title: 'Privacy policy | Mushavo Budget',
       description: 'See who can access a receipt, how Mushavo Budget uses workspace data and how to ask for access, corrections or account deletion.',
-      content: () => policies().privacy()
+      content: signedIn => policies().privacy(signedIn)
     },
     '/terms': {
       label: 'Terms', footerOnly: true,

@@ -18,6 +18,9 @@ jobs:
           persist-credentials: false
       - name: Build the site and verify financial views
         run: sh routes.sh
+      - name: Verify production account email return paths
+        if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'audit/trust-and-workspace')
+        run: node tests/auth-return-origins.cjs
       - name: Check two-tab release updates and unsaved payment drafts in Chrome
         run: node tests/release_update_browser.cjs
       - name: Check responsive layouts, workspace menus and currency selection in Chrome

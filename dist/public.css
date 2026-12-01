@@ -35,6 +35,12 @@ body:has(.pub-header) { background: #eef3f5; }
 .policy-facts dt { font-weight: 700; }
 .policy-facts dd { margin: .25rem 0 0; }
 .policy-date { font-size: .9rem; color: var(--muted); }
+.policy-body [data-account-deletion] { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+.policy-body [data-account-deletion] :is(h4, ul, form, button) { margin-top: .8rem; }
+.policy-body [data-account-deletion] ul { padding-inline-start: 1.5rem; }
+.policy-body [data-form="account-deletion"] { max-width: 32rem; }
+.policy-body .privacy-confirm { display: flex; align-items: baseline; gap: .6rem; }
+.policy-body .privacy-confirm input { width: 1.1rem; min-height: auto; flex: none; }
 :is(.public-page,.pub-header,.auth) :is(.btn,button) { border: 1px solid #718793; border-radius: 8px; color: var(--ink); background: var(--paper); }
 :is(.public-page,.pub-header,.auth) :is(.btn,button):hover { background: #e5f1ee; border-color: #406a67; }
 :is(.public-page,.pub-header,.auth) :is(.btn.dark,button.dark,.btn.primary) { color: white; border-color: #005246; background: #006653; }

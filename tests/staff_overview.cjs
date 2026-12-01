@@ -89,6 +89,29 @@ async function test(){
   await run('syncStaffSession()');
   assert.equal(state.redirect,'/app.html');
   assert.equal(run('session'),null,'External sign-out clears the in-memory staff identity');
+  const codeGate={isConnected:true,removeAttribute(){}}, submit={disabled:false}, errorText={textContent:''};
+  Object.assign(context,{root:{querySelector:()=>codeGate},session:stored,dlg:{open:false,close(){}},
+    api:async()=>({factors:[{id:'first',status:'unverified',factor_type:'totp'},
+      {id:'backup',status:'verified',factor_type:'totp',friendly_name:'Backup authenticator'}]})});
+  await run('staffCodeGate(()=>true)');
+  assert.equal(context.adminData,null);
+  assert.match(codeGate.innerHTML,/value="backup"/);
+  assert.ok(!codeGate.innerHTML.includes('value="first"'));
+  const form={isConnected:true,elements:{factor:{value:'backup'},code:{value:'123456'}},
+    matches:()=>true,closest:()=>null,hasAttribute:()=>false,querySelector:sel=>sel==='[role=alert]'?errorText:submit};
+  const steps=[];
+  Object.assign(context,{subject:{target:form,preventDefault(){}},setSession(value){context.session=value;},
+    api:async(path,options)=>{
+      steps.push({path,body:options.body});
+      return path.endsWith('/challenge')?{id:'fixture-challenge'}:{access_token:'second-factor',refresh_token:'rotated'};
+    }});
+  const opens=state.opens;
+  await run('submitStaffAuthenticator(subject)');
+  assert.deepEqual(steps.map(step=>step.path),['/auth/v1/factors/backup/challenge','/auth/v1/factors/backup/verify']);
+  assert.equal(steps[1].body.challenge_id,'fixture-challenge');
+  assert.equal(context.session.user.id,stored.user.id);
+  assert.equal(context.session.refresh_token,'rotated');
+  assert.equal(state.opens,opens+1);
   for(const max of [0,1,3,5,9,11,51,111,999]){
     const scale=run(`chartScale(${max})`);
     assert.ok(scale>=max && Number.isInteger(scale/2));

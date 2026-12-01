@@ -89,32 +89,33 @@ function applyFamilyCount(count) {
 }
 async function refreshFamilyNotifications(force=false) {
   const user=session?.user?.id;
+  const token=session?.access_token;
   if (!user) {applyFamilyCount(0);return [];}
   if (force) {familyNoticeVersion++; familyNoticeCache=null;}
   const version=familyNoticeVersion;
-  if (familyNoticeCache?.user===user && familyNoticeCache.until>Date.now()) {
+  if (familyNoticeCache?.user===user && familyNoticeCache.token===token && familyNoticeCache.until>Date.now()) {
     applyFamilyCount(familyNoticeCache.rows.length);
     return familyNoticeCache.rows;
   }
-  if (familyNoticeRequest?.user===user && familyNoticeRequest.version===version) return familyNoticeRequest.promise;
+  if (familyNoticeRequest?.user===user && familyNoticeRequest.token===token && familyNoticeRequest.version===version) return familyNoticeRequest.promise;
   const promise=rpc('family_notifications',{}).then(rows=>{
-    if (user!==session?.user?.id || version!==familyNoticeVersion) return [];
-    familyNoticeCache={user,rows,until:Date.now()+60000};
+    if (user!==session?.user?.id || token!==session?.access_token || version!==familyNoticeVersion) return [];
+    familyNoticeCache={user,token,rows,until:Date.now()+60000};
     applyFamilyCount(rows.length);
     return rows;
   }).finally(()=>{if (familyNoticeRequest?.promise===promise) familyNoticeRequest=null;});
-  familyNoticeRequest={user,promise,version};
+  familyNoticeRequest={user,token,promise,version};
   return promise;
 }
 async function openFamilyNotifications() {
   try {
-    const user=session?.user?.id;
+    const user=session?.user?.id, token=session?.access_token;
     const [rows,verified]=await Promise.all([refreshFamilyNotifications(familyNoticeRequest?.user!==user),rpc('invitation_mailbox_verified',{})]);
-    if (user!==session?.user?.id) return;
+    if (user!==session?.user?.id || token!==session?.access_token) return;
     if (dlg.open) dlg.close();
     const empty=verified ? familyEmpty('No workspace invitations','Pending invitations appear here.') :
       familyEmpty('Check for invitations','Verify your email to view invitations sent to your address.')+invitationVerificationLink();
-    modal('Notifications','<section class="fh-list fh-notifications">'+(rows.map(familyInviteRow).join('')||empty)+'</section>');
+    modal('Notifications','<section class="fh-list fh-notifications">'+(verified && rows.length?rows.map(familyInviteRow).join(''):empty)+'</section>');
   } catch(error) {notify(error.message||'Notifications could not be loaded.');}
 }
 

@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { createHash, randomBytes } = require('node:crypto');
+const { createHash, createHmac, randomBytes } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const status = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -77,11 +77,11 @@ async function confirmationLink(email, previousMail) {
   }
   throw Error('Local confirmation email did not arrive');
 }
-async function verifyConfirmation(link, expired = false) {
+async function verifyConfirmation(link, expired = false, destinationUrl = callbackUrl) {
   const response = await fetch(link, {redirect:'manual'});
   assert.ok(response.status >= 300 && response.status < 400, 'Email link redirects to Mushavo');
   const destination = new URL(response.headers.get('Location'));
-  assert.equal(destination.origin + destination.pathname, callbackUrl, 'Email link returns to the confirmation page');
+  assert.equal(destination.origin + destination.pathname, destinationUrl, 'Email link returns to the requested app callback');
   const fragment = new URLSearchParams(destination.hash.slice(1));
   assert.ok(!fragment.has('access_token') && !fragment.has('refresh_token'), 'Email verification does not issue a session');
   const code = destination.searchParams.get('code');
@@ -154,6 +154,52 @@ async function checkCustomer(immediate) {
   return {customer,id,session,workspace:spaces[0].id};
 }
 
+
+// Generate the same six-digit code as an independently restored authenticator.
+// Only the disposable loopback Auth service above ever receives these fixtures.
+function authenticatorCode(secret) {
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits=[...secret.replace(/=+$/, '').toUpperCase()].map(ch=>{
+    const digit=alphabet.indexOf(ch);
+    assert.notEqual(digit,-1,'Invalid TOTP setup key format');
+    return digit.toString(2).padStart(5,'0');
+  }).join('');
+  const key=Buffer.from(bits.match(/.{8}/g).map(byte=>parseInt(byte,2)));
+  const counter=Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+  const hash=createHmac('sha1',key).update(counter).digest();
+  const n=hash.readUInt32BE(hash[hash.length-1]&15)&0x7fffffff;
+  return String(n%1000000).padStart(6,'0');
+}
+async function checkStaffAuthenticator(account,token) {
+  const factor=success(await call('/auth/v1/factors',{token,method:'POST',
+    body:{factor_type:'totp',issuer:'Mushavo test',friendly_name:'Fictional test authenticator'}}),'Enroll fictional authenticator');
+  const backup=String(factor.totp.secret);
+  const factorPath='/auth/v1/factors/'+factor.id;
+  async function verifyCode(access) {
+    const challenge=success(await call(factorPath+'/challenge',{token:access,method:'POST',body:{}}),'Get TOTP challenge');
+    return success(await call(factorPath+'/verify',{token:access,method:'POST',body:{challenge_id:challenge.id,code:authenticatorCode(backup)}}),'Verify with authenticator').access_token;
+  }
+  const enrolled=await verifyCode(token);
+  assert.equal(success(await rpc('app_access',enrolled),'Enrolled staff access').staff_role,'Super Admin');
+  const fresh=success(await login(account),'New password session').access_token;
+  const limited=success(await rpc('app_access',fresh),'MFA challenge state');
+  assert.deepEqual(limited,{customer:true,staff_role:null,staff_mfa_required:true});
+  const own=success(await call('/rest/v1/workspaces?select=kind',{token:fresh}),'Own customer workspace while waiting for staff verification');
+  assert.ok(own.some(w=>w.kind==='Personal'));
+  assert.equal((await rpc('staff_navigation',fresh,{p_tab:'Users'})).status,403);
+  assert.equal((await rpc('customer_access_directory',fresh)).status,403);
+  const user=success(await call('/auth/v1/user',{token:fresh}),'List verified TOTP factors');
+  assert.ok(user.factors.some(f=>f.id===factor.id && f.factor_type==='totp' && f.status==='verified'));
+  const removal=await call(factorPath,{token:fresh,method:'DELETE'});
+  assert.ok(removal.status>=400 && removal.status<500 && removal.code==='insufficient_aal',
+    'Verified factors require strong authentication to remove');
+  await delay(30200-Date.now()%30000);
+  const restored=await verifyCode(fresh);
+  assert.equal(success(await rpc('staff_navigation',restored,{p_tab:'Users'}),'Recovered staff access').role,'Super Admin');
+  console.log('Staff enrollment, fresh sign-in and recovery with the fictional backup authenticator passed.');
+}
+
 async function checkStaff(id) {
   const consoleUser = credentials('staff');
   const staff = await createStaffIdentity(consoleUser);
@@ -197,6 +243,7 @@ async function checkStaff(id) {
   }
   success(await grant('users',{user_id:staff.id}), 'Explicit dual membership');
   assert.deepEqual(success(await rpc('app_access',admin),'Current dual membership'), {customer:true,staff_role:'Super Admin'});
+  await checkStaffAuthenticator(consoleUser,admin);
 }
 
 async function checkRevocation({customer,id,session,workspace}) {
@@ -247,12 +294,29 @@ async function checkWaitingUpgrade(mode, fixtureFile) {
   fs.unlinkSync(fixtureFile);
 }
 
+async function checkMailbox({customer,session}) {
+  const token=session.access_token;
+  assert.equal(success(await rpc('invitation_mailbox_verified',token),'Read initial verification state'),false);
+  assert.equal((await rpc('verify_invitation_mailbox',token)).status,403,'Password signup cannot prove control of the mailbox');
+  const destination='http://127.0.0.1:3000/account-link/';
+  const flow=confirmationRequest();
+  success(await call('/auth/v1/otp?redirect_to='+encodeURIComponent(destination),{method:'POST',
+    body:{email:customer.email,create_user:false,...flow.body}}),'Send an email magic link without creating an account');
+  const mail=await confirmationLink(customer.email);
+  const code=await verifyConfirmation(mail.url,false,destination);
+  const verified=success(await exchange(code,flow.verifier),'Exchange the mailbox link');
+  assert.equal(success(await rpc('verify_invitation_mailbox',verified.access_token),'Verify the mailbox'),true);
+  assert.equal(success(await rpc('invitation_mailbox_verified',verified.access_token),'Read verified state'),true);
+  assert.equal(success(await rpc('invitation_mailbox_verified',token),'Other password session remains independent'),false);
+}
+
 async function run() {
   const mode = process.argv[3];
   if (mode === 'before-upgrade' || mode === 'after-upgrade') return checkWaitingUpgrade(mode,process.argv[4]);
   assert.ok(['confirm-email','immediate'].includes(mode), 'Pass the email confirmation test mode');
   const immediate = mode === 'immediate';
   const customer = await checkCustomer(immediate);
+  if (immediate) await checkMailbox(customer);
   if (!immediate) {
     await checkStaff(customer.id);
     await checkRevocation(customer);

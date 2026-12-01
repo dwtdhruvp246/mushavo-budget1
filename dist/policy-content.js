@@ -11,7 +11,10 @@ const policyContent = (() => {
       <div class="policy-body">${sections.join('')}
       <p class="policy-date">Updated <time datetime="2026-12-01">1 December 2026</time></p></div>`;
   }
-  function privacy() {
+  function privacy(signedIn) {
+    const review = signedIn
+      ? '<div data-account-deletion><button type="button" class="dark" data-privacy-action="open">Review account deletion</button><p role="status" data-privacy-feedback></p></div>'
+      : '<p><a class="pub-link" href="/sign-in?next=privacy">Sign in to review account deletion</a></p>';
     return page('Privacy policy', 'How Mushavo Budget uses your information, who can see a receipt and how to ask about your data.', [
       section('information', 'What you share with Mushavo', `
         <p>When you create an account, we use your name, email address and sign-in details to give you access. Your currency choices help us display your budget. You decide which bills, amounts, due dates, cash movements, names, notes and receipt files to enter.</p>
@@ -28,10 +31,11 @@ const policyContent = (() => {
       section('contact', 'When you contact us', `
         <p>Support and Super Admin staff can read enquiries and support tickets. We use your message, topic, reply email and any other details you provide to handle your question. The contact form also uses hourly identifiers derived from the reply email and network address to limit repeated submissions.</p>`),
       section('requests', 'Access, corrections and deletion', `
-        <p>To ask for a copy of your information, correct a record or request account deletion, use the contact form with your account email and tell us what you need. You can reach it while signed out. Keep passwords, receipts and identity documents out of the message.</p>
+        <p>To ask for a copy of your information, correct a record or get help with a deletion request, use the contact form with your account email and tell us what you need. You can reach it while signed out. Keep passwords, receipts and identity documents out of the message.</p>
         <p>Removing a member from a Family ends their workspace access. The Family keeps its existing payment history, including recorded payer names and attached receipts.</p>
         <p>The team needs to confirm account ownership before acting on a request. A request involving a shared workspace also needs a review of its owner, other members’ payment history, and any billing or support records. You can ask which records and backup copies can be removed and how long they are kept.</p>
-        <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>`)
+        <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>
+        <p>For account deletion, sign in to see which workspaces are affected. You can confirm a request for review, check its status or cancel a pending request.</p>${review}`)
     ]);
   }
   function terms() {
