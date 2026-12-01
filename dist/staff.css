@@ -684,6 +684,19 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
 .staff-identity-email { font-weight: 500; }
 .staff-related-list li { padding-block: .74rem; border-bottom: 1px solid var(--admin-soft-line); }
 .staff-related-meta { margin-top: .2rem; }
+.staff-price-description { margin: 0 0 1rem; color: var(--admin-muted); overflow-wrap: anywhere; }
+.staff-plan-features li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: baseline;
+  gap: .7rem;
+  padding: .64rem 0;
+  border-bottom: 1px solid var(--admin-soft-line);
+  overflow-wrap: anywhere;
+}
+.staff-plan-features li:last-child { border: 0; }
+.staff-feature-status { color: var(--admin-muted); font-size: .875rem; white-space: nowrap; }
+.staff-plan-features [data-included="true"] .staff-feature-status { color: #006451; font-weight: 650; }
 .staff-count { margin-inline-start:.25rem; font-size: .875rem; color: var(--admin-muted); }
 .staff-detail-pagination { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem 1rem; margin-top:.75rem; }
 .staff-detail-pagination a { padding-block:.4rem; font-weight:600; }

@@ -1,6 +1,10 @@
 'use strict';
 
+const {livePlans} = require('./public_pricing.cjs');
+
 const ids = {
+  familyPrice:'26000000-0000-4000-a000-000000000041', businessPrice:'26000000-0000-4000-a000-000000000042',
+  retiredPrice:'26000000-0000-4000-a000-000000000043',
   invoice:'26000000-0000-4000-a000-000000000020', legacy:'26000000-0000-4000-a000-000000000021',
   user:'26000000-0000-4000-a000-000000000003',workspace:'26000000-0000-4000-a000-000000000010'
 };
@@ -14,12 +18,26 @@ const historical={...summary,id:ids.legacy,payment_date:null,status:'In review',
 const invoices=[summary,historical,...Array.from({length:19},(_,i)=>({...historical,
   id:'26000000-0000-4000-a000-'+String(100+i).padStart(12,'0'),reference:'Archive payment '+(i+1)}))];
 
+const prices = [
+  {id:ids.familyPrice,active:true,plan:'Family',cycle:'Monthly',currency:'KWD',amount:'12.345',
+    included_seats:7,monthly_seat_price:'1.025',term_seat_price:null,payment_instructions:'Use the household payment reference.'},
+  {id:ids.businessPrice,active:true,plan:'Business',cycle:'Annual',currency:'JPY',amount:'12000',
+    included_seats:null,monthly_seat_price:null,term_seat_price:'999',payment_instructions:''},
+  {id:ids.retiredPrice,active:false,plan:'Family',cycle:'Monthly',currency:'USD',amount:'99.00'}
+];
+
 function staffRecordLists(base) {
-  return {...base,platform_directory:[{wid:workspace.id,workspace:workspace.name,kind:'Family',plan:'Family',email:account.email}],
+  return {...base,prices,platform_directory:[{wid:workspace.id,workspace:workspace.name,kind:'Family',plan:'Family',email:account.email}],
     customer_access_directory:[{user_id:account.id,email:account.email,confirmed:true}],
     invoices:invoices.map(row=>({...row,account_email:account.email,payer_name:row===summary?'Taylor <Payer>':null}))};
 }
 function staffRecordReply(endpoint,params,role) {
+  if(endpoint==='staff_price_detail') {
+    const record=role==='Super Admin' && prices.find(p=>p.id===params.p_id && p.active) || null;
+    const plan=record && livePlans.find(c=>c.plan===record.plan);
+    const catalog=plan && {...plan,available:true,title:plan.plan,description:plan.plan+' subscription'};
+    return {role,customer:false,record,catalog};
+  }
   if(endpoint==='staff_directory_detail') {
     const empty={role,customer:false,record:null,invoices:[],invoice_total:0};
     if(role!=='Super Admin') return empty;
@@ -87,7 +105,37 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   await until(()=>!detail() && link(keys.user) && !doc().location.search.includes('record='),
     'Back-to-list did not return to the user directory');
 
+  await resize(320);
+  await openList('Plans');
+  expect(!link(keys.retiredPrice),'Inactive price appeared in the published list');
+  await clickRecord(keys.familyPrice,'Use the household payment reference.');
+  expect(contains('12.345') && contains('1.025') && contains('Recurring payment schedules') &&
+    contains('CSV export') && contains('Not included') && fits(320),'Published price facts or features missing on mobile');
+  const feature = label => [...detail().querySelectorAll('.staff-plan-features li')].find(row=>row.textContent.includes(label));
+  expect(feature('CSV export')?.dataset.included==='false' && feature('Member invitations')?.dataset.included==='true',
+    'Family detail must show the live feature entitlements for this price');
+  const priceAddress=doc().location.pathname+doc().location.search;
+  const priceDocument=doc();
+  detail().querySelector('[data-price]').click();
+  expect(q('dialog[open] [name="amount"]')?.value==='12.345' &&
+    q('dialog[open] [name="included_seats"]')?.value==='7','Detail opened the wrong price for editing');
+  q('dialog [data-close]').click();
+  frame.contentWindow.history.back();
+  await until(()=>link(keys.familyPrice) && !detail(),'Back failed to restore the published price list');
+  expect(doc()===priceDocument,'Published price navigation reloaded the document');
+  await clickRecord(keys.businessPrice,'Approval controls');
+  expect(contains('999') && feature('Approval controls')?.dataset.included==='true' && !contains('Use the household payment reference.'),'Business price reused Family details');
+  await go(priceAddress,'Plans');
+  await until(()=>contains('Use the household payment reference.'),'Direct price URL did not open its current detail');
+  await go('/admin?tab=Plans&record='+keys.retiredPrice,'Plans');
+  await until(()=>!q('#staff-content[aria-busy=true]') && /unavailable|no longer published/i.test(q('main').textContent),
+    'Inactive price deep link did not show its unavailable state');
+  expect(!q('main').textContent.includes('99.00'),'Inactive price details were shown');
+  await resize(1440);
   document.cookie='staff_fixture_role=Finance; path=/';
+  await go(priceAddress,'Plans');
+  await until(()=>q('main [role="alert"]') && q('.staff-role')?.textContent==='Finance','Restricted price link lacked an access error');
+  expect(!detail() && !q('main').textContent.includes('Use the household payment reference.'),'Restricted staff saw price details');
   await openList('Finance');
   expect(q('main').textContent.includes('subscriber@example.invalid'),'Finance list is missing the submitting account');
   await clickRecord(keys.legacy,'Older payment');

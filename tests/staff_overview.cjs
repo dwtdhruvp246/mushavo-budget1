@@ -5,6 +5,7 @@ const vm=require('node:vm');
 
 const context=vm.createContext({Intl,URLSearchParams,Date,pageForms:new Map(),document:{addEventListener(){}},q:path=>'/rest/v1/'+path});
 const run=source=>vm.runInContext(source,context);
+run(fs.readFileSync('dist/plan-comparison.js','utf8'));
 run(fs.readFileSync('dist/staff.js','utf8'));
 const json=source=>JSON.parse(run(`JSON.stringify(${source})`));
 async function test(){
@@ -26,7 +27,7 @@ async function test(){
 
   const users=[{user_id:'one',email:'one@example.invalid',confirmed:false},
     {user_id:'two',email:'two@example.invalid',confirmed:true}];
-  context.heading=title=>title;
+  context.heading=(title,control='')=>title+control;
   context.action=(label,attr,id)=>label+' '+attr+' '+id;
   context.box=content=>content;
   context.safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -48,6 +49,30 @@ async function test(){
   assert.match(lastPage,/data-staff-offset="100" disabled>Next/);
   assert.match(lastPage,/record=one&amp;offset=50/,'A record link retains its directory page');
   assert.throws(()=>run("renderStaffPage('Users','Support',users)"),/does not have access/);
+  const price={id:'offer-two',plan:'Business',cycle:'Annual',currency:'KWD',amount:'512.345',included_seats:null,
+    monthly_seat_price:'1.111',term_seat_price:'10.000',payment_instructions:'Include <reference>'};
+  const catalog={plan:'Business',title:'Business',description:'Team spending',available:false,
+    included_seats:8,item_limit:null,features:['Finance analytics','Approval controls','New <feature>','New <feature>']};
+  Object.assign(context,{price,catalog});
+  const priceList=run("renderStaffPage('Plans','Super Admin',{rows:[price],total:51},50)");
+  assert.ok(priceList.body.includes('tab=Plans&amp;record=offer-two&amp;offset=50') && priceList.body.includes('512.345'));
+  assert.ok(priceList.body.includes('Edit price price offer-two') && priceList.body.includes('Add price'));
+  const details=run("renderStaffRecord('Plans','Super Admin',{record:price,catalog},price.id,50,0)");
+  assert.equal(details.prices[0],price,'The detail view keeps the raw offer for the existing edit form');
+  assert.ok(details.body.includes('tab=Plans&amp;offset=50') && details.body.includes('Edit price price offer-two'));
+  for (const value of ['512.345','10.000 per year','1.111','8 (plan default)','Unlimited','Closed to new purchases','Include &lt;reference&gt;'])
+    assert.ok(details.body.includes(value),'Missing offer detail '+value);
+  assert.ok(details.body.includes('data-feature="Approval controls" data-included="true"'));
+  assert.ok(details.body.includes('data-feature="Full audit history" data-included="false"'));
+  assert.equal(details.body.split('data-feature="New &lt;feature&gt;"').length,2,'Every extra live feature appears once');
+  assert.ok(!details.body.includes('<feature>') && !details.body.includes('<reference>'));
+  const override=run("staffPriceDetail({...price,included_seats:3,term_seat_price:null,monthly_seat_price:'0.000'},{...catalog,item_limit:25}).body");
+  assert.ok(override.includes('<dd>3</dd>') && override.includes('<dd>25</dd>') && override.includes('0.000 per month'));
+  const missing=run("staffPriceDetail(price,null).body");
+  assert.ok(missing.includes('Feature catalogue unavailable') && !missing.includes('Unlimited') && !missing.includes('data-included'));
+  assert.match(run("renderStaffRecord('Plans','Super Admin',{record:null},'gone',0,0).body"),/record is unavailable/);
+  for(const role of ['Finance','Support'])
+    assert.throws(()=>run("renderStaffRecord('Plans','"+role+"',{record:price,catalog},price.id,0,0)"),/does not have access/);
   context.invoice={id:'invoice-a',user_id:'buyer',workspace_id:'space-a',workspace_name:'Fixture space',
     plan:'Family',currency:'KWD',amount:'123.456',status:'In review',account:{id:'buyer',email:'buyer@example.invalid',profile_available:true},
     payer_name:'Someone <else>',created_at:'2026-11-04T00:00:00Z',payment_date:'2026-11-02'};

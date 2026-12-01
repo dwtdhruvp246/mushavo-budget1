@@ -195,7 +195,7 @@ function renderStaffOverview(data) {
     +(data.workspaces?`<div class="staff-lower-grid">${workQueues(data.services)}${directoryPreview(data.workspaces)}</div>`:'');
 }
 
-const staffDetailSections = {Finance:'Subscription invoices',Workspaces:'Workspace directory',Users:'Customer accounts'};
+const staffDetailSections = {Finance:'Subscription invoices',Workspaces:'Workspace directory',Users:'Customer accounts',Plans:'Published prices'};
 const staffPaymentPageSize = 20;
 const staffDateFormat = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'});
 const staffTimeFormat = new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',
@@ -231,6 +231,47 @@ function staffFact(label,html,fallback='Not recorded') {
 }
 function staffFacts(title,facts) {
   return '<section class="staff-panel"><h3>'+safe(title)+'</h3><dl class="staff-facts">'+facts.join('')+'</dl></section>';
+}
+function staffPriceTitle(price) {
+  return [price.plan,price.cycle,price.currency].join(' · ');
+}
+function staffPlanFeatures(plan,catalog) {
+  let body='<p class="staff-empty">Feature catalogue unavailable.</p>';
+  if (catalog) {
+    const rows=planComparison.featureRows(plan,catalog.features);
+    for (const label of new Set(catalog.features)) {
+      if (label && !planComparison.labels.includes(label)) rows.push({label,available:true});
+    }
+    body='<ul class="staff-plan-features">'+rows.map(({label,available,scope})=>
+      '<li data-feature="'+safe(label)+'" data-included="'+available+'"><span>'+displayText(label)+
+      (scope?'<small class="staff-related-meta">'+displayText(scope)+'</small>':'')+'</span>'+
+      '<span class="staff-feature-status"><span aria-hidden="true">'+(available?'✓':'×')+'</span> '+
+      (available?'Included':'Not included')+'</span></li>').join('')+'</ul>';
+  }
+  return '<section class="staff-panel"><h3>Plan features</h3>'+body+'</section>';
+}
+function staffPriceDetail(price,catalog) {
+  const seats=price.included_seats ?? catalog?.included_seats;
+  const facts=[
+    ...(catalog?.title && catalog.title!==price.plan?[staffFact('Plan name',displayText(catalog.title))]:[]),
+    staffFact('Base price',displayText(money(price.amount,price.currency))),
+    staffFact('Billing cycle',displayText(price.cycle)),
+    staffFact('Included people',seats==null?'':displayText(seats)+(price.included_seats==null?' (plan default)':''),'Allowance unavailable'),
+    staffFact('Payment schedules',catalog?displayText(catalog.item_limit ?? 'Unlimited'):'','Limit unavailable'),
+    staffFact('Plan availability',catalog?(catalog.available?'Available':'Closed to new purchases'):'','Unknown')
+  ];
+  if (price.plan!=='Personal') {
+    const rate=price.plan==='Business' && price.term_seat_price!=null
+      ? money(price.term_seat_price,price.currency)+(price.cycle==='Annual'?' per year':' per month')
+      : price.monthly_seat_price!=null ? money(price.monthly_seat_price,price.currency)+' per month' : '';
+    facts.push(staffFact('Additional person',displayText(rate),'Additional people unavailable'));
+    if (price.plan==='Business' && price.term_seat_price!=null && price.monthly_seat_price!=null)
+      facts.push(staffFact('Monthly rate before billing-period override',displayText(money(price.monthly_seat_price,price.currency))));
+  }
+  facts.push(staffFact('Payment instructions',displayText(price.payment_instructions),'No instructions configured'));
+  const description=catalog?.description?'<p class="staff-price-description">'+displayText(catalog.description)+'</p>':'';
+  return {title:staffPriceTitle(price),control:action('Edit price','price',price.id),prices:[price],
+    body:description+'<div class="staff-detail-grid">'+staffFacts('Price details',facts)+staffPlanFeatures(price.plan,catalog)+'</div>'};
 }
 function staffPerson(person,canOpen) {
   if (!person) return '';
@@ -323,15 +364,21 @@ function staffInvoiceHistory(tab,id,listOffset,paymentsOffset,payload) {
   return '<section class="staff-panel"><h3>'+title+'</h3>'+(rows?'<ul class="staff-related-list">'+rows+'</ul>':'<p class="staff-empty">'+empty+'</p>')+pagination+'</section>';
 }
 function renderStaffRecord(tab,role,payload,id,offset,paymentsOffset) {
+  if (!permittedStaffTabs(role).includes(tab)) throw Error('Your staff role does not have access to this section.');
   const back=staffRecordBack(tab,offset);
   if (tab!=='Finance' && !payload.record)
     return {body:back+'<p class="staff-empty" role="status">This record is unavailable.</p>'};
-  const view=tab==='Finance'?staffInvoiceDetail(payload,role):
-    tab==='Workspaces'?staffWorkspaceDetail(payload.record):staffUserDetail(payload.record);
-  const history=tab==='Finance'?'':staffInvoiceHistory(tab,id,offset,paymentsOffset,payload);
+  let view;
+  let history='';
+  if (tab==='Finance') view=staffInvoiceDetail(payload,role);
+  else if (tab==='Plans') view=staffPriceDetail(payload.record,payload.catalog);
+  else {
+    view=tab==='Workspaces'?staffWorkspaceDetail(payload.record):staffUserDetail(payload.record);
+    history=staffInvoiceHistory(tab,id,offset,paymentsOffset,payload);
+  }
   const body='<section data-staff-detail>'+back+'<header class="staff-record-head"><h2 class="staff-record-name" tabindex="-1" dir="auto">'+
     displayText(view.title)+'</h2>'+(view.control||'')+'</header>'+view.body+history+'</section>';
-  return {body,invoice:view.invoice};
+  return {body,invoice:view.invoice,prices:view.prices};
 }
 
 function staffPagination(tab, offset, count, total) {
@@ -374,7 +421,7 @@ function renderStaffPage(tab, role, payload, offset=0) {
         user.confirmed?'Email confirmed':'Email confirmation pending',offset,action('Family ownership allowance','family-allowance',user.user_id)),
         'No customer accounts yet.')};
     case 'Plans':
-      return {prices:rows,body:list('Published prices',p=>line(p.plan,p.cycle+' · '+money(p.amount,p.currency),action('Edit price','price',p.id)),
+      return {prices:rows,body:list('Published prices',p=>staffRecordRow(tab,p.id,staffPriceTitle(p),money(p.amount,p.currency),offset,action('Edit price','price',p.id)),
         'No paid prices have been published.',action('Add price','price'))};
     case 'Finance':
       return {body:list('Subscription invoices',i=>staffInvoiceRow(i,offset),
@@ -466,6 +513,7 @@ async function adminPage(mode = 'reload') {
       // The server verifies the current role before it selects this page.
       if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
       else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
+      else if (tab==='Plans') payload = await rpc('staff_price_detail',{p_id:record});
       else payload = await rpc('staff_directory_detail',{p_kind:tab==='Users'?'user':'workspace',p_id:record,p_offset:paymentsOffset});
       if (!current()) return;
       access = {customer:payload.customer,staff_role:payload.role};

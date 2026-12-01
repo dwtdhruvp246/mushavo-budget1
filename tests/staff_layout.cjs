@@ -723,7 +723,7 @@ async function run() {
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
-      if (['staff_invoice_detail','staff_directory_detail'].includes(staffRpc) && req.method==='POST') {
+      if (['staff_invoice_detail','staff_directory_detail','staff_price_detail'].includes(staffRpc) && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req) chunks.push(chunk);
         const params=JSON.parse(Buffer.concat(chunks).toString());

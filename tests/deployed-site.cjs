@@ -102,6 +102,8 @@ async function verify() {
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
   assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
     'Analytics must load the staff console from a direct link');
+  const plans = await get('/admin?tab=Plans');
+  assert.ok(plans.includes('<script src="/plan-comparison.js"></script>'), 'Plans must load the shared feature comparison');
   for (const asset of ['mushavo-budget-wb2.png', 'mushavo-m-budget.png', 'dm-sans-latin.woff2']) {
     const response = await fetch(origin + '/assets/' + asset, {cache:'no-store', signal:AbortSignal.timeout(12000)});
     assert.ok(response.ok, 'Missing ' + asset);

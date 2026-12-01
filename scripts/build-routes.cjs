@@ -50,4 +50,4 @@ for (const route of ['workspace','v1']) {
   writePage(route + '/index.html', [...currencyInputs,'workspace-frame','app','exchange','shared'],
     ['exchange','workspace-content','workspace-nav'], {appMenu:true});
 }
-writePage('admin/index.html', [...currencyInputs,'staff','shared'], ['staff'], {appMenu:true});
+writePage('admin/index.html', [...currencyInputs,'plan-comparison','staff','shared'], ['staff'], {appMenu:true});
