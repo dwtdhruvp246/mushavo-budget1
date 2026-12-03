@@ -1,7 +1,7 @@
 'use strict';
 
 // scripts/build-worker.cjs stamps this line from the built frontend.
-const cacheName = 'mushavo-shell-3dbc2b429ce0db5c6079';
+const cacheName = 'mushavo-shell-23bf1be9d58b23f2fcb7';
 const publicPages = ['/', '/about/', '/pricing/', '/contact/', '/privacy/', '/terms/'];
 const shellPages = new Set([...publicPages, '/app.html', '/signup.html',
   ...['sign-in','create-account','forgot-password','resend','workspace','v1','admin'].map(path => '/' + path + '/')]);

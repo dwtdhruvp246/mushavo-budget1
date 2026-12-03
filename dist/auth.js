@@ -196,8 +196,9 @@ if (type==='invitation-verification') {
   const user=session?.user;
   if (!user?.email) throw Error('Sign in again to request a verification link.');
   const challenge=await emailChallenge(), email=user.email.toLowerCase();
-  const callback=new URL('/account-link/',location.origin===invitationDomain ? invitationCallbackHost : location.origin);
-  if (location.origin===invitationDomain) callback.searchParams.set('intent','invitation');
+  const useLegacyBridge=location.origin===invitationDomain && config.siteOrigin===invitationCallbackHost;
+  const callback=new URL('/account-link/',useLegacyBridge ? invitationCallbackHost : location.origin);
+  if (useLegacyBridge) callback.searchParams.set('intent','invitation');
   await api('/auth/v1/otp?redirect_to='+encodeURIComponent(callback),{method:'POST',token:null,
     body:{email,create_user:false,...challenge.fields}});
   if (session?.user?.id!==user.id) throw Error('The signed-in account changed.');

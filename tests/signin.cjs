@@ -83,6 +83,26 @@ async function test() {
   assert.match(invited.app.innerHTML,/Email verified/);
   assert.ok(invited.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
   assert.ok(!invited.storage.has('mb.invitation-verifier'));
+  const productionOrigin=require('../config/production.json').siteOrigin;
+  const brand='https://mushavobudget.com', legacyOrigin='https://mushavo-budget1.pages.dev';
+  assert.equal(productionOrigin,brand);
+  for (const returnOrigin of [productionOrigin,legacyOrigin]) {
+    const branded=harness(null,true,token);
+    branded.location.origin=brand;
+    branded.run('config.siteOrigin='+JSON.stringify(returnOrigin));
+    await branded.submit('invitation-verification');
+    const sent=branded.requests.find(r=>r.url.pathname==='/auth/v1/otp');
+    assert.equal(sent.url.searchParams.get('redirect_to'),returnOrigin+'/account-link/'+
+      (returnOrigin===legacyOrigin?'?intent=invitation':''));
+    if (returnOrigin===productionOrigin) {
+      branded.location.pathname='/account-link/';
+      branded.location.search='?code=fixture-mailbox';
+      await branded.run('start()');
+      assert.match(branded.app.innerHTML,/Email verified/);
+      assert.ok(branded.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
+      assert.ok(!branded.storage.has('mb.invitation-verifier'));
+    }
+  }
   const otherInvitationDevice=harness(null,true,token);
   otherInvitationDevice.location.origin='https://mushavobudget.com';
   otherInvitationDevice.location.pathname='/account-link/';
@@ -266,7 +286,6 @@ async function test() {
   await forgot.submit('forgot');
   assert.equal(forgot.requests[0].url.searchParams.get('redirect_to'),forgot.location.origin+'/account-link/');
   const alias=harness(null,false);
-  const productionOrigin='https://mushavo-budget1.pages.dev';
   alias.run("config.siteOrigin="+JSON.stringify(productionOrigin));
   await alias.submit('resend');
   assert.equal(alias.requests[0].url.searchParams.get('redirect_to'),productionOrigin+'/confirm-email/',

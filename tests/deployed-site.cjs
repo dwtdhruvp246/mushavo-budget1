@@ -58,8 +58,11 @@ async function verify() {
   const match = /^window\.MUSHAVO_CONFIG\s*=\s*(\{[^\n]+\});\s*$/.exec(assignment);
   assert.ok(match, 'Browser config is missing');
   const config = JSON.parse(match[1]);
-  if (production) assert.equal(config.url, productionUrl);
-  else assert.notEqual(config.url, productionUrl);
+  if (production) {
+    assert.equal(config.url, productionUrl);
+    assert.equal(config.siteOrigin, require('../config/production.json').siteOrigin,
+      'The published email return origin must match this release');
+  } else assert.notEqual(config.url, productionUrl);
   if (config.url) assert.match(config.key, /^sb_publishable_/);
   else assert.equal(config.key, '');
   const homepage = await get('/');
