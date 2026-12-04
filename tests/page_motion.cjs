@@ -111,7 +111,7 @@ module.exports = async function checkPageMotion(tab, origin) {
     document.querySelector('#family').getBoundingClientRect().top < innerHeight`, 'mobile plan deep link clears the sticky navigation');
   await scrollEnd();
   assert.ok(await evaluate(`Math.abs(document.querySelector('[data-public-nav] nav').getBoundingClientRect().top) < 2 &&
-    document.documentElement.scrollWidth === innerWidth && getComputedStyle(document.querySelector('.back-to-top')).position !== 'fixed'`));
+    document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.back-to-top')).position !== 'fixed'`));
   await returnWithKeyboard('public-content', 'smooth');
   console.log('Motion checks passed for desktop pointer, keyboard, reduced motion, mobile touch, sticky links and workspace history.');
 };

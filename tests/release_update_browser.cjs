@@ -131,6 +131,8 @@ async function run() {
   await new Promise(resolve=>mock.server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+mock.server.address().port;
   const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+    // Headless Linux can start without a pointing device. Give the desktop fixture a mouse.
+    '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     '--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0',
     '--window-size=1280,900','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe']});
   let diagnostic='', launchError;
