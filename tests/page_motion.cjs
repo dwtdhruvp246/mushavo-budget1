@@ -11,11 +11,15 @@ module.exports = async function checkPageMotion(tab, origin) {
   const returnLink = 'a.back-to-top';
 
   async function hover(selector, across = .8) {
-    const point = await evaluate(`(() => {
-      const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-      return {x:rect.left + rect.width * ${across}, y:rect.top + rect.height * .6};
+    const point = await evaluate(`(async () => {
+      await document.fonts.ready;
+      const element = document.querySelector(${JSON.stringify(selector)});
+      const rect = element.getBoundingClientRect();
+      const x = rect.left + rect.width * ${across}, y = rect.top + rect.height * .6;
+      return {x, y, reachable:element.contains(document.elementFromPoint(x, y))};
     })()`);
-    await command('Input.dispatchMouseEvent', {type:'mouseMoved', ...point});
+    assert.ok(point.reachable, 'Pointer target is covered: ' + selector + ' ' + JSON.stringify(point));
+    await command('Input.dispatchMouseEvent', {type:'mouseMoved', x:point.x, y:point.y, pointerType:'mouse'});
   }
 
   async function returnWithKeyboard(main, behavior) {
@@ -46,16 +50,30 @@ module.exports = async function checkPageMotion(tab, origin) {
   await returnWithKeyboard('workspace-content', 'instant');
 
   await evaluate("localStorage.removeItem('mb.session')");
+  await command('Emulation.clearDeviceMetricsOverride');
+  await command('Emulation.setTouchEmulationEnabled', {enabled:false});
   await viewport(1440, 720);
   await motion('no-preference');
   await navigate(origin + '/');
   await wait("document.querySelector('.back-to-top[data-past-intro]')", 'initial home layout');
   const cta = '[data-pointer-effect=magnetic]';
+  const input = await evaluate(`Object.fromEntries(['(hover: hover)', '(pointer: fine)', '(prefers-reduced-motion: no-preference)']
+    .map(query => [query, matchMedia(query).matches]))`);
+  assert.ok(Object.values(input).every(Boolean), 'Desktop input emulation: ' + JSON.stringify(input));
   const originalLeft = await evaluate(`document.querySelector('${cta}').getBoundingClientRect().left`);
   await hover(cta);
-  await wait(`document.querySelector('${cta}[data-tracking]') &&
-    new DOMMatrix(getComputedStyle(document.querySelector('${cta}'), '::before').transform).m41 > 1 &&
-    Number(getComputedStyle(document.querySelector('.home-intro'), '::after').opacity) > .8`, 'magnetic face and background spotlight');
+  try {
+    await wait(`document.querySelector('${cta}[data-tracking]') &&
+      new DOMMatrix(getComputedStyle(document.querySelector('${cta}'), '::before').transform).m41 > 1 &&
+      Number(getComputedStyle(document.querySelector('.home-intro'), '::after').opacity) > .8`, 'magnetic face and background spotlight');
+  } catch (error) {
+    const state = await evaluate(`(() => {
+      const button = document.querySelector('${cta}'), hero = button.closest('section');
+      return [button.matches(':hover'), button.matches(':focus-visible'), button.style.cssText,
+        getComputedStyle(button, '::before').transform, getComputedStyle(hero, '::after').opacity];
+    })()`);
+    throw Error(error.message + ' ' + JSON.stringify(state));
+  }
   assert.equal(await evaluate(`document.querySelector('${cta}').getBoundingClientRect().left`), originalLeft, 'CTA hit target moved');
   assert.equal(await evaluate(`document.querySelector('${cta}').getAttribute('href')`), '/signup.html?plan=Free');
   await tab.click('[data-demo-next]');
