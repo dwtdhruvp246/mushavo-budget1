@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142c41"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>About Mushavo Budget | How bill tracking works</title><meta name="description" content="Follow a school fee from its due date to two recorded payments. See how receipts, household responsibilities and monthly reports fit together."><link rel="preload" href="/assets/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top pub-header"><div class="wrap nav"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142c41"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>About Mushavo Budget | How bill tracking works</title><meta name="description" content="Follow a school fee from its due date to two recorded payments. See how receipts, household responsibilities and monthly reports fit together."><link rel="preload" href="/assets/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top pub-header" data-public-nav><div class="wrap nav"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
       <nav class="links" aria-label="Main navigation"><a href="/">Home</a><a href="/about" aria-current="page">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact</a></nav>
       <div class="actions"><a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a></div>
     </div></header>
@@ -8,15 +8,15 @@
         <p class="pub-lede">A school fee is due on June 30. You pay part in cash before the deadline and the rest by transfer in July. A month later, which receipt belongs to which payment?</p>
         <p>Mushavo Budget keeps the original bill, each installment and its receipt together. You can look back at what happened without piecing the story together from messages and bank statements.</p>
       </div>
-      <figure class="history-card" id="payment-history"><figcaption><span class="pub-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h5"/></svg></span><div><strong>School fee</strong><small>Worked example · USD</small></div></figcaption>
+      <div data-pointer-effect="tilt"><figure class="history-card" id="payment-history"><figcaption><span class="pub-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h5"/></svg></span><div><strong>School fee</strong><small>Worked example · USD</small></div></figcaption>
         <dl class="history-dates">
           <div><dt>Due June 30</dt><dd><strong>$90.00 scheduled</strong><span>The full fee belongs to the June report.</span></dd></div>
           <div><dt>Paid June 28</dt><dd><strong>$30.00 in cash</strong><span>$60.00 still to pay.</span></dd></div>
           <div><dt>Paid July 3</dt><dd><strong>$60.00 by transfer</strong><span>June’s balance reaches $0.00. The transfer keeps its July date in payment history.</span></dd></div>
         </dl>
-      </figure>
+      </figure></div>
     </section>
-    <section class="pub-section about-workspaces" aria-labelledby="people-heading">
+    <section class="pub-section about-workspaces" aria-labelledby="people-heading" data-reveal>
       <div class="feature-copy"><h2 id="people-heading">Who sees which bills?</h2><p>One account can open several workspaces. Each one has its own bills, people and payment history.</p></div>
       <dl class="detail-list">
         <div><dt>Your Personal workspace</dt><dd>Keep your rent and purchases here. Joining a Family keeps your Personal bills separate. Your Cashbook can link an installment to money leaving a cash or bank account you track.</dd></div>
@@ -24,7 +24,7 @@
         <div><dt>A Business workspace</dt><dd>A team member can request spending and an eligible colleague can review it. An approved request becomes a bill, so the company can follow the outstanding amount as it records settlements. Public purchase is coming soon.</dd></div>
       </dl>
     </section>
-    <section class="pub-section faq-layout" aria-labelledby="about-questions"><div><h2 id="about-questions">Using Mushavo day to day</h2>
+    <section class="pub-section faq-layout" aria-labelledby="about-questions" data-reveal><div><h2 id="about-questions">Using Mushavo day to day</h2>
       <a class="pub-link" href="/#bill-example">Try the sample electricity bill</a></div>
       <div class="question-list">
         <details><summary>Where do I actually pay the bill?</summary><p>Use your usual bank, card, mobile-money provider or cash arrangement. Then choose <strong>Record payment</strong> in Mushavo and enter the amount and date. You can attach a receipt to that installment.</p></details>
@@ -34,4 +34,5 @@
       </div>
     </section></main><footer class="wrap foot pub-footer"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
       <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
-    </footer></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/unsaved-work.js"></script><script src="/runtime.js"></script><script src="/public-content.js"></script><script src="/public-ui.js"></script><script src="/boot.js"></script><script src="/release-update.js"></script></body></html>
+      <a class="back-to-top" href="#public-content" title="Back to top"><span>Back to top</span></a>
+    </footer></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/unsaved-work.js"></script><script src="/runtime.js"></script><script src="/public-content.js"></script><script src="/public-ui.js"></script><script src="/public-motion.js"></script><script src="/boot.js"></script><script src="/release-update.js"></script></body></html>

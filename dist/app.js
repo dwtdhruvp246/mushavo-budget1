@@ -243,6 +243,9 @@ function workspaceCanRecord(bill) {
 }
 
 function writeWorkspaceScreen(section, body, ready = true) {
+  if (ready && ['Payments', 'Reports', 'Cashbook', 'Activity & Transactions', 'Bills & Recurring'].includes(section)) {
+    body += '<div class="workspace-return"><a class="back-to-top" href="#workspace-content"><span>Back to top</span></a></div>';
+  }
   const fullHeader = section!=='Payments' && !!workspaceFeature(section,data.w.kind);
   const heading = fullHeader && ready ? '' : '<div class="workspace-heading workspace-page-head between"><h1>'+safe(section)+'</h1>'+
     (ready && section==='Payments' && !new URLSearchParams(location.search).has('bill') && workspaceCanRecord()?'<div class="row"><button data-purchase>Record a purchase</button><button class="primary" data-add>Schedule a bill</button></div>':'')+'</div>';

@@ -267,6 +267,8 @@ async function run() {
     assert.equal(await company.evaluate('!!document.querySelector('+JSON.stringify(notice)+')'),false);
     assert.equal(dialogs.length,1,'Reset form should no longer warn');
     console.log('Chrome discovered a new worker, preserved both signed-in tabs and an open payment draft, and refreshed each tab only on request.');
+    await personal.command('Page.bringToFront');
+    await require('./page_motion.cjs')(personal, origin);
   } finally {
     for(const tab of tabs) tab.close();
     if (child.exitCode===null) child.kill();

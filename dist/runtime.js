@@ -32,6 +32,17 @@ const btn=(title,url,cls='')=>`<a class="btn ${cls}" href="${url}">${title}</a>`
 const loc=()=>{const p=location.pathname.replace(/\/$/,'')||'/';return ({'/app':'/app.html','/signup':'/signup.html'})[p]||p};
 const nav = () => publicSite.header(loc(), Boolean(session), Boolean(session?.appAccess?.staff_role));
 const foot = () => publicSite.footer();
+document.addEventListener('click', event => {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const link = event.target.closest?.('a.back-to-top');
+  if (!link) return;
+  const main = document.getElementById(link.hash.slice(1));
+  if (!main) return;
+  event.preventDefault();
+  main.focus({preventScroll:true});
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({top:0, behavior:reduced ? 'instant' : 'smooth'});
+});
 const names = ['Personal', 'Family', 'Business'];
 let session = JSON.parse(localStorage.getItem('mb.session') || 'null'), data, adminData, loadGeneration = 0;
 const field=(label,name,type='text',extra='')=>`<label>${label}<input type="${type}" name="${name}" required ${extra}></label>`;

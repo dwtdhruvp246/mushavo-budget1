@@ -101,3 +101,11 @@
   .workspace-screen .workspace-shell {display:block}
   .workspace-screen :is(.workspace-sidebar,.workspace-topbar,.business-bottom,.pub-skip,.workspace-backdrop) {display:none}
 }
+
+.workspace-return { margin-block: 1.25rem .25rem; text-align: end; }
+.workspace-sidebar nav a:focus-visible:not([aria-current]) { box-shadow: inset 3px 0 currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-sidebar nav a, .workspace-sidebar :is(.rail-action,.workspace-bell) {
+    transition: background-color 140ms ease-out, border-color 140ms ease-out, box-shadow 140ms ease-out;
+  }
+}

@@ -1,12 +1,12 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142c41"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Mushavo Budget | Track bills and record payments</title><meta name="description" content="Try a bill in US dollars, record a partial payment and see the balance change. Track your own bills in a free Personal workspace."><link rel="preload" href="/assets/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top pub-header"><div class="wrap nav"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142c41"><link rel="icon" href="/assets/mushavo-m-budget.png"><title>Mushavo Budget | Track bills and record payments</title><meta name="description" content="Try a bill in US dollars, record a partial payment and see the balance change. Track your own bills in a free Personal workspace."><link rel="preload" href="/assets/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/public.css"><link rel="manifest" href="/manifest.webmanifest"></head><body><div id="app"><a class="pub-skip" href="#public-content">Skip to content</a><header class="top pub-header" data-public-nav><div class="wrap nav"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
       <nav class="links" aria-label="Main navigation"><a href="/" aria-current="page">Home</a><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact</a></nav>
       <div class="actions"><a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a></div>
     </div></header>
-      <main class="wrap public-page" id="public-content" data-public-page="/" tabindex="-1"><section class="home-intro">
+      <main class="wrap public-page" id="public-content" data-public-page="/" tabindex="-1"><section class="home-intro" data-pointer-effect="spotlight">
       <div class="home-copy">
         <h1>Track your bills.<br><em>See what’s left.</em></h1>
         <p>A bank receipt tells you what you paid. Mushavo shows which bill it covered, what’s still due and when the next one comes around.</p>
-        <div class="pub-actions"><a class="btn mint" href="/signup.html?plan=Free">Start tracking for free</a><a class="btn on-dark" href="/pricing?currency=USD">Compare plans</a></div>
+        <div class="pub-actions"><a class="btn mint" href="/signup.html?plan=Free" data-pointer-effect="magnetic"><span>Start tracking for free</span></a><a class="btn on-dark" href="/pricing?currency=USD">Compare plans</a></div>
         <p class="hero-note">Personal Free includes up to five active bill schedules. No card needed to sign up.</p>
       </div>
       <article class="demo-receipt" id="bill-example" aria-labelledby="demo-bill-name">
@@ -23,22 +23,22 @@
       <span class="pub-sr-only" role="status" data-demo-announcement></span>
     </article>
     </section>
-    <section class="pub-section month-feature" aria-labelledby="month-heading">
+    <section class="pub-section month-feature" aria-labelledby="month-heading" data-reveal>
       <div class="feature-copy"><h2 id="month-heading">What still needs paying this month?</h2>
         <p>Rent might be paid in full while a school fee is only partly covered. Your dashboard shows the remaining amount on each bill. Earlier unpaid bills stay under <strong>Previous unpaid</strong>.</p>
         <p>When someone asks for proof, open the installment to find its date, payment method and any receipt you attached.</p>
         <a class="pub-link" href="/about#payment-history">See how payment history works</a>
       </div>
-      <figure class="month-list"><figcaption><strong>June bill check</strong><span>Example · USD</span></figcaption>
+      <div data-pointer-effect="tilt"><figure class="month-list"><figcaption><strong>June bill check</strong><span>Example · USD</span></figcaption>
         <ul>
           <li><span class="date-tile"><small>Jun</small>08</span><div><b>Internet</b><small>Paid in full</small></div><strong>$0.00 left</strong></li>
           <li><span class="date-tile"><small>Jun</small>12</span><div><b>School fee</b><small>Partly paid</small></div><strong>$35.00 left</strong></li>
           <li><span class="date-tile"><small>Jun</small>20</span><div><b>Insurance</b><small>Upcoming</small></div><strong>$60.00 left</strong></li>
         </ul>
         <div class="month-total"><span>Remaining across these bills</span><strong>$95.00</strong></div>
-      </figure>
+      </figure></div>
     </section>
-    <section class="pub-section" aria-labelledby="workspace-heading">
+    <section class="pub-section" aria-labelledby="workspace-heading" data-reveal>
       <h2 id="workspace-heading">Who looks after the bills?</h2>
       <div class="workspace-cards">
         <article><span class="pub-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><h3>Just you</h3><p>Schedule rent once, record a cash purchase when it happens and keep your receipts in your Personal workspace.</p><a class="pub-link" href="/pricing?currency=USD#free">See the Free plan</a></article>
@@ -46,10 +46,11 @@
         <article><span class="pub-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V4h8v3M2 12q10 6 20 0m-10 0v4"/></svg></span><h3>Your business</h3><p>Follow a team spending request through approval, a supplier bill and the amounts settled. Public Business signup is coming soon.</p><a class="pub-link" href="/pricing?currency=USD#business">Check Business availability</a></article>
       </div>
     </section>
-    <section class="pub-section start-panel" aria-labelledby="start-heading">
+    <section class="pub-section start-panel" aria-labelledby="start-heading" data-reveal>
       <div><h2 id="start-heading">Start with the next bill on your desk.</h2><p>Enter its name, due date and amount. A Personal Free workspace costs <strong>$0 USD</strong>.</p>
       <p class="home-prices" data-home-prices></p></div>
-      <a class="btn dark" href="/signup.html?plan=Free">Start tracking for free</a>
+      <a class="btn dark" href="/signup.html?plan=Free"><span>Start tracking for free</span></a>
     </section></main><footer class="wrap foot pub-footer"><a class="brand pub-brand" href="/" aria-label="Mushavo Budget home"><span class="pub-brand-mark" aria-hidden="true"><img src="/assets/mushavo-budget.png" width="60" height="60" alt=""></span><span>Mushavo <strong>Budget</strong></span></a>
       <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
-    </footer></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/unsaved-work.js"></script><script src="/runtime.js"></script><script src="/public-content.js"></script><script src="/currency-data.js"></script><script src="/currency-core.js"></script><script src="/public-ui.js"></script><script src="/boot.js"></script><script src="/release-update.js"></script></body></html>
+      <a class="back-to-top" href="#public-content" title="Back to top"><span>Back to top</span></a>
+    </footer></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div><script src="/config.js"></script><script src="/unsaved-work.js"></script><script src="/runtime.js"></script><script src="/public-content.js"></script><script src="/currency-data.js"></script><script src="/currency-core.js"></script><script src="/public-ui.js"></script><script src="/public-motion.js"></script><script src="/boot.js"></script><script src="/release-update.js"></script></body></html>

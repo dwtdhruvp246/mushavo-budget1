@@ -81,22 +81,25 @@ const publicSite = (() => {
     const links = Object.entries(pages).filter(([,page]) => !page.footerOnly).map(([href, page]) =>
       `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${page.label}</a>`
     ).join('');
-    return `<header class="top pub-header"><div class="wrap nav">${logo}
+    return `<header class="top pub-header"${Object.hasOwn(pages, path) ? ' data-public-nav' : ''}><div class="wrap nav">${logo}
       <nav class="links" aria-label="Main navigation">${links}</nav>
       <div class="actions">${staff ? '<a class="btn dark" href="/admin">Staff console</a><button data-signout>Sign out</button>' : signedIn ? '<a class="btn dark" href="/workspace">My workspace</a>' :
         '<a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a>'}</div>
     </div></header>`;
   }
 
-  function footer() {
+  function footer(withReturn = false) {
     return `<footer class="wrap foot pub-footer">${logo}
       <nav class="links" aria-label="Footer"><a href="/about">About</a><a href="/pricing">Pricing</a><a href="/contact">Contact us</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+      ${withReturn ? '<a class="back-to-top" href="#public-content" title="Back to top"><span>Back to top</span></a>' : ''}
     </footer>`;
   }
 
   function freeButton(signedIn, style = 'dark') {
-    return signedIn ? `<a class="btn ${style}" href="/workspace">Open my workspace</a>` :
-      `<a class="btn ${style}" href="/signup.html?plan=Free">Start tracking for free</a>`;
+    const href = signedIn ? '/workspace' : '/signup.html?plan=Free';
+    const label = signedIn ? 'Open my workspace' : 'Start tracking for free';
+    const magnetic = style === 'mint' ? ' data-pointer-effect="magnetic"' : '';
+    return `<a class="btn ${style}" href="${href}"${magnetic}><span>${label}</span></a>`;
   }
 
   function demoCard() {
@@ -117,7 +120,7 @@ const publicSite = (() => {
   }
 
   function home(signedIn) {
-    return `<section class="home-intro">
+    return `<section class="home-intro" data-pointer-effect="spotlight">
       <div class="home-copy">
         <h1>Track your bills.<br><em>See what’s left.</em></h1>
         <p>A bank receipt tells you what you paid. Mushavo shows which bill it covered, what’s still due and when the next one comes around.</p>
@@ -126,22 +129,22 @@ const publicSite = (() => {
       </div>
       ${demoCard()}
     </section>
-    <section class="pub-section month-feature" aria-labelledby="month-heading">
+    <section class="pub-section month-feature" aria-labelledby="month-heading" data-reveal>
       <div class="feature-copy"><h2 id="month-heading">What still needs paying this month?</h2>
         <p>Rent might be paid in full while a school fee is only partly covered. Your dashboard shows the remaining amount on each bill. Earlier unpaid bills stay under <strong>Previous unpaid</strong>.</p>
         <p>When someone asks for proof, open the installment to find its date, payment method and any receipt you attached.</p>
         <a class="pub-link" href="/about#payment-history">See how payment history works</a>
       </div>
-      <figure class="month-list"><figcaption><strong>June bill check</strong><span>Example · USD</span></figcaption>
+      <div data-pointer-effect="tilt"><figure class="month-list"><figcaption><strong>June bill check</strong><span>Example · USD</span></figcaption>
         <ul>
           <li><span class="date-tile"><small>Jun</small>08</span><div><b>Internet</b><small>Paid in full</small></div><strong>$0.00 left</strong></li>
           <li><span class="date-tile"><small>Jun</small>12</span><div><b>School fee</b><small>Partly paid</small></div><strong>$35.00 left</strong></li>
           <li><span class="date-tile"><small>Jun</small>20</span><div><b>Insurance</b><small>Upcoming</small></div><strong>$60.00 left</strong></li>
         </ul>
         <div class="month-total"><span>Remaining across these bills</span><strong>$95.00</strong></div>
-      </figure>
+      </figure></div>
     </section>
-    <section class="pub-section" aria-labelledby="workspace-heading">
+    <section class="pub-section" aria-labelledby="workspace-heading" data-reveal>
       <h2 id="workspace-heading">Who looks after the bills?</h2>
       <div class="workspace-cards">
         <article>${icon('user')}<h3>Just you</h3><p>Schedule rent once, record a cash purchase when it happens and keep your receipts in your Personal workspace.</p><a class="pub-link" href="/pricing?currency=USD#free">See the Free plan</a></article>
@@ -149,7 +152,7 @@ const publicSite = (() => {
         <article>${icon('business')}<h3>Your business</h3><p>Follow a team spending request through approval, a supplier bill and the amounts settled. Public Business signup is coming soon.</p><a class="pub-link" href="/pricing?currency=USD#business">Check Business availability</a></article>
       </div>
     </section>
-    <section class="pub-section start-panel" aria-labelledby="start-heading">
+    <section class="pub-section start-panel" aria-labelledby="start-heading" data-reveal>
       <div><h2 id="start-heading">Start with the next bill on your desk.</h2><p>Enter its name, due date and amount. A Personal Free workspace costs <strong>$0 USD</strong>.</p>
       <p class="home-prices" data-home-prices></p></div>
       ${freeButton(signedIn)}
@@ -163,15 +166,15 @@ const publicSite = (() => {
         <p class="pub-lede">A school fee is due on June 30. You pay part in cash before the deadline and the rest by transfer in July. A month later, which receipt belongs to which payment?</p>
         <p>Mushavo Budget keeps the original bill, each installment and its receipt together. You can look back at what happened without piecing the story together from messages and bank statements.</p>
       </div>
-      <figure class="history-card" id="payment-history"><figcaption>${icon('bill')}<div><strong>School fee</strong><small>Worked example · USD</small></div></figcaption>
+      <div data-pointer-effect="tilt"><figure class="history-card" id="payment-history"><figcaption>${icon('bill')}<div><strong>School fee</strong><small>Worked example · USD</small></div></figcaption>
         <dl class="history-dates">
           <div><dt>Due June 30</dt><dd><strong>$90.00 scheduled</strong><span>The full fee belongs to the June report.</span></dd></div>
           <div><dt>Paid June 28</dt><dd><strong>$30.00 in cash</strong><span>$60.00 still to pay.</span></dd></div>
           <div><dt>Paid July 3</dt><dd><strong>$60.00 by transfer</strong><span>June’s balance reaches $0.00. The transfer keeps its July date in payment history.</span></dd></div>
         </dl>
-      </figure>
+      </figure></div>
     </section>
-    <section class="pub-section about-workspaces" aria-labelledby="people-heading">
+    <section class="pub-section about-workspaces" aria-labelledby="people-heading" data-reveal>
       <div class="feature-copy"><h2 id="people-heading">Who sees which bills?</h2><p>One account can open several workspaces. Each one has its own bills, people and payment history.</p></div>
       <dl class="detail-list">
         <div><dt>Your Personal workspace</dt><dd>Keep your rent and purchases here. Joining a Family keeps your Personal bills separate. Your Cashbook can link an installment to money leaving a cash or bank account you track.</dd></div>
@@ -179,7 +182,7 @@ const publicSite = (() => {
         <div><dt>A Business workspace</dt><dd>A team member can request spending and an eligible colleague can review it. An approved request becomes a bill, so the company can follow the outstanding amount as it records settlements. Public purchase is coming soon.</dd></div>
       </dl>
     </section>
-    <section class="pub-section faq-layout" aria-labelledby="about-questions"><div><h2 id="about-questions">Using Mushavo day to day</h2>
+    <section class="pub-section faq-layout" aria-labelledby="about-questions" data-reveal><div><h2 id="about-questions">Using Mushavo day to day</h2>
       <a class="pub-link" href="/#bill-example">Try the sample electricity bill</a></div>
       <div class="question-list">
         <details><summary>Where do I actually pay the bill?</summary><p>Use your usual bank, card, mobile-money provider or cash arrangement. Then choose <strong>Record payment</strong> in Mushavo and enter the amount and date. You can attach a receipt to that installment.</p></details>
@@ -248,7 +251,7 @@ const publicSite = (() => {
         ${planCard('Business', 'Manage supplier bills, review team spending requests and follow each approval through to payment.', signedIn)}
       </div>
     </section>
-    <section class="pub-section faq-layout"><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
+    <section class="pub-section faq-layout" data-reveal><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
         <details><summary>When does a paid plan start?</summary><p>Your account starts with a Free Personal workspace. In <strong>Subscription</strong>, you can review the amount due and the payment instructions for a paid plan. Once the team approves your payment, you can find the receipt in your invoice history.</p></details>
@@ -288,7 +291,7 @@ const publicSite = (() => {
 
   function render(path, signedIn = false, staff = false) {
     return `<a class="pub-skip" href="#public-content">Skip to content</a>${header(path, signedIn, staff)}
-      <main class="wrap public-page" id="public-content" data-public-page="${path}" tabindex="-1">${pages[path].content(signedIn)}</main>${footer()}`;
+      <main class="wrap public-page" id="public-content" data-public-page="${path}" tabindex="-1">${pages[path].content(signedIn)}</main>${footer(true)}`;
   }
 
   return {pages, header, footer, render, planFeatures, planLimit, demoDue, demoSteps, usd, topics};
