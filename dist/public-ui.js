@@ -194,6 +194,7 @@ async function showPublicPage(path) {
     root.innerHTML = publicSite.render(path, Boolean(session), Boolean(session?.appAccess?.staff_role));
   }
   document.title = publicSite.pages[path].title;
+  if (typeof initialisePublicMotion === 'function') initialisePublicMotion();
   const params = new URLSearchParams(location.search);
   if (path === '/contact') initialiseContact(params);
   if (path === '/pricing') {

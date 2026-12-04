@@ -256,3 +256,22 @@ body:has(#release-update-notice)::after { content: ""; display: block; height: v
 @media print {
   #release-update-notice, body:has(#release-update-notice)::after { display: none; }
 }
+
+.back-to-top {
+  display: inline-flex; align-items: center; justify-content: center; gap: .55rem;
+  min-height: 2.75rem; padding: .45rem .92rem; border: 1px solid #74978c; border-radius: 2rem;
+  color: #075643; background: #fff; font-size: .93rem; font-weight: 700; line-height: 1.2;
+  text-decoration: none; white-space: nowrap;
+}
+.back-to-top::before {
+  content: ""; width: .58rem; height: .58rem; flex: none;
+  border: solid currentColor; border-width: 2px 2px 0 0; transform: translateY(.14rem) rotate(-45deg);
+}
+.back-to-top:is(:hover, :focus-visible) { background-color: #e0f1e9; border-color: #266f5c; }
+.back-to-top:focus-visible { outline: 3px solid #006653; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+@media print {
+  .back-to-top, .workspace-return { display: none; }
+}

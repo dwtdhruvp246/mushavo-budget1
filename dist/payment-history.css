@@ -18,6 +18,13 @@
   text-decoration: none;
 }
 .payment-history-row > span { min-width: 0; }
+.workspace-content .payment-history-row:focus-visible { background-color: #e8f4ee; }
+@media (hover: hover) {
+  .workspace-content .payment-history-row:hover { background-color: #e8f4ee; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-content .payment-history-row { transition: background-color 140ms ease-out; }
+}
 .payment-history-row strong {
   color: var(--ws-teal);
   text-decoration: underline;

@@ -34,7 +34,7 @@ function writePage(file, scripts, styles, {page, route, callback = false, appMen
 for (const [route, page] of Object.entries(site.pages)) {
   const scripts = [...(route === '/pricing' ? ['plan-comparison'] : []),
     ...(page.footerOnly ? ['policy-content'] : []), 'public-content',
-    ...(['/', '/pricing', '/contact'].includes(route) ? currencyCore : []), 'public-ui',
+    ...(['/', '/pricing', '/contact'].includes(route) ? currencyCore : []), 'public-ui', 'public-motion',
     ...(route === '/privacy' ? ['privacy-requests'] : [])];
   writePage(path.join(route.slice(1),'index.html'), scripts, ['public'], {page, route});
 }

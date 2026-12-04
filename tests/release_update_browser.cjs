@@ -131,6 +131,8 @@ async function run() {
   await new Promise(resolve=>mock.server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+mock.server.address().port;
   const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+    // Headless Linux can start without a pointing device. Give the desktop fixture a mouse.
+    '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     '--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0',
     '--window-size=1280,900','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe']});
   let diagnostic='', launchError;
@@ -267,6 +269,8 @@ async function run() {
     assert.equal(await company.evaluate('!!document.querySelector('+JSON.stringify(notice)+')'),false);
     assert.equal(dialogs.length,1,'Reset form should no longer warn');
     console.log('Chrome discovered a new worker, preserved both signed-in tabs and an open payment draft, and refreshed each tab only on request.');
+    await personal.command('Page.bringToFront');
+    await require('./page_motion.cjs')(personal, origin);
   } finally {
     for(const tab of tabs) tab.close();
     if (child.exitCode===null) child.kill();
