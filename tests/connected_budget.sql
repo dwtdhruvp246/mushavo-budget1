@@ -1,0 +1,110 @@
+begin;
+set constraints all immediate;
+insert into auth.users(id,email) values
+ ('a6500000-0000-4000-8000-000000000001','planner-one@example.invalid'),
+ ('a6500000-0000-4000-8000-000000000002','planner-two@example.invalid'),
+ ('a6500000-0000-4000-8000-000000000003','planner-viewer@example.invalid');
+insert into public.workspaces(id,owner_id,name,kind,currency,plan,paid_through,seats)
+ values('a6500000-0000-4000-8000-000000000020','a6500000-0000-4000-8000-000000000001','Family fixture','Family','USD','Family',now()+interval '1 year',5);
+insert into public.members(workspace_id,user_id,role) values('a6500000-0000-4000-8000-000000000020','a6500000-0000-4000-8000-000000000003','Viewer');
+update mushavo_internal.reminder_transport set ready_at=now();
+set local role authenticated;
+select set_config('request.jwt.claim.sub','a6500000-0000-4000-8000-000000000001',true);
+do $$
+declare space uuid; family uuid:='a6500000-0000-4000-8000-000000000020'; acct uuid:='a6500000-0000-4000-8000-000000000010';
+ b uuid:='a6500000-0000-4000-8000-000000000011'; paid uuid:='a6500000-0000-4000-8000-000000000012';
+ target uuid:='a6500000-0000-4000-8000-000000000013'; fam_bill uuid:='a6500000-0000-4000-8000-000000000021';
+ d date:=current_date; o public.bill_occurrences; dry jsonb; batch uuid; single public.statement_lines; decision jsonb; intent uuid:=gen_random_uuid();
+ income uuid; line2 uuid; cap numeric; diag text; denial boolean;
+begin
+ select id into strict space from public.workspaces where owner_id=auth.uid() and kind='Personal';
+ perform public.create_cashbook_account(acct,space,'Everyday','Bank','USD',2200,d-1);
+ perform public.save_dashboard_schedule(b,false,space,'Large fixture bill',1000,'USD','Other',null,'Monthly',1,d+2,3,'');
+ perform public.record_payment(paid,b,d+2,d,200,'Card','Already paid',null,null);
+ perform public.save_cashbook_entry(gen_random_uuid(),acct,'Cash Out',null,null,null,paid,null,null,null,null,null);
+ select * into strict o from public.bill_occurrences where bill_id=b and nominal_due=d+2;
+ if (select occurrence_id from public.payments where id=paid)<>o.id then raise exception 'Payment lost original installment'; end if;
+ perform public.manage_set_aside(target,b,d+2,'create',jsonb_build_object('account',acct,'by',d+2,'first',d,'days',7));
+ perform public.manage_set_aside(gen_random_uuid(),b,d+2,'reserve',jsonb_build_object('amount','300'));
+ select coalesce(sum(amount),0) into cap from public.movements where account_id=acct;
+ if cap<>-200 then raise exception 'Earmark moved actual money'; end if;
+ perform public.save_payday(gen_random_uuid(),space,'USD','plan',jsonb_build_object('payday',d+4,'timezone','UTC','accounts',
+   jsonb_build_array(jsonb_build_object('id',acct,'daily','0','reviewed',true))));
+ perform public.save_payday(gen_random_uuid(),space,'USD','fund',jsonb_build_object('account',acct,'bill',b));
+ perform public.save_payday(gen_random_uuid(),space,'USD','inflow',jsonb_build_object('account',acct,'date',d+3,'label','Expected pay','amount','300'));
+ dry:=public.payday_forecast(space,'USD',jsonb_build_object(acct::text,'250'));
+ if dry->>'state'<>'covered' or (select min((value->>'low')::numeric) from jsonb_array_elements(dry->'days'))<>950 then
+   raise exception 'Wrong projected minimum or completeness: %',dry; end if;
+ if (dry->'days'->3->>'cash')::numeric<>1250 then raise exception 'Wrong closing cash'; end if;
+ batch:=public.stage_statement(gen_random_uuid(),acct,repeat('a',64),'Fixture Bank',jsonb_build_array(jsonb_build_object(
+   'date',d,'net','-200','currency','USD','description','Bank debit','provider_id','ABC')),'{}');
+ select * into strict single from public.statement_lines where batch_id=batch;
+ decision:=jsonb_build_object(single.id::text,jsonb_build_object('action','payment','payment',paid));
+ perform public.commit_statement(intent,batch,decision);
+ perform public.commit_statement(intent,batch,decision);
+ if (select count(*) from public.movements where account_id=acct)<>1 or (select sum(amount) from public.payments where bill_id=b)<>200 then raise exception 'Double-posted bank debit'; end if;
+ perform public.correct_statement_line(gen_random_uuid(),single.id,'Remove evidence only');
+ if exists(select from public.movements where payment_id=paid and reversal is not null) then raise exception 'Reversed preexisting posting'; end if;
+ batch:=public.stage_statement(gen_random_uuid(),acct,repeat('b',64),'Wallet',jsonb_build_array(jsonb_build_object(
+   'date',d,'net','-205','fee','5','currency','USD','description','Wallet spending')),'{}');
+ select id into strict line2 from public.statement_lines where batch_id=batch;
+ perform public.commit_statement(gen_random_uuid(),batch,jsonb_build_object(line2::text,jsonb_build_object('action','purchase')));
+ if (select sum(m.amount) from public.statement_matches x join public.movements m on m.id=x.movement_id where x.line_id=line2)<>-205 then raise exception 'Wallet fee mismatch'; end if;
+ perform public.correct_statement_line(gen_random_uuid(),line2,'Incorrect statement');
+ if (select count(*) from public.payment_voids where line_id=line2)<>2 then raise exception 'Import-created purchase/fee survived correction'; end if;
+ perform public.repost_statement_line(gen_random_uuid(),line2,jsonb_build_object('action','purchase'));
+ if (select count(*) from public.statement_matches where line_id=line2 and corrected_at is null)<>2 then raise exception 'A corrected row could not be reviewed again'; end if;
+ perform public.edit_installment(gen_random_uuid(),b,d+2,0,'edit',jsonb_build_object('amount',1100,'date',d+2,'reason','Confirmed bill adjustment'));
+ select * into strict o from public.bill_occurrences where id=o.id;
+ if o.amount<>1100 or not exists(select from public.bill_amount_adjustments where occurrence_id=o.id) then raise exception 'Partial adjustment lost its audit'; end if;
+ denial:=false;
+ begin perform public.edit_installment(gen_random_uuid(),b,d+2,1,'skip','{}'); exception when others then denial:=true; end;
+ if not denial then raise exception 'Skipped a partly paid bill'; end if;
+ perform public.pay_installment(gen_random_uuid(),b,d+2,d,900,'Cash','settle',null,null,1);
+ select id into strict income from public.payments where bill_id=b and amount=900;
+ perform public.save_cashbook_entry(gen_random_uuid(),acct,'Cash Out',null,null,null,income,null,null,null,null,null);
+ if (select sum(amount) from public.set_aside_entries where target_id=target)<>0 then raise exception 'Reserve was not consumed exactly once'; end if;
+ perform public.reverse_cash((select id from public.movements where payment_id=income),'Fixture reversal');
+ if (select sum(amount) from public.set_aside_entries where target_id=target)<>300 then raise exception 'Reversed debit did not restore the reserve'; end if;
+ perform public.save_dashboard_schedule(fam_bill,false,family,'Family obligation',5,'USD','Other',auth.uid(),'Once-off',1,d,0,'');
+ perform public.manage_set_aside(gen_random_uuid(),fam_bill,d,'create',jsonb_build_object('by',d,'first',d,'days',7));
+ if public.reminder_settings(space,'request','UTC','00:00')<>'pending' then raise exception 'Consent not requested'; end if;
+ if public.reminder_settings(space,'confirm',null,null,'WRONG')<>'incorrect' then raise exception 'Accepted an invalid code'; end if;
+ perform set_config('request.jwt.claim.sub','a6500000-0000-4000-8000-000000000003',true);
+ if exists(select from public.bill_occurrences where bill_id=b) or exists(select from public.statement_lines where id=line2) or exists(select from public.payday_plans where workspace_id=space)
+   then raise exception 'Family viewer saw Personal information'; end if;
+ if not exists(select from public.set_aside_targets where workspace_id=family) then raise exception 'Viewer could not read Family target'; end if;
+ denial:=false; begin perform public.manage_set_aside(gen_random_uuid(),fam_bill,d,'reserve','{"amount":1}'); exception when insufficient_privilege then denial:=true; end;
+ if not denial then raise exception 'Viewer changed target'; end if;
+ perform set_config('request.jwt.claim.sub','a6500000-0000-4000-8000-000000000002',true);
+ if exists(select from public.bill_schedule_versions where workspace_id in(space,family)) or exists(select from public.reminder_preferences where workspace_id=space) then raise exception 'Peer visibility exceeded scope'; end if;
+ denial:=false;begin perform public.payday_forecast(space,'USD');exception when insufficient_privilege then denial:=true;end;
+ if not denial then raise exception 'Peer forecast allowed';end if;
+ if has_table_privilege('authenticated','public.statement_lines','insert') or has_function_privilege('anon','public.pay_installment(uuid,uuid,date,date,numeric,text,text,uuid,text,bigint)','execute')
+   then raise exception 'Client can bypass authenticated commands'; end if;
+end $$;
+reset role;
+-- Use synthetic verification mail only. The test transaction is rolled back.
+do $$ declare pref public.reminder_preferences; challenge text; code text; job jsonb; worker_token text; due_bill uuid:=gen_random_uuid(); uid uuid:='a6500000-0000-4000-8000-000000000001';
+begin
+ select * into strict pref from public.reminder_preferences where recipient=uid;
+ select d.code into strict challenge from mushavo_internal.reminder_deliveries d where d.preference=pref.id and kind='verify';
+ perform set_config('request.jwt.claim.sub',uid::text,true);
+ code:=public.reminder_settings(pref.workspace_id,'confirm',null,null,challenge);
+ if code<>'enabled' then raise exception 'Valid mailbox verification failed'; end if;
+ perform public.save_dashboard_schedule(due_bill,false,pref.workspace_id,'Reminder test',1,'USD','Other',null,'Once-off',1,current_date,0,'');
+ perform mushavo_internal.enqueue_reminders(); perform mushavo_internal.enqueue_reminders();
+ if (select count(*) from mushavo_internal.reminder_deliveries where bill_id=due_bill)<>1 then raise exception 'Missed eligible reminder or queued it twice'; end if;
+ select decrypted_secret into worker_token from vault.decrypted_secrets where name='mushavo_reminder_cron_token';
+ job:=public.claim_bill_reminder(worker_token);
+ if job->>'bill' is distinct from due_bill::text or job->>'kind'<>'due' then raise exception 'Incorrect background delivery'; end if;
+ perform public.finish_bill_reminder((job->>'id')::uuid,(job->>'lease')::uuid,'sent','fictional provider receipt');
+ if public.claim_bill_reminder(worker_token) is not null then raise exception 'Delivery was claimed again'; end if;
+ if exists(select from mushavo_internal.reminder_deliveries where preference=pref.id and kind='due' group by bill_id,nominal,local_day having count(*)>1) then raise exception 'Duplicate daily reminder'; end if;
+ update public.bills set paused=true where id='a6500000-0000-4000-8000-000000000011';
+ perform public.manage_set_aside(gen_random_uuid(),'a6500000-0000-4000-8000-000000000011',current_date+2,'release',jsonb_build_object('amount',300));
+ if (select sum(amount) from public.set_aside_entries where target_id='a6500000-0000-4000-8000-000000000013')<>0 then raise exception 'Paused schedule trapped an account earmark'; end if;
+ perform public.reminder_settings(pref.workspace_id,'off',null,null);
+ if exists(select from mushavo_internal.reminder_candidates(now(),pref.id)) then raise exception 'Unsubscribed recipient eligible'; end if;
+end $$;
+rollback;

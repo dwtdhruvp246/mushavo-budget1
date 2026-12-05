@@ -26,6 +26,9 @@ const policyContent = (() => {
           <div><dt>Subscription payments</dt><dd>You can open proof you submit for your subscription. Staff with the Finance or Super Admin role can view it when it is attached to your invoice.</dd></div>
         </dl>
         <p>Receipt files use private storage. Opening one in the app creates a temporary access link. Anyone you share that link with can use it until it expires. Downloaded receipts, CSV exports and printed reports stay wherever you save or share them.</p>`),
+      section('planning', 'Statements, targets and reminders', `
+        <p>Bank and mobile-money CSV files are processed to preview your import. Mushavo keeps the normalized rows and your posting decisions in your Personal workspace. The original file is discarded after processing. Unposted drafts are cleared after seven days. Posted matches support your Cashbook and corrections.</p>
+        <p>Personal forecasts and account earmarks are visible to the account owner. Family targets share reported contributions with current workspace members. If you verify and enable bill reminders, Zoho Mail receives your email address to deliver them. You can turn reminders off in Settings or from a reminder email. Delivery diagnostics are cleared after thirty days.</p>`),
       section('services', 'How the service runs', `
         <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. To help with account and workspace enquiries, Super Admin staff can see when an account joined and last signed in. We also keep the latest recorded visit time for each account and each workspace. Account emails, such as a requested password reset, go to your sign-in address. Your browser keeps a sign-in session so you can move between pages. Sign out after using a shared device.</p>`),
       section('contact', 'When you contact us', `

@@ -97,7 +97,12 @@ function readWorkspaceResource(name, scope) {
     case 'roster': return rpc(scope.w.kind==='Family'?'command_roster':'roster',{p_workspace:id});
     case 'payments': return read(name,'&bills.workspace_id=eq.'+id+'&order=paid_date.desc',',bills!inner(workspace_id)',true);
     case 'bills': {
-      const rows=read(name,scoped+'&order=due_date',scope.w.kind==='Family'?',responsible_name':'',true);
+      const extra=scope.w.kind==='Family'?',responsible_name':'';
+      const get=withPlan=>read(name,scoped+'&order=due_date',extra+(withPlan?',installment_plan':''),true);
+      const rows=get(scope.w.kind!=='Business').catch(error=>{
+        if(/installment_plan/.test(error.message) && ['42703','PGRST204','PGRST200'].includes(error.code))return get(false);
+        throw error;
+      });
       if(scope.w.kind!=='Personal' || scope.w.plan!=='Free' && workspaceAccessLabel(scope.w)!=='Expired')return rows;
       return Promise.all([rows,rpc('free_payment_states',{p_workspace:id})]).then(([bills,states])=>{
         const paused=new Set(states.filter(item=>!item.active).map(item=>item.id));
@@ -251,7 +256,7 @@ if(op||'closeEnquiry'in a){
 pageForms.set('*', async (type,v,f) => {
 if(await handleExtra(type,v,f))return;
 if(type==='bill'){await post(q('bills'),{...v,workspace_id:data.w.id})}
-if(type==='record'){await post(q('rpc/record_payment'),{p_id:v.key,p_bill:v.id,p_due:v.due,p_date:v.paid,p_amount:v.amount,p_method:v.method,p_reference:v.reference,p_payer:v.payer||null})}
+if(type==='record'){await post(q('rpc/'+(Number(v.revision)>0?'pay_installment':'record_payment')),{...(Number(v.revision)>0?{p_revision:Number(v.revision),p_notes:null}:{}),p_id:v.key,p_bill:v.id,p_due:v.due,p_date:v.paid,p_amount:v.amount,p_method:v.method,p_reference:v.reference,p_payer:v.payer||null})}
 if(type==='movement'){await post(q('movements'),{workspace_id:data.w.id,label:v.label,amount:v.direction==='Cash In'?v.amount:'-'+v.amount,currency:v.currency,value_date:v.date})}
 if(type==='ticket'){await post(q('tickets'),{workspace_id:data.w.id,...v})}
 if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')

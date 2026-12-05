@@ -145,6 +145,7 @@ async function run() {
     assert.deepEqual(await request('/rest/v1/rpc/family_cleanup_paths',{method:'POST',body:{}}),[]);
     const original = await receiptAsOwner(payment);
     await require('./cash_retries.cjs')(request, spaces[0].id, payment);
+    await require('./budget_races.cjs')(request, spaces[0].id);
     fs.writeFileSync(objectBackup, original, {mode:0o600});
     fs.writeFileSync(manifest, JSON.stringify({credentials, payment, digest:hash(original)}), {mode:0o600});
     console.log('Synthetic payment and owner-readable receipt captured.');
