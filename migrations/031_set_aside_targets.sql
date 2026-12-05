@@ -44,7 +44,7 @@ begin
     select * into a from public.accounts ac where ac.id=destination and public.personal_planning_access(ac.workspace_id) for update;
     if a.id is null then raise insufficient_privilege using message='Funding account unavailable.'; end if;
   end if;
-  b:=mushavo_internal.writable_bill(p_bill);
+  b:=mushavo_internal.writable_bill(p_bill,p_action in('release','close'));
   if not mushavo_internal.new_command(p_id,jsonb_build_array('target',p_bill,p_due,p_action,p_values)) then return; end if;
   select * into strict w from public.workspaces where id=b.workspace_id;
   o:=mushavo_internal.materialize(b.id,p_due);

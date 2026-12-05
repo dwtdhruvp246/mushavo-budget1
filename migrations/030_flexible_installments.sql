@@ -128,13 +128,13 @@ begin
   return o;
 end $$;
 
-create function mushavo_internal.writable_bill(p_bill uuid) returns public.bills language plpgsql set search_path='' as $$
+create function mushavo_internal.writable_bill(p_bill uuid,p_release boolean default false) returns public.bills language plpgsql set search_path='' as $$
 declare b public.bills;
 begin
   select b0.* into b from public.bills b0 join public.workspaces w on w.id=b0.workspace_id
     where b0.id=p_bill and ((w.kind='Personal' and w.owner_id=auth.uid()) or w.kind='Family')
     and public.member_role(w.id) in('Owner','Reviewer','Member') and mushavo_internal.workspace_writable(w.id)
-    and not b0.paused and not public.plan_paused(b0) for update of b0;
+    and (p_release or (not b0.paused and not public.plan_paused(b0))) for update of b0;
   if b.id is null then raise insufficient_privilege using message='Active bill access is required.'; end if;
   return b;
 end $$;
@@ -253,6 +253,6 @@ revoke all on function public.installment_plan(public.bills),public.edit_install
 grant execute on function public.installment_plan(public.bills),public.edit_installment(uuid,uuid,date,bigint,text,jsonb),
   public.pay_installment(uuid,uuid,date,date,numeric,text,text,uuid,text,bigint),public.record_payment(uuid,uuid,date,date,numeric,text,text,uuid,text) to authenticated;
 revoke all on function mushavo_internal.sync_bill_rule(),mushavo_internal.slots(uuid,date,date),mushavo_internal.materialize(uuid,date),
-  mushavo_internal.writable_bill(uuid),mushavo_internal.personal_owner(uuid,boolean),mushavo_internal.new_command(uuid,jsonb) from public,anon,authenticated;
+  mushavo_internal.writable_bill(uuid,boolean),mushavo_internal.personal_owner(uuid,boolean),mushavo_internal.new_command(uuid,jsonb) from public,anon,authenticated;
 notify pgrst,'reload schema';
 commit;

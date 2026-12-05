@@ -79,17 +79,17 @@ const budgetPlanner=(()=>{
     const divisor=BigInt(count);
     return {count,first:firstRemaining,dayAt:i=>datePlus(firstRemaining,i*days),amount:need/divisor+(need%divisor?1n:0n),last:need/divisor};
   }
-  async function installment(s,id,date){
+  async function installment(s,id,date,savedSlot=null){
     const bills=await source(s,'bills'),b=bills.find(x=>x.id===id && x.workspace_id===s.scope.w.id);
-    if(!b||!monthDates(b,date.slice(0,7)).includes(date))throw Error('This installment is unavailable. Refresh the bill schedule.');
-    const slot=installmentSlot(b,date), payments=await source(s,'payments');
+    if(!b||(!savedSlot&&!monthDates(b,date.slice(0,7)).includes(date)))throw Error('This installment is unavailable. Refresh the bill schedule.');
+    const slot=savedSlot?{nominal:savedSlot.nominal_due,amount:savedSlot.amount,estimated:savedSlot.estimated}:installmentSlot(b,date), payments=await source(s,'payments');
     const item=occurrence(b,date,payments.filter(p=>p.bill_id===id&&p.due_date===slot.nominal));
     const [saved]=await read('bill_occurrences','&bill_id=eq.'+id+'&nominal_due=eq.'+slot.nominal);
     const [target]=saved?await read('set_aside_targets','&occurrence_id=eq.'+saved.id):[];
     const entries=target?await listRows('set_aside_entries','&target_id=eq.'+target.id,'created_at','amount'):[];
-    s.item={b,date,slot,item,target,entries,payments};const currency=b.currency;
+    s.item={b,date,slot,item,target,entries,payments,saved};const currency=b.currency;
     const held=entries.reduce((n,e)=>n+minor(e.amount,currency),0n),left=minor(item.left,currency);
-    const can=workspaceCanRecord(b),manage=can && (s.scope.w.kind==='Personal'||['Owner','Reviewer'].includes(s.scope.role));
+    const can=workspaceCanRecord(b),mayRelease=workspaceCanRecord(),manage=mayRelease && (s.scope.w.kind==='Personal'||['Owner','Reviewer'].includes(s.scope.role));
     const rows=[['Due date',date],['Amount due',money(slot.amount,currency)],['Recorded',money(item.paid,currency)],['Remaining',money(item.left,currency)]];
     let body='<dl class="bp-facts">'+rows.map(([k,v])=>'<div><dt>'+safe(k)+'</dt><dd>'+safe(v)+'</dd></div>').join('')+'</dl>';
     if(can)body+=block('Recurring bill',button('Edit this installment','edit-one')+button('Change this and future installments','edit-future')+(left===minor(slot.amount,currency)?button('Skip this installment','skip'):''));
@@ -104,9 +104,9 @@ const budgetPlanner=(()=>{
         details+='<details><summary>Suggested contributions</summary><ol>'+installments+'</ol>'+(proposal.count>12?info('Showing the next 12 of '+proposal.count+' contribution dates.'):'')+'</details>';
       }
       if(target.closed)details+=info('Target closed.');
-      else if(can){
-        const opts=[['reserve','Set aside'],['release','Release my funds']];
-        if(s.scope.w.kind==='Family')opts.push(['use','Apply my contribution to my payment']);
+      else if(mayRelease){
+        const opts=[...(can?[['reserve','Set aside']]:[]),['release','Release my funds']];
+        if(can&&s.scope.w.kind==='Family')opts.push(['use','Apply my contribution to my payment']);
         const ownPayments=payments.filter(p=>p.occurrence_id===saved.id&&p.payer===s.user&&!p.voided_at);
         details+=makeForm('reserve',pick('Action','action',opts)+amountInput('Amount','amount',currency)+
           (s.scope.w.kind==='Family'?pick('Family payment, when applying funds','payment',[['','Choose a payment'],...ownPayments.map(p=>[p.id,p.paid_date+' · '+money(p.amount,currency)])],'',false):'')+
@@ -114,9 +114,15 @@ const budgetPlanner=(()=>{
         if(manage)details+=button('Close target and release remaining funds','close-target');
       }
       body+=block('Set-aside target',details);
-    }else if(manage&&left>0n)body+=block('Set-aside target',button('Set money aside for this bill','new-target'));
+    }else if(can&&manage&&left>0n)body+=block('Set-aside target',button('Set money aside for this bill','new-target'));
     body+=block('Bill reminders',info('Daily from '+(b.reminder??3)+' days before the due date.')+button('Email reminder settings','reminders'));
     show(s,b.name,body);
+  }
+  async function targets(s){
+    const rows=await read('set_aside_targets','&workspace_id=eq.'+s.scope.w.id+'&order=fund_by',',bill_occurrences!inner(bill_id,nominal_due,effective_due,amount,exact_amount:amount::text,estimated,bills!inner(name))',true);
+    s.targets=new Map(rows.map(t=>[t.id,t.bill_occurrences]));
+    const items=rows.map(t=>block(t.bill_occurrences.bills.name,info('Funding deadline '+t.fund_by+' · '+(t.closed?'Closed':'Open'))+button('View target','target-'+t.id))).join('');
+    show(s,'Set-aside targets',items||info('Open a bill installment and choose “Set money aside for this bill” to create your first target.'));
   }
   function editForm(s,future) {
     const {b,date,slot,item}=s.item;
@@ -153,7 +159,7 @@ const budgetPlanner=(()=>{
   }
   for(const [name,act] of [['create-target','create'],['reserve',null],['close-target','close']]){
     recordForm(name,async(s,v)=>{const {b,slot}=s.item;await rpc('manage_set_aside',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,
-      p_action:act||v.action,p_values:{account:v.account||null,first:v.first,by:v.by,days:v.days,unit:v.unit,amount:v.amount,payment:v.payment||null}});await installment(s,b.id,s.item.date);});
+      p_action:act||v.action,p_values:{account:v.account||null,first:v.first,by:v.by,days:v.days,unit:v.unit,amount:v.amount,payment:v.payment||null}});await installment(s,b.id,s.item.date,s.item.saved);});
   }
   async function reminders(s){
     const [[p],ready]=await Promise.all([byWorkspace('reminder_preferences',s.scope.w.id),rpc('reminder_sender_available',{})]);
@@ -356,7 +362,7 @@ async function imports(s){
     const done=Object.values(s.decisions).filter(x=>x.value).length;
     show(s,'Review statement',info(done+' of '+lines.length+' decisions saved in this preview. Cashbook changes when you confirm.')+
       lines.slice(start,start+20).map(l=>rowDetails(s,l)).join('')+nav+
-      makeForm('commit',check('confirm','I reviewed the selected postings'),'Post reviewed statement'));
+      makeForm('commit',check('reviewed','I reviewed the selected postings'),'Post reviewed statement'));
   }
   function rowValues(row){
     return Object.fromEntries([...row.querySelectorAll('select,input')].map(x=>[x.name==='choice'?'value':x.name,x.type==='checkbox'?x.checked:x.value]));
@@ -376,7 +382,7 @@ async function imports(s){
     }else if(event.target.name==='forecast_currency')forecast(s,event.target.value).catch(e=>notify(e.message));
   });
   recordForm('commit',async(s,v)=>{
-    captureRows(s);if(!v.confirm)throw Error('Confirm the postings after review.');
+    captureRows(s);if(!v.reviewed)throw Error('Confirm the postings after review.');
     const result={};
     for(const l of s.repost?[s.repost]:s.batch.lines){
       const d=s.decisions[l.id],val=d?.value;if(!val)throw Error('Review row '+l.row_no+' before posting.');
@@ -393,6 +399,10 @@ async function imports(s){
   });
   recordForm('correct',async(s,v)=>{await rpc('correct_statement_line',{p_id:v.intent,p_line:v.line,p_reason:v.reason});await refresh();});
   async function action(s,a){
+    if(a.startsWith('target-')){
+      const slot=s.targets.get(a.slice(7));
+      return installment(s,slot.bill_id,slot.effective_due,{...slot,amount:slot.exact_amount??slot.amount});
+    }
     if(a==='edit-one'||a==='edit-future')return editForm(s,a==='edit-future');
     if(a==='new-target')return targetForm(s);
     if(a==='skip')return show(s,'Skip this installment?',makeForm('skip',info('The unpaid amount and reminders for '+s.item.date+' will be removed from the schedule.'),'Skip installment'));
@@ -405,7 +415,7 @@ async function imports(s){
     if(a==='prev'||a==='next'){captureRows(s);s.page+=a==='next'?1:-1;return renderPage(s);}
     if(a.startsWith('repost-')){
       s.repost=s.batch.lines.find(row=>row.id===a.slice(7));s.postKey=crypto.randomUUID();s.decisions={};
-      return show(s,'Review statement row',rowDetails(s,s.repost)+makeForm('commit',check('confirm','I reviewed this posting'),'Confirm this row'));
+      return show(s,'Review statement row',rowDetails(s,s.repost)+makeForm('commit',check('reviewed','I reviewed this posting'),'Confirm this row'));
     }
     if(a.startsWith('correct-'))return show(s,'Correct statement posting',makeForm('correct',hidden('line',a.slice(8))+
       info('Evidence is detached from existing entries. Entries created by this import are reversed when they have no later dependencies.')+
@@ -420,6 +430,7 @@ async function imports(s){
     const s=current={scope:data,user:session.user.id,sequence:++serial};
     if(mode==='installment')return installment(s,id,day);
     if(mode==='reminders')return reminders(s);
+    if(mode==='targets')return targets(s);
     if(data.w.kind!=='Personal')return;
     if(mode==='imports')return imports(s);
     if(mode==='forecast')return forecast(s);

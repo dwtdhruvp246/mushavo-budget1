@@ -101,6 +101,9 @@ begin
  perform public.finish_bill_reminder((job->>'id')::uuid,(job->>'lease')::uuid,'sent','fictional provider receipt');
  if public.claim_bill_reminder(worker_token) is not null then raise exception 'Delivery was claimed again'; end if;
  if exists(select from mushavo_internal.reminder_deliveries where preference=pref.id and kind='due' group by bill_id,nominal,local_day having count(*)>1) then raise exception 'Duplicate daily reminder'; end if;
+ update public.bills set paused=true where id='a6500000-0000-4000-8000-000000000011';
+ perform public.manage_set_aside(gen_random_uuid(),'a6500000-0000-4000-8000-000000000011',current_date+2,'release',jsonb_build_object('amount',300));
+ if (select sum(amount) from public.set_aside_entries where target_id='a6500000-0000-4000-8000-000000000013')<>0 then raise exception 'Paused schedule trapped an account earmark'; end if;
  perform public.reminder_settings(pref.workspace_id,'off',null,null);
  if exists(select from mushavo_internal.reminder_candidates(now(),pref.id)) then raise exception 'Unsubscribed recipient eligible'; end if;
 end $$;

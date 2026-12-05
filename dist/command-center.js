@@ -221,7 +221,7 @@ function commandCenter() {
   const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
   const header = `<header class="cc-head"><div><p class="cc-eyebrow">${month===day.slice(0,7)?'This month':'Selected month'}</p>
     <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${add}</header>`;
-  const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}${!family?'<div class="cc-panel"><strong>Will I have enough until payday?</strong> '+installmentButton('Check forecast','forecast')+'</div>':''}`;
+  const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}${'<div class="cc-panel">'+(!family?'<strong>Will I have enough until payday?</strong> '+installmentButton('Check forecast','forecast')+' ':'')+installmentButton('Set-aside targets','targets')+'</div>'}`;
   if (view.firstBill) return start + '</section>';
   return start + `<div class="cc-controls"><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
