@@ -48,6 +48,17 @@ insert into public.bill_occurrences(id,bill_id,workspace_id,currency,nominal_due
 update public.payments p set occurrence_id=o.id,effective_due=o.effective_due from public.bill_occurrences o
   where o.bill_id=p.bill_id and o.nominal_due=p.due_date;
 
+-- Remove the pristine old version before a currency FK cascade could validate its old amount in the new currency.
+create function mushavo_internal.pristine_currency_change() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  if new.currency is distinct from old.currency and exists(select from public.bill_schedule_versions where bill_id=old.id) then
+    if old.plan_revision>0 or exists(select from public.bill_occurrences where bill_id=old.id) then raise exception 'Use a new series for a different currency.'; end if;
+    delete from public.bill_schedule_versions where bill_id=old.id;
+  end if;
+  return new;
+end $$;
+revoke all on function mushavo_internal.pristine_currency_change() from public,anon,authenticated;
+create trigger prepare_schedule_currency before update of currency on public.bills for each row execute function mushavo_internal.pristine_currency_change();
 create function mushavo_internal.sync_bill_rule() returns trigger language plpgsql security definer set search_path='' as $$
 begin
   if not exists(select from public.workspaces where id=new.workspace_id and kind in('Personal','Family')) then return new; end if;

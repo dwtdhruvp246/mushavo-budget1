@@ -7,6 +7,8 @@ node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
 node tests/site-worker.mjs
+node tests/budget_planning.mjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
 node tests/public_contact.cjs
 node tests/account_deletion.cjs

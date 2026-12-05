@@ -122,7 +122,8 @@ begin
      from obligations where not excluded and effective<plan.next_payday
    union all select m.account_id,m.value_date,m.amount,coalesce((select sum(e.amount) from public.set_aside_entries e where e.movement_id=m.id),0),m.label
      from public.movements m join accounts a on a.id=m.account_id where m.reversal is null and m.value_date>day0 and m.value_date<plan.next_payday
-   union all select account_id,due_on,amount,0,label from inflows where realized is null and due_on>=day0 and due_on<plan.next_payday
+   union all select i.account_id,i.due_on,i.amount,0,i.label from inflows i where i.realized is null and i.due_on>=day0 and i.due_on<plan.next_payday
+     and not exists(select from public.movements m where m.account_id=i.account_id and m.amount=i.amount and m.reversal is null and m.transfer_id is null and abs(m.value_date-i.due_on)<=3)
  ), days as (
    select a.id,a.name,a.starting_cash,a.starting_hold,day0+n as day,
      case when n=0 then coalesce((p_today->>a.id::text)::numeric,0) else coalesce(a.daily_spend,0) end as spending

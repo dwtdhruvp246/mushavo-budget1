@@ -10,15 +10,6 @@ async function request(url, options, fetcher) {
   return fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});
 }
 export async function runReminderJob(req, env, fetcher=fetch) {
-  const unsubscribe=new URL(req.url).searchParams.get('unsubscribe');
-  if(unsubscribe){
-    if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(unsubscribe))return reply(400,{error:'Invalid reminder link'});
-    if(req.method==='GET')return new Response('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mushavo bill reminders</title><main><h1>Turn off bill reminders?</h1><p>This applies to email reminders for this workspace.</p><form method="post"><button>Turn off reminders</button></form></main></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'"}});
-    if(req.method!=='POST')return reply(405,{error:'POST required'});
-    const service=env('SUPABASE_SERVICE_ROLE_KEY');
-    const res=await request(env('SUPABASE_URL')+'/rest/v1/rpc/unsubscribe_reminder',{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:JSON.stringify({p_key:unsubscribe})},fetcher);
-    return res.ok?new Response('Bill reminders have been turned off.',{headers:{'Cache-Control':'no-store'}}):reply(503,{error:'Please try again'});
-  }
   if (req.method!=='POST') return reply(405,{error:'POST required'});
   const jobToken=req.headers.get('X-Mushavo-Job');
   if (!jobToken || jobToken.length<32 || jobToken.length>256) return reply(403,{error:'Scheduler authorization required'});
@@ -49,8 +40,8 @@ export async function runReminderJob(req, env, fetcher=fetch) {
     link.searchParams.set('workspace',item.workspace);
     link.searchParams.set('tab',item.kind==='verify'?'Settings':'Payments');
     if(item.bill){link.searchParams.set('bill',item.bill);link.searchParams.set('installment',item.nominal);}
-    const off=new URL(db+'/functions/v1/bill-reminders');
-    off.searchParams.set('unsubscribe',item.unsubscribe);
+    const off=new URL('https://mushavobudget.com/api/reminders/unsubscribe');
+    off.searchParams.set('key',item.unsubscribe);
     const verify=item.kind==='verify';
     const content=(verify?'Your Mushavo reminder verification code is '+item.code+'. Enter it in your workspace settings within 30 minutes.':
       'A scheduled installment needs your attention. Sign in to see its current details.')+'\n\n'+link.href+'\n\nTurn off these reminders: '+off.href;

@@ -83,14 +83,21 @@ begin
 end $$;
 reset role;
 -- Use synthetic verification mail only. The test transaction is rolled back.
-do $$ declare pref public.reminder_preferences; challenge text; code text; uid uuid:='a6500000-0000-4000-8000-000000000001';
+do $$ declare pref public.reminder_preferences; challenge text; code text; job jsonb; worker_token text; due_bill uuid:=gen_random_uuid(); uid uuid:='a6500000-0000-4000-8000-000000000001';
 begin
  select * into strict pref from public.reminder_preferences where recipient=uid;
  select d.code into strict challenge from mushavo_internal.reminder_deliveries d where d.preference=pref.id and kind='verify';
  perform set_config('request.jwt.claim.sub',uid::text,true);
  code:=public.reminder_settings(pref.workspace_id,'confirm',null,null,challenge);
  if code<>'enabled' then raise exception 'Valid mailbox verification failed'; end if;
+ perform public.save_dashboard_schedule(due_bill,false,pref.workspace_id,'Reminder test',1,'USD','Other',null,'Once-off',1,current_date,0,'');
  perform mushavo_internal.enqueue_reminders(); perform mushavo_internal.enqueue_reminders();
+ if (select count(*) from mushavo_internal.reminder_deliveries where bill_id=due_bill)<>1 then raise exception 'Missed eligible reminder or queued it twice'; end if;
+ select decrypted_secret into worker_token from vault.decrypted_secrets where name='mushavo_reminder_cron_token';
+ job:=public.claim_bill_reminder(worker_token);
+ if job->>'bill' is distinct from due_bill::text or job->>'kind'<>'due' then raise exception 'Incorrect background delivery'; end if;
+ perform public.finish_bill_reminder((job->>'id')::uuid,(job->>'lease')::uuid,'sent','fictional provider receipt');
+ if public.claim_bill_reminder(worker_token) is not null then raise exception 'Delivery was claimed again'; end if;
  if exists(select from mushavo_internal.reminder_deliveries where preference=pref.id and kind='due' group by bill_id,nominal,local_day having count(*)>1) then raise exception 'Duplicate daily reminder'; end if;
  perform public.reminder_settings(pref.workspace_id,'off',null,null);
  if exists(select from mushavo_internal.reminder_candidates(now(),pref.id)) then raise exception 'Unsubscribed recipient eligible'; end if;

@@ -71,6 +71,11 @@ const budgetPlanner=(()=>{
       const own=entries.filter(e=>e.contributor===s.user).reduce((n,e)=>n+minor(e.amount,currency),0n);
       let details='<p><strong>'+display(held,currency)+'</strong> '+(s.scope.w.kind==='Family'?'reported set aside':'held in Cashbook')+' · '+display(need,currency)+' still to reserve</p>';
       if(!target.closed && need>0n)details+=info(proposal.count?'Next contribution '+display(proposal.amount,currency)+' on '+proposal.first+' · '+proposal.count+' contribution dates through '+target.fund_by+'.':'Funding deadline reached. The remaining amount is due now.');
+      if(!target.closed && proposal.count && need>0n){
+        const extra=need%BigInt(proposal.count);
+        const installments=Array.from({length:Math.min(12,proposal.count)},(_,i)=>'<li>'+safe(datePlus(proposal.first,i*target.every_days))+' · '+display(proposal.last+(BigInt(i)<extra?1n:0n),currency)+'</li>').join('');
+        details+='<details><summary>Suggested contributions</summary><ol>'+installments+'</ol>'+(proposal.count>12?info('Showing the next 12 of '+proposal.count+' contribution dates.'):'')+'</details>';
+      }
       if(target.closed)details+=info('Target closed.');
       else if(can){
         const opts=[['reserve','Set aside'],['release','Release my funds']];
@@ -275,8 +280,9 @@ async function imports(s){
   function matchOptions(s,l) {
     const {batch,movements,payments,bills,history}=s.batch,code=batch.currency,delta=minor(l.net,code)+minor(l.fee,code);
     const existing=movements.filter(m=>m.account_id===batch.account_id&&!m.reversal&&minor(m.amount,code)===delta);
-    const near=m=>Math.abs(Date.parse(m.value_date)-Date.parse(l.booked))<=7*86400000;
-    const opts=[['','Choose how to handle this row'],...existing.filter(near).map(m=>['m:'+m.id,'Match '+m.value_date+' · '+m.label])];
+    const distance=m=>Math.abs(Date.parse(m.value_date)-Date.parse(l.booked));
+    existing.sort((a,b)=>distance(a)-distance(b));
+    const opts=[['','Choose how to handle this row'],...existing.map(m=>['m:'+m.id,'Match '+m.value_date+' · '+m.label])];
     for(const d of history)if(d.id!==l.id&&minor(d.net,code)===minor(l.net,code)&&!['corrected','duplicate','ignore'].includes(d.decision)&&
         ((l.provider_id&&d.provider_id===l.provider_id&&d.source===l.source)||d.booked===l.booked))opts.push(['d:'+d.id,'Duplicate of '+d.booked+' · '+d.description]);
     if(delta<0n){
