@@ -97,7 +97,7 @@ async function run(){
   try{
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
     proc=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking',
-      '--user-data-dir='+path.join(dir,'profile'),'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore'});
+      '--user-data-dir='+path.join(dir,'profile'),'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
     closed=new Promise(resolve=>proc.once('close',code=>{fail(Error('Chrome closed before the scenario finished ('+code+').'));resolve();}));
     proc.once('error',fail);
     timer=setTimeout(()=>fail(Error('Timed out waiting for the Chrome budgeting scenario.')),25000);
@@ -105,9 +105,12 @@ async function run(){
     console.log('Chrome exercised all five budgeting features, including file selection, column mapping, review and posting.');
   }finally{
     clearTimeout(timer);
-    if(proc){proc.kill();await closed;}
+    if(proc){
+      if(proc.pid){try{process.kill(-proc.pid,'SIGTERM');}catch(error){if(error.code!=='ESRCH')throw error;}}
+      await closed;
+    }
     server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
-    fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:80});
+    await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:12,retryDelay:100});
   }
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});
