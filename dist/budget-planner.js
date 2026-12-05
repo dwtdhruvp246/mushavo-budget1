@@ -12,7 +12,24 @@ const budgetPlanner=(()=>{
   const key=()=>hidden('intent',crypto.randomUUID());
   const minor=(n,c)=>minorUnits(n??'0',c);
   const display=(units,c)=>money(decimalAmount(units,c),c);
-  const byWorkspace=(table,space)=>read(table,'&workspace_id=eq.'+space);
+  async function byWorkspace(table,space) {
+    const filter='&workspace_id=eq.'+space;
+    if(table==='reminder_preferences'||table==='payday_plans')return read(table,filter);
+    if(table==='expected_inflows')return listRows(table,filter,'due_on','amount');
+    const keys={payday_plan_accounts:'account_id',bill_funding_rules:'bill_id',payment_cash_treatments:'payment_id'};
+    const sort=keys[table];
+    if(!sort)throw Error('Unknown planning table.');
+    const exact=table==='payday_plan_accounts'?',exact_daily:daily_spend::text':'';
+    const path=q(table+'?select=*'+exact+filter+'&order='+sort+'&limit=500');
+    const first=await api(path,{headers:{Prefer:'count=exact'},withTotal:true}),rows=first.rows,seen=new Set(rows.map(r=>r[sort]));
+    while(rows.length<first.total){
+      const next=await api(path+'&offset='+rows.length);
+      if(!next.length||rows.length+next.length>first.total||next.some(r=>seen.has(r[sort])))throw Error('Planning records changed. Refresh and retry.');
+      for(const row of next){seen.add(row[sort]);rows.push(row);}
+    }
+    for(const row of rows)if(row.exact_daily!=null)row.daily_spend=row.exact_daily;
+    return rows;
+  }
   const alive=s=>current===s && data===s.scope && session?.user?.id===s.user;
   function show(s,title,body){
     if(!alive(s))return;
@@ -44,13 +61,23 @@ const budgetPlanner=(()=>{
     }));
   }
   function datePlus(day,n){const date=new Date(day+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+n);return date.toISOString().slice(0,10);}
-  function suggested(need,first,deadline,days,now) {
+  function suggested(need,first,deadline,days,now,unit='days') {
+    if(unit==='monthly'){
+      const base=new Date(first+'T12:00:00Z');
+      const monthsTo=day=>{const d=new Date(day+'T12:00:00Z');return (d.getUTCFullYear()-base.getUTCFullYear())*12+d.getUTCMonth()-base.getUTCMonth();};
+      const at=n=>{const date=new Date(Date.UTC(base.getUTCFullYear(),base.getUTCMonth()+n,1,12));const end=new Date(date);end.setUTCMonth(end.getUTCMonth()+1,0);
+        date.setUTCDate(Math.min(base.getUTCDate(),end.getUTCDate()));return date.toISOString().slice(0,10);};
+      let start=Math.max(0,monthsTo(now)),end=monthsTo(deadline);
+      if(at(start)<now)start++;if(end>=0&&at(end)>deadline)end--;
+      const count=Math.max(0,end-start+1),parts=BigInt(count||1);
+      return {count,first:at(start),dayAt:i=>at(start+i),amount:need/parts+(need%parts?1n:0n),last:need/parts};
+    }
     const start=first<now?Math.max(0,Math.ceil((Date.parse(now)-Date.parse(first))/(86400000*days))):0;
     const firstRemaining=datePlus(first,start*days);
     const count=Math.max(0,Math.floor((Date.parse(deadline)-Date.parse(firstRemaining))/(86400000*days))+1);
     if(!count||need<=0n)return {count,first:firstRemaining,amount:need,last:0n};
     const divisor=BigInt(count);
-    return {count,first:firstRemaining,amount:need/divisor+(need%divisor?1n:0n),last:need/divisor};
+    return {count,first:firstRemaining,dayAt:i=>datePlus(firstRemaining,i*days),amount:need/divisor+(need%divisor?1n:0n),last:need/divisor};
   }
   async function installment(s,id,date){
     const bills=await source(s,'bills'),b=bills.find(x=>x.id===id && x.workspace_id===s.scope.w.id);
@@ -67,13 +94,13 @@ const budgetPlanner=(()=>{
     let body='<dl class="bp-facts">'+rows.map(([k,v])=>'<div><dt>'+safe(k)+'</dt><dd>'+safe(v)+'</dd></div>').join('')+'</dl>';
     if(can)body+=block('Recurring bill',button('Edit this installment','edit-one')+button('Change this and future installments','edit-future')+(left===minor(slot.amount,currency)?button('Skip this installment','skip'):''));
     if(target){
-      const need=left>held?left-held:0n,proposal=suggested(need,target.first_contribution,target.fund_by,target.every_days,today());
+      const need=left>held?left-held:0n,proposal=suggested(need,target.first_contribution,target.fund_by,target.every_days,today(),target.contribution_unit);
       const own=entries.filter(e=>e.contributor===s.user).reduce((n,e)=>n+minor(e.amount,currency),0n);
       let details='<p><strong>'+display(held,currency)+'</strong> '+(s.scope.w.kind==='Family'?'reported set aside':'held in Cashbook')+' · '+display(need,currency)+' still to reserve</p>';
       if(!target.closed && need>0n)details+=info(proposal.count?'Next contribution '+display(proposal.amount,currency)+' on '+proposal.first+' · '+proposal.count+' contribution dates through '+target.fund_by+'.':'Funding deadline reached. The remaining amount is due now.');
       if(!target.closed && proposal.count && need>0n){
         const extra=need%BigInt(proposal.count);
-        const installments=Array.from({length:Math.min(12,proposal.count)},(_,i)=>'<li>'+safe(datePlus(proposal.first,i*target.every_days))+' · '+display(proposal.last+(BigInt(i)<extra?1n:0n),currency)+'</li>').join('');
+        const installments=Array.from({length:Math.min(12,proposal.count)},(_,i)=>'<li>'+safe(proposal.dayAt(i))+' · '+display(proposal.last+(BigInt(i)<extra?1n:0n),currency)+'</li>').join('');
         details+='<details><summary>Suggested contributions</summary><ol>'+installments+'</ol>'+(proposal.count>12?info('Showing the next 12 of '+proposal.count+' contribution dates.'):'')+'</details>';
       }
       if(target.closed)details+=info('Target closed.');
@@ -88,6 +115,7 @@ const budgetPlanner=(()=>{
       }
       body+=block('Set-aside target',details);
     }else if(manage&&left>0n)body+=block('Set-aside target',button('Set money aside for this bill','new-target'));
+    body+=block('Bill reminders',info('Daily from '+(b.reminder??3)+' days before the due date.')+button('Email reminder settings','reminders'));
     show(s,b.name,body);
   }
   function editForm(s,future) {
@@ -121,11 +149,11 @@ const budgetPlanner=(()=>{
     if(s.scope.w.kind==='Personal'&&!ac.length){show(s,'Set-aside target',info('Add a Cashbook account in '+b.currency+' to fund this target.'));return;}
     show(s,'Create set-aside target',makeForm('create-target',(ac.length?pick('Funding account','account',ac.map(a=>[a.id,a.name])):'')+
       input('First contribution date','first','date',today()>date?date:today())+input('Funding deadline','by','date',date,'max="'+date+'"')+
-      input('Days between contributions','days','number',7,'min="1" max="366"'),'Create target'));
+      pick('Contribution schedule','unit',[['days','Every N days'],['monthly','Monthly on my contribution date']])+input('Days between contributions, for every N days','days','number',7,'min="1" max="366"'),'Create target'));
   }
   for(const [name,act] of [['create-target','create'],['reserve',null],['close-target','close']]){
     recordForm(name,async(s,v)=>{const {b,slot}=s.item;await rpc('manage_set_aside',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,
-      p_action:act||v.action,p_values:{account:v.account||null,first:v.first,by:v.by,days:v.days,amount:v.amount,payment:v.payment||null}});await installment(s,b.id,s.item.date);});
+      p_action:act||v.action,p_values:{account:v.account||null,first:v.first,by:v.by,days:v.days,unit:v.unit,amount:v.amount,payment:v.payment||null}});await installment(s,b.id,s.item.date);});
   }
   async function reminders(s){
     const [[p],ready]=await Promise.all([byWorkspace('reminder_preferences',s.scope.w.id),rpc('reminder_sender_available',{})]);
@@ -370,6 +398,7 @@ async function imports(s){
     if(a==='skip')return show(s,'Skip this installment?',makeForm('skip',info('The unpaid amount and reminders for '+s.item.date+' will be removed from the schedule.'),'Skip installment'));
     if(a==='close-target')return show(s,'Close this set-aside target?',makeForm('close-target',info('Any remaining earmarks will become available again.'),'Close target'));
     if(a==='forecast')return forecast(s);
+    if(a==='reminders')return reminders(s);
     if(a==='payday-settings')return paydaySettings(s);
     if(a==='payday-funding')return funding(s);
     if(a.startsWith('batch-'))return review(s,a.slice(6));

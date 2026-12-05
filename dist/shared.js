@@ -97,7 +97,12 @@ function readWorkspaceResource(name, scope) {
     case 'roster': return rpc(scope.w.kind==='Family'?'command_roster':'roster',{p_workspace:id});
     case 'payments': return read(name,'&bills.workspace_id=eq.'+id+'&order=paid_date.desc',',bills!inner(workspace_id)',true);
     case 'bills': {
-      const rows=read(name,scoped+'&order=due_date',(scope.w.kind==='Family'?',responsible_name':'')+(scope.w.kind==='Business'?'':',installment_plan'),true);
+      const extra=scope.w.kind==='Family'?',responsible_name':'';
+      const get=withPlan=>read(name,scoped+'&order=due_date',extra+(withPlan?',installment_plan':''),true);
+      const rows=get(scope.w.kind!=='Business').catch(error=>{
+        if(/installment_plan/.test(error.message) && ['42703','PGRST204','PGRST200'].includes(error.code))return get(false);
+        throw error;
+      });
       if(scope.w.kind!=='Personal' || scope.w.plan!=='Free' && workspaceAccessLabel(scope.w)!=='Expired')return rows;
       return Promise.all([rows,rpc('free_payment_states',{p_workspace:id})]).then(([bills,states])=>{
         const paused=new Set(states.filter(item=>!item.active).map(item=>item.id));

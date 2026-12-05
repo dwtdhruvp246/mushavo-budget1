@@ -3,6 +3,7 @@ create table public.set_aside_targets (
   id uuid primary key, workspace_id uuid not null, occurrence_id uuid not null unique, currency text not null,
   account_id uuid, fund_by date not null check(isfinite(fund_by)), first_contribution date not null check(isfinite(first_contribution)),
   every_days integer not null check(every_days between 1 and 366), closed boolean not null default false,
+  contribution_unit text not null default 'days' check(contribution_unit in('days','monthly')),
   foreign key(workspace_id,occurrence_id,currency) references public.bill_occurrences(workspace_id,id,currency) on delete cascade,
   foreign key(workspace_id,account_id,currency) references public.accounts(workspace_id,id,currency),
   check(first_contribution<=fund_by)
@@ -55,7 +56,7 @@ begin
     if (w.kind='Personal' and (a.id is null or a.workspace_id<>w.id or a.currency<>b.currency or a.archived))
       or (w.kind='Family' and destination is not null) then raise exception 'Check the funding account.'; end if;
     insert into public.set_aside_targets values(p_id,w.id,o.id,b.currency,destination,(p_values->>'by')::date,
-      (p_values->>'first')::date,(p_values->>'days')::int,false);
+      (p_values->>'first')::date,coalesce((p_values->>'days')::int,7),false,coalesce(p_values->>'unit','days'));
     return;
   end if;
   if t.id is null or t.closed then raise exception 'Choose an open target.'; end if;

@@ -54,6 +54,8 @@ assert.equal(vm.runInContext("installmentSlot(bill,'2028-02-02').nominal",contex
 assert.equal(vm.runInContext("occurrence(bill,'2028-02-02',[{amount:'0.01'},{amount:'15.00',voided_at:'2028-01-01'}]).left",context),'999999999999.98');
 assert.equal(vm.runInContext("installmentSlot(bill,'2028-04-30').amount",context),'1100.00');
 const suggestion=vm.runInContext("budgetPlanner.suggested(10000n,'2028-01-01','2028-01-15',7,'2028-01-01')",context);
+const monthly=vm.runInContext("budgetPlanner.suggested(10000n,'2028-01-31','2028-03-31',7,'2028-02-01','monthly')",context);
+assert.equal(monthly.count,2);assert.equal(monthly.dayAt(0),'2028-02-29');assert.equal(monthly.dayAt(1),'2028-03-31');
 assert.equal(suggestion.count,3);assert.equal(suggestion.amount,3334n);assert.equal(suggestion.last,3333n);
 
 const envs={SUPABASE_URL:config.url,SUPABASE_SERVICE_ROLE_KEY:'fixture-service',ZOHO_MAIL_ACCOUNT_ID:'123',ZOHO_CLIENT_ID:'client',ZOHO_CLIENT_SECRET:'secret',ZOHO_REFRESH_TOKEN:'refresh'};

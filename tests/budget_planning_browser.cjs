@@ -20,7 +20,7 @@ async function scenario(){
   const click=async selector=>{const el=select(selector);if(!el)throw Error('Missing '+selector);el.click();await tick();};
   let enabled=false;
   window.fetch=async(url,opts={})=>{
-    const route=new URL(url).pathname.split('/').pop(),body=opts.body?JSON.parse(opts.body):null;
+    const address=new URL(url,'https://fictional.invalid'),route=address.pathname.split('/').pop(),body=opts.body?JSON.parse(opts.body):null;
     calls.push({route,body});
     if(route==='reminder_sender_available')return Response.json(true);
     if(route==='reminder_preferences')return Response.json([{workspace_id:'personal',enabled,timezone:'Africa/Johannesburg',local_time:'08:00'}]);
@@ -28,6 +28,13 @@ async function scenario(){
     if(route==='edit_installment'||route==='manage_set_aside')return new Response(null,{status:204});
     if(route==='payday_forecast')return Response.json({state:'short',today:'2028-01-10',payday:'2028-01-14',issues:[],days:[
       {name:'Everyday',account:'bank',day:'2028-01-12',low:'-50',cash:'-50',held:'0',available:'-50',spending:'0',items:[]}]});
+    if(route==='statement-import')return Response.json(body.headersOnly?{headers:['Date','Description','Amount'],sample:['2028-01-31','Market','-30.00']}:{batch:'batch'});
+    if(route==='statement_imports'&&address.searchParams.has('id'))return Response.json([{id:'batch',workspace_id:'personal',account_id:'bank',currency:'ZAR',state:'draft'}]);
+    if(route==='statement_lines'){
+      const rows=address.searchParams.has('batch_id')?[{id:'line',batch_id:'batch',account_id:'bank',row_no:1,description:'Market',booked:'2028-01-31',net:'-30.00',fee:'0.00'}]:[];
+      return Response.json(rows,{headers:{'Content-Range':rows.length?'0-0/1':'*/0'}});
+    }
+    if(route==='commit_statement')return new Response(null,{status:204});
     if(route==='statement_imports'||route==='bill_occurrences'||route==='payday_plans'||route==='payday_plan_accounts')return Response.json([],{headers:{'Content-Range':'*/0'}});
     throw Error('Unexpected request '+route);
   };
@@ -42,6 +49,14 @@ async function scenario(){
   await click('[data-planner="forecast"]');requireText('First shortfall');requireText('2028-01-12');dlg.close();
   await click('[data-planner="reminders"]');const confirm=select('[data-form="bp-reminder-confirm"]');confirm.elements.code.value='EXAMPLECODE';confirm.requestSubmit();await tick();requireText('enabled');dlg.close();
   await click('[data-planner="imports"]');requireText('Bank or mobile-money statement');if(select('input[type=file]').accept!=='.csv,text/csv')throw Error('Missing CSV selector');
+  const upload=select('[data-form="bp-file"]'), transfer=new DataTransfer();
+  transfer.items.add(new File(['Date,Description,Amount\n2028-01-31,Market,-30.00'],'wallet.csv',{type:'text/csv'}));upload.elements.file.files=transfer.files;upload.elements.source.value='Wallet';upload.requestSubmit();await tick();
+  const mapping=select('[data-form="bp-map"]');if(!mapping)throw Error('CSV mapping did not open: '+dlg.textContent);
+  mapping.elements.format.value='YMD';mapping.requestSubmit();await tick();
+  const decision=select('[data-statement-row] select[name=choice]');if(!decision)throw Error('Missing statement decisions: '+dlg.textContent);
+  decision.value='purchase';decision.dispatchEvent(new Event('change',{bubbles:true}));
+  const post=select('[data-form="bp-commit"]');post.elements.confirm.checked=true;post.requestSubmit();await tick();
+  if(calls.find(c=>c.route==='commit_statement')?.body?.p_decisions.line.action!=='purchase')throw Error('The reviewed statement decision was not submitted: '+dlg.textContent);
   return 'budget-planning-passed';
 }
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&fs.existsSync(p));
