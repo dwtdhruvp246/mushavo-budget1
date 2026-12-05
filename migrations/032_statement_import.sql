@@ -100,12 +100,13 @@ create unique index canonical_provider_transaction on public.statement_lines(acc
   where provider_id is not null and decision in('match','payment','bill','purchase','income','refund','transfer','opening');
 create index statement_candidates on public.statement_lines(account_id,booked,net);
 create table public.statement_matches(
-  line_id uuid not null,account_id uuid not null,part text not null check(part in('main','fee')),
+  id uuid primary key default gen_random_uuid(),line_id uuid not null,account_id uuid not null,part text not null check(part in('main','fee')),
   movement_id uuid not null, created_movement boolean not null, created_payment uuid references public.payments on delete set null,
-  attached_payment boolean not null default false, corrected_at timestamptz, primary key(line_id,part),
+  attached_payment boolean not null default false, corrected_at timestamptz,
   foreign key(line_id,account_id) references public.statement_lines(id,account_id) on delete cascade,
   foreign key(account_id,movement_id) references public.movements(account_id,id) on delete cascade
 );
+create unique index active_statement_component on public.statement_matches(line_id,part) where corrected_at is null;
 create unique index statement_matched_once on public.statement_matches(movement_id) where corrected_at is null;
 create table public.payment_voids(
   payment_id uuid primary key references public.payments on delete cascade, line_id uuid not null references public.statement_lines on delete cascade,
@@ -211,22 +212,10 @@ begin
 end $$;
 create trigger require_active_payment before insert or update of payment_id on public.movements for each row execute function mushavo_internal.require_active_payment();
 
-create function public.commit_statement(p_id uuid,p_batch uuid,p_decisions jsonb) returns void
-language plpgsql security definer set search_path='' as $$
-declare batch public.statement_imports; a public.accounts; l public.statement_lines; d jsonb; how text; original public.statement_lines;
-  delta numeric; all_posted boolean; balance numeric;
+create function mushavo_internal.decide_statement_line(l public.statement_lines,a public.accounts,d jsonb) returns void
+language plpgsql set search_path='' as $$
+declare how text:=d->>'action'; original public.statement_lines; delta numeric;
 begin
-  select * into strict batch from public.statement_imports where id=p_batch and public.personal_planning_access(workspace_id) for update;
-  perform mushavo_internal.personal_owner(batch.workspace_id,true);
-  if not mushavo_internal.new_command(p_id,jsonb_build_array('commit statement',p_batch,p_decisions)) then return; end if;
-  if batch.state<>'draft' or jsonb_typeof(p_decisions) is distinct from 'object' then raise exception 'Open a draft import.'; end if;
-  perform ac.id from public.accounts ac where ac.workspace_id=batch.workspace_id and (ac.id=batch.account_id or ac.id in(
-    select nullif(value->>'other','')::uuid from jsonb_each(p_decisions))) order by ac.id for update;
-  select * into strict a from public.accounts where id=batch.account_id and not archived;
-  if batch.opening is not null and batch.closing is not null and batch.opening+(select sum(net) from public.statement_lines where batch_id=batch.id)<>batch.closing then
-    raise exception 'Statement rows do not reconcile from opening to closing balance.'; end if;
-  for l in select * from public.statement_lines where batch_id=batch.id order by row_no loop
-    d:=p_decisions->l.id::text; how:=d->>'action';
     if how is null then raise exception 'Review statement row %.',l.row_no; end if;
     if how='duplicate' then
       select prior.* into original from public.statement_lines prior where prior.id=(d->>'original')::uuid and prior.account_id=a.id
@@ -235,14 +224,36 @@ begin
       update public.statement_lines set decision=how,duplicate_of=original.id where id=l.id;
     elsif how in('opening','ignore') then
       if how='opening' and l.booked>a.balance_date then raise exception 'This row is after the opening balance.'; end if;
-      update public.statement_lines set decision=how where id=l.id;
+      update public.statement_lines set decision=how,duplicate_of=null where id=l.id;
     else
       if l.booked<=a.balance_date and coalesce((d->>'outside_opening')::boolean,false)=false then raise exception 'Confirm whether this row is already included in the opening balance.'; end if;
       delta:=l.net+l.fee;
       perform mushavo_internal.post_component(l,a,'main',delta,d);
       if l.fee>0 then perform mushavo_internal.post_component(l,a,'fee',-l.fee,coalesce(d->'fee_match',jsonb_build_object('action','purchase'))); end if;
-      update public.statement_lines set decision=how where id=l.id;
+      update public.statement_lines set decision=how,duplicate_of=null where id=l.id;
     end if;
+end $$;
+revoke all on function mushavo_internal.decide_statement_line(public.statement_lines,public.accounts,jsonb) from public,anon,authenticated;
+
+create function public.commit_statement(p_id uuid,p_batch uuid,p_decisions jsonb) returns void
+language plpgsql security definer set search_path='' as $$
+declare batch public.statement_imports; a public.accounts; l public.statement_lines; d jsonb;
+  all_posted boolean; balance numeric;
+begin
+  select * into strict batch from public.statement_imports where id=p_batch and public.personal_planning_access(workspace_id);
+  perform mushavo_internal.personal_owner(batch.workspace_id,true);
+  if jsonb_typeof(p_decisions) is distinct from 'object' then raise exception 'Review each statement row.'; end if;
+  perform ac.id from public.accounts ac where ac.workspace_id=batch.workspace_id and (ac.id=batch.account_id or ac.id in(
+    select nullif(value->>'other','')::uuid from jsonb_each(p_decisions))) order by ac.id for update;
+  select * into strict batch from public.statement_imports where id=p_batch for update;
+  if not mushavo_internal.new_command(p_id,jsonb_build_array('commit statement',p_batch,p_decisions)) then return; end if;
+  if batch.state<>'draft' then raise exception 'Open a draft import.'; end if;
+  select * into strict a from public.accounts where id=batch.account_id and not archived;
+  if batch.opening is not null and batch.closing is not null and batch.opening+(select sum(net) from public.statement_lines where batch_id=batch.id)<>batch.closing then
+    raise exception 'Statement rows do not reconcile from opening to closing balance.'; end if;
+  for l in select * from public.statement_lines where batch_id=batch.id order by row_no loop
+    d:=p_decisions->l.id::text;
+    perform mushavo_internal.decide_statement_line(l,a,d);
   end loop;
   select bool_and(decision<>'ignore') into all_posted from public.statement_lines where batch_id=batch.id;
   select a.opening+coalesce(sum(amount),0) into balance from public.movements where account_id=a.id and reversal is null and value_date<=batch.period_end;
@@ -264,12 +275,15 @@ begin
   if not exists(select from public.statement_matches where line_id=l.id and corrected_at is null) then raise exception 'No active posting to correct.'; end if;
   for part in select * from public.statement_matches where line_id=l.id and corrected_at is null order by statement_matches.part loop
     select * into strict m from public.movements where id=part.movement_id for update;
+    if part.created_payment is not null and exists(select from public.movements other where other.payment_id=part.created_payment and other.reversal is null and other.id<>m.id)
+      then raise exception 'The created payment has another active Cashbook posting. Resolve it before correction.'; end if;
     if part.created_movement then
       if m.transfer_id is not null and exists(select from public.statement_matches sm join public.movements leg on leg.id=sm.movement_id
         where leg.transfer_id=m.transfer_id and sm.line_id<>l.id and sm.corrected_at is null) then raise exception 'The transfer is also reconciled in its other account.'; end if;
       if m.reversal is null then perform public.reverse_cash(m.id,p_reason); end if;
     elsif part.attached_payment then
-      if exists(select from public.set_aside_entries where movement_id=m.id) then raise exception 'Resolve the linked set-aside use before detaching this posting.'; end if;
+      if exists(select from public.set_aside_entries e join public.set_aside_targets t on t.id=e.target_id where e.movement_id=m.id and not t.closed
+        group by e.target_id having sum(e.amount)<0) then raise exception 'The target used these funds. Resolve the Cashbook reversal before detaching this posting.'; end if;
       update public.movements set payment_id=null,source_name=null,source_due_date=null where id=m.id;
     end if;
     if part.created_payment is not null then
@@ -277,11 +291,27 @@ begin
       update public.payments set voided_at=now() where id=part.created_payment;
       update public.bills set paused=true where id=part.created_payment and purchase;
     end if;
-    update public.statement_matches set corrected_at=now() where line_id=l.id and statement_matches.part=part.part;
+    update public.statement_matches set corrected_at=now() where line_id=l.id and id=part.id and corrected_at is null;
   end loop;
   update public.statement_lines set decision='corrected' where id=l.id;
   update public.statement_imports set reconciled=false where account_id=a.id and period_end>=l.booked;
 end $$;
+create function public.repost_statement_line(p_id uuid,p_line uuid,p_decision jsonb) returns void language plpgsql security definer set search_path='' as $$
+declare l public.statement_lines; a public.accounts; batch public.statement_imports;
+begin
+  select i.* into strict batch from public.statement_imports i join public.statement_lines x on x.batch_id=i.id where x.id=p_line and i.state='posted'
+    and public.personal_planning_access(i.workspace_id);
+  perform mushavo_internal.personal_owner(batch.workspace_id,true);
+  if not mushavo_internal.new_command(p_id,jsonb_build_array('repost statement',p_line,p_decision)) then return; end if;
+  perform ac.id from public.accounts ac where ac.workspace_id=batch.workspace_id and ac.id in(batch.account_id,(p_decision->>'other')::uuid) order by ac.id for update;
+  select * into strict a from public.accounts where id=batch.account_id and not archived;
+  select * into strict l from public.statement_lines where id=p_line and decision in('ignore','duplicate','opening','corrected') for update;
+  if exists(select from public.statement_lines where duplicate_of=p_line) then raise exception 'Resolve dependent duplicate evidence first.'; end if;
+  perform mushavo_internal.decide_statement_line(l,a,p_decision);
+  update public.statement_imports set reconciled=false where account_id=a.id and period_end>=l.booked;
+end $$;
+revoke all on function public.repost_statement_line(uuid,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.repost_statement_line(uuid,uuid,jsonb) to authenticated;
 revoke all on function mushavo_internal.post_component(public.statement_lines,public.accounts,text,numeric,jsonb),
  mushavo_internal.capture_statement_movement(),mushavo_internal.require_active_payment() from public,anon,authenticated;
 revoke all on function public.stage_statement(uuid,uuid,text,text,jsonb,jsonb),public.commit_statement(uuid,uuid,jsonb),public.correct_statement_line(uuid,uuid,text) from public,anon,authenticated;

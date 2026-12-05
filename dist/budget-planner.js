@@ -275,7 +275,7 @@ async function imports(s){
       listRows('statement_lines','&batch_id=eq.'+id,'row_no','net fee'),source(s,'movements'),source(s,'payments'),source(s,'bills'),
       listRows('statement_lines','&account_id=eq.'+batch.account_id+'&decision=not.is.null','booked.desc','net fee')]);
     s.account=s.accounts.find(a=>a.id===batch.account_id);s.batch={batch,lines,movements,payments,bills,history};
-    s.decisions={};s.page=0;s.postKey=crypto.randomUUID();renderPage(s);
+    s.decisions={};s.repost=null;s.page=0;s.postKey=crypto.randomUUID();renderPage(s);
   }
   function matchOptions(s,l) {
     const {batch,movements,payments,bills,history}=s.batch,code=batch.currency,delta=minor(l.net,code)+minor(l.fee,code);
@@ -322,7 +322,7 @@ async function imports(s){
     const nav=(s.page?button('Previous rows','prev'):'')+(start+20<lines.length?button('Next rows','next'):'');
     if(batch.state==='posted'){
       const list=lines.slice(start,start+20).map(l=>'<section class="bp-block">'+displayText(l.description)+' · '+money(l.net,batch.currency)+' · '+safe(l.decision)+
-        (!['opening','duplicate','ignore','corrected'].includes(l.decision)?button('Correct posting','correct-'+l.id):'')+'</section>').join('');
+        (!['opening','duplicate','ignore','corrected'].includes(l.decision)?button('Correct posting','correct-'+l.id):button('Review this row again','repost-'+l.id))+'</section>').join('');
       show(s,'Posted statement',info(batch.reconciled?'Reconciled to Cashbook.':'Posting receipt')+list+nav);return;
     }
     const done=Object.values(s.decisions).filter(x=>x.value).length;
@@ -350,7 +350,7 @@ async function imports(s){
   recordForm('commit',async(s,v)=>{
     captureRows(s);if(!v.confirm)throw Error('Confirm the postings after review.');
     const result={};
-    for(const l of s.batch.lines){
+    for(const l of s.repost?[s.repost]:s.batch.lines){
       const d=s.decisions[l.id],val=d?.value;if(!val)throw Error('Review row '+l.row_no+' before posting.');
       const [kind,id]=val.split(':');
       const actions={m:'match',p:'payment',b:'bill',d:'duplicate',t:'transfer'};
@@ -359,7 +359,9 @@ async function imports(s){
         bill:bill?.id,nominal:d.nominal,revision:bill?.plan_revision||0,other:kind==='t'?id:null,other_amount:d.other_amount,outside_opening:!!d.outside_opening,
         ...(d.fee_movement?{fee_match:{action:'match',movement:d.fee_movement}}:{})};
     }
-    await rpc('commit_statement',{p_id:s.postKey,p_batch:s.batch.batch.id,p_decisions:result});await refresh();
+    if(s.repost)await rpc('repost_statement_line',{p_id:s.postKey,p_line:s.repost.id,p_decision:result[s.repost.id]});
+    else await rpc('commit_statement',{p_id:s.postKey,p_batch:s.batch.batch.id,p_decisions:result});
+    await refresh();
   });
   recordForm('correct',async(s,v)=>{await rpc('correct_statement_line',{p_id:v.intent,p_line:v.line,p_reason:v.reason});await refresh();});
   async function action(s,a){
@@ -372,6 +374,10 @@ async function imports(s){
     if(a==='payday-funding')return funding(s);
     if(a.startsWith('batch-'))return review(s,a.slice(6));
     if(a==='prev'||a==='next'){captureRows(s);s.page+=a==='next'?1:-1;return renderPage(s);}
+    if(a.startsWith('repost-')){
+      s.repost=s.batch.lines.find(row=>row.id===a.slice(7));s.postKey=crypto.randomUUID();s.decisions={};
+      return show(s,'Review statement row',rowDetails(s,s.repost)+makeForm('commit',check('confirm','I reviewed this posting'),'Confirm this row'));
+    }
     if(a.startsWith('correct-'))return show(s,'Correct statement posting',makeForm('correct',hidden('line',a.slice(8))+
       info('Evidence is detached from existing entries. Entries created by this import are reversed when they have no later dependencies.')+
       input('Reason','reason','text','','minlength="3" maxlength="500"'),'Confirm correction'));

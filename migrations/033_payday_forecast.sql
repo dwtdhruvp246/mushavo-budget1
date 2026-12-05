@@ -39,6 +39,16 @@ do $$ declare tbl text; begin
  end loop;
 end $$;
 
+create function mushavo_internal.invalidate_cash_review() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  if new.account_id is null or (tg_op='UPDATE' and (new.value_date,new.amount,new.reversal) is not distinct from (old.value_date,old.amount,old.reversal)) then return new; end if;
+  update public.statement_imports set reconciled=false where account_id=new.account_id and reconciled and period_end>=new.value_date;
+  update public.payday_plan_accounts set checked_on=null where account_id=new.account_id and checked_on>=new.value_date;
+  return new;
+end $$;
+revoke all on function mushavo_internal.invalidate_cash_review() from public,anon,authenticated;
+create trigger refresh_cash_review after insert or update of value_date,amount,reversal on public.movements for each row execute function mushavo_internal.invalidate_cash_review();
+
 create function public.save_payday(p_id uuid,p_workspace uuid,p_currency text,p_action text,p_values jsonb) returns void
 language plpgsql security definer set search_path='' as $$
 declare a public.accounts; account_choice uuid; entry jsonb; pay public.payments; m public.movements; incoming public.expected_inflows; d date; zone text;

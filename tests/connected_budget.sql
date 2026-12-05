@@ -52,6 +52,8 @@ begin
  if (select sum(m.amount) from public.statement_matches x join public.movements m on m.id=x.movement_id where x.line_id=line2)<>-205 then raise exception 'Wallet fee mismatch'; end if;
  perform public.correct_statement_line(gen_random_uuid(),line2,'Incorrect statement');
  if (select count(*) from public.payment_voids where line_id=line2)<>2 then raise exception 'Import-created purchase/fee survived correction'; end if;
+ perform public.repost_statement_line(gen_random_uuid(),line2,jsonb_build_object('action','purchase'));
+ if (select count(*) from public.statement_matches where line_id=line2 and corrected_at is null)<>2 then raise exception 'A corrected row could not be reviewed again'; end if;
  perform public.edit_installment(gen_random_uuid(),b,d+2,0,'edit',jsonb_build_object('amount',1100,'date',d+2,'reason','Confirmed bill adjustment'));
  select * into strict o from public.bill_occurrences where id=o.id;
  if o.amount<>1100 or not exists(select from public.bill_amount_adjustments where occurrence_id=o.id) then raise exception 'Partial adjustment lost its audit'; end if;

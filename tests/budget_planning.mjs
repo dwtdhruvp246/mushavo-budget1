@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {csvRows,mappedStatement,statementRequest} from '../workers/statement-import.mjs';
+import {unsubscribe} from '../workers/reminder-unsubscribe.mjs';
 import {runReminderJob} from '../supabase/functions/bill-reminders/delivery.mjs';
 
 const realCsv='\ufeffDate;Description;Debit;Credit;Fee;Currency;ID\r\n31/01/2028;"Food; market";200,00;;5,00;ZAR;ABC\r\n01/02/2028;"Mobile ""credit""";;320,25;0,00;ZAR;DEF';
@@ -26,6 +27,11 @@ const fileApi=async(url,opts)=>{
 const postFile=(body,bearer)=>new Request('https://fixture.invalid/api/statement-import',{method:'POST',headers:bearer?{Authorization:'Bearer owner'}:{},body:JSON.stringify(body)});
 assert.equal((await statementRequest(postFile({},false),config,fileApi)).status,401);
 assert.deepEqual(await (await statementRequest(postFile({account:uid,id:uid,source:'Test Wallet',map,settings,csv:realCsv},true),config,fileApi)).json(),{batch:uid});
+let offCalls=0;
+const off='https://fixture.invalid/api/reminders/unsubscribe?key='+uid;
+const disable=async(url,opts)=>{offCalls++;assert.equal(JSON.parse(opts.body).p_key,uid);return new Response(null,{status:204});};
+assert.equal((await unsubscribe(new Request(off),config,disable)).status,200);assert.equal(offCalls,0);
+assert.equal((await unsubscribe(new Request(off,{method:'POST'}),config,disable)).status,200);assert.equal(offCalls,1);
 assert.equal(staged.p_rows[0].net,'-205.00');assert.match(staged.p_digest,/^[\da-f]{64}$/);assert.equal(staged.csv,undefined);
 
 const listeners={};

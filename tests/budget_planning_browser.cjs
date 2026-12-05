@@ -11,11 +11,11 @@ async function scenario(){
   const account={id:'bank',workspace_id:'personal',name:'Everyday',currency:'ZAR',balance_date:'2028-01-01',opening:'2000'};
   const bill={id:'rent',workspace_id:'personal',currency:'ZAR',amount:'1000',due_date:'2028-01-31',recurrence:'Monthly',interval_count:1,name:'Rent',category:'Housing',plan_revision:0};
   session={user:{id:'owner'},access_token:'fictional'};data={w:space,spaces:[space],userId:'owner',role:'Owner',accounts:[account],bills:[bill],payments:[],movements:[]};
-  loadedWorkspaceFeatures.add('budget-planner');
+  loadedWorkspaceFeatures.add('budget-planner');featureAssets.set('/budget-planner.css',Promise.resolve());
   const controls=()=>root.innerHTML=installmentButton('Installment','installment',bill.id,bill.due_date)+installmentButton('Reminders','reminders')+
     installmentButton('Forecast','forecast')+installmentButton('Import','imports');
   workspace=async()=>{controls();};
-  const calls=[], select=s=>document.querySelector(s),requireText=(text)=>{if(!dlg.textContent.includes(text))throw Error('Missing '+text+' in '+dlg.textContent);};
+  const calls=[], select=s=>document.querySelector(s),requireText=(text)=>{if(!dlg.textContent.includes(text))throw Error('Missing '+text+' in '+dlg.textContent+' · '+document.querySelector('#toast').textContent);};
   const tick=()=>new Promise(r=>setTimeout(r,20));
   const click=async selector=>{const el=select(selector);if(!el)throw Error('Missing '+selector);el.click();await tick();};
   let enabled=false;
@@ -51,7 +51,7 @@ try{
   const files=['currency-data','currency-core','currencies','runtime','workspace-frame','app','shared','budget-planner'];
   const script=name=>'<script src="'+pathToFileURL(path.resolve('dist',name+'.js')).href+'"></script>';
   const html='<!doctype html><meta charset="utf-8"><main id="app"></main><dialog id="dialog"></dialog><p id="toast"></p><output id="result"></output>'+
-    '<script>window.MUSHAVO_CONFIG={url:"https://fictional.invalid",key:"test"};</script>'+files.map(script).join('')+
+    '<link rel="stylesheet" href="'+pathToFileURL(path.resolve('dist/budget-planner.css')).href+'"><script>window.MUSHAVO_CONFIG={url:"https://fictional.invalid",key:"test"};</script>'+files.map(script).join('')+
     '<script>('+scenario.toString()+')().then(v=>document.querySelector("#result").textContent=v).catch(e=>document.querySelector("#result").textContent=e.stack);</script>';
   const file=path.join(dir,'index.html');fs.writeFileSync(file,html);
   const proc=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--allow-file-access-from-files',
