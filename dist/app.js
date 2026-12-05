@@ -3,7 +3,45 @@ const sections=['Dashboard','Payments','Cashbook','Family & Members','Reports','
 const tab=()=>new URLSearchParams(location.search).get('tab')||workspaceHome(data?.w.kind);
 let month=today().slice(0,7),filter='All statuses',search='',currency=defaultBudgetingCurrency;
 function datesFor(b,m){let start=b.due_date.slice(0,7),d=b.schedule_day ?? Number(b.due_date.slice(8)),n=(+m.slice(0,4)- +start.slice(0,4))*12+(+m.slice(5)- +start.slice(5)),k={'Once-off':0,Monthly:1,Quarterly:3,Yearly:12,'Every N months':Number(b.interval_count)}[b.recurrence];if(n<0||(!k&&n)||(k&&n%k))return null;return m+'-'+String(Math.min(d,new Date(+m.slice(0,4),+m.slice(5),0).getDate())).padStart(2,'0')}
-function monthDates(b,m){if(b.paused)return [];if(b.recurrence!=='Every N days'){let d=datesFor(b,m);return d?[d]:[]}let start=Date.parse(b.due_date),lo=Date.parse(m+'-01'),end=new Date(lo);end.setUTCMonth(end.getUTCMonth()+1);let inc=b.interval_count*86400000,first=start+Math.max(0,Math.ceil((lo-start)/inc))*inc,ds=[];for(let x=first;x<end.getTime();x+=inc)ds.push(new Date(x).toISOString().slice(0,10));return ds}
+function baseMonthDates(b,m){if(b.paused)return [];if(b.recurrence!=='Every N days'){let d=datesFor(b,m);return d?[d]:[]}let start=Date.parse(b.due_date),lo=Date.parse(m+'-01'),end=new Date(lo);end.setUTCMonth(end.getUTCMonth()+1);let inc=b.interval_count*86400000,first=start+Math.max(0,Math.ceil((lo-start)/inc))*inc,ds=[];for(let x=first;x<end.getTime();x+=inc)ds.push(new Date(x).toISOString().slice(0,10));return ds}
+function scheduleStart(bill) {
+  return (bill.installment_plan?.slots||[]).reduce((start,slot)=>slot.effective_due<start?slot.effective_due:start,bill.due_date).slice(0,7);
+}
+function installmentSlot(bill,effective) {
+  const plan=bill.installment_plan;
+  if (!plan) return {nominal:effective,amount:bill.amount};
+  const override=plan.slots.find(slot=>slot.effective_due===effective && !slot.skipped);
+  if (override) return {nominal:override.nominal_due,amount:override.amount,estimated:override.estimated};
+  const version=plan.versions.filter(v=>v.starts<=effective).at(-1);
+  return {nominal:effective,amount:version?.amount??bill.amount,estimated:version?.estimated};
+}
+function monthDates(bill,period) {
+  const plan=bill.installment_plan;
+  if (!plan) return baseMonthDates(bill,period);
+  if (bill.paused) return [];
+  const dates=new Set(), saved=new Set(plan.slots.map(s=>s.nominal_due));
+  for (let i=0;i<plan.versions.length;i++) {
+    const v=plan.versions[i],end=plan.versions[i+1]?.starts;
+    if(v.starts.slice(0,7)>period || (end && end.slice(0,7)<period))continue;
+    const rule={due_date:v.first_due,schedule_day:v.anchor_day,recurrence:v.cadence,interval_count:v.interval_count};
+    for(const day of baseMonthDates(rule,period))
+      if(day>=v.first_due && day>=v.starts && (!end||day<end) && !saved.has(day))dates.add(day);
+  }
+  for(const s of plan.slots)if(!s.skipped && s.effective_due.slice(0,7)===period)dates.add(s.effective_due);
+  return [...dates].sort();
+}
+function installmentButton(label,action,bill='',date='') {
+  return '<button type="button" data-planner="'+safe(action)+'" data-item="'+safe(bill)+'" data-day="'+safe(date)+'">'+safe(label)+'</button>';
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-planner]');
+  if(!button?.dataset?.planner || !data?.w || data.w.kind==='Business')return;
+  const scope=data;
+  try {
+    await ensureWorkspaceFeature('budget-planner');
+    if(scope===data)await budgetPlanner.open(button.dataset.planner,button.dataset.item,button.dataset.day);
+  } catch(error){notify(error.message);}
+});
 function groupRows(rows, keyFor) {
   const groups = new Map();
   for (const row of rows) {
@@ -19,7 +57,7 @@ function groupRows(rows, keyFor) {
 function occurrenceLookup() {
   const rowsByDate = groupRows(data.payments, row => row.bill_id + '/' + row.due_date);
   const asOf = Date.parse(today());
-  return (bill, date) => occurrence(bill, date, rowsByDate.get(bill.id + '/' + date) || [], asOf);
+  return (bill, date) => occurrence(bill, date, rowsByDate.get(bill.id + '/' + installmentSlot(bill,date).nominal) || [], asOf);
 }
 
 function monthOccurrences(m, code, lookup = occurrenceLookup()) {
@@ -35,12 +73,15 @@ function monthlyTotals(occurrences, code=currency) {
   }
   return {due:decimalAmount(due,code), paid:decimalAmount(paid,code), remaining:decimalAmount(remaining,code)};
 }
-function occurrence(b,d,rows = data.payments.filter(p => p.bill_id === b.id && p.due_date === d), asOf = Date.parse(today())) {
+function occurrence(b,d,rows,asOf = Date.parse(today())) {
+  const terms=installmentSlot(b,d);
+  if(b.installment_plan)b={...b,amount:terms.amount};
+  rows=(rows || data.payments.filter(p=>p.bill_id===b.id && p.due_date===terms.nominal)).filter(p=>!p.voided_at);
   const paidUnits = rows.reduce((sum,p) => sum + minorUnits(p.amount,b.currency),0n);
   const outstanding = minorUnits(b.amount,b.currency) - paidUnits;
   const leftUnits = outstanding > 0n ? outstanding : 0n;
   const days = (Date.parse(d) - asOf) / 86400000;
-  return {b,d,rows,paid:decimalAmount(paidUnits,b.currency),left:decimalAmount(leftUnits,b.currency),
+  return {b,d,nominal:terms.nominal,estimated:terms.estimated,rows,paid:decimalAmount(paidUnits,b.currency),left:decimalAmount(leftUnits,b.currency),
     status:!leftUnits ? 'Paid' : paidUnits ? 'Partial' : days < 0 ? 'Overdue' : days <= (b.reminder ?? 3) ? 'Due soon' : 'Upcoming'};
 }
 function personalCurrencyWorkspace() {
@@ -89,13 +130,13 @@ function previousUnpaidOccurrences(lookup) {
   const unpaid = [];
   for (const bill of data.bills) {
     if (bill.currency !== currency || bill.paused) continue;
-    let period = bill.due_date.slice(0, 7);
+    let period = scheduleStart(bill);
     while (period < month) {
       for (const date of monthDates(bill,period)) {
         const item = lookup(bill,date);
         if (item.status !== 'Paid') unpaid.push(item);
       }
-      if (bill.recurrence === 'Once-off') break;
+      if (bill.recurrence === 'Once-off' && !bill.installment_plan) break;
       const next = new Date(period+'-01T12:00:00Z');
       next.setUTCMonth(next.getUTCMonth() + 1);
       period = next.toISOString().slice(0,7);
@@ -521,7 +562,7 @@ if(t==='Payments') {
     if (!b) return '';
     const payer=w.kind==='Family' && p.payer_name?' · Paid by '+displayText(p.payer_name):'';
     return '<a class="entry payment-history-row" data-payment-history="'+safe(p.id)+'" href="'+safe(paymentHistoryUrl(b.id,p.id))+'">'+
-      '<span><strong>'+displayText(b.name)+'</strong><small>Paid '+safe(p.paid_date)+payer+'</small></span><b>'+money(p.amount,b.currency)+'</b></a>';
+      '<span><strong>'+displayText(b.name)+'</strong><small>'+(p.voided_at?'Corrected · ':'')+'Paid '+safe(p.paid_date)+payer+'</small></span><b>'+money(p.amount,b.currency)+'</b></a>';
   }).join('');
   body='<section class="panel"><label>Search bills<input data-search type="search" value="'+safe(search)+'" placeholder="Name, category or currency"></label>'+
     '<div id="bill-list">'+paymentList(lookup)+'</div></section><section class="section panel"><h2>Payment history</h2>'+
@@ -537,14 +578,19 @@ if(t==='Support') {
     box(heading('Your tickets') + (tickets.join('') || workspaceEmpty('No tickets yet.')));
 }
 if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${displayText(session.user?.email||'')}</p><a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button><p><a href="/privacy#requests">Privacy and account data requests</a> · <a href="/terms">Terms of use</a></p></div>`+accountCurrencySettings();
+if(t==='Settings'&&w.kind!=='Business')body+=box(heading('Bill reminders')+installmentButton('Email reminder settings','reminders'));
 if(t==='Settings'&&w.kind!=='Personal')body+=box(heading('Shared workspace currency')+(data.role==='Owner'?form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):'<p>Workspace default · '+safe(w.currency)+'</p>'));
 writeWorkspaceScreen(t,extraBody(t,body,lookup));
 }
-function paymentList(lookup = occurrenceLookup()){return data.bills.filter(b=>[b.name,b.currency,b.category].join(' ').toLowerCase().includes(search.toLowerCase())).map(b=>billrow(lookup(b,monthDates(b,month)[0]||b.due_date))).join('')||workspaceEmpty('No matching bills.')}
+function paymentList(lookup = occurrenceLookup()){return data.bills.filter(b=>[b.name,b.currency,b.category].join(' ').toLowerCase().includes(search.toLowerCase())).map(b=>{
+    const due=monthDates(b,month)[0];
+    if(!due && b.installment_plan)return '<div class="entry"><a href="'+safe(paymentHistoryUrl(b.id))+'">'+displayText(b.name)+'</a><small>No installment due this month</small></div>';
+    return billrow(lookup(b,due||b.due_date));
+  }).join('')||workspaceEmpty('No matching bills.')}
 
 
 const cats=['Housing','Utilities','School','Insurance','Loan','Subscription','Family contribution','Other'];
-function showDetail(id,d){let b=data.bills.find(b=>b.id===id),o=occurrence(b,d);modal(displayText(b.name),`<p>${d} · ${safe(b.category)} · ${o.status}</p><p>Due <b>${money(b.amount,b.currency)}</b> · Recorded <b>${money(o.paid,b.currency)}</b></p><div class="big">${money(o.left,b.currency)}</div><small>Remaining balance</small><h3>History</h3>${o.rows.map(p=>`<p>${p.paid_date} · ${money(p.amount,b.currency)} · ${safe(p.method)} · Paid by ${displayText(p.payer_name)} · Recorded by ${displayText(p.recorder_name)} · ${displayText(p.reference)} ${proofButton(p)}</p>`).join('')||'<p>No payments recorded for this due date.</p>'}${o.status!=='Paid' && workspaceCanRecord(b)?form('record',`<input type="hidden" name="id" value="${id}"><input type="hidden" name="due" value="${d}"><input type="hidden" name="key" value="${crypto.randomUUID()}">`+amountInput('Amount paid ('+b.currency+')','amount',b.currency,{max:o.left,value:o.left})+field('Actual paid date','paid','date',`max="${today()}" value="${today()}"`)+select('Payment method','method',['EFT','Cash','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label>','Record payment'):''}`)}
+function showDetail(id,d){let b=data.bills.find(b=>b.id===id),o=occurrence(b,d);modal(displayText(b.name),`<p>${d} · ${safe(b.category)} · ${o.status}</p><p>Due <b>${money(o.b.amount,b.currency)}</b> · Recorded <b>${money(o.paid,b.currency)}</b></p><div class="big">${money(o.left,b.currency)}</div><small>Remaining balance</small><div class="row">${!b.purchase?installmentButton('Installment and target','installment',b.id,d):''}</div><h3>History</h3>${o.rows.map(p=>`<p>${p.paid_date} · ${money(p.amount,b.currency)} · ${safe(p.method)} · Paid by ${displayText(p.payer_name)} · Recorded by ${displayText(p.recorder_name)} · ${displayText(p.reference)} ${proofButton(p)}</p>`).join('')||'<p>No payments recorded for this due date.</p>'}${o.status!=='Paid' && workspaceCanRecord(b)?form('record',`<input type="hidden" name="id" value="${id}"><input type="hidden" name="due" value="${safe(o.nominal)}"><input type="hidden" name="revision" value="${b.plan_revision||0}"><input type="hidden" name="key" value="${crypto.randomUUID()}">`+amountInput('Amount paid ('+b.currency+')','amount',b.currency,{max:o.left,value:o.left})+field('Actual paid date','paid','date',`max="${today()}" value="${today()}"`)+select('Payment method','method',['EFT','Cash','Card','Bank deposit','Other'])+payerSelect()+'<label>Reference (optional)<input name="reference" maxlength="160"></label>','Record payment'):''}`)}
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
 if('retry'in a)workspace();
 if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+currencyPicker('Bill currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount due','amount',data.w.currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
@@ -554,8 +600,12 @@ if ('export' in a) {
   const finish = globalThis.unsavedWork?.begin();
   try {
     const rows = [['Name', 'Due date', 'Currency', 'Due', 'Recorded', 'Remaining']];
-    for (const item of monthOccurrences(month, currency)) {
-      rows.push([item.b.name, item.d, currency, decimalAmount(minorUnits(item.b.amount,currency),currency), item.paid, item.left]);
+    const items=monthOccurrences(month,currency), revised=items.some(item=>item.b.installment_plan);
+    if(revised){rows[0][1]='Effective due date';rows[0].push('Original due date','Paid dates');}
+    for (const item of items) {
+      const row=[item.b.name,item.d,currency,decimalAmount(minorUnits(item.b.amount,currency),currency),item.paid,item.left];
+      if(revised)row.push(item.nominal,item.rows.map(p=>p.paid_date).join(', '));
+      rows.push(row);
     }
     const cell = value => {
       const text = String(value);

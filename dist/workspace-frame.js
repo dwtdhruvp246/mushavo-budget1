@@ -11,6 +11,7 @@ const workspaceIcons = {
 const featureAssets = new Map();
 const loadedWorkspaceFeatures = new Set();
 const workspaceFeatures = {
+  'budget-planner': () => typeof budgetPlanner !== 'undefined',
   'payment-history': () => typeof paymentHistoryDetail === 'function',
   'command-center': () => typeof commandCenter === 'function',
   cashbook: () => typeof cashbook === 'function',

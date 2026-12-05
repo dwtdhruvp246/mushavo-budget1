@@ -101,7 +101,7 @@ function cashbook() {
   const state=cashState();
   return `<section class="cb-shell" id="cashbook-ledger"><header class="cb-bar"><div>
     <span class="cb-kicker">Personal money ledger</span><h1>Cashbook</h1><p>Personal · ${displayText(data.w.name?.trim()||'Personal budget')}</p>
-    </div><div class="cb-actions">${cashButton('Transfer','cash','Transfer')}${cashButton('Add account','account')}</div></header>
+    </div><div class="cb-actions">${installmentButton('Import statement','imports')}${installmentButton('Payday forecast','forecast')}${cashButton('Transfer','cash','Transfer')}${cashButton('Add account','account')}</div></header>
     <div class="cb-inner"><aside class="cb-notice"><b>Tracked balances</b><span>Balances update from Cash In, paid Payments, and transfers recorded in this Cashbook.</span></aside>
     <div class="cb-tabs" role="group" aria-label="Cashbook sections">${['Ledger','Accounts','Reports'].map(t=>cashButton(t,'cb-section',t,`aria-pressed="${state.section===t}"`)).join('')}</div>
     ${state.section==='Accounts'?cashAccounts():state.section==='Reports'?cashReports():cashLedger()}</div></section>`;
@@ -203,7 +203,7 @@ function cashReports() {
 function unlinkedPayments() {
   const linked=new Set(data.movements.filter(m=>!m.reversal&&m.payment_id).map(m=>m.payment_id));
   const bills=new Map(data.bills.map(b=>[b.id,b]));
-  return data.payments.filter(p=>!linked.has(p.id)&&bills.has(p.bill_id))
+  return data.payments.filter(p=>!p.voided_at&&!linked.has(p.id)&&bills.has(p.bill_id))
     .sort((a,b)=>b.paid_date.localeCompare(a.paid_date)||String(b.created_at||'').localeCompare(String(a.created_at||'')))
     .map(payment=>({payment,bill:bills.get(payment.bill_id)}));
 }

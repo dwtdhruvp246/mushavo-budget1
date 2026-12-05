@@ -45,11 +45,11 @@ function commandData(scope, userId, period, status, day) {
       firstBill = false;
       if (bill.paused || bill.plan_paused) continue;
       // Calculate only months this schedule can reach. One-time records never scan historical months.
-      const start = bill.due_date.slice(0,7);
-      const step = {Monthly:1,Quarterly:3,Yearly:12,'Every N months':Number(bill.interval_count)}[bill.recurrence] || 1;
+      const start = scheduleStart(bill);
+      const step = bill.installment_plan ? 1 : {Monthly:1,Quarterly:3,Yearly:12,'Every N months':Number(bill.interval_count)}[bill.recurrence] || 1;
       for (let m=start; m<=end; m=commandMonthAfter(m,step)) {
         for (const date of monthDates(bill,m)) {
-          const item = occurrence(bill,date,paymentsByDue.get(bill.id+'/'+date) || [],asOf);
+          const item = occurrence(bill,date,paymentsByDue.get(bill.id+'/'+installmentSlot(bill,date).nominal) || [],asOf);
           const daysLeft = (Date.parse(date)-asOf)/86400000;
           item.reminder = daysLeft <= (bill.reminder ?? 3);
           item.space = source.w;
@@ -60,7 +60,7 @@ function commandData(scope, userId, period, status, day) {
             if (item.status !== 'Paid') previous.push(item);
           } else if (matches) groups[months.indexOf(m)].push(item);
         }
-        if (bill.recurrence === 'Once-off') break;
+        if (bill.recurrence === 'Once-off' && !bill.installment_plan) break;
       }
     }
   }
@@ -150,7 +150,7 @@ function commandDueDetails(item) {
   return `${commandFacts([['Responsible',member?.name || accountDisplayName(session.user)],['Category',b.category],['Paid',money(item.paid,b.currency)],['Outstanding',money(item.left,b.currency)]])}
     <div class="cc-tags">${commandTag(item.status)}${payers?commandTag('Paid by '+payers):''}${!b.purchase ? commandTag('Daily reminder from '+(b.reminder ?? 3)+' days before') : ''}</div>
     ${rows.length ? '<ul class="cc-history" aria-label="Payment history">'+rows.map(p=>`<li><span>${safe(p.paid_date)} · ${money(p.amount,b.currency)} · ${safe(p.method)}${p.payer_name?' · Paid by '+displayText(p.payer_name):''}${p.recorder_name?' · Recorded by '+displayText(p.recorder_name):''}${p.reference?' · '+displayText(p.reference):''}${p.notes?' · '+displayText(p.notes):''}</span>${p.proof_path ? commandAction('View proof','proof',p.id) : ''}</li>`).join('')+'</ul>' : ''}
-    <div class="cc-actions">${paid ? commandTag('Paid in full','cc-family') : commandCanWrite(space) ? commandAction('Edit','edit',key)+commandAction('Record payment','record',key) : ''}</div>`;
+    <div class="cc-actions">${!b.purchase && space.id===data.w.id?installmentButton('Installment and target','installment',b.id,d):''}${paid ? commandTag('Paid in full','cc-family') : commandCanWrite(space) ? commandAction('Edit','edit',key)+commandAction('Record payment','record',key) : ''}</div>`;
 }
 const commandEmpty = (heading,description) => `<div class="cc-empty"><strong>${heading}</strong><p>${description}</p></div>`;
 const commandEmptyMonth = () => commandEmpty('No payments this month','There are no scheduled payments for this month and filter.');
@@ -221,7 +221,7 @@ function commandCenter() {
   const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
   const header = `<header class="cc-head"><div><p class="cc-eyebrow">${month===day.slice(0,7)?'This month':'Selected month'}</p>
     <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${add}</header>`;
-  const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}`;
+  const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}${!family?'<div class="cc-panel"><strong>Will I have enough until payday?</strong> '+installmentButton('Check forecast','forecast')+'</div>':''}`;
   if (view.firstBill) return start + '</section>';
   return start + `<div class="cc-controls"><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
@@ -298,7 +298,7 @@ function commandRecord(item) {
   if (!item || item.status==='Paid' || !commandCanWrite(item.space)) return;
   const {b,d,space}=item;
   commandDialog('Payment record','Record payment',`<p><b>${displayText(b.name)}</b> · ${commandDateFormat.format(new Date(d))} · ${money(item.left,b.currency)} outstanding</p>`+
-    form('cc-record',hidden('key',crypto.randomUUID())+hidden('bill',b.id)+hidden('due',d)+hidden('workspace',space.id)+
+    form('cc-record',hidden('key',crypto.randomUUID())+hidden('bill',b.id)+hidden('due',item.nominal||d)+hidden('revision',b.plan_revision||0)+hidden('workspace',space.id)+
       '<fieldset class="cc-pay-mode"><legend>Payment amount</legend><label><input type="radio" name="mode" value="full" checked>Pay in full</label><label><input type="radio" name="mode" value="partial">Partial payment</label></fieldset>'+
       amountInput('Amount paid','amount',b.currency,{value:item.left,max:item.left}).replace('data-money','readonly data-money')+
       field('Currency','currency','text','readonly value="'+safe(b.currency)+'"')+commandPaymentFields(space),'Save payment'));
@@ -422,7 +422,7 @@ async function commandSave(type,v,f) {
     if (!f.dataset.saved) {
       if (type==='cc-purchase') await rpc('record_purchase',{p_id:v.key,p_workspace:v.workspace,p_name:v.name,p_amount:v.amount,
         p_currency:v.currency,p_category:v.category,p_date:v.date,p_method:v.method,p_ref:v.reference,p_notes:v.notes,p_payer:v.payer||null});
-      else await rpc('record_payment',{p_id:v.key,p_bill:v.bill,p_due:v.due,p_date:v.date,p_amount:v.amount,p_method:v.method,
+      else await rpc(Number(v.revision)>0?'pay_installment':'record_payment',{...(Number(v.revision)>0?{p_revision:Number(v.revision)}:{}),p_id:v.key,p_bill:v.bill,p_due:v.due,p_date:v.date,p_amount:v.amount,p_method:v.method,
         p_reference:v.reference,p_payer:v.payer||null,p_notes:v.notes});
       f.dataset.saved='true';
     }

@@ -15,7 +15,8 @@ create table public.bill_schedule_versions (
   foreign key(workspace_id,bill_id,currency) references public.bills(workspace_id,id,currency) on update cascade on delete cascade,
   check(isfinite(starts) and isfinite(first_due) and first_due>=starts),
   check(cadence in('Once-off','Monthly','Quarterly','Yearly','Every N days','Every N months')),
-  check(cadence<>'Every N months' or interval_count<=120)
+  check(cadence<>'Every N months' or interval_count<=120),
+  check(cadence in('Once-off','Every N days') or extract(day from first_due)::int=least(anchor_day,extract(day from date_trunc('month',first_due)+interval '1 month - 1 day')::int))
 );
 create table public.bill_occurrences (
   id uuid primary key, bill_id uuid not null, workspace_id uuid not null, currency text not null,
@@ -91,6 +92,17 @@ returns table(nominal date,effective date,amount numeric,estimated boolean) lang
   union all select o.nominal_due,o.effective_due,o.amount,o.estimated from public.bill_occurrences o
     where o.bill_id=p_bill and not o.skipped and o.effective_due between p_from and p_until
 $$;
+create or replace function mushavo_internal.free_items(w uuid)
+returns table(id uuid,name text,active boolean) language sql stable security definer set search_path='' as $$
+  select b.id,b.name,row_number() over(order by b.free_selected desc,b.created_at,b.id)<=5
+  from public.bills b left join lateral(select v.cadence,v.first_due from public.bill_schedule_versions v where v.bill_id=b.id order by starts desc limit 1) last_rule on true
+  where b.workspace_id=w and not b.paused and not b.purchase and (coalesce(last_rule.cadence,b.recurrence)<>'Once-off' or exists(
+    select from mushavo_internal.slots(b.id,least(b.due_date,coalesce((select min(o.effective_due) from public.bill_occurrences o where o.bill_id=b.id),b.due_date)),
+      greatest(b.due_date,last_rule.first_due,(select max(o.effective_due) from public.bill_occurrences o where o.bill_id=b.id))) s
+    where s.amount>coalesce((select sum(p.amount) from public.payments p where p.bill_id=b.id and p.due_date=s.nominal and p.voided_at is null),0)))
+  order by b.free_selected desc,b.created_at,b.id
+$$;
+
 create function mushavo_internal.materialize(p_bill uuid,p_due date) returns public.bill_occurrences
 language plpgsql set search_path='' as $$
 declare o public.bill_occurrences;
@@ -134,8 +146,8 @@ end $$;
 
 create function public.installment_plan(b public.bills) returns jsonb language sql stable security invoker set search_path='' as $$
   select case when exists(select from public.bills actual where actual.id=b.id and actual.plan_revision>0)
-    then jsonb_build_object('versions',coalesce((select jsonb_agg(to_jsonb(v) order by starts) from public.bill_schedule_versions v where v.bill_id=b.id),'[]'),
-      'slots',coalesce((select jsonb_agg(to_jsonb(o) order by nominal_due) from public.bill_occurrences o where o.bill_id=b.id),'[]')) end
+    then jsonb_build_object('versions',coalesce((select jsonb_agg(to_jsonb(v)||jsonb_build_object('amount',v.amount::text) order by starts) from public.bill_schedule_versions v where v.bill_id=b.id),'[]'),
+      'slots',coalesce((select jsonb_agg(to_jsonb(o)||jsonb_build_object('amount',o.amount::text) order by nominal_due) from public.bill_occurrences o where o.bill_id=b.id),'[]')) end
 $$;
 
 create function public.edit_installment(p_id uuid,p_bill uuid,p_due date,p_revision bigint,p_action text,p_values jsonb) returns void
@@ -144,7 +156,7 @@ declare b public.bills; o public.bill_occurrences; paid numeric; amount_value nu
 begin
   b:=mushavo_internal.writable_bill(p_bill);
   if not mushavo_internal.new_command(p_id,jsonb_build_array('edit installment',p_bill,p_due,p_revision,p_action,p_values)) then return; end if;
-  if b.plan_revision<>p_revision or b.purchase then raise exception 'Refresh this schedule and try again.'; end if;
+  if b.plan_revision is distinct from p_revision or b.purchase then raise exception 'Refresh this schedule and try again.'; end if;
   if p_action='future' then
     if not exists(select from public.bill_occurrences where bill_id=b.id and nominal_due=p_due) and not exists(
       select from mushavo_internal.slots(b.id,p_due,p_due) where nominal=p_due) then raise exception 'Choose an existing installment.'; end if;

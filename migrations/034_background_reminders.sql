@@ -26,6 +26,19 @@ revoke all on public.reminder_preferences,mushavo_internal.reminder_deliveries,m
 grant select on public.reminder_preferences to authenticated;
 create policy my_reminder on public.reminder_preferences for select to authenticated using(recipient=(select auth.uid()) and public.member_role(workspace_id) is not null);
 
+create table mushavo_internal.reminder_transport(singleton boolean primary key default true check(singleton),ready_at timestamptz,probed_at timestamptz);
+insert into mushavo_internal.reminder_transport(singleton) values(true);
+alter table mushavo_internal.reminder_transport enable row level security;
+revoke all on mushavo_internal.reminder_transport from public,anon,authenticated;
+create function public.reminder_sender_available() returns boolean language sql stable security definer set search_path='' as $$
+ select coalesce((select ready_at>now()-interval '25 hours' from mushavo_internal.reminder_transport where singleton),false)
+$$;
+create function public.reminder_sender_online() returns void language sql security definer set search_path='' as $$
+ update mushavo_internal.reminder_transport set ready_at=now() where singleton
+$$;
+revoke all on function public.reminder_sender_available(),public.reminder_sender_online() from public,anon,authenticated;
+grant execute on function public.reminder_sender_available() to authenticated;
+grant execute on function public.reminder_sender_online() to service_role;
 create function public.reminder_settings(p_workspace uuid,p_action text,p_zone text,p_time time,p_code text default null) returns text
 language plpgsql security definer set search_path='' as $$
 declare p public.reminder_preferences; v mushavo_internal.reminder_verification; addr text; hashed bytea; secret text;
@@ -40,6 +53,7 @@ begin
     and mushavo_internal.workspace_writable(w.id)) then raise insufficient_privilege using message='An active workspace is required.'; end if;
   select lower(email) into strict addr from auth.users where id=auth.uid(); hashed:=sha256(convert_to(addr,'UTF8'));
   if p_action='request' then
+    if not public.reminder_sender_available() then raise exception 'Email delivery is awaiting Zoho sender authorization.'; end if;
     if not exists(select from pg_timezone_names where name=p_zone) or p_time is null then raise exception 'Choose a valid time and time zone.'; end if;
     insert into public.reminder_preferences(workspace_id,recipient,timezone,local_time) values(p_workspace,auth.uid(),p_zone,p_time)
       on conflict(workspace_id,recipient) do update set timezone=excluded.timezone,local_time=excluded.local_time returning * into p;
@@ -140,7 +154,10 @@ declare endpoint text; token text;
 begin
  perform mushavo_internal.enqueue_reminders();
  select decrypted_secret into endpoint from vault.decrypted_secrets where name='mushavo_reminder_endpoint';
- if endpoint is null or not exists(select from mushavo_internal.reminder_deliveries where state='waiting' and next_attempt<=now()) then return; end if;
+ if endpoint is null then return; end if;
+ if not exists(select from mushavo_internal.reminder_deliveries where state='waiting' and next_attempt<=now()) and exists(
+   select from mushavo_internal.reminder_transport where probed_at>now()-interval '6 hours') then return; end if;
+ update mushavo_internal.reminder_transport set probed_at=now() where singleton;
  select decrypted_secret into strict token from vault.decrypted_secrets where name='mushavo_reminder_cron_token';
  perform net.http_post(url:=endpoint,headers:=jsonb_build_object('Content-Type','application/json','X-Mushavo-Job',token),body:='{}'::jsonb,timeout_milliseconds:=22000);
 end $$;

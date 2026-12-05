@@ -1,0 +1,386 @@
+'use strict';
+const budgetPlanner=(()=>{
+  let current, serial=0;
+  const button=(label,event)=>'<button type="button" data-plan-action="'+safe(event)+'">'+safe(label)+'</button>';
+  const option=(value,label,selected)=>'<option value="'+safe(value)+'"'+(String(value)===String(selected)?' selected':'')+'>'+safe(label)+'</option>';
+  const pick=(label,name,items,value,required=true)=>'<label>'+safe(label)+'<select name="'+safe(name)+'"'+(required?' required':'')+'>'+items.map(([v,t])=>option(v,t,value)).join('')+'</select></label>';
+  const input=(label,name,type,value='',extra='',required=true)=>'<label>'+safe(label)+'<input name="'+safe(name)+'" type="'+type+'" value="'+safe(value??'')+'" '+extra+(required?' required':'')+'></label>';
+  const check=(name,label,checked=false)=>'<label class="bp-check"><input type="checkbox" name="'+safe(name)+'"'+(checked?' checked':'')+'>'+safe(label)+'</label>';
+  const block=(title,content)=>'<section class="bp-block"><h3>'+safe(title)+'</h3>'+content+'</section>';
+  const info=text=>'<p class="muted">'+safe(text)+'</p>';
+  const nativeZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+  const key=()=>hidden('intent',crypto.randomUUID());
+  const minor=(n,c)=>minorUnits(n??'0',c);
+  const display=(units,c)=>money(decimalAmount(units,c),c);
+  const byWorkspace=(table,space)=>read(table,'&workspace_id=eq.'+space);
+  const alive=s=>current===s && data===s.scope && session?.user?.id===s.user;
+  function show(s,title,body){
+    if(!alive(s))return;
+    if(dlg.open)dlg.close();
+    modal(safe(title),'<div class="bp">'+body+'</div>');
+  }
+  function recordForm(type,fn) {
+    pageForms.set('bp-'+type,async(_,values,formElement)=>{
+      const s=current;
+      if(!s||!alive(s)||!formElement.isConnected)throw Error('Open this form again in the current workspace.');
+      return fn(s,values,formElement);
+    });
+  }
+  const makeForm=(type,body,save)=>form('bp-'+type,key()+body,save);
+  async function refresh(){
+    if(dlg.open)dlg.close();
+    await workspace();notify('Saved successfully.');
+  }
+  async function source(s,name) {
+    if(s.scope[name])return s.scope[name];
+    return readWorkspaceResource(name,s.scope);
+  }
+  function listRows(table,condition,order,decimalFields='') {
+    const fields=decimalFields.split(' ').filter(Boolean);
+    const embed=fields.map(f=>',exact_'+f+':'+f+'::text').join('');
+    return read(table,condition+'&order='+order,embed,true).then(rows=>rows.map(row=>{
+      for(const f of fields)if(row['exact_'+f]!=null)row[f]=row['exact_'+f];
+      return row;
+    }));
+  }
+  function datePlus(day,n){const date=new Date(day+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+n);return date.toISOString().slice(0,10);}
+  function suggested(need,first,deadline,days,now) {
+    const start=first<now?Math.max(0,Math.ceil((Date.parse(now)-Date.parse(first))/(86400000*days))):0;
+    const firstRemaining=datePlus(first,start*days);
+    const count=Math.max(0,Math.floor((Date.parse(deadline)-Date.parse(firstRemaining))/(86400000*days))+1);
+    if(!count||need<=0n)return {count,first:firstRemaining,amount:need,last:0n};
+    const divisor=BigInt(count);
+    return {count,first:firstRemaining,amount:need/divisor+(need%divisor?1n:0n),last:need/divisor};
+  }
+  async function installment(s,id,date){
+    const bills=await source(s,'bills'),b=bills.find(x=>x.id===id && x.workspace_id===s.scope.w.id);
+    if(!b||!monthDates(b,date.slice(0,7)).includes(date))throw Error('This installment is unavailable. Refresh the bill schedule.');
+    const slot=installmentSlot(b,date), payments=await source(s,'payments');
+    const item=occurrence(b,date,payments.filter(p=>p.bill_id===id&&p.due_date===slot.nominal));
+    const [saved]=await read('bill_occurrences','&bill_id=eq.'+id+'&nominal_due=eq.'+slot.nominal);
+    const [target]=saved?await read('set_aside_targets','&occurrence_id=eq.'+saved.id):[];
+    const entries=target?await listRows('set_aside_entries','&target_id=eq.'+target.id,'created_at','amount'):[];
+    s.item={b,date,slot,item,target,entries,payments};const currency=b.currency;
+    const held=entries.reduce((n,e)=>n+minor(e.amount,currency),0n),left=minor(item.left,currency);
+    const can=workspaceCanRecord(b),manage=can && (s.scope.w.kind==='Personal'||['Owner','Reviewer'].includes(s.scope.role));
+    const rows=[['Due date',date],['Amount due',money(slot.amount,currency)],['Recorded',money(item.paid,currency)],['Remaining',money(item.left,currency)]];
+    let body='<dl class="bp-facts">'+rows.map(([k,v])=>'<div><dt>'+safe(k)+'</dt><dd>'+safe(v)+'</dd></div>').join('')+'</dl>';
+    if(can)body+=block('Recurring bill',button('Edit this installment','edit-one')+button('Change this and future installments','edit-future')+(left===minor(slot.amount,currency)?button('Skip this installment','skip'):''));
+    if(target){
+      const need=left>held?left-held:0n,proposal=suggested(need,target.first_contribution,target.fund_by,target.every_days,today());
+      const own=entries.filter(e=>e.contributor===s.user).reduce((n,e)=>n+minor(e.amount,currency),0n);
+      let details='<p><strong>'+display(held,currency)+'</strong> '+(s.scope.w.kind==='Family'?'reported set aside':'held in Cashbook')+' · '+display(need,currency)+' still to reserve</p>';
+      if(!target.closed && need>0n)details+=info(proposal.count?'Next contribution '+display(proposal.amount,currency)+' on '+proposal.first+' · '+proposal.count+' contribution dates through '+target.fund_by+'.':'Funding deadline reached. The remaining amount is due now.');
+      if(target.closed)details+=info('Target closed.');
+      else if(can){
+        const opts=[['reserve','Set aside'],['release','Release my funds']];
+        if(s.scope.w.kind==='Family')opts.push(['use','Apply my contribution to my payment']);
+        const ownPayments=payments.filter(p=>p.occurrence_id===saved.id&&p.payer===s.user&&!p.voided_at);
+        details+=makeForm('reserve',pick('Action','action',opts)+amountInput('Amount','amount',currency)+
+          (s.scope.w.kind==='Family'?pick('Family payment, when applying funds','payment',[['','Choose a payment'],...ownPayments.map(p=>[p.id,p.paid_date+' · '+money(p.amount,currency)])],'',false):'')+
+          info('Your amount held is '+display(own,currency)+'.'),'Save contribution');
+        if(manage)details+=button('Close target and release remaining funds','close-target');
+      }
+      body+=block('Set-aside target',details);
+    }else if(manage&&left>0n)body+=block('Set-aside target',button('Set money aside for this bill','new-target'));
+    show(s,b.name,body);
+  }
+  function editForm(s,future) {
+    const {b,date,slot,item}=s.item;
+    const period=b.installment_plan?.versions.filter(v=>v.starts<=slot.nominal).at(-1);
+    const cadence=period?.cadence||b.recurrence;
+    const fixed=minor(item.paid,b.currency)>0n;
+    const cadences=['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'];
+    let fields=input(future?'New first due date':'Due date','date','date',date,future?'min="'+slot.nominal+'"':fixed?'readonly':'')+
+      amountInput('Amount due','amount',b.currency,{value:slot.amount})+check('estimated','Amount is an estimate',!!slot.estimated);
+    if(future)fields+=pick('Recurrence','cadence',cadences.map(x=>[x,x]),cadence)+input('Interval for custom schedules','interval','number',period?.interval_count||b.interval_count||1,'min="1" max="3650"')+
+      input('Monthly anchor day','day','number',period?.anchor_day||b.schedule_day||+date.slice(-2),'min="1" max="31"')+
+      info('Starts at the selected installment. Previously paid, individually edited and targeted installments keep their dates and amounts.');
+    else if(fixed)fields+=input('Reason for the amount correction','reason','text','','maxlength="500"');
+    show(s,future?'Change this and future installments':'Edit this installment',makeForm('edit',hidden('mode',future?'future':'edit')+fields+
+      '<p class="bp-preview" data-preview-change aria-live="polite"></p>','Save change'));
+    updatePreview();
+  }
+  function updatePreview(){
+    const preview=dlg.querySelector('[data-preview-change]');if(!preview||!current?.item)return;
+    const f=preview.closest('form'),v=Object.fromEntries(new FormData(f)),{b,date,slot}=current.item;
+    preview.textContent=(v.mode==='future'?'Future schedule begins ':'Due date '+date+' → ')+v.date+' · '+b.currency+' '+slot.amount+' → '+v.amount+(v.mode==='future'?' · '+v.cadence:'');
+  }
+  document.addEventListener('input',event=>{if(event.target.closest?.('[data-form="bp-edit"]'))updatePreview();});
+  recordForm('edit',async(s,v)=>{const {b,slot}=s.item;await rpc('edit_installment',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,p_revision:b.plan_revision||0,p_action:v.mode,
+    p_values:{date:v.date,amount:v.amount,estimated:!!v.estimated,reason:v.reason||null,cadence:v.cadence,interval:v.interval,day:v.day}});await refresh();});
+  recordForm('skip',async(s,v)=>{const {b,slot}=s.item;await rpc('edit_installment',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,p_revision:b.plan_revision||0,p_action:'skip',p_values:{}});await refresh();});
+  async function targetForm(s){
+    const {b,date}=s.item;
+    const ac=s.scope.w.kind==='Personal'?(await source(s,'accounts')).filter(a=>!a.archived&&a.currency===b.currency):[];
+    if(s.scope.w.kind==='Personal'&&!ac.length){show(s,'Set-aside target',info('Add a Cashbook account in '+b.currency+' to fund this target.'));return;}
+    show(s,'Create set-aside target',makeForm('create-target',(ac.length?pick('Funding account','account',ac.map(a=>[a.id,a.name])):'')+
+      input('First contribution date','first','date',today()>date?date:today())+input('Funding deadline','by','date',date,'max="'+date+'"')+
+      input('Days between contributions','days','number',7,'min="1" max="366"'),'Create target'));
+  }
+  for(const [name,act] of [['create-target','create'],['reserve',null],['close-target','close']]){
+    recordForm(name,async(s,v)=>{const {b,slot}=s.item;await rpc('manage_set_aside',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,
+      p_action:act||v.action,p_values:{account:v.account||null,first:v.first,by:v.by,days:v.days,amount:v.amount,payment:v.payment||null}});await installment(s,b.id,s.item.date);});
+  }
+  async function reminders(s){
+    const [[p],ready]=await Promise.all([byWorkspace('reminder_preferences',s.scope.w.id),rpc('reminder_sender_available',{})]);
+    let body=info(p?.enabled?'Email reminders are enabled for this workspace.':'Verify your email to receive bill reminders when the app is closed.');
+    if(!ready)body+=info('Customer email delivery is awaiting Zoho sender authorization.');
+    if(ready)body+=makeForm('reminder-request',input('Time zone','zone','text',p?.timezone||nativeZone())+input('Delivery time','time','time',p?.local_time?.slice(0,5)||'09:00'),
+      p?.enabled?'Save delivery time':'Request verification code');
+    if(p&&!p.enabled)body+=makeForm('reminder-confirm',input('Code from your email','code','text','','maxlength="10" autocomplete="one-time-code"'),'Verify email');
+    if(p)body+=makeForm('reminder-off','','Turn off reminders');
+    show(s,'Email reminders',body);
+  }
+  for(const act of ['request','confirm','off'])recordForm('reminder-'+act,async(s,v)=>{
+    const result=await rpc('reminder_settings',{p_workspace:s.scope.w.id,p_action:act,p_zone:v.zone||null,p_time:v.time||null,p_code:v.code||null});
+    if(['expired','incorrect'].includes(result))throw Error(result==='expired'?'Request a new code.':'Check the verification code.');
+    await reminders(s);notify(result==='pending'?'Verification requested. Check your email.':result==='disabled'?'Reminders turned off.':'Reminder settings saved.');
+  });
+
+async function forecast(s,code=s.code||s.scope.w.currency){
+    s.code=code;s.todayInputs||={};
+    const scope=s.scope.w.id;
+    const [accounts,plans,result]=await Promise.all([source(s,'accounts'),byWorkspace('payday_plans',scope),
+      rpc('payday_forecast',{p_workspace:scope,p_currency:code,p_today:s.todayInputs[code]||{}})]);
+    s.accounts=accounts;s.plans=plans;
+    const codes=[...new Set([code,...accounts.map(a=>a.currency)])];
+    let body=pick('Forecast currency','forecast_currency',codes.map(x=>[x,x]),code)+button('Set payday and accounts','payday-settings');
+    if(result.state==='setup'||result.state==='renew'){
+      body+=info(result.state==='renew'?'Your payday has arrived. Confirm the money in Cashbook and choose the next payday.':'Choose the next payday and the accounts you expect to spend from.');
+      show(s,'Will I have enough until payday?',body);return;
+    }
+    const days=result.days||[];
+    const lowest=days.reduce((min,d)=>!min||minor(d.low,code)<minor(min.low,code)?d:min,null);
+    const first=days.find(d=>minor(d.low,code)<0n);
+    const status=result.state==='estimate'?'Estimate · review the items below':first?'Short before payday':'Covered under this plan';
+    body+=block(status,info('Through '+datePlus(result.payday,-1))+ (lowest?'<p><strong>'+money(lowest.low,code)+'</strong> lowest available · '+displayText(lowest.name)+' · '+safe(lowest.day)+'</p>':'')+
+      (first?info('First shortfall '+display(-minor(first.low,code),code)+' on '+first.day+' in '+first.name+'.'):''));
+    const todayRows=days.filter(d=>d.day===result.today);
+    body+=makeForm('today',todayRows.map(d=>input('Still to spend today from '+d.name,'today_'+d.account,'text',s.todayInputs[code]?.[d.account]??'','inputmode="decimal"')).join(''),'Update today’s spending');
+    body+=button('Assign bills and expected income','payday-funding');
+    if(result.issues?.length)body+=block('Items to review','<ul>'+result.issues.map(i=>'<li>'+displayText(i.reason)+' · '+displayText(i.item)+'</li>').join('')+'</ul>');
+    if(result.on_payday?.length)body+=block('Due on payday',result.on_payday.map(i=>'<p>'+displayText(i.name)+' · '+money(i.amount,code)+'</p>').join(''));
+    body+=block('Daily balances',days.map(d=>'<details><summary>'+safe(d.day)+' · '+displayText(d.name)+' · '+money(d.available,code)+' available</summary>'+
+      '<p>Cash '+money(d.cash,code)+' · Held '+money(d.held,code)+' · Everyday spending '+money(d.spending,code)+'</p>'+
+      (d.items||[]).map(i=>'<div>'+displayText(i.label)+' · '+money(i.amount,code)+'</div>').join('')+'</details>').join(''));
+    show(s,'Will I have enough until payday?',body);
+  }
+  async function paydaySettings(s){
+    const accounts=s.accounts.filter(a=>!a.archived&&a.currency===s.code),p=s.plans.find(p=>p.currency===s.code);
+    if(!accounts.length){show(s,'Payday settings',info('Add an active Cashbook account in '+s.code+' first.'));return;}
+    const selected=await byWorkspace('payday_plan_accounts',s.scope.w.id);
+    const body=accounts.map(a=>{
+      const prev=selected.find(x=>x.account_id===a.id);
+      return block(a.name,check('use_'+a.id,'Include this account',!!prev||!p)+
+        input('Everyday spending per day','daily_'+a.id,'text',prev?.daily_spend??'','inputmode="decimal"',false)+
+        check('checked_'+a.id,'I checked this account balance today'));
+    }).join('');
+    show(s,'Payday settings',makeForm('payday-settings',input('Next payday','payday','date',p?.next_payday||datePlus(today(),14))+
+      input('Time zone','timezone','text',p?.timezone||nativeZone())+body,'Save payday plan'));
+  }
+  recordForm('payday-settings',async(s,v)=>{
+    await rpc('save_payday',{p_id:v.intent,p_workspace:s.scope.w.id,p_currency:s.code,p_action:'plan',p_values:{
+      payday:v.payday,timezone:v.timezone,accounts:s.accounts.filter(a=>v['use_'+a.id]).map(a=>({id:a.id,daily:v['daily_'+a.id]||null,reviewed:!!v['checked_'+a.id]}))}});
+    await forecast(s);
+  });
+  recordForm('today',async(s,v)=>{
+    s.todayInputs[s.code]=Object.fromEntries(Object.entries(v).filter(([k])=>k.startsWith('today_')).map(([k,v])=>[k.slice(6),v]));
+    await forecast(s);
+  });
+  async function funding(s){
+    const id=s.scope.w.id, code=s.code;
+    const [bills,allPaid,allMovements,rules,inflows,covered]=await Promise.all([source(s,'bills'),source(s,'payments'),source(s,'movements'),
+      byWorkspace('bill_funding_rules',id),byWorkspace('expected_inflows',id),byWorkspace('payment_cash_treatments',id)]);
+    const accounts=s.accounts.filter(a=>a.currency===code&&!a.archived).map(a=>[a.id,a.name]);
+    let body=button('Back to forecast','forecast');
+    for(const b of bills.filter(b=>!b.paused&&!b.purchase&&b.currency===code)){
+      body+=makeForm('fund',hidden('bill',b.id)+pick(b.name+' is paid from','account',[['','Unassigned'],...accounts],rules.find(r=>r.bill_id===b.id)?.account_id||'',false),'Save paying account');
+    }
+    if(accounts.length)body+=block('Expected income',makeForm('inflow',pick('Receiving account','account',accounts)+input('Description','label','text','','maxlength="160"')+
+      input('Expected date','date','date',today())+amountInput('Confirmed amount','amount',code),'Add expected income'));
+    for(const i of inflows.filter(i=>i.currency===code && !i.cancelled)){
+      const candidates=allMovements.filter(m=>!m.reversal&&!m.transfer_id&&m.account_id===i.account_id&&minor(m.amount,code)===minor(i.amount,code));
+      const actual=candidates.some(m=>m.id===i.movement_id);
+      body+=block(i.label,info(i.due_on+' · '+money(i.amount,code)+(actual?' · matched to Cash In':''))+
+        (!actual&&candidates.length?makeForm('realize',hidden('inflow',i.id)+pick('Received Cash In','movement',candidates.map(m=>[m.id,m.value_date+' · '+m.label])),'Match income'):'')+
+        (!actual?makeForm('cancel',hidden('inflow',i.id),'Cancel expected income'):''));
+    }
+    const accounted=new Set(allMovements.filter(m=>!m.reversal&&m.payment_id).map(m=>m.payment_id));
+    for(const p of allPaid.filter(p=>!p.voided_at&&!accounted.has(p.id)&&!covered.some(x=>x.payment_id===p.id))){
+      const bill=bills.find(b=>b.id===p.bill_id && b.currency===code);if(!bill)continue;
+      body+=block(bill.name,info(p.paid_date+' · '+money(p.amount,code)+' · recorded payment without a Cashbook debit')+
+        makeForm('treatment',hidden('payment',p.id)+pick('How was this funded?','account',[['','Paid outside my tracked accounts'],...accounts.map(([id,n])=>[id,'Already in opening balance · '+n])],'',false),'Confirm funding'));
+    }
+    show(s,'Bills and expected income',body);
+  }
+  for(const act of ['fund','inflow','realize','cancel','treatment'])recordForm(act,async(s,v)=>{
+    const values={...v,account:v.account||null};
+    if(act==='treatment')values.kind=v.account?'opening balance':'outside accounts';
+    await rpc('save_payday',{p_id:v.intent,p_workspace:s.scope.w.id,p_currency:s.code,p_action:act,p_values:values});
+    await funding(s);
+  });
+
+async function imports(s){
+    const [accounts,batches]=await Promise.all([source(s,'accounts'),listRows('statement_imports','&workspace_id=eq.'+s.scope.w.id,'created_at.desc')]);
+    s.accounts=accounts;
+    const active=accounts.filter(a=>!a.archived);
+    const chosen=s.account?.id||(typeof cashAccount==='function'&&s.scope.movements?cashAccount()?.id:null);
+    let body=active.length?makeForm('file',pick('Cashbook account','account',active.map(a=>[a.id,a.name+' · '+a.currency]),chosen)+
+      input('Bank or mobile-money statement','file','file','','accept=".csv,text/csv"')+input('Bank or wallet name','source','text','','maxlength="80"')+
+      pick('Column separator','separator',[[',','Comma'],[';','Semicolon'],['tab','Tab']]),'Read column headers'):info('Add an active Cashbook account before importing a statement.');
+    if(batches.length)body+=block('Previous imports',batches.map(i=>'<p>'+button(i.source+' · '+i.state+' · '+i.created_at.slice(0,10),'batch-'+i.id)+'</p>').join(''));
+    show(s,'Import a statement',body);
+  }
+  async function sendFile(s,extra){
+    const res=await fetch('/api/statement-import',{method:'POST',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
+      body:JSON.stringify({account:s.account.id,id:s.fileId,source:s.source,csv:s.csv,settings:s.settings,...extra})});
+    const result=await res.json();if(!res.ok)throw Error(result.error||'Import failed.');return result;
+  }
+  recordForm('file',async(s,v,f)=>{
+    const file=f.elements.file.files[0];if(!file||file.size>2097152)throw Error('Choose a CSV up to 2 MiB.');
+    s.account=s.accounts.find(a=>a.id===v.account);s.fileId=v.intent;s.source=v.source;
+    s.csv=await file.text();s.settings={separator:v.separator==='tab'?'\t':v.separator};
+    const data=await sendFile(s,{headersOnly:true});
+    const fields=[['date','Transaction date'],['description','Description'],['net','Signed amount'],['debit','Debit'],['credit','Credit'],
+      ['fee','Fee'],['currency','Currency'],['reference','Reference'],['provider','Unique provider transaction ID']];
+    const choices=[['','Choose a column'],...data.headers.map((h,i)=>[String(i),h+' · '+String(data.sample[i]).slice(0,50)])];
+    let mapping=fields.map(([k,label])=>{
+      const defaults={date:/^(date|booking date|transaction date)$/i,description:/^(description|narration|details|merchant)$/i,net:/^(amount|signed amount|net)$/i,
+        credit:/^credit$/i,debit:/^debit$/i,fee:/^(fee|charge)$/i,currency:/^currency$/i,reference:/^reference$/i,provider:/^(transaction id|transaction_id)$/i};
+      const idx=data.headers.findIndex(x=>defaults[k].test(x.trim()));
+      return pick(label,'map_'+k,choices,idx>=0?idx:'',['date','description'].includes(k));
+    }).join('');
+    mapping+=pick('Dates in this file','format',[['','Choose a date format'],['YMD','Year / Month / Day'],['DMY','Day / Month / Year'],['MDY','Month / Day / Year']])+
+      pick('Decimal mark','decimal',[['.','Point'],[',','Comma']])+pick('Fee convention','fees',[['','Choose if there are fees'],['included','Signed total already includes fees'],['separate','Deduct the fee from the given amount']],'',false)+
+      check('stable','The provider guarantees that its transaction IDs are unique for this account')+
+      '<details><summary>Statement reconciliation balances</summary>'+input('Period start','start','date','','',false)+input('Period end','end','date','','',false)+
+      input('Opening balance','opening','text','','inputmode="decimal"',false)+input('Closing balance','closing','text','','inputmode="decimal"',false)+'</details>';
+    show(s,'Map statement columns',makeForm('map',mapping,'Preview transactions'));
+  });
+  recordForm('map',async(s,v)=>{
+    const map=Object.fromEntries(Object.entries(v).filter(([k])=>k.startsWith('map_')).map(([k,val])=>[k.slice(4),val]));
+    Object.assign(s.settings,{date:v.format,decimal:v.decimal,fees:v.fees,stableIds:!!v.stable});
+    const {batch}=await sendFile(s,{map,period:{start:v.start||null,end:v.end||null,opening:v.opening||null,closing:v.closing||null}});
+    s.csv='';await review(s,batch);
+  });
+  async function review(s,id){
+    const [batch]=await read('statement_imports','&id=eq.'+id);if(!batch||batch.workspace_id!==s.scope.w.id)throw Error('Import unavailable.');
+    const [lines,movements,payments,bills,history]=await Promise.all([
+      listRows('statement_lines','&batch_id=eq.'+id,'row_no','net fee'),source(s,'movements'),source(s,'payments'),source(s,'bills'),
+      listRows('statement_lines','&account_id=eq.'+batch.account_id+'&decision=not.is.null','booked.desc','net fee')]);
+    s.account=s.accounts.find(a=>a.id===batch.account_id);s.batch={batch,lines,movements,payments,bills,history};
+    s.decisions={};s.page=0;s.postKey=crypto.randomUUID();renderPage(s);
+  }
+  function matchOptions(s,l) {
+    const {batch,movements,payments,bills,history}=s.batch,code=batch.currency,delta=minor(l.net,code)+minor(l.fee,code);
+    const existing=movements.filter(m=>m.account_id===batch.account_id&&!m.reversal&&minor(m.amount,code)===delta);
+    const near=m=>Math.abs(Date.parse(m.value_date)-Date.parse(l.booked))<=7*86400000;
+    const opts=[['','Choose how to handle this row'],...existing.filter(near).map(m=>['m:'+m.id,'Match '+m.value_date+' · '+m.label])];
+    for(const d of history)if(d.id!==l.id&&minor(d.net,code)===minor(l.net,code)&&!['corrected','duplicate','ignore'].includes(d.decision)&&
+        ((l.provider_id&&d.provider_id===l.provider_id&&d.source===l.source)||d.booked===l.booked))opts.push(['d:'+d.id,'Duplicate of '+d.booked+' · '+d.description]);
+    if(delta<0n){
+      for(const p of payments.filter(p=>!p.voided_at)){
+        const b=bills.find(b=>b.id===p.bill_id&&b.currency===code);
+        if(b&&minor(p.amount,code)===-delta)opts.push(['p:'+p.id,'Recorded payment · '+b.name+' · '+p.paid_date]);
+      }
+      for(const b of bills.filter(b=>!b.paused&&!b.plan_paused&&!b.purchase&&b.currency===code))opts.push(['b:'+b.id,'Pay installment · '+b.name]);
+      opts.push(['purchase','Record a new purchase']);
+    }else opts.push(['income','Record income'],['refund','Record a refund']);
+    for(const a of s.accounts.filter(a=>!a.archived&&a.id!==batch.account_id))opts.push(['t:'+a.id,'Transfer · '+a.name+' ('+a.currency+')']);
+    if(l.booked<=s.account.balance_date)opts.push(['opening','Already included in the opening balance']);
+    opts.push(['ignore','Exclude this row']);
+    return {opts,existing};
+  }
+  function rowDetails(s,l) {
+    const {batch}=s.batch,choice=s.decisions[l.id]||{},val=choice.value||'',{opts,existing}=matchOptions(s,l);
+    let controls=pick('Posting decision','choice',opts,val);
+    if(val.startsWith('b:')){
+      const b=s.batch.bills.find(b=>b.id===val.slice(2)),day=choice.nominal||installmentSlot(b,monthDates(b,l.booked.slice(0,7))[0]||b.due_date).nominal;
+      controls+=input('Original installment due date','nominal','date',day);
+    }
+    if(val.startsWith('t:'))controls+=input('Amount in the other account','other_amount','text',choice.other_amount||decimalAmount((minor(l.net,batch.currency)+minor(l.fee,batch.currency))*(minor(l.net,batch.currency)<0n?-1n:1n),batch.currency),'inputmode="decimal"');
+    if(val.startsWith('p:')||val.startsWith('b:')||val==='purchase')
+      controls+=pick('Convert an existing manual Cash Out, if applicable','movement',[['','Create or use its linked Cash Out'],...existing.filter(m=>!m.payment_id&&!m.transfer_id&&!m.source_name).map(m=>[m.id,m.value_date+' · '+m.label])],choice.movement||'',false);
+    if(minor(l.fee,batch.currency)>0n&&!['ignore','opening'].includes(val)&&!val.startsWith('d:')){
+      const matches=s.batch.movements.filter(m=>m.account_id===batch.account_id&&!m.reversal&&minor(m.amount,batch.currency)===-minor(l.fee,batch.currency));
+      controls+=pick('Fee '+money(l.fee,batch.currency),'fee_movement',[['','Record a fee purchase'],...matches.map(m=>[m.id,'Match '+m.value_date+' · '+m.label])],choice.fee_movement||'',false);
+    }
+    if(l.booked<=s.account.balance_date&&val&&!['opening','ignore'].includes(val)&&!val.startsWith('d:'))
+      controls+=check('outside_opening','This row is outside the opening balance',!!choice.outside_opening);
+    return '<section class="bp-block" data-statement-row="'+safe(l.id)+'"><h3>'+safe(l.row_no)+'. '+displayText(l.description)+'</h3><p>'+safe(l.booked)+
+      ' · '+money(l.net,batch.currency)+(l.reference?' · '+displayText(l.reference):'')+'</p>'+controls+'</section>';
+  }
+  function renderPage(s){
+    const {batch,lines}=s.batch,start=s.page*20;
+    const nav=(s.page?button('Previous rows','prev'):'')+(start+20<lines.length?button('Next rows','next'):'');
+    if(batch.state==='posted'){
+      const list=lines.slice(start,start+20).map(l=>'<section class="bp-block">'+displayText(l.description)+' · '+money(l.net,batch.currency)+' · '+safe(l.decision)+
+        (!['opening','duplicate','ignore','corrected'].includes(l.decision)?button('Correct posting','correct-'+l.id):'')+'</section>').join('');
+      show(s,'Posted statement',info(batch.reconciled?'Reconciled to Cashbook.':'Posting receipt')+list+nav);return;
+    }
+    const done=Object.values(s.decisions).filter(x=>x.value).length;
+    show(s,'Review statement',info(done+' of '+lines.length+' decisions saved in this preview. Cashbook changes when you confirm.')+
+      lines.slice(start,start+20).map(l=>rowDetails(s,l)).join('')+nav+
+      makeForm('commit',check('confirm','I reviewed the selected postings'),'Post reviewed statement'));
+  }
+  function rowValues(row){
+    return Object.fromEntries([...row.querySelectorAll('select,input')].map(x=>[x.name==='choice'?'value':x.name,x.type==='checkbox'?x.checked:x.value]));
+  }
+  function captureRows(s){for(const row of dlg.querySelectorAll('[data-statement-row]'))s.decisions[row.dataset.statementRow]=rowValues(row);}
+  document.addEventListener('change',event=>{
+    const s=current;if(!s||!alive(s))return;
+    const row=event.target.closest?.('[data-statement-row]');
+    if(row){
+      s.decisions[row.dataset.statementRow]=rowValues(row);
+      if(event.target.name==='choice'){
+        const selected=s.decisions[row.dataset.statementRow].value;
+        s.decisions[row.dataset.statementRow]={value:selected};
+        const l=s.batch.lines.find(l=>l.id===row.dataset.statementRow);
+        row.outerHTML=rowDetails(s,l);
+      }
+    }else if(event.target.name==='forecast_currency')forecast(s,event.target.value).catch(e=>notify(e.message));
+  });
+  recordForm('commit',async(s,v)=>{
+    captureRows(s);if(!v.confirm)throw Error('Confirm the postings after review.');
+    const result={};
+    for(const l of s.batch.lines){
+      const d=s.decisions[l.id],val=d?.value;if(!val)throw Error('Review row '+l.row_no+' before posting.');
+      const [kind,id]=val.split(':');
+      const actions={m:'match',p:'payment',b:'bill',d:'duplicate',t:'transfer'};
+      const bill=kind==='b'?s.batch.bills.find(b=>b.id===id):null;
+      result[l.id]={action:actions[kind]||val,movement:kind==='m'?id:d.movement||null,payment:kind==='p'?id:null,original:kind==='d'?id:null,
+        bill:bill?.id,nominal:d.nominal,revision:bill?.plan_revision||0,other:kind==='t'?id:null,other_amount:d.other_amount,outside_opening:!!d.outside_opening,
+        ...(d.fee_movement?{fee_match:{action:'match',movement:d.fee_movement}}:{})};
+    }
+    await rpc('commit_statement',{p_id:s.postKey,p_batch:s.batch.batch.id,p_decisions:result});await refresh();
+  });
+  recordForm('correct',async(s,v)=>{await rpc('correct_statement_line',{p_id:v.intent,p_line:v.line,p_reason:v.reason});await refresh();});
+  async function action(s,a){
+    if(a==='edit-one'||a==='edit-future')return editForm(s,a==='edit-future');
+    if(a==='new-target')return targetForm(s);
+    if(a==='skip')return show(s,'Skip this installment?',makeForm('skip',info('The unpaid amount and reminders for '+s.item.date+' will be removed from the schedule.'),'Skip installment'));
+    if(a==='close-target')return show(s,'Close this set-aside target?',makeForm('close-target',info('Any remaining earmarks will become available again.'),'Close target'));
+    if(a==='forecast')return forecast(s);
+    if(a==='payday-settings')return paydaySettings(s);
+    if(a==='payday-funding')return funding(s);
+    if(a.startsWith('batch-'))return review(s,a.slice(6));
+    if(a==='prev'||a==='next'){captureRows(s);s.page+=a==='next'?1:-1;return renderPage(s);}
+    if(a.startsWith('correct-'))return show(s,'Correct statement posting',makeForm('correct',hidden('line',a.slice(8))+
+      info('Evidence is detached from existing entries. Entries created by this import are reversed when they have no later dependencies.')+
+      input('Reason','reason','text','','minlength="3" maxlength="500"'),'Confirm correction'));
+  }
+  document.addEventListener('click',async event=>{
+    const control=event.target.closest?.('[data-plan-action]'),s=current;
+    if(!control?.dataset?.planAction||!s||!alive(s))return;
+    try{await action(s,control.dataset.planAction);}catch(error){notify(error.message);}
+  });
+  return {suggested,async open(mode,id,day){
+    const s=current={scope:data,user:session.user.id,sequence:++serial};
+    if(mode==='installment')return installment(s,id,day);
+    if(mode==='reminders')return reminders(s);
+    if(data.w.kind!=='Personal')return;
+    if(mode==='imports')return imports(s);
+    if(mode==='forecast')return forecast(s);
+  }};
+})();
