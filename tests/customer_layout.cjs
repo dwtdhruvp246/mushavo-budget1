@@ -244,6 +244,10 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
     if(section==='Payments') await checkPaymentHistory();
+    if(section==='Settings') {
+      await preview('customer-settings-desktop',1440,900);
+      await preview('customer-settings-mobile',390,900);
+    }
     if(section==='Cashbook') {
       change(q('[data-cb-account]'),'ledger-wallet');
       const rect=selector=>q(selector).getBoundingClientRect();

@@ -512,6 +512,7 @@ function sendStaffRows(req,res,url,rows) {
 const previewSizes = {
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
+  'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
   'company-overview-desktop':[1440,924], 'company-overview-mobile':[390,900],
   'family-members-desktop':[1440,924], 'family-members-mobile':[390,900], 'family-subscription-desktop':[1440,924],
   'public-home-desktop':[1536,924], 'customer-dashboard-desktop':[1536,924],
