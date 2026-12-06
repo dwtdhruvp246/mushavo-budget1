@@ -693,6 +693,7 @@ async function run() {
           const owner=selected.owner_id===personal.owner_id;
           const role=owner?'Owner':leftFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
+            reminder_sender_available:true,reminder_time_zones:['UTC','Africa/Johannesburg'],
             record_workspace_visit:null,member_role:role,free_payment_states:[],command_roster:familyHistory && selected.id===family.id?[assignedMember]:[],roster:[],family_notifications:[],family_cleanup_paths:[],
             family_hub:{owned:1,limit:1,subscribed:true,editable:selected.id===ownedFamily.id,owner:selected.id===ownedFamily.id,
               people:selected.kind==='Family'?[{id:selected.owner_id,name:'Jamie Mokoena',role:'Owner',status:'Active',assigned:1},

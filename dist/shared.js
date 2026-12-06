@@ -133,7 +133,6 @@ function loadWorkspaceResource(name, scope) {
 }
 
 function extraBody(section,body) {
-  if(section==='Settings' && data.staff?.length)return body+box(btn('Open platform console','/admin'));
   if(section!=='Team')return body;
   const w=data.w;
   if(w.kind!=='Business' || w.owner_id!==session.user.id || workspaceAccessLabel(w)!=='Active')

@@ -321,7 +321,7 @@
 }
 
 @media (min-width: 78rem) {
-  .workspace-content:is([data-workspace-page="Settings"], [data-workspace-page="Support"], [data-workspace-page="Team"]):not(:has(> .biz-screen)) {
+  .workspace-content:is([data-workspace-page="Support"], [data-workspace-page="Team"]):not(:has(> .biz-screen)) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-content: start;
@@ -331,8 +331,90 @@
   .workspace-content[data-workspace-page] > .workspace-page-head {
     grid-column: 1 / -1;
   }
-  .workspace-content:is([data-workspace-page="Settings"], [data-workspace-page="Support"], [data-workspace-page="Team"]):not(:has(> .biz-screen)) > * { margin: 0; }
+  .workspace-content:is([data-workspace-page="Support"], [data-workspace-page="Team"]):not(:has(> .biz-screen)) > * { margin: 0; }
+}
+
+.settings-layout, .settings-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+  gap: 1rem;
+}
+.workspace-content .settings-card {
+  padding: 0;
+  border-color: #94aaa2;
+  border-radius: 1rem;
+  box-shadow: 0 3px 14px #173e3310;
+}
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .9rem var(--ws-pad);
+  border-bottom: 1px solid #d9e5de;
+}
+.settings-card-head h2 {
+  margin: 0;
+  font-size: clamp(1.12rem, 1.5vw, 1.4rem);
+}
+.settings-icon {
+  display: grid;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: .55rem;
+  background: #e3f3ec;
+  color: #11664f;
+}
+.settings-card-body {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1.1rem var(--ws-pad) var(--ws-pad);
+}
+.settings-card-body > p { margin: 0; color: var(--ws-muted); }
+.settings-card-body > button { justify-self: start; }
+.settings-identity { display: grid; gap: .15rem; }
+.settings-identity span { font-size: .86rem; }
+.settings-identity strong { color: var(--ws-ink); overflow-wrap: anywhere; }
+.settings-actions, .settings-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.settings-links {
+  gap: .45rem 1rem;
+  border-top: 1px solid #d9e5de;
+  padding-top: .8rem;
+  font-size: .87rem;
+}
+.settings-links a { color: #12614f; text-decoration: underline; text-underline-offset: .17em; }
+.settings-card .fields { max-width: none; }
+.settings-card form[data-form="account-currencies"] { container: settings-currencies / inline-size; }
+.settings-card .currency-picker { position: relative; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.settings-card .currency-query { grid-row: 2; }
+.settings-card .currency-hint { grid-row: 3; font-size: .82rem; line-height: 1.4; }
+.settings-card .currency-picker .currency-options {
+  position: absolute;
+  z-index: 2;
+  grid-area: 3 / 1;
+  inset: 0 0 auto;
+  margin: 0;
+  box-shadow: 0 5px 14px #153c381a;
+}
+.settings-card:focus-within { position: relative; z-index: 1; }
+.settings-card .currency-selection {
+  grid-column: 1 / -1;
+  border-top: 1px solid #d9e5de;
+  padding-top: .85rem;
+}
+.settings-card .currency-chips { padding-inline: 0; }
+@container settings-currencies (min-width: 34rem) {
+  .settings-card .currency-preferences { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 50rem) {
+  .settings-layout:has(> :nth-child(2)) { grid-template-columns: minmax(19rem, .85fr) minmax(0, 1.5fr); }
 }
 @media print {
   .workspace-content[data-workspace-page] { display: block; }
+  .settings-layout, .settings-column { display: block; }
+  .settings-card { margin-block-end: 1rem; }
 }

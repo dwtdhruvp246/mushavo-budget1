@@ -99,11 +99,29 @@ function workspaceCurrencies() {
   }
   return [data.w.currency,...[...codes].filter(c=>c!==data.w.currency).sort()];
 }
-function accountCurrencySettings() {
-  const home=personalCurrencyWorkspace();
-  if(!home)return '';
-  return box('<h2>My budgeting currencies</h2><p>Your default is used for estimates across your workspaces. Add or remove the currencies you use.</p>'+
-    form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies),'Save currencies'));
+function settingsCard(title,icon,body) {
+  return '<section class="panel settings-card"><header class="settings-card-head"><span class="settings-icon">'+staffIcon(icon)+
+    '</span><h2>'+safe(title)+'</h2></header><div class="settings-card-body">'+body+'</div></section>';
+}
+function workspaceSettings() {
+  const home=personalCurrencyWorkspace(), w=data.w;
+  const account=settingsCard('Account settings','users',
+    '<p class="settings-identity"><span>Signed in as</span><strong>'+displayText(session.user?.email||'')+'</strong></p>'+
+    '<div class="settings-actions">'+btn('Request password reset','/forgot-password')+'<button type="button" data-signout>Sign out</button></div>'+
+    '<div class="settings-links"><a href="/privacy#requests">Privacy and account data requests</a><a href="/terms">Terms of use</a>'+
+    (data.staff?.length?'<a href="/admin">Open platform console</a>':'')+'</div>');
+  const reminders=settingsCard('Bill reminders','clock',
+    '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'));
+  let currencies=home?settingsCard('My budgeting currencies','finance',
+    '<p>Your default currency is used for estimates across your workspaces.</p>'+
+    form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies),'Save currencies')):'';
+  if(w.kind==='Family'){
+    currencies+=settingsCard('Shared workspace currency','workspaces',data.role==='Owner'?
+      form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):
+      '<p>Workspace default · '+safe(w.currency)+'</p>');
+  }
+  return '<div class="settings-layout"><div class="settings-column">'+account+reminders+'</div>'+
+    (currencies?'<div class="settings-column">'+currencies+'</div>':'')+'</div>';
 }
 function exchangeContents(lookup) {
   const selected=myBudgetingCurrencies();
@@ -545,6 +563,7 @@ if(w.kind==='Business' && t!=='Team')return writeWorkspaceScreen(t,businessLedge
 if(t==='Dashboard')return writeWorkspaceScreen(t,commandCenter());
 if(t==='Family & Members')return writeWorkspaceScreen(t,familyHubScreen(data));
 if(t==='Cashbook')return writeWorkspaceScreen(t,cashbook());
+if(t==='Settings')return writeWorkspaceScreen(t,workspaceSettings());
 const lookup = ['Reports','Payments'].includes(t) ? occurrenceLookup() : undefined;
 if(t==='Reports') {
   const os=monthOccurrences(month,currency,lookup);
@@ -577,9 +596,6 @@ if(t==='Support') {
     '<label>Description<textarea name="message" required maxlength="4000"></textarea></label>','Submit ticket')) +
     box(heading('Your tickets') + (tickets.join('') || workspaceEmpty('No tickets yet.')));
 }
-if(t==='Settings')body=`<div class="panel"><h2>Account settings</h2><p>${displayText(session.user?.email||'')}</p><a class="btn" href="/forgot-password">Request password reset</a> <button data-signout>Sign out</button><p><a href="/privacy#requests">Privacy and account data requests</a> · <a href="/terms">Terms of use</a></p></div>`+accountCurrencySettings();
-if(t==='Settings'&&w.kind!=='Business')body+=box(heading('Bill reminders')+installmentButton('Email reminder settings','reminders'));
-if(t==='Settings'&&w.kind!=='Personal')body+=box(heading('Shared workspace currency')+(data.role==='Owner'?form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):'<p>Workspace default · '+safe(w.currency)+'</p>'));
 writeWorkspaceScreen(t,extraBody(t,body,lookup));
 }
 function paymentList(lookup = occurrenceLookup()){return data.bills.filter(b=>[b.name,b.currency,b.category].join(' ').toLowerCase().includes(search.toLowerCase())).map(b=>{
