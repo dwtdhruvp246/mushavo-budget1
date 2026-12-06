@@ -49,8 +49,12 @@
 .cc-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
 .cc-columns.cc-personal-bills {grid-template-columns:minmax(0,1fr)}
 .cc-panel {container:command-panel / inline-size;background:rgba(255,255,255,.86);border:1px solid var(--cc-border);border-radius:24px;padding:clamp(14px,1.5vw,24px);box-shadow:0 4px 18px rgba(42,77,85,.05)}
-.cc-group {margin:0;border-top:1px solid var(--cc-rule)}
-.cc-group>header,.cc-group[open]>summary {background:#f0f6f4}
+.cc-group {
+  margin:0;padding:clamp(.375rem,.65vw,.5rem);
+  border:1px solid var(--cc-border);border-radius:.875rem;background:#fff;
+}
+.cc-group + .cc-group {margin-block-start:clamp(.5rem,1vw,.75rem)}
+.cc-group>header,.cc-group[open]>summary {border-radius:.5rem .5rem 0 0;background:#f0f6f4}
 .cc-group>header,.cc-group>summary,.cc-member details>summary {display:flex;align-items:center;gap:9px;padding:11px 12px;list-style:none}
 .cc-screen summary {cursor:pointer}
 .cc-screen summary::-webkit-details-marker{display:none}

@@ -8,11 +8,25 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     frame.src=url;
     await until(()=>doc()!==previous && q(selector),'Could not open '+url);
   }
-  function checkBorder(element,label) {
+  function checkBorder(element,label,sides=['Top']) {
     expect(element,label+' is missing');
     const css=frame.contentWindow.getComputedStyle(element);
-    expect(css.borderTopStyle==='solid' && parseFloat(css.borderTopWidth)>=1 &&
-      css.borderTopColor!=='transparent' && css.borderTopColor!=='rgba(0, 0, 0, 0)',label+' needs a visible border');
+    for (const side of sides) {
+      const border='border'+side, color=css[border+'Color'];
+      expect(css[border+'Style']==='solid' && parseFloat(css[border+'Width'])>=1 &&
+        color!=='transparent' && color!=='rgba(0, 0, 0, 0)',label+' needs a visible '+side.toLowerCase()+' border');
+    }
+  }
+  function checkMonthGroups(panel,width) {
+    expect(panel.querySelector('[data-cc-group-total="0"]') && panel.querySelector('[data-cc-future]'),'Missing selected or upcoming month');
+    let previous;
+    for (const group of panel.querySelectorAll(':scope > .cc-group')) {
+      checkBorder(group,'Month group at '+width,['Top','Right','Bottom','Left']);
+      const box=group.getBoundingClientRect(), heading=group.firstElementChild.getBoundingClientRect();
+      expect(Math.min(heading.left-box.left,box.right-heading.right,heading.top-box.top)>=5,'Month heading needs an inset at '+width);
+      if (previous) expect(box.top-previous.bottom>=8,'Month groups need space between their borders at '+width);
+      previous=box;
+    }
   }
   function checkFit(label,width) {
     if (fits(width)) return;
@@ -200,7 +214,10 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   }));
   await open('/workspace?tab=Dashboard','#command-center');
   chooseMonth();
-  await until(()=>q('.cc-metric') && q('.cc-item'),'November bills and estimates did not render');
+  await until(()=>q('#command-center h1')?.textContent==='November 2026' && q('.cc-item'),'November bills and estimates did not render');
+  const upcoming=q('[data-cc-future="1"]');
+  upcoming.querySelector('summary').click();
+  await until(()=>upcoming.open && upcoming.querySelector('.cc-rows').childElementCount,'Upcoming month did not show its bills');
   for (const width of customerWidths) {
     await resize(width);
     const menu=q('[data-workspace-menu]'), nav=q('#workspace-navigation');
@@ -236,11 +253,8 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     const next=q('.cc-spotlight'), nextAction=next?.querySelector('[data-cc-record]');
     expect(visible(nextAction) && next.getBoundingClientRect().bottom<=q('.cc-controls').getBoundingClientRect().top+1,
       'Next bill and payment action should appear above filters at '+width);
-    for(const selector of ['.cc-panel .cc-group','.cc-panel .cc-item']) {
-      const css=frame.contentWindow.getComputedStyle(q(selector));
-      expect(parseFloat(css.borderTopWidth)>=1 && parseFloat(css.borderInlineStartWidth)===0,
-        'Bill groups and rows need a divider inside the main panel at '+width);
-    }
+    const rowStyle=frame.contentWindow.getComputedStyle(q('.cc-panel .cc-item'));
+    expect(parseFloat(rowStyle.borderTopWidth)>=1 && parseFloat(rowStyle.borderInlineStartWidth)===0,'Bills need row dividers at '+width);
     const metrics=q('.cc-metrics')?.querySelectorAll('.cc-metric');
     expect(metrics?.length===4,'Missing monthly summary cards');
     for (const metric of metrics) checkBorder(metric,'Monthly summary card');
@@ -269,8 +283,11 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     const columns=q('.cc-columns'), panel=columns.querySelector('.cc-panel');
     expect(columns.children.length===1 && Math.abs(panel.getBoundingClientRect().width-columns.getBoundingClientRect().width)<2,
       'Personal bill schedule should use the full width at '+width);
+    checkMonthGroups(panel,width);
     checkFit('Dashboard',width);
   }
+  upcoming.querySelector('summary').click();
+  expect(!upcoming.open,'Upcoming month did not collapse');
 
   await preview('customer-dashboard-desktop',1536,924);
   await resize(390);
@@ -401,6 +418,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   const familyPanels=[...doc().querySelectorAll('.cc-columns>.cc-panel')];
   expect(familyPanels.length===2 && familyPanels[1].querySelector('h2')?.textContent==='Who’s looking after each bill?',
     'Family dashboard lost the household responsibility panel');
+  checkMonthGroups(familyPanels[0],frame.contentWindow.innerWidth);
   frame.contentWindow.history.back();
   await until(()=>q('#cashbook-ledger') && profileIncludes('Personal'),'Back lost the Personal workspace or Cashbook');
   q('#workspace-navigation a[data-section=Subscription]').click();
