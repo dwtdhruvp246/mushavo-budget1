@@ -391,6 +391,7 @@
 .settings-card form[data-form="account-currencies"] { container: settings-currencies / inline-size; }
 .settings-card .currency-picker { position: relative; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .settings-card .currency-query { grid-row: 2; }
+.settings-card .currency-query::placeholder { color: var(--ws-muted); }
 .settings-card .currency-hint { grid-row: 3; font-size: .82rem; line-height: 1.4; }
 .settings-card .currency-picker .currency-options {
   position: absolute;

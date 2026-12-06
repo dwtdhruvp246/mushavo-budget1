@@ -114,7 +114,7 @@ function workspaceSettings() {
     '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'));
   let currencies=home?settingsCard('My budgeting currencies','finance',
     '<p>Your default currency is used for estimates across your workspaces.</p>'+
-    form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies),'Save currencies')):'';
+    form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies,'Country, name or code'),'Save currencies')):'';
   if(w.kind==='Family'){
     currencies+=settingsCard('Shared workspace currency','workspaces',data.role==='Owner'?
       form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):

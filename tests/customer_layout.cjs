@@ -36,6 +36,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     const account=q('#workspace-content [data-signout]').closest('.panel');
     const reminders=q('[data-planner="reminders"]').closest('.panel');
     const form=q('form[data-form=account-currencies]'), currency=form.closest('.panel');
+    const input=form.querySelector('[data-add-currency]'), measure=doc().createElement('canvas').getContext('2d');
     expect(account.querySelector('a[href="/privacy#requests"]') && account.querySelector('a[href="/terms"]') &&
       !account.querySelector('a[href="/admin"]'),'Account links do not match the customer role');
     for(const width of [320,390,768,1024,1180,1181,1280,1440,1920]) {
@@ -55,10 +56,13 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       const [first,second]=[...form.querySelectorAll('.currency-query')].map(input=>input.getBoundingClientRect());
       if(width>=1440)expect(Math.abs(first.top-second.top)<2 && second.left>first.right,'Currency inputs did not align at '+width);
       if(width<=390)expect(second.top>first.bottom,'Phone currency inputs did not stack');
+      const fieldStyle=frame.contentWindow.getComputedStyle(input), hintStyle=frame.contentWindow.getComputedStyle(input,'::placeholder');
+      measure.font=hintStyle.fontWeight+' '+hintStyle.fontSize+' '+hintStyle.fontFamily;
+      expect(measure.measureText(input.placeholder).width<=input.clientWidth-parseFloat(fieldStyle.paddingLeft)-parseFloat(fieldStyle.paddingRight)+1,
+        'Currency search placeholder is clipped at '+width);
       checkFit('Settings',width);
     }
     await resize(1440);
-    const input=form.querySelector('[data-add-currency]');
     input.focus();
     const list=doc().getElementById(input.getAttribute('aria-controls')), bounds=list.getBoundingClientRect();
     expect(visible(list) && bounds.top>=input.getBoundingClientRect().bottom-1 &&
