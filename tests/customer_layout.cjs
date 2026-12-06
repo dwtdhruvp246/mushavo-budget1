@@ -51,6 +51,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       const reset=account.querySelector('a[href="/forgot-password"]').getBoundingClientRect();
       const signout=account.querySelector('[data-signout]').getBoundingClientRect();
       expect(signout.left>=reset.right+4 || signout.top>=reset.bottom+4,'Account actions touch at '+width);
+      if(width>=1440)expect(Math.abs(signout.top-reset.top)<2,'Desktop account actions need one row at '+width);
       const [first,second]=[...form.querySelectorAll('.currency-query')].map(input=>input.getBoundingClientRect());
       if(width>=1440)expect(Math.abs(first.top-second.top)<2 && second.left>first.right,'Currency inputs did not align at '+width);
       if(width<=390)expect(second.top>first.bottom,'Phone currency inputs did not stack');
