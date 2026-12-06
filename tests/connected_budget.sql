@@ -97,16 +97,45 @@ end $$;
 reset role;
 -- Use synthetic verification mail only. The test transaction is rolled back.
 do $$ declare pref public.reminder_preferences; challenge text; code text; job jsonb; worker_token text; due_bill uuid:=gen_random_uuid(); uid uuid:='a6500000-0000-4000-8000-000000000001';
+ family uuid:='a6500000-0000-4000-8000-000000000020'; stale_job uuid:=gen_random_uuid();
+ fixture_endpoint constant text:='https://verification-dispatch.example.invalid/job';
 begin
  select * into strict pref from public.reminder_preferences where recipient=uid;
- select d.code into strict challenge from mushavo_internal.reminder_deliveries d where d.preference=pref.id and kind='verify';
  perform set_config('request.jwt.claim.sub',uid::text,true);
+ if not exists(select from mushavo_internal.reminder_deliveries where preference=pref.id and state='waiting' and kind='verify')
+   then raise exception 'An unavailable sender endpoint lost the verification request'; end if;
+ perform vault.create_secret(fixture_endpoint,'mushavo_reminder_endpoint');
+ perform mushavo_internal.reminder_tick();
+ if (select count(*) from net.http_request_queue where url=fixture_endpoint)<>1
+   then raise exception 'Scheduled job did not recover a pending verification'; end if;
+ perform public.reminder_settings(family,'request','Africa/Harare','09:00');
+ if (select count(*) from net.http_request_queue where url=fixture_endpoint and method='POST' and
+     headers->>'X-Mushavo-Job'=(select decrypted_secret from vault.decrypted_secrets where name='mushavo_reminder_cron_token'))<>2
+   then raise exception 'New verification did not immediately queue an authenticated worker invocation'; end if;
+ perform public.reminder_settings(family,'request','Africa/Harare','09:00');
+ if (select count(*) from net.http_request_queue where url=fixture_endpoint)<>2
+   then raise exception 'Repeated request scheduled a second worker during cooldown'; end if;
+ perform public.reminder_settings(family,'off',null,null);
+ if has_function_privilege('anon','mushavo_internal.dispatch_reminder_worker()','execute')
+   or has_function_privilege('authenticated','mushavo_internal.dispatch_new_verification()','execute')
+   then raise exception 'Mail dispatch helpers exposed to a client'; end if;
+ insert into mushavo_internal.reminder_deliveries(id,preference,bill_id,nominal,local_day,kind,next_attempt)
+ values(stale_job,pref.id,'a6500000-0000-4000-8000-000000000011',current_date-1,current_date-1,'due',now()-interval '1 hour');
+ -- A previously leased challenge can return for retry after the user requested a replacement.
+ insert into mushavo_internal.reminder_deliveries(preference,local_day,kind,code,next_attempt)
+ values(pref.id,current_date,'verify','SUPERSEDED',now()-interval '1 hour');
+ select decrypted_secret into worker_token from vault.decrypted_secrets where name='mushavo_reminder_cron_token';
+ job:=public.claim_bill_reminder(worker_token);
+ if job->>'kind' is distinct from 'verify' or not exists(select from mushavo_internal.reminder_deliveries where id=stale_job and state='waiting')
+   then raise exception 'Verification waited behind an older daily delivery'; end if;
+ challenge:=job->>'code';
+ perform public.finish_bill_reminder((job->>'id')::uuid,(job->>'lease')::uuid,'sent','fictional verification receipt');
+ if public.claim_bill_reminder(worker_token) is not null then raise exception 'Verification was claimed twice'; end if;
  code:=public.reminder_settings(pref.workspace_id,'confirm',null,null,challenge);
  if code<>'enabled' then raise exception 'Valid mailbox verification failed'; end if;
  perform public.save_dashboard_schedule(due_bill,false,pref.workspace_id,'Reminder test',1,'USD','Other',null,'Once-off',1,current_date,0,'');
  perform mushavo_internal.enqueue_reminders(); perform mushavo_internal.enqueue_reminders();
  if (select count(*) from mushavo_internal.reminder_deliveries where bill_id=due_bill)<>1 then raise exception 'Missed eligible reminder or queued it twice'; end if;
- select decrypted_secret into worker_token from vault.decrypted_secrets where name='mushavo_reminder_cron_token';
  job:=public.claim_bill_reminder(worker_token);
  if job->>'bill' is distinct from due_bill::text or job->>'kind'<>'due' then raise exception 'Incorrect background delivery'; end if;
  perform public.finish_bill_reminder((job->>'id')::uuid,(job->>'lease')::uuid,'sent','fictional provider receipt');
