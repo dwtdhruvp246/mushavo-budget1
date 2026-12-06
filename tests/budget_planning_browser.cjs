@@ -28,13 +28,19 @@ async function scenario(){
     return element;
   }
   const click=async selector=>{const el=select(selector);if(!el)throw Error('Missing '+selector);el.click();await tick();};
-  let enabled=false;
+  const timeZones=['UTC','Africa/Johannesburg','America/Argentina/Buenos_Aires','America/New_York','Asia/Kathmandu','US/Eastern','posix/Africa/Johannesburg'];
+  let preference=null, zonesAvailable=false;
   window.fetch=async(url,opts={})=>{
     const address=new URL(url,'https://fictional.invalid'),route=address.pathname.split('/').pop(),body=opts.body?JSON.parse(opts.body):null;
     calls.push({route,body});
     if(route==='reminder_sender_available')return Response.json(true);
-    if(route==='reminder_preferences')return Response.json([{workspace_id:'personal',enabled,timezone:'Africa/Johannesburg',local_time:'08:00'}]);
-    if(route==='reminder_settings'){enabled=body.p_action==='confirm';return Response.json(enabled?'enabled':'pending');}
+    if(route==='reminder_time_zones')return zonesAvailable?Response.json(timeZones):Response.json({message:'Temporary failure'},{status:503});
+    if(route==='reminder_preferences')return Response.json(preference?[preference]:[]);
+    if(route==='reminder_settings'){
+      if(body.p_action==='request')preference={workspace_id:'personal',enabled:!!preference?.enabled,timezone:body.p_zone,local_time:body.p_time};
+      if(body.p_action==='confirm')preference.enabled=true;
+      return Response.json(preference.enabled?'enabled':'pending');
+    }
     if(route==='edit_installment'||route==='manage_set_aside')return new Response(null,{status:204});
     if(route==='payday_forecast')return Response.json({state:'short',today:'2028-01-10',payday:'2028-01-14',issues:[],days:[
       {name:'Everyday',account:'bank',day:'2028-01-12',low:'-50',cash:'-50',held:'0',available:'-50',spending:'0',items:[]}]});
@@ -57,7 +63,25 @@ async function scenario(){
   await click('[data-planner="installment"]');await click('[data-plan-action="new-target"]');
   const target=select('[data-form="bp-create-target"]');if(!target||target.elements.account.value!=='bank')throw Error('Missing Personal funding account');dlg.close();
   await click('[data-planner="forecast"]');requireText('First shortfall');requireText('2028-01-12');dlg.close();
-  await click('[data-planner="reminders"]');const confirm=select('[data-form="bp-reminder-confirm"]');confirm.elements.code.value='EXAMPLECODE';confirm.requestSubmit();await tick();requireText('enabled');dlg.close();
+  await click('[data-planner="reminders"]');requireText('Time zones could not be loaded');
+  if(select('[name="zone"]'))throw Error('Unavailable zones allowed a reminder edit');
+  zonesAvailable=true;await click('[data-plan-action="reminders"]');
+  const request=await waitFor('[data-form="bp-reminder-request"]'),zone=request.elements.zone;
+  const device=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if(!(zone instanceof HTMLSelectElement)||zone.labels[0]?.firstChild.textContent!=='Time zone'||zone.value!==(timeZones.includes(device)?device:'UTC'))throw Error('Missing accessible, preselected reminder time zone menu');
+  if(zone.querySelector('optgroup[label="America"] option[value="America/New_York"]')?.text!=='New York'||zone.querySelector('option[value="posix/Africa/Johannesburg"]'))throw Error('Invalid time zone grouping or label');
+  zone.value='Mars/Olympus';request.requestSubmit();await tick();
+  if(!zone.validity.valueMissing||calls.some(c=>c.route==='reminder_settings'))throw Error('Unlisted time zone submitted');
+  zone.value='Africa/Johannesburg';request.elements.time.value='08:15';request.requestSubmit();await tick();
+  const savedZone=select('[data-form="bp-reminder-request"]');
+  if(preference?.timezone!=='Africa/Johannesburg'||preference?.local_time!=='08:15'||savedZone.elements.zone.value!==preference.timezone||savedZone.elements.time.value!=='08:15')throw Error('Selected zone and delivery time did not round-trip');
+  const confirm=select('[data-form="bp-reminder-confirm"]');confirm.elements.code.value='EXAMPLECODE';confirm.requestSubmit();await tick();requireText('enabled');dlg.close();
+  preference.timezone='US/Eastern';await click('[data-planner="reminders"]');
+  const existing=select('[data-form="bp-reminder-request"]');
+  if(existing.elements.zone.value!=='US/Eastern')throw Error('Saved time zone alias was lost');
+  existing.elements.time.value='10:30';existing.requestSubmit();await tick();
+  if(!preference.enabled||preference.timezone!=='US/Eastern'||preference.local_time!=='10:30')throw Error('Changing delivery time replaced the saved zone');
+  dlg.close();
   await click('[data-planner="imports"]');requireText('Bank or mobile-money statement');if(select('input[type=file]').accept!=='.csv,text/csv')throw Error('Missing CSV selector');
   const upload=select('[data-form="bp-file"]'), transfer=new DataTransfer();
   transfer.items.add(new File(['Date,Description,Amount\n2028-01-31,Market,-30.00'],'wallet.csv',{type:'text/csv'}));upload.elements.file.files=transfer.files;upload.elements.source.value='Wallet';upload.requestSubmit();await tick();
