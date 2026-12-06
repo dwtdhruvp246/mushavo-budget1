@@ -32,6 +32,54 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   function chooseMonth() {
     change(q('[data-month]'),'2026-11');
   }
+  async function checkSettings() {
+    const account=q('#workspace-content [data-signout]').closest('.panel');
+    const reminders=q('[data-planner="reminders"]').closest('.panel');
+    const form=q('form[data-form=account-currencies]'), currency=form.closest('.panel');
+    const input=form.querySelector('[data-add-currency]'), measure=doc().createElement('canvas').getContext('2d');
+    expect(account.querySelector('a[href="/privacy#requests"]') && account.querySelector('a[href="/terms"]') &&
+      !account.querySelector('a[href="/admin"]'),'Account links do not match the customer role');
+    for(const width of [320,390,768,1024,1180,1181,1280,1440,1920]) {
+      await resize(width);
+      const [a,r,c]=[account,reminders,currency].map(el=>el.getBoundingClientRect());
+      const gap=r.top-a.bottom;
+      expect(Math.abs(a.left-r.left)<2 && gap>=8 && gap<=25,'Bill reminders separated from account settings by '+Math.round(gap)+'px at '+width);
+      if(width>=1024) {
+        expect(Math.abs(a.top-c.top)<2 && c.left>a.right && c.width>a.width,'Currency settings need their own wider column at '+width);
+      } else {
+        expect(c.top>=r.bottom && Math.abs(c.left-a.left)<2,'Settings cards did not stack at '+width);
+      }
+      const reset=account.querySelector('a[href="/forgot-password"]').getBoundingClientRect();
+      const signout=account.querySelector('[data-signout]').getBoundingClientRect();
+      expect(signout.left>=reset.right+4 || signout.top>=reset.bottom+4,'Account actions touch at '+width);
+      if(width>=1440)expect(Math.abs(signout.top-reset.top)<2,'Desktop account actions need one row at '+width);
+      const [first,second]=[...form.querySelectorAll('.currency-query')].map(input=>input.getBoundingClientRect());
+      if(width>=1440)expect(Math.abs(first.top-second.top)<2 && second.left>first.right,'Currency inputs did not align at '+width);
+      if(width<=390)expect(second.top>first.bottom,'Phone currency inputs did not stack');
+      const fieldStyle=frame.contentWindow.getComputedStyle(input), hintStyle=frame.contentWindow.getComputedStyle(input,'::placeholder');
+      measure.font=hintStyle.fontWeight+' '+hintStyle.fontSize+' '+hintStyle.fontFamily;
+      expect(measure.measureText(input.placeholder).width<=input.clientWidth-parseFloat(fieldStyle.paddingLeft)-parseFloat(fieldStyle.paddingRight)+1,
+        'Currency search placeholder is clipped at '+width);
+      checkFit('Settings',width);
+    }
+    await resize(1440);
+    input.focus();
+    const list=doc().getElementById(input.getAttribute('aria-controls')), bounds=list.getBoundingClientRect();
+    expect(visible(list) && bounds.top>=input.getBoundingClientRect().bottom-1 &&
+      list.contains(doc().elementFromPoint(bounds.left+12,bounds.top+15)),'Currency choices are clipped or obscured');
+    input.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    q('[data-planner="reminders"]').click();
+    await until(()=>q('#dialog[open] select[name=zone]'),'Bill reminders did not open the time zone menu from Settings');
+    q('#dialog [data-close]').click();
+    await open('/workspace?workspace=design-family&tab=Settings','[data-planner="reminders"]');
+    expect(q('#workspace-content').textContent.includes('Workspace default · USD') && !q('form[data-form=workspace-currency]'),
+      'Family member cannot read the shared currency or is offered an owner edit');
+    await open('/workspace?workspace=owned-family&tab=Settings','form[data-form=workspace-currency]');
+    const shared=q('form[data-form=workspace-currency]').closest('.panel').getBoundingClientRect();
+    const personal=q('form[data-form=account-currencies]').closest('.panel').getBoundingClientRect();
+    expect(shared.top>=personal.bottom && Math.abs(shared.left-personal.left)<2,'Family currency forms are separated across columns');
+    await open('/workspace?workspace=currency-personal&tab=Settings','form[data-form=account-currencies]');
+  }
   async function checkWorkspaceBrand(account) {
     const initialWidth=frame.contentWindow.innerWidth;
     for (const width of [320,1440]) {
@@ -244,6 +292,11 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
     if(section==='Payments') await checkPaymentHistory();
+    if(section==='Settings') {
+      await checkSettings();
+      await preview('customer-settings-desktop',1440,900);
+      await preview('customer-settings-mobile',390,900);
+    }
     if(section==='Cashbook') {
       change(q('[data-cb-account]'),'ledger-wallet');
       const rect=selector=>q(selector).getBoundingClientRect();

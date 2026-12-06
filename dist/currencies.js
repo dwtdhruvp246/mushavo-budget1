@@ -13,13 +13,13 @@ function budgetingCurrencyCodes(defaultCode, selectedCodes) {
   const [primary = defaultBudgetingCurrency] = supportedCurrencyCodes([defaultCode]);
   return [primary, ...supportedCurrencyCodes(selectedCodes).filter(code => code !== primary).sort()];
 }
-function currencySearchField(label, attributes, valueField, hint) {
+function currencySearchField(label, attributes, valueField, hint, placeholder='Search by country, name or code') {
   const id = 'currency-choice-' + (++currencyControlId);
   return `<div class="currency-picker"><label for="${id}">${safe(label)}</label>
     <small class="currency-hint" id="${id}-hint">${hint}</small>
     <input id="${id}" aria-describedby="${id}-hint" type="text" class="currency-query" ${attributes}
      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list"
-     autocomplete="off" spellcheck="false" placeholder="Search by country, name or code">
+     autocomplete="off" spellcheck="false" placeholder="${safe(placeholder)}">
     ${valueField}
     <div class="currency-options" role="listbox" aria-label="${safe(label)}" id="${id}-list" hidden></div>
     <small class="currency-feedback" role="status"></small></div>`;
@@ -35,12 +35,12 @@ function currencyChips(codes) {
   return codes.map((code, index) => `<li><span><b>${code}</b> · ${safe(currencies.get(code).name)}</span>
     ${index === 0 ? '<small>Default</small>' : `<button type="button" data-remove-currency="${code}" aria-label="Remove ${safe(currencyLabel(code))}">×</button>`}</li>`).join('');
 }
-function currencyPreferencesFields(defaultCode, selectedCodes) {
+function currencyPreferencesFields(defaultCode, selectedCodes, addPlaceholder) {
   const codes = budgetingCurrencyCodes(defaultCode, selectedCodes);
   const value = codes.join(',');
   return `<div class="currency-preferences">
     ${currencyPicker('Default budgeting currency', 'currency', codes[0], codes)}
-    ${currencySearchField('Add currency', 'data-add-currency', '', 'Optional. Choose a search result to add a currency.')}
+    ${currencySearchField('Add currency', 'data-add-currency', '', 'Optional. Choose a search result to add a currency.',addPlaceholder)}
     <input type="hidden" name="selected_currencies" value="${value}" data-initial="${value}">
     <div class="currency-selection"><span>Selected currencies (<span class="currency-count">${codes.length}</span>)</span>
       <ul class="currency-chips" aria-label="Selected currencies">${currencyChips(codes)}</ul></div>
