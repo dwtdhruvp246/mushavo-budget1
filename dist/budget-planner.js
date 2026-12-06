@@ -161,12 +161,46 @@ const budgetPlanner=(()=>{
     recordForm(name,async(s,v)=>{const {b,slot}=s.item;await rpc('manage_set_aside',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,
       p_action:act||v.action,p_values:{account:v.account||null,first:v.first,by:v.by,days:v.days,unit:v.unit,amount:v.amount,payment:v.payment||null}});await installment(s,b.id,s.item.date,s.item.saved);});
   }
+  const reminderRegions=new Set(['Africa','America','Antarctica','Arctic','Asia','Atlantic','Australia','Europe','Indian','Pacific']);
+  let reminderZones;
+  async function loadReminderZones(){
+    if(!reminderZones){
+      const zones=await rpc('reminder_time_zones',{});
+      if(!Array.isArray(zones)||!zones.includes('UTC'))throw Error('Time zones could not be loaded.');
+      reminderZones=zones;
+    }
+    return reminderZones;
+  }
+  function reminderZoneSelect(zones,saved){
+    const preferred=saved||nativeZone();
+    const fallback=saved?'':'UTC';
+    const selected=zones.includes(preferred)?preferred:fallback;
+    const regions=new Map();
+    let options=option('','Choose a time zone',selected)+option('UTC','UTC',selected);
+    for(const zone of zones){
+      const [region,...places]=zone.split('/');
+      if(!places.length||!reminderRegions.has(region)){
+        if(zone===selected&&zone!=='UTC')options+=option(zone,zone,selected);
+        continue;
+      }
+      if(!regions.has(region))regions.set(region,[]);
+      const city=places.pop().replaceAll('_',' ');
+      const label=places.length?city+' ('+places.join(' / ').replaceAll('_',' ')+')':city;
+      regions.get(region).push([zone,label]);
+    }
+    for(const [region,entries] of regions){
+      entries.sort((a,b)=>a[1].localeCompare(b[1]));
+      options+='<optgroup label="'+safe(region)+'">'+entries.map(([zone,label])=>option(zone,label,selected)).join('')+'</optgroup>';
+    }
+    return '<label>Time zone<select name="zone" required>'+options+'</select></label>';
+  }
   async function reminders(s){
-    const [[p],ready]=await Promise.all([byWorkspace('reminder_preferences',s.scope.w.id),rpc('reminder_sender_available',{})]);
+    const [[p],ready,zones]=await Promise.all([byWorkspace('reminder_preferences',s.scope.w.id),rpc('reminder_sender_available',{}),loadReminderZones().catch(()=>null)]);
     let body=info(p?.enabled?'Email reminders are enabled for this workspace.':'Verify your email to receive bill reminders when the app is closed.');
     if(!ready)body+=info('Customer email delivery is awaiting Zoho sender authorization.');
-    if(ready)body+=makeForm('reminder-request',input('Time zone','zone','text',p?.timezone||nativeZone())+input('Delivery time','time','time',p?.local_time?.slice(0,5)||'09:00'),
+    if(ready&&zones)body+=makeForm('reminder-request',reminderZoneSelect(zones,p?.timezone)+input('Delivery time','time','time',p?.local_time?.slice(0,5)||'09:00'),
       p?.enabled?'Save delivery time':'Request verification code');
+    else if(ready)body+=info('Time zones could not be loaded.')+button('Retry time zones','reminders');
     if(p&&!p.enabled)body+=makeForm('reminder-confirm',input('Code from your email','code','text','','maxlength="10" autocomplete="one-time-code"'),'Verify email');
     if(p)body+=makeForm('reminder-off','','Turn off reminders');
     show(s,'Email reminders',body);

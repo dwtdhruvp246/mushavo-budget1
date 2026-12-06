@@ -68,6 +68,17 @@ begin
  if (select sum(amount) from public.set_aside_entries where target_id=target)<>300 then raise exception 'Reversed debit did not restore the reserve'; end if;
  perform public.save_dashboard_schedule(fam_bill,false,family,'Family obligation',5,'USD','Other',auth.uid(),'Once-off',1,d,0,'');
  perform public.manage_set_aside(gen_random_uuid(),fam_bill,d,'create',jsonb_build_object('by',d,'first',d,'days',7));
+ if not (public.reminder_time_zones() @> array['UTC','Africa/Johannesburg','America/New_York','Asia/Kathmandu','US/Eastern'])
+   then raise exception 'Missing supported reminder time zones'; end if;
+ if has_function_privilege('anon','public.reminder_time_zones()','execute') then raise exception 'Anonymous access to reminder time zones'; end if;
+ denial:=false;
+ begin
+   perform public.reminder_settings(space,'request','Mars/Olympus','00:00');
+ exception when raise_exception then
+   if sqlerrm<>'Choose a valid time and time zone.' then raise; end if;
+   denial:=true;
+ end;
+ if not denial then raise exception 'Accepted an unsupported reminder time zone'; end if;
  if public.reminder_settings(space,'request','UTC','00:00')<>'pending' then raise exception 'Consent not requested'; end if;
  if public.reminder_settings(space,'confirm',null,null,'WRONG')<>'incorrect' then raise exception 'Accepted an invalid code'; end if;
  perform set_config('request.jwt.claim.sub','a6500000-0000-4000-8000-000000000003',true);
