@@ -4,7 +4,7 @@ Personal and Family workspaces support changes to individual installments, verif
 
 ## Release
 
-Apply migrations 030 through 034 in numerical order before serving the updated workspace assets. Migration 030 assigns historical Personal and Family payments to installments using the original bill ID and due date. The transaction preserves payment IDs, amounts, dates and receipt paths. A revised schedule requires a current client to submit a new payment. Keep an occurrence-aware reader available in a rollback.
+Apply migrations 030 through 037 in numerical order before serving the updated workspace assets. Migration 030 assigns historical Personal and Family payments to installments using the original bill ID and due date. The transaction preserves payment IDs, amounts, dates and receipt paths. A revised schedule requires a current client to submit a new payment. Keep an occurrence-aware reader available in a rollback.
 
 Build the site with `sh routes.sh`. The isolated backend suite in `bash tests/isolated-backend.sh` verifies migrations, authorization, real financial commands and concurrent requests using fictional accounts. The release workflow also tests the five entry points in Chrome. Use the ordinary authenticated API for new financial writes. Customer clients have read policies and narrowly granted command functions.
 
@@ -22,7 +22,7 @@ Deploy `supabase/functions/bill-reminders` to the Mushavo Budget 2 project. Its 
 
 Set Supabase Vault secret `mushavo_reminder_endpoint` to this project's deployed HTTPS function URL. Each environment has its own endpoint and scheduler token. The database probes sender readiness even when the queue is empty. After setting credentials, run `select mushavo_internal.reminder_tick()` following a reset of `probed_at` on the single internal transport row, or allow the next scheduled probe. Settings enables opt-in after Zoho accepts sender authorization. Use a controlled, opted-in test mailbox for a delivery check.
 
-Users first receive a short-lived verification code. Delivery checks current membership, assignment, subscription status, email address and installment balance. Unsubscribe works while signed out and requires an explicit confirmation. A timeout after a send is recorded as an unknown outcome. Inspect that delivery with the provider before any manual retry. Monitor counts by state and last successful sender probe. Diagnostics expire after thirty days.
+Users verify their email for each workspace with a six-digit code. Each code can be used once and expires after 30 minutes. Delivery checks current membership, assignment, subscription status, email address and installment balance. Unsubscribe works while signed out and requires an explicit confirmation. A timeout after a send is recorded as an unknown outcome. Inspect that delivery with the provider before any manual retry. Monitor counts by state and last successful sender probe. Diagnostics expire after thirty days.
 
 [Zoho Mail send API](https://www.zoho.com/mail/help/api/post-send-an-email.html)
 

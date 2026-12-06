@@ -201,7 +201,12 @@ const budgetPlanner=(()=>{
     if(ready&&zones)body+=makeForm('reminder-request',reminderZoneSelect(zones,p?.timezone)+input('Delivery time','time','time',p?.local_time?.slice(0,5)||'09:00'),
       p?.enabled?'Save delivery time':'Request verification code');
     else if(ready)body+=info('Time zones could not be loaded.')+button('Retry time zones','reminders');
-    if(p&&!p.enabled)body+=makeForm('reminder-confirm',input('Code from your email','code','text','','maxlength="10" autocomplete="one-time-code"'),'Verify email');
+    if(p&&!p.enabled){
+      // Outstanding codes from the previous release can still be pasted until they expire.
+      const code=input('6-digit code from your email','code','text','',
+        'inputmode="numeric" autocomplete="one-time-code" maxlength="10" pattern="[0-9]{6}|[0-9A-Fa-f]{10}" title="Enter the code from your email."');
+      body+=makeForm('reminder-confirm',code,'Verify email');
+    }
     if(p)body+=makeForm('reminder-off','','Turn off reminders');
     show(s,'Email reminders',body);
   }

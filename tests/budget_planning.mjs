@@ -60,7 +60,7 @@ assert.equal(suggestion.count,3);assert.equal(suggestion.amount,3334n);assert.eq
 
 const envs={SUPABASE_URL:config.url,SUPABASE_SERVICE_ROLE_KEY:'fixture-service',ZOHO_MAIL_ACCOUNT_ID:'123',ZOHO_CLIENT_ID:'client',ZOHO_CLIENT_SECRET:'secret',ZOHO_REFRESH_TOKEN:'refresh'};
 const env=k=>envs[k], request=new Request(config.url+'/functions/v1/bill-reminders',{method:'POST',headers:{'X-Mushavo-Job':'x'.repeat(48)}});
-async function deliver(status,ambiguous=false){
+async function deliver(status,ambiguous=false,kind='due'){
   let claimed=false,finished,sent;
   const mock=async(url,opts)=>{
     const path=new URL(url).pathname;
@@ -69,10 +69,13 @@ async function deliver(status,ambiguous=false){
     if(path.endsWith('/oauth/v2/token'))return Response.json({access_token:'fixture-token'});
     if(path.endsWith('/claim_bill_reminder')){
       if(claimed)return Response.json(null);claimed=true;
-      return Response.json({id:uid,lease:uid,to:'fictional@example.invalid',kind:'due',workspace:uid,bill:uid,nominal:'2028-02-29',unsubscribe:uid});
+      const item=kind==='verify'?{kind,code:'004261'}:{kind,bill:uid,nominal:'2028-02-29'};
+      return Response.json({id:uid,lease:uid,to:'fictional@example.invalid',workspace:uid,unsubscribe:uid,...item});
     }
     if(path.endsWith('/messages')){
-      sent=JSON.parse(opts.body);assert.equal(sent.fromAddress,'notifications@mushavobudget.com');assert.match(sent.content,/installment=2028-02-29/);
+      sent=JSON.parse(opts.body);assert.equal(sent.fromAddress,'notifications@mushavobudget.com');
+      if(kind==='verify')assert.match(sent.content,/\b004261\b/);
+      else assert.match(sent.content,/installment=2028-02-29/);
       assert.equal(opts.headers.Authorization,'Zoho-oauthtoken fixture-token');if(ambiguous)throw Error('lost acknowledgement');
       return Response.json({status:{code:status},data:{messageId:'fixture-receipt'}},{status});
     }
@@ -82,5 +85,6 @@ async function deliver(status,ambiguous=false){
   assert.equal((await runReminderJob(request,env,mock)).status,200);assert.ok(sent);return finished.p_state;
 }
 assert.equal(await deliver(200),'sent');assert.equal(await deliver(429),'retry');assert.equal(await deliver(200,true),'unknown');
+assert.equal(await deliver(200,false,'verify'),'sent');
 assert.equal((await runReminderJob(new Request(config.url,{method:'POST'}),env,()=>{throw Error('Unexpected fetch');})).status,403);
 console.log('Statement normalization, isolated staging, installment continuity, exact reserves and closed-app Zoho dispatch fixtures passed.');

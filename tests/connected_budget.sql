@@ -98,6 +98,7 @@ reset role;
 -- Use synthetic verification mail only. The test transaction is rolled back.
 do $$ declare pref public.reminder_preferences; challenge text; code text; job jsonb; worker_token text; due_bill uuid:=gen_random_uuid(); uid uuid:='a6500000-0000-4000-8000-000000000001';
  family uuid:='a6500000-0000-4000-8000-000000000020'; stale_job uuid:=gen_random_uuid();
+ family_pref uuid; previous_code text; current_code text; legacy_code constant text:='A0B1C2D3E4';
  fixture_endpoint constant text:='https://verification-dispatch.example.invalid/job';
 begin
  select * into strict pref from public.reminder_preferences where recipient=uid;
@@ -115,6 +116,19 @@ begin
  perform public.reminder_settings(family,'request','Africa/Harare','09:00');
  if (select count(*) from net.http_request_queue where url=fixture_endpoint)<>2
    then raise exception 'Repeated request scheduled a second worker during cooldown'; end if;
+ select id into strict family_pref from public.reminder_preferences where workspace_id=family and recipient=uid;
+ select d.code into strict previous_code from mushavo_internal.reminder_deliveries d where preference=family_pref and state='waiting';
+ update mushavo_internal.reminder_verification set requested_at=now()-interval '3 minutes' where preference=family_pref;
+ perform public.reminder_settings(family,'request','Africa/Harare','09:00');
+ select d.code into strict current_code from mushavo_internal.reminder_deliveries d where preference=family_pref and state='waiting';
+ if current_code is null or current_code !~ '^[0-9]{6}$' then raise exception 'Replacement code must contain six digits'; end if;
+ if public.reminder_settings(family,'confirm',null,null,previous_code) is distinct from 'incorrect' then raise exception 'A replaced code was accepted'; end if;
+ update mushavo_internal.reminder_verification set attempts=4 where preference=family_pref;
+ if public.reminder_settings(family,'confirm',null,null,'wrong') is distinct from 'incorrect' then raise exception 'Invalid final attempt was accepted'; end if;
+ if public.reminder_settings(family,'confirm',null,null,current_code) is distinct from 'expired' then raise exception 'Code remained usable after five failed attempts'; end if;
+ -- Simulate a still-valid challenge issued by the previous release.
+ update mushavo_internal.reminder_verification set digest=sha256(convert_to(legacy_code,'UTF8')),attempts=0 where preference=family_pref;
+ if public.reminder_settings(family,'confirm',null,null,lower(legacy_code)) is distinct from 'enabled' then raise exception 'Outstanding earlier code was rejected'; end if;
  perform public.reminder_settings(family,'off',null,null);
  if has_function_privilege('anon','mushavo_internal.dispatch_reminder_worker()','execute')
    or has_function_privilege('authenticated','mushavo_internal.dispatch_new_verification()','execute')
@@ -129,10 +143,12 @@ begin
  if job->>'kind' is distinct from 'verify' or not exists(select from mushavo_internal.reminder_deliveries where id=stale_job and state='waiting')
    then raise exception 'Verification waited behind an older daily delivery'; end if;
  challenge:=job->>'code';
+ if challenge is null or challenge !~ '^[0-9]{6}$' then raise exception 'First verification email must contain six digits'; end if;
  perform public.finish_bill_reminder((job->>'id')::uuid,(job->>'lease')::uuid,'sent','fictional verification receipt');
  if public.claim_bill_reminder(worker_token) is not null then raise exception 'Verification was claimed twice'; end if;
  code:=public.reminder_settings(pref.workspace_id,'confirm',null,null,challenge);
  if code<>'enabled' then raise exception 'Valid mailbox verification failed'; end if;
+ if public.reminder_settings(pref.workspace_id,'confirm',null,null,challenge) is distinct from 'expired' then raise exception 'A used code was accepted twice'; end if;
  perform public.save_dashboard_schedule(due_bill,false,pref.workspace_id,'Reminder test',1,'USD','Other',null,'Once-off',1,current_date,0,'');
  perform mushavo_internal.enqueue_reminders(); perform mushavo_internal.enqueue_reminders();
  if (select count(*) from mushavo_internal.reminder_deliveries where bill_id=due_bill)<>1 then raise exception 'Missed eligible reminder or queued it twice'; end if;

@@ -38,7 +38,7 @@ async function scenario(){
     if(route==='reminder_preferences')return Response.json(preference?[preference]:[]);
     if(route==='reminder_settings'){
       if(body.p_action==='request')preference={workspace_id:'personal',enabled:!!preference?.enabled,timezone:body.p_zone,local_time:body.p_time};
-      if(body.p_action==='confirm')preference.enabled=true;
+      if(body.p_action==='confirm')preference.enabled=body.p_code==='004261';
       return Response.json(preference.enabled?'enabled':'pending');
     }
     if(route==='edit_installment'||route==='manage_set_aside')return new Response(null,{status:204});
@@ -75,7 +75,16 @@ async function scenario(){
   zone.value='Africa/Johannesburg';request.elements.time.value='08:15';request.requestSubmit();
   const savedZone=await waitFor('[data-form="bp-reminder-request"]',request);
   if(preference?.timezone!=='Africa/Johannesburg'||preference?.local_time!=='08:15'||savedZone.elements.zone.value!==preference.timezone||savedZone.elements.time.value!=='08:15')throw Error('Selected zone and delivery time did not round-trip');
-  const confirm=await waitFor('[data-form="bp-reminder-confirm"]');confirm.elements.code.value='TESTCODE';confirm.requestSubmit();
+  const confirm=await waitFor('[data-form="bp-reminder-confirm"]');
+  const codeInput=confirm.elements.code;
+  if(codeInput.type!=='text'||codeInput.inputMode!=='numeric'||codeInput.autocomplete!=='one-time-code'||!codeInput.labels[0]?.textContent.includes('6-digit'))throw Error('Missing six-digit reminder code entry');
+  for(const invalid of ['12345','12A456','1234567']){
+    codeInput.value=invalid;
+    if(codeInput.validity.valid)throw Error('Invalid reminder code format accepted');
+  }
+  codeInput.value='a0b1c2d3e4';
+  if(!codeInput.validity.valid||codeInput.maxLength<10)throw Error('Cannot paste an outstanding code from before the update');
+  codeInput.value='004261';confirm.requestSubmit();
   const enabledForm=await waitFor('[data-form="bp-reminder-request"]',savedZone);
   requireText('enabled');dlg.close();
   preference.timezone='US/Eastern';await click('[data-planner="reminders"]');
