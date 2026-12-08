@@ -74,7 +74,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
+for suite in connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else

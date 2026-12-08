@@ -9,6 +9,17 @@ function receiptAudience(workspace) {
     ? 'This receipt stays with your Personal payment. Joining a shared workspace keeps it private from other members.'
     : 'People who can view this payment in the shared workspace can also open its receipt.';
 }
+function ticketAudienceNotice(workspace, id) {
+  let audience='People with access to this ticket’s workspace can read your reply. In a Family workspace this includes all current members and viewers.';
+  if (workspace?.kind === 'Family') {
+    audience='Everyone in this Family workspace, including viewers, can read this ticket and its replies. Mushavo’s Support and Super Admin staff can also read them. <a href="/contact?topic=Support">Contact support privately</a>.';
+  } else if (workspace?.kind === 'Personal') {
+    audience='You and Mushavo’s Support and Super Admin staff can read this ticket and its replies.';
+  } else if (workspace?.kind === 'Business') {
+    audience='People with access to this Business workspace and Mushavo’s Support and Super Admin staff can read this ticket and its replies.';
+  }
+  return '<p class="muted" id="'+id+'">'+audience+'</p>';
+}
 const receiptUploads = new WeakMap();
 function validateReceipt(file) {
   if (!file?.size || file.size>10485760 || !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)) {
@@ -241,7 +252,8 @@ if ('thread' in a) {
   if (session?.user?.id !== userId || location.href !== url || (staff ? adminData : data) !== source) return;
   modal(displayText(ticket.subject), `<p>${displayText(ticket.message)}</p>` +
     messages.map(m => line(m.created_at.slice(0,10),m.body)).join('') +
-    form('reply',hidden('id',ticket.id) + area('Reply','body') +
+    form('reply',hidden('id',ticket.id) + ticketAudienceNotice(staff ? null : source.w,'reply-audience') +
+      '<label>Reply<textarea name="body" required minlength="1" maxlength="5000" aria-describedby="reply-audience"></textarea></label>' +
       (staff ? select('Status','status',['Open','Waiting for customer','Closed'],ticket.status) : ''),'Send reply'));
 }
 let op='cancelInvite'in a||'declineInvite'in a?['manage_invite',{p_id:a.cancelInvite||a.declineInvite,p_status:a.cancelInvite?'Cancelled':'Declined'}]:'accept'in a?['accept_invite',{p_id:a.accept}]:'quote'in a?['quote',{p_price:a.quote,p_id:crypto.randomUUID()}]:'approveRequest'in a||'declineRequest'in a?['review_request',{p_id:a.approveRequest||a.declineRequest,p_approve:'approveRequest'in a}]:'approveInvoice'in a||'declineInvoice'in a?['review_invoice',{p_id:a.approveInvoice||a.declineInvoice,p_approve:'approveInvoice'in a}]:null;

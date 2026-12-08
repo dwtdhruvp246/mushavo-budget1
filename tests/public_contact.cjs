@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const publicSite = require('../dist/public-content.js');
+const {paymentInstructionsUrl} = require('../dist/plan-comparison.js');
 const {randomUUID} = require('node:crypto');
 
 async function run() {
@@ -20,7 +21,7 @@ async function run() {
   const handlers = new Map(), forms = new Map(), requests = [];
   let failure;
   const ctx = vm.createContext({
-    URLSearchParams, publicSite, crypto:{randomUUID}, pageForms:forms, q:path=>'/rest/v1/'+path,
+    URLSearchParams, publicSite, currencies:new Set(['USD']), crypto:{randomUUID}, pageForms:forms, q:path=>'/rest/v1/'+path,
     safe:text=>text, displayText:text=>text,
     api:async (url,options)=>{requests.push({url,options}); if(failure) throw failure;},
     document:{
@@ -29,6 +30,14 @@ async function run() {
     }
   });
   vm.runInContext(fs.readFileSync('dist/public-ui.js','utf8'),ctx);
+  ctx.billingParams = new URL(paymentInstructionsUrl('Family','Annual','USD'),'https://example.invalid').searchParams;
+  vm.runInContext('initialiseContact(billingParams)',ctx);
+  assert.equal(fields.topic.value,'Sales');
+  assert.equal(fields.message.value,'Please send me the payment instructions for the Family plan with annual billing in USD.');
+  fields.message.value='I have a follow-up about this quote.';
+  vm.runInContext('initialiseContact(billingParams)',ctx);
+  assert.equal(fields.message.value,'I have a follow-up about this quote.');
+  fields.message.value='';
   vm.runInContext("initialiseContact(new URLSearchParams('topic=Privacy'))",ctx);
   assert.equal(fields.topic.value,'Privacy');
   assert.equal(countryLabel.hidden,true);

@@ -731,7 +731,7 @@ function staffPriceForm(priceId) {
   const controls='<div data-shared-seat-fields'+((price?.plan || 'Personal')==='Personal'?' hidden':'')+'><label>Included people<input type="number" name="included_seats" min="1" max="100" step="1" value="'+safe(price?.included_seats??'')+'"><small>Leave blank to use the plan catalogue allowance.</small></label>'+
     seatPrice('Monthly price per additional person','monthly_seat_price')+
     '<div data-business-seat-rate'+((price?.plan || 'Personal')==='Business'?'':' hidden')+'>'+seatPrice('Business price per additional seat for this billing period','term_seat_price')+'</div></div>'+
-    '<label>Manual payment instructions<textarea name="payment_instructions" maxlength="5000">'+safe(price?.payment_instructions || '')+'</textarea></label>';
+    '<label>Manual payment instructions<textarea name="payment_instructions" maxlength="5000" aria-describedby="price-instructions-help">'+safe(price?.payment_instructions || '')+'</textarea><small id="price-instructions-help">Customers see these instructions on quotes for this price. Leave blank to let them request instructions from the team.</small></label>';
   modal(price?'Edit plan price':'Publish a plan price',form('price',identity+amountInput('Price','amount',code,{value:price?.amount || ''})+controls,price?'Save price':'Publish price'));
 }
 document.addEventListener('change',event=>{

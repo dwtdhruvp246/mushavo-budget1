@@ -629,11 +629,12 @@ if(t==='Payments') {
 if(t==='Support') {
   const tickets = data.tickets.map(ticket => line(ticket.subject,ticket.status,action('Open thread','thread',ticket.id)));
   body = box(heading('Open a support ticket') + form('ticket',
-    field('Subject','subject','text','maxlength="140"') +
+    ticketAudienceNotice(w,'ticket-audience') +
+    field('Subject','subject','text','maxlength="140" aria-describedby="ticket-audience"') +
     select('Category','category',['Account','Subscription/payment','Notifications','Technical','Other']) +
     select('Priority','priority',['Low','Normal','High','Urgent'],'Normal') +
-    '<label>Description<textarea name="message" required maxlength="4000"></textarea></label>','Submit ticket')) +
-    box(heading('Your tickets') + (tickets.join('') || workspaceEmpty('No tickets yet.')));
+    '<label>Description<textarea name="message" required maxlength="4000" aria-describedby="ticket-audience"></textarea></label>','Submit ticket')) +
+    box(heading(w.kind==='Family'?'Family workspace tickets':'Your tickets') + (tickets.join('') || workspaceEmpty('No tickets yet.')));
 }
 writeWorkspaceScreen(t,extraBody(t,body,lookup));
 }

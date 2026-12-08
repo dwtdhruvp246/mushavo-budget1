@@ -33,7 +33,7 @@ async function examples() {
   function paint(w) {data=scope(w);document.querySelector('main').innerHTML=renderWorkspaceBilling(data);}
   switchToWorkspaceScreen=async id=>paint(spaces.find(s=>s.id===id));
   const calls=[];
-  let charged='1.00', simulateLoss=false, releaseFreeSave;
+  let charged='1.00', instructions='Fixture payment destination', simulateLoss=false, releaseFreeSave;
   rpc=async (name,args)=>{
     calls.push({name,args});
     if(name==='save_free_payments')await new Promise(resolve=>{releaseFreeSave=resolve;});
@@ -45,7 +45,7 @@ async function examples() {
       base_amount:price.amount,included_seats:price.included_seats || 4,seats:extra?4+args.p_seats:args.p_seats,
       current_seats:4,full_months:0,term_start:'2098-02-01T00:00:00Z',term_end:'2099-02-01T00:00:00Z',
       billing_month_start:'2098-03-01T00:00:00Z',billing_month_end:'2098-04-01T00:00:00Z',monthly_seat_price:price.monthly_seat_price,
-      term_seat_price:price.term_seat_price,instructions:'Fixture details',expires_at:'2098-03-01T00:15:00Z'};
+      term_seat_price:price.term_seat_price,instructions,expires_at:'2098-03-01T00:15:00Z'};
   };
   api=async url=> {
     const params=new URL(url,'https://fixture.invalid').searchParams;
@@ -80,6 +80,39 @@ async function examples() {
   await flush();
   check(!warnsOnLeave(),'The saved five-payment selection must clear its navigation warning.');
   check(calls.find(c=>c.name==='save_free_payments').args.p_bills.length===5,'Five-payment selector did not save exact selection.');
+  function checkPaidQuote(amount,currency) {
+    const summary=select('dialog .bl-quote'),reference=select('dialog [name=reference]');
+    check(summary?.textContent.includes(money(amount,currency)) && summary.textContent.includes(instructions) &&
+      reference && (summary.compareDocumentPosition(reference)&Node.DOCUMENT_POSITION_FOLLOWING),
+      'The '+currency+' quote amount and destination must appear before customers enter a payment reference.');
+  }
+  check(choose('Personal').textContent.trim()==='Upgrade to Personal','The first Personal plan action must offer an upgrade.');
+  choose('Personal').click();await flush();
+  check(select('dialog [data-billing-title]')?.textContent==='Upgrade to Personal','First-time Personal purchase must use an upgrade heading.');
+  checkPaidQuote('11.21','USD');
+  check(!calls.some(c=>c.name==='billing_submit'),'Opening a first paid quote submitted a payment.');
+  dlg.close();
+  const configuredInstructions=instructions;
+  instructions='   ';data.billing.instructions='';
+  choose('Personal').click();await flush();
+  const help=select('dialog .bl-quote a[href]');
+  const destination=new URL(help?.getAttribute('href') || '', 'https://fixture.invalid');
+  const offer={topic:'Sales',request:'payment-instructions',plan:'Personal',cycle:'Monthly',currency:'USD'};
+  check(destination.pathname==='/contact' && Object.entries(offer).every(([key,value])=>destination.searchParams.get(key)===value) &&
+    [...destination.searchParams].length===Object.keys(offer).length && help.target==='_blank' && help.relList.contains('noopener'),
+    'A paid quote without instructions must open private help for the exact public offer while keeping the quote available.');
+  check(!select('dialog [name=reference]') && select('dialog [type=submit]').hidden,'Missing instructions must offer help before requesting payment evidence.');
+  select('dialog [data-billing-action=paid-reference]').click();await flush();
+  check(document.activeElement===select('dialog [name=payerName]') && !select('dialog [type=submit]').hidden,
+    'Customers who already paid must be taken to the payment evidence fields.');
+  select('[name=payerName]').value='Personal fixture payer';
+  select('[name=reference]').value='already-paid';
+  select('dialog form').requestSubmit();await flush();
+  const personalSubmission=calls.find(c=>c.name==='billing_submit');
+  check(personalSubmission?.args.p_ref==='already-paid' && personalSubmission.args.p_quote.amount==='11.21' &&
+    personalSubmission.args.p_purchase==='renew',
+    'The customer who already paid must still be able to submit their Personal reference for review.');
+  instructions=configuredInstructions;data.billing.instructions='Fixture payment instructions';
   select('[data-billing-action=cycle][data-cycle=Annual]').click();
   change(select('[data-billing-currency]'),'JPY');
   check(choose('Personal').disabled && !choose('Family').disabled,'Missing price must disable only the unavailable plan.');
@@ -88,6 +121,7 @@ async function examples() {
   check(select('[name=seats]').value==='4','Purchase default must use the catalogue seat allowance.');
   change(select('[name=workspaceName]'),'New family');await flush();
   check(!select('dialog [type=submit]').hidden,'A valid shared-workspace name should produce a quote.');
+  checkPaidQuote('15000','JPY');
   check(select('[name=payerName]').required && !select('[name=payerName]').value,'The payer must be declared for a paid purchase.');
   select('[name=payerName]').value='Avery Fixture Ltd';
   select('[name=reference]').value='paid-123';
@@ -97,7 +131,7 @@ async function examples() {
   check(warnsOnLeave(),'The failed billing form must keep the edited quote protected.');
   select('dialog form').requestSubmit();await flush();
   check(!warnsOnLeave(),'The successful retry must release its form and operation protection.');
-  const writes=calls.filter(c=>c.name==='billing_submit');
+  const writes=calls.filter(c=>c.name==='billing_submit' && c.args.p_price==='fy');
   check(writes.length===2 && JSON.stringify(writes[0].args)===JSON.stringify(writes[1].args),'A lost response must replay the same request.');
   check(writes[0].args.p_payer_name==='Avery Fixture Ltd' && writes[0].args.p_workspace==='personal' && writes[0].args.p_purchase==='new','New Family must be a new shared workspace from Personal.');
   paint(foreign);

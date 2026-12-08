@@ -89,6 +89,7 @@ const workspaceBilling = (() => {
   }
   function comparisonTarget(d) { return owned(d.w)?d.w:personal(d); }
   function activeBusinesses(d) {return d.spaces.filter(w=>w.kind==='Business' && owned(w) && activeStatus(w)==='Active');}
+  const firstPersonalUpgrade=(workspace,plan)=>workspace?.plan==='Free' && plan==='Personal';
   function planCard(d,plan,choice) {
     const b=d.billing,target=comparisonTarget(d),price=rowsFor(b,plan.plan,choice.cycle,choice.currency)[0];
     const free=plan.plan==='Free',business=plan.plan==='Business',isCurrent=target && (target.plan===plan.plan && activeStatus(target)==='Active' || free && target.kind==='Personal' && activeStatus(target)==='Expired') &&
@@ -97,7 +98,8 @@ const workspaceBilling = (() => {
     const closed=business && !plan.available,unavailable=!free && !price;
     const tag=awaiting?'Awaiting approval':isCurrent?'Current plan':closed?'Coming soon':'';
     const canBuy=!free && plan.available && !unavailable && target && !target.suspended && !awaiting;
-    const label=awaiting?'Awaiting approval':free?isCurrent?'Current plan':'Included on Personal':closed?'Coming soon':unavailable?'Price unavailable':target?.kind===plan.plan?'Renew plan':plan.plan==='Family'?'Start Family plan':'Choose plan';
+    const purchaseLabel=firstPersonalUpgrade(target,plan.plan)?'Upgrade to Personal':target?.kind===plan.plan?'Renew plan':plan.plan==='Family'?'Start Family plan':'Choose plan';
+    const label=awaiting?'Awaiting approval':free?isCurrent?'Current plan':'Included on Personal':closed?'Coming soon':unavailable?'Price unavailable':purchaseLabel;
     const included=price?.included_seats ?? plan.included_seats;
     const extraPrice=business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
     const features=planComparison.featureRows(plan.plan,plan.features).map(({label,available,scope})=>
@@ -198,6 +200,7 @@ const workspaceBilling = (() => {
   function titleFor(i) {
     if(i.mode==='seats') return i.plan==='Family'?'Buy more places':'Purchase more seats';
     if(i.workspace.kind==='Business')return 'Renew subscription';
+    if(firstPersonalUpgrade(i.workspace,i.plan))return 'Upgrade to Personal';
     return effectivePlan(i,i.workspace)==='new'?'Start a '+i.plan+' plan':'Submit payment for review';
   }
   const includedSeats = i => i.price?.included_seats ?? i.billing.catalog.find(p=>p.plan===i.plan)?.included_seats ?? 1;
@@ -242,18 +245,24 @@ const workspaceBilling = (() => {
     ]:[
       ['Term',date(q.term_start)+' – '+date(q.term_end)],...(shared?[['Total people',i.seats],['Included people',q.included_seats]]:[]),
       ['Base plan',amounts(q.base_amount)],...(shared?[['Additional people',Math.max(0,Number(i.seats)-q.included_seats)+' · '+amounts(extraCharge)]]:[]),
-      [business?'Total to pay':'Total submitted',amounts(q.amount)]];
+      ['Amount due',amounts(q.amount)]];
     if(extra && business)entries.push(['Total to pay',amounts(q.amount)]);
-    const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl><p class="bl-instructions">'+displayText(q.instructions || 'Contact support for manual payment instructions.')+'</p><small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
+    const supplied=q.instructions?.trim();
+    const needsInstructions=positive && !supplied;
+    const instructions=needsInstructions
+      ? '<p>Ask the billing team for payment instructions before paying.</p><p><a class="btn primary" href="'+safe(planComparison.paymentInstructionsUrl(q.plan,q.cycle,q.currency))+'" target="_blank" rel="noopener">Request payment instructions (opens in a new tab)</a></p>'
+      : positive?'<p class="bl-instructions"><strong>How to pay</strong><br>'+displayText(supplied)+'</p>':'';
+    const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl>'+instructions+'<small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
     const fields='<div class="bl-fields">'+(positive?'<label>Name on payment (person or company)<input name="payerName" required maxlength="160" value="'+safe(i.notes.payerName || '')+'"></label><label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" aria-describedby="billing-proof-audience" accept="image/jpeg,image/png,image/webp,application/pdf"><small id="billing-proof-audience">JPG, PNG, WebP or PDF up to 10 MiB. You and authorised Finance or Super Admin staff can view proof attached to this invoice.</small></label>':'')+
       '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
     const existingProof=f.elements.proof;
-    f.querySelector('[data-billing-details]').innerHTML=business || extra?summary+fields:fields+summary;
-    if(positive && existingProof?.files[0])f.elements.proof.replaceWith(existingProof);
+    const deferReference=needsInstructions && !i.alreadyPaid;
+    f.querySelector('[data-billing-details]').innerHTML=summary+(deferReference?button('I’ve already paid','paid-reference'):fields);
+    if(f.elements.proof && existingProof?.files[0])f.elements.proof.replaceWith(existingProof);
     f.querySelector('[data-billing-action=quote]').hidden=true;
     if(f.elements.amount)f.elements.amount.value=amounts(q.amount);
     const submit=f.querySelector('[type=submit]');
-    submit.hidden=false;
+    submit.hidden=deferReference;
     submit.textContent=positive?business?'Submit for admin review':extra?'Submit payment for review':'Submit for review':extra && !business?'Request free remaining days':'Request no-charge admin approval';
   }
   function observe(i,f) {
@@ -263,6 +272,7 @@ const workspaceBilling = (() => {
   }
   function invalidate(i,f) {
     ++i.revision;
+    i.alreadyPaid=false;
     i.quote=null;
     i.requestId=crypto.randomUUID();
     f.querySelector('[data-billing-details]').replaceChildren();
@@ -291,8 +301,9 @@ const workspaceBilling = (() => {
     if(!current(i,f))throw Error('The selected workspace changed. Open a new quote in your current workspace.');
   }
   async function submit(i,f) {
-    if(!i.quote || i.busy)return;
+    if(!i.quote || i.busy || f.querySelector('[data-billing-action="paid-reference"]'))return;
     observe(i,f);
+    if(f.elements.reference?.value.trim())i.alreadyPaid=true;
     const sent=i.payload;
     i.busy=true;
     f.setAttribute('aria-busy','true');
@@ -376,6 +387,14 @@ const workspaceBilling = (() => {
       const f=a.closest('form');
       f.querySelector('[data-billing-error]').textContent='';
       return getQuote(intent,f);
+    }
+    if(action==='paid-reference') {
+      const f=a.closest('form');
+      requireIntent(intent,f);
+      intent.alreadyPaid=true;
+      quoteFields(intent,intent.quote,f);
+      f.elements.payerName.focus();
+      return;
     }
     if(action==='cycle') {
       optionsFor(d).cycle=a.dataset.cycle;redrawCatalog(d);

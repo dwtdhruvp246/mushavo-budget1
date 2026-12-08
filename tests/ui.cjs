@@ -88,6 +88,14 @@ for (const tab of ['Dashboard','Payments','Cashbook','Family & Members','Reports
   evaluate('drawWorkspace()');
   assert.match(root.innerHTML, /<main/);
 }
+assert.match(root.innerHTML, /You and Mushavo’s Support and Super Admin staff can read this ticket and its replies/);
+evaluate("data.w.kind='Family';drawWorkspace()");
+assert.match(root.innerHTML, /Everyone in this Family workspace, including viewers, can read this ticket and its replies/);
+assert.match(root.innerHTML, /href="\/contact\?topic=Support">Contact support privately<\/a>/);
+assert.match(root.innerHTML, /Family workspace tickets/);
+assert.match(publicSite.render('/contact'), /Only Mushavo’s Support and Super Admin staff can read enquiries submitted here/);
+assert.match(publicSite.render('/privacy'), /Family workspace members, including viewers, can read.*tickets and replies/);
+evaluate("data.w.kind='Personal'");
 ctx.location.search='?tab=Payments';
 ctx.crypto={randomUUID:()=>'fictional-payment'};
 const weekly={id:'weekly',name:'Weekly subscription',workspace_id:'fixture',currency:'USD',category:'Other',

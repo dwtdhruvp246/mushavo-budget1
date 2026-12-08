@@ -51,7 +51,7 @@ const publicSite = (() => {
   };
   const topics = {
     'Support': 'What can we help you with? If something went wrong, tell us which page you were on.',
-    'Sales': 'Which plan are you considering? For a household or team, tell us how many people need access.',
+    'Sales': 'For a quote or payment instructions, include the plan, billing period and currency. For a shared plan, tell us how many people need access.',
     'Subscription renewal': 'Tell us your plan and the term you want to renew. An invoice reference is helpful if you have one.',
     'Setup help': 'What would you like to track first? A bill name and how often it comes due are enough to start.',
     'Country availability': 'Tell us which currencies or local features you would like to use.',
@@ -254,7 +254,7 @@ const publicSite = (() => {
     <section class="pub-section faq-layout" data-reveal><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
-        <details><summary>When does a paid plan start?</summary><p>Your account starts with a Free Personal workspace. In <strong>Subscription</strong>, you can review the amount due and the payment instructions for a paid plan. Once the team approves your payment, you can find the receipt in your invoice history.</p></details>
+        <details><summary>When does a paid plan start?</summary><p>Your account starts with a Free Personal workspace. In <strong>Subscription</strong>, open your quote to see the amount due. Follow the payment instructions or use the link on the quote to request them. Paid access starts when the team approves your payment. Your receipt appears in invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
       </div>
     </section>`;
@@ -267,7 +267,7 @@ const publicSite = (() => {
     <div class="contact-layout">
       <section class="contact-form-card" aria-labelledby="enquiry-title"><h2 id="enquiry-title">Send an enquiry</h2>
         <form class="fields" method="post" action="/contact" data-form="contact">
-          <p class="form-intro">Send your question and the email address where we can reply.</p>
+          <p class="form-intro">Only Mushavo’s Support and Super Admin staff can read enquiries submitted here. Enter the email address where we can reply.</p>
           <div class="form-pair"><label>Reply email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
           <label>Your name (optional)<input name="name" autocomplete="name" maxlength="120"></label></div>
           <div class="form-pair"><label>What’s your question about?<select name="topic">${Object.keys(topics).map(topic => `<option>${topic}</option>`).join('')}</select></label>
@@ -280,7 +280,7 @@ const publicSite = (() => {
         </form>
       </section>
       <aside class="contact-help" aria-label="Other ways to get help">
-        <section><h2>Help with an existing bill?</h2><p>Open Support inside the workspace that holds the bill. Your ticket keeps the question, replies and status together.</p>
+        <section><h2>Help with an existing bill?</h2><p>Open Support inside the workspace that holds the bill. In a Family workspace, all members and viewers can read the ticket and its replies.</p>
           <a class="pub-link" href="${signedIn ? '/workspace?tab=Support' : '/app.html?next=support'}">${signedIn ? 'Open workspace Support' : 'Sign in for workspace support'}</a></section>
         <section><h2>Trouble signing in?</h2><p>If you’ve forgotten your password or your confirmation link has expired, you can request a fresh email.</p>
           <div class="help-links"><a href="/forgot-password">Reset password</a><a href="/resend">Resend confirmation</a></div></section>

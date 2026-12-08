@@ -167,14 +167,19 @@ function initialiseContact(params) {
   if (Object.hasOwn(publicSite.topics, topic)) fields.topic.value = topic;
   showContactTopic(fields);
   const plan = params.get('plan');
-  if (topic === 'Sales' && publicPlans.includes(plan) && !fields.message.value) {
+  if (topic === 'Sales' && !fields.message.value) {
     const cycle = params.get('cycle');
     const currency = params.get('currency');
     const terms = ['Monthly', 'Annual'].includes(cycle) ? ' with ' + cycle.toLowerCase() + ' billing' : '';
     const units = currencies.has(currency) ? ' in ' + currency : '';
-    fields.message.value = plan === 'Business'
-      ? 'I’d like to ask about Business availability for my team' + terms + units + '.'
-      : `Could you quote the ${plan} plan${terms}${units}?`;
+    if (params.get('request') === 'payment-instructions') {
+      const offer = publicPlans.includes(plan) ? 'the ' + plan + ' plan' + terms + units : 'my subscription quote';
+      fields.message.value = 'Please send me the payment instructions for ' + offer + '.';
+    } else if (publicPlans.includes(plan)) {
+      fields.message.value = plan === 'Business'
+        ? 'I’d like to ask about Business availability for my team' + terms + units + '.'
+        : `Could you quote the ${plan} plan${terms}${units}?`;
+    }
   }
   document.getElementById('count').textContent = fields.message.value.length + ' / 5,000';
 }

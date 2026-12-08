@@ -23,8 +23,15 @@ const planComparison = (() => {
         scope: monthlyOnly ? 'Monthly bill breakdown only' : ''};
     });
   }
-  const paidActivation = 'Review your invoice summary, pay outside Mushavo, then submit your payment reference. Paid access starts after the team approves the payment.';
-  return {labels, plans, featureRows, paidActivation};
+  function paymentInstructionsUrl(plan, cycle, currency) {
+    const params = new URLSearchParams({topic:'Sales', request:'payment-instructions'});
+    if (plan) params.set('plan',plan);
+    if (cycle) params.set('cycle',cycle);
+    if (currency) params.set('currency',currency);
+    return '/contact?' + params;
+  }
+  const paidActivation = 'Review your invoice summary and get payment instructions before you pay outside Mushavo. Submit your payment reference. Paid access starts when the team approves the payment.';
+  return {labels, plans, featureRows, paidActivation, paymentInstructionsUrl};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = planComparison;
