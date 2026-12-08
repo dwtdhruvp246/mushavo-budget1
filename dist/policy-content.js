@@ -32,7 +32,8 @@ const policyContent = (() => {
       section('services', 'How the service runs', `
         <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. To help with account and workspace enquiries, Super Admin staff can see when an account joined and last signed in. We also keep the latest recorded visit time for each account and each workspace. Account emails, such as a requested password reset, go to your sign-in address. Your browser keeps a sign-in session so you can move between pages. Sign out after using a shared device.</p>`),
       section('contact', 'When you contact us', `
-        <p>Support and Super Admin staff can read enquiries and support tickets. We use your message, topic, reply email and any other details you provide to handle your question. The contact form also uses hourly identifiers derived from the reply email and network address to limit repeated submissions.</p>`),
+        <p>Family workspace members, including viewers, can read that workspace’s support tickets and replies. In a Personal workspace, only the owner has customer access to those threads. Mushavo’s Support and Super Admin staff can read and reply to workspace tickets.</p>
+        <p>To contact staff privately, use the <a href="/contact?topic=Support">contact form</a>. Enquiries go to Support and Super Admin staff outside the workspace. We use the message, topic and reply email you provide to handle your question. The form uses hourly identifiers derived from the reply email and network address to limit repeated submissions.</p>`),
       section('requests', 'Access, corrections and deletion', `
         <p>To ask for a copy of your information, correct a record or get help with a deletion request, use the contact form with your account email and tell us what you need. You can reach it while signed out. Keep passwords, receipts and identity documents out of the message.</p>
         <p>Removing a member from a Family ends their workspace access. The Family keeps its existing payment history, including attached receipts and any saved names of the person responsible, the payer and the person who recorded the payment.</p>
@@ -51,11 +52,11 @@ const policyContent = (() => {
         <p>Workspace owners manage invitations and roles. Read the <a class="pub-link" href="/privacy#receipts">receipt privacy information</a> before uploading proof.</p>`),
       section('subscriptions', 'Plans, payment and renewal', `
         <p>You can start with Personal Free. The <a class="pub-link" href="/pricing">pricing page</a> shows the available plans, schedule limits and included people. Check the plan, workspace, term, currency and total on the quote in Subscription before paying.</p>
-        <p>Use the payment instructions on your quote and submit the reference for review. Approval applies the purchase to the quoted workspace and creates a billing receipt. You can check the review status, paid-through date and renewal options in Subscription. Renewals use the manual billing process.</p>
+        <p>Follow the payment instructions on your quote. If the quote has no instructions, use its enquiry link to request them before paying. After you pay, submit your reference for review. Approval applies the purchase to the quoted workspace and creates a billing receipt. You can check the review status, paid-through date and renewal options in Subscription. Renewals use the manual billing process.</p>
         <p>If paid Personal access expires, up to five bill schedules stay active on Free. Extra schedules keep their history and pause. An expired paid shared workspace becomes read-only until renewal. When choosing places for a shared workspace, count the owner, current members and pending invitations.</p>
         <p>For a question about a charge, cancellation or refund, contact the team with your invoice reference. Include only the details needed to identify the invoice.</p>`),
       section('support', 'Getting help', `
-        <p>Use workspace Support for a question about a bill. For sign-in trouble, a billing question or a question about these terms, you can also use the public contact form.</p>
+        <p>Use workspace Support for a question about a bill. Family tickets and replies are shared with everyone in that workspace. For sign-in trouble, a billing question or a question about these terms, you can contact Mushavo’s Support and Super Admin staff privately using the contact form.</p>
         <p><a class="pub-link" href="/contact?topic=Support">Contact the Mushavo Budget team</a></p>`)
     ]);
   }

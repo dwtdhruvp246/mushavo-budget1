@@ -624,7 +624,9 @@ async function run() {
       reference:'NOV-B',payer:'former-member',payer_name:'Thandi Khumalo',recorder_name:'Owen Dube',responsible_name:'Gugu Dube',
       notes:'Mid-month contribution',proof_path:'school-second/receipt.pdf'}
   ].map(p=>({...p,bill_id:familyBill.id,method:'EFT',bills:{workspace_id:family.id}}));
-  const familyHistoryRows={bills:[familyBill],payments:familyPayments};
+  const familyTicket={id:'family-reminder-query',workspace_id:family.id,user_id:family.owner_id,
+    subject:'Household reminder question',message:'Can we change the reminder date?',status:'Open'};
+  const familyHistoryRows={bills:[familyBill],payments:familyPayments,tickets:[familyTicket]};
   const assignedMember={id:'assigned-family',name:'Nandi Mokoena',role:'Member'};
   const server = http.createServer(async (req, res) => {
     try {
@@ -758,6 +760,8 @@ async function run() {
           let rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[table]||[]);
           if (installmentFixture && scope==='eq.'+personal.id && installmentRows[table]) rows=installmentRows[table];
           if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
+          if (familyHistory && !leftFamily && table==='ticket_messages' && url.searchParams.get('ticket_id')==='eq.'+familyTicket.id)
+            rows=[{id:'reminder-reply',body:'The reminder is shared with this household.',created_at:'2026-11-28T12:00:00Z'}];
           if (textLayout && table==='accounts') rows=rows.map(row=>row.id==='ledger-savings'
             ? {...row,name:specimens.account,decimal_value:specimens.amount} : row);
           return sendStaffRows(req,res,url,rows);
@@ -813,7 +817,7 @@ async function run() {
       }
       if (url.pathname.startsWith('/rest/v1/')) return send('application/json','[]');
       if (url.pathname === '/sw.js') return send('text/plain','',404);
-      const relative = ['/admin','/workspace'].includes(url.pathname) ? url.pathname.slice(1)+'/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
+      const relative = ['/admin','/workspace','/contact'].includes(url.pathname) ? url.pathname.slice(1)+'/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
       const file = path.resolve(dist, relative);
       if (!file.startsWith(dist + path.sep)) return send('text/plain','',404);
       return send(types[path.extname(file)] || 'application/octet-stream', await readFile(file));

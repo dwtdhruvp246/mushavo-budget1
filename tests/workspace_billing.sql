@@ -8,8 +8,49 @@ insert into public.staff(user_id,role) values('77000000-0000-4000-a000-000000000
 insert into public.prices(id,plan,cycle,currency,amount,included_seats,monthly_seat_price,term_seat_price) values
 ('77000000-0000-4000-a000-000000000010','Family','Annual','USD',120,2,5,null),
 ('77000000-0000-4000-a000-000000000011','Business','Monthly','KWD',10.005,1,null,20.005);
+insert into public.prices(id,plan,cycle,currency,amount,payment_instructions) values
+('77000000-0000-4000-a000-000000000012','Personal','Monthly','USD',12.50,'Fixture transfer instructions'),
+('77000000-0000-4000-a000-000000000013','Personal','Annual','USD',120,'');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','77000000-0000-4000-a000-000000000001',true);
+do $$
+declare
+  personal uuid; buyer uuid:=auth.uid(); finance uuid:='77000000-0000-4000-a000-000000000003';
+  price uuid:='77000000-0000-4000-a000-000000000012'; request_id uuid:='77000000-0000-4000-a000-000000000022';
+  q jsonb; summary jsonb; invoice public.invoices; original_receipt uuid;
+begin
+  select id into strict personal from public.workspaces where owner_id=buyer and kind='Personal' and plan='Free' and paid_through is null;
+  q:=public.billing_quote(personal,'77000000-0000-4000-a000-000000000013','renew',1,null);
+  if q->>'instructions' is distinct from '' or (q->>'amount')::numeric is distinct from 120 then
+    raise exception 'Blank manual instructions changed the published annual quote'; end if;
+  q:=public.billing_quote(personal,price,'renew',1,null);
+  if q->>'instructions' is distinct from 'Fixture transfer instructions' or (q->>'amount')::numeric is distinct from 12.50 then
+    raise exception 'The first Personal quote lost its configured instructions or price'; end if;
+  perform public.billing_submit(request_id,personal,price,'renew',1,null,q,'EFT',current_date,'First Personal',null,null,'Fixture payer');
+  perform public.billing_submit(request_id,personal,price,'renew',1,null,q,'EFT',current_date,'First Personal',null,null,'Fixture payer');
+  select * into strict invoice from public.invoices where workspace_id=personal;
+  if invoice.id<>request_id or invoice.status<>'In review' or invoice.payer_name is distinct from 'Fixture payer'
+     or not exists(select from public.workspaces where id=personal and plan='Free' and paid_through is null) then
+    raise exception 'First submission must leave one invoice in review and the same workspace Free'; end if;
+
+  perform set_config('request.jwt.claim.sub',finance::text,true);
+  perform public.billing_review(request_id,true,null);
+  select receipt into strict original_receipt from public.invoices where id=request_id;
+  perform public.billing_review(request_id,true,null);
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  select * into strict invoice from public.invoices where user_id=buyer;
+  summary:=public.billing_summary(personal);
+  if invoice.status<>'Approved' or original_receipt is null or invoice.receipt is distinct from original_receipt
+     or invoice.amount<>12.50 or invoice.currency<>'USD' or invoice.workspace_id is distinct from personal or invoice.reviewed_by is distinct from finance
+     or not exists(select from public.workspaces where id=personal and owner_id=buyer and kind='Personal' and plan='Personal'
+       and term_started_at=(q->>'term_start')::timestamptz and paid_through=(q->>'term_end')::timestamptz and paid_through>now())
+     or (select count(*) from public.workspaces where owner_id=buyer)<>1 then
+    raise exception 'Finance approval must upgrade the existing workspace for exactly the quoted term and issue one receipt'; end if;
+  if jsonb_array_length(summary->'history') is distinct from 1 or summary#>>'{history,0,invoice_id}' is distinct from request_id::text
+     or (summary#>>'{history,0,amount}')::numeric is distinct from 12.50
+     or exists(select from public.movements where workspace_id=personal) then
+    raise exception 'First Personal approval must book one billing payment without a cashbook charge'; end if;
+end $$;
 do $$
 declare p uuid; q jsonb; request_id uuid:='77000000-0000-4000-a000-000000000020'; blocked boolean;
 begin

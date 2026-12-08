@@ -110,6 +110,43 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     await resize(initialWidth);
   }
 
+  async function checkFamilySupport() {
+    const url='/workspace?workspace=';
+    const compose='form[data-form=ticket]', reply='form[data-form=reply]';
+    document.cookie='history_fixture=1; path=/';
+    await open(url+'design-family&tab=Support',compose);
+    expect(q('#workspace-content').textContent.includes('Family workspace tickets'),'Family ticket list must identify the shared workspace.');
+    function checkFamilyNotice(form) {
+      const field=form.querySelector('textarea');
+      const notice=doc().getElementById(field.getAttribute('aria-describedby'));
+      const link=notice?.querySelector('a[href]');
+      expect(visible(notice) && /family/i.test(notice.textContent) && /viewers/i.test(notice.textContent) &&
+        /support and super admin/i.test(notice.textContent) &&
+        (notice.compareDocumentPosition(field)&frame.contentWindow.Node.DOCUMENT_POSITION_FOLLOWING),
+        'Family members must see who can read the ticket and replies before typing.');
+      expect(visible(link) && /private/i.test(link.textContent),'Family support must offer a visible private contact route.');
+      const target=new URL(link.href);
+      expect(target.pathname==='/contact' && target.searchParams.get('topic')==='Support' && [...target.searchParams].length===1,
+        'Private support must avoid attaching the workspace, ticket or message.');
+      return link;
+    }
+    checkFamilyNotice(q(compose));
+    q('[data-thread="family-reminder-query"]').click();
+    await until(()=>q(reply),'A family member could not open a shared support thread');
+    const privateLink=checkFamilyNotice(q(reply));
+    expect(q('#dialog').textContent.includes('The reminder is shared with this household.'),'Existing family replies disappeared.');
+    privateLink.click();
+    await until(()=>q('form[data-form=contact]'),'Private family support did not open the separate contact form');
+    expect(q('form[data-form=contact]').elements.topic.value==='Support' && !q('form[data-form=contact]').elements.message.value,
+      'The private contact form must open as a fresh Support enquiry.');
+    document.cookie='history_fixture=; path=/; max-age=0';
+    await open(url+'currency-personal&tab=Support',compose);
+    expect(!q('[data-thread="family-reminder-query"]') && !/family workspace tickets/i.test(q('#workspace-content').textContent),
+      'Returning to Personal Support retained the shared Family ticket or its audience.');
+    expect(/you and.*support and super admin/i.test(q('#ticket-audience')?.textContent) &&
+      !/viewers/i.test(q('#ticket-audience').textContent),'Personal Support needs its own audience disclosure.');
+  }
+
   async function checkRecurringPayments() {
     document.cookie='installment_fixture=1; path=/';
     const url='/workspace?workspace=currency-personal&tab=';
@@ -280,6 +317,12 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     }
     if(url==='/') await preview('public-home-desktop',1536,924);
   }
+  await open('/contact?topic=Sales&request=payment-instructions&plan=Personal&cycle=Monthly&currency=USD','form[data-form=contact]');
+  const helpFields=q('form[data-form=contact]').elements;
+  await until(()=>helpFields.topic.value==='Sales' && /payment instructions/i.test(helpFields.message.value),
+    'Requesting instructions for an existing quote must open a private Sales enquiry about how to pay.');
+  expect(/Personal/.test(helpFields.message.value) && /monthly/i.test(helpFields.message.value) && /USD/.test(helpFields.message.value),
+    'Payment-instruction enquiry lost the quoted offer.');
 
   localStorage.setItem('mb.session',JSON.stringify({
     user:{id:'currency-owner',email:'owner@example.invalid',user_metadata:{full_name:'Jamie Mokoena'}},
@@ -382,6 +425,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
     if(section==='Payments') { await checkRecurringPayments(); await checkPaymentHistory(); }
+    if(section==='Support') await checkFamilySupport();
     if(section==='Settings') {
       await checkSettings();
       await preview('customer-settings-desktop',1440,900);
