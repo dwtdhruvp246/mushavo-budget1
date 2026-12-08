@@ -428,6 +428,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     if(section==='Support') await checkFamilySupport();
     if(section==='Settings') {
       await checkSettings();
+      await checkReminderJourney({frame,doc,q,open,until,expect});
       await preview('customer-settings-desktop',1440,900);
       await preview('customer-settings-mobile',390,900);
     }

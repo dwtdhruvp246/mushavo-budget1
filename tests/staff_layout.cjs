@@ -8,6 +8,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
+const {checkReminderJourney,reminderJourneyFixture}=require('./reminder_journey.cjs');
 const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=require('./staff_record_details.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
@@ -575,6 +576,7 @@ async function run() {
   const business={id:'design-business',owner_id:'currency-owner',kind:'Business',name:'Studio budget',business_setup_complete:true,paid_through:'2099-12-31T00:00:00Z',plan:'Business',currency:'USD',additional_currencies:[]};
   const family={id:'design-family',owner_id:'family-head',kind:'Family',name:'Mokoena household',plan:'Family',currency:'USD',paid_through:'2099-12-31T00:00:00Z'};
   const ownedFamily={...family,id:'owned-family',name:'Mokoena family',owner_id:personal.owner_id};
+  const reminder=reminderJourneyFixture(family);
   const bill={workspace_id:personal.id,recurrence:'Once-off',category:'Other',due_date:'2025-06-12'};
   const customerRecords={
     accounts:[
@@ -632,6 +634,8 @@ async function run() {
     try {
       const url = new URL(req.url, origin);
       const familyHistory=/\bhistory_fixture=1\b/.test(req.headers.cookie || '');
+      const reminderFixture=/\breminder_fixture=1\b/.test(req.headers.cookie || '');
+      const reminderAccess=reminderFixture && !/\breminder_access=revoked\b/.test(req.headers.cookie || '');
       const installmentFixture=/\binstallment_fixture=1\b/.test(req.headers.cookie || '');
       const leftFamily=familyHistory && /\bhistory_family_left=1\b/.test(req.headers.cookie || '');
       const textLayout=/\btext_layout=1\b/.test(req.headers.cookie || '');
@@ -670,6 +674,7 @@ async function run() {
           return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
         }
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
+          ';const checkReminderJourney='+checkReminderJourney.toString()+
           ';const checkStaffRecordDetails='+checkStaffRecordDetails.toString()+';const recordIds='+JSON.stringify(recordIds)+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
@@ -690,9 +695,18 @@ async function run() {
         return;
       }
       if (url.pathname==='/fixture/unauthorized-requests') return send('application/json',JSON.stringify(forbiddenRequests));
+      if (reminderFixture && url.pathname==='/fixture/reminder-inbox') return send('application/json',JSON.stringify(await reminder.inbox()));
       if (url.pathname==='/fixture/signup-currencies') return send('application/json',JSON.stringify(signupCurrencies||{}));
       if (url.pathname === '/config.js') return send('text/javascript','window.MUSHAVO_CONFIG='+JSON.stringify({url:origin,key:'local-test'})+';');
       if (url.pathname==='/auth/v1/settings') return send('application/json',JSON.stringify({mailer_autoconfirm:false}));
+      if (reminderFixture && url.pathname==='/auth/v1/token' && url.searchParams.get('grant_type')==='password' && req.method==='POST') {
+        const chunks=[];
+        for await(const chunk of req)chunks.push(chunk);
+        const {email,password}=JSON.parse(Buffer.concat(chunks).toString());
+        if(email!=='owner@example.invalid' || password!=='fictional-reminder-password')return send('application/json','{}',400);
+        return send('application/json',JSON.stringify({user:{id:personal.owner_id,email},access_token:'currency-customer',refresh_token:'fixture-refresh'}));
+      }
+      if (reminderFixture && url.pathname==='/auth/v1/logout' && req.method==='POST') return send('application/json','{}');
       if (url.pathname==='/auth/v1/signup' && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req) chunks.push(chunk);
@@ -706,7 +720,7 @@ async function run() {
           const chunks=[];
           for await(const chunk of req) chunks.push(chunk);
           const params=JSON.parse(Buffer.concat(chunks).toString() || '{}');
-          const selected=[personal,family,ownedFamily,business].find(w=>w.id===(params.p_workspace || params.w)) || personal;
+          const selected=[personal,family,ownedFamily,business,reminder.workspace].find(w=>w.id===(params.p_workspace || params.w)) || personal;
           const owner=selected.owner_id===personal.owner_id;
           const role=owner?'Owner':leftFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
@@ -723,6 +737,7 @@ async function run() {
               value_date:'2026-11-16',party:'Example customer',source:'Bank transfer'}],budgets:[],setup:null}
           };
           const method=url.pathname.split('/').pop();
+          if (reminderFixture && method==='reminder_settings') return send('application/json',JSON.stringify(reminder.settings(params)));
           if (installmentFixture && method==='record_payment') {
             installmentRows.payments.push({id:params.p_id,bill_id:params.p_bill,due_date:params.p_due,
               paid_date:params.p_date,decimal_value:params.p_amount,method:params.p_method});
@@ -746,6 +761,7 @@ async function run() {
             personal.additional_currencies=body.additional_currencies;
           }
           const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,family,ownedFamily,business];
+          if(reminderAccess)accounts.push(reminder.workspace);
           return send('application/json', JSON.stringify(leftFamily?accounts.filter(w=>w.id!==family.id):accounts));
         }
         if (url.pathname==='/api/exchange-rates') {
@@ -759,6 +775,7 @@ async function run() {
           const table=url.pathname.split('/').pop();
           let rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[table]||[]);
           if (installmentFixture && scope==='eq.'+personal.id && installmentRows[table]) rows=installmentRows[table];
+          if(reminderAccess && scope==='eq.'+reminder.workspace.id)rows=reminder.rows(table);
           if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
           if (familyHistory && !leftFamily && table==='ticket_messages' && url.searchParams.get('ticket_id')==='eq.'+familyTicket.id)
             rows=[{id:'reminder-reply',body:'The reminder is shared with this household.',created_at:'2026-11-28T12:00:00Z'}];

@@ -70,6 +70,76 @@ migrate() {
 }
 recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$active.json"; }
 
+# Customer budgets and their billing state. Auth identity/factor rows are distinct from
+# customer access, workspace settings and membership. Receipt bytes use Storage separately.
+# Fresh sign-in and reminder verification do not need old sessions, delivery jobs or codes.
+budget_tables=(
+  auth.users auth.identities auth.mfa_factors public.users public.staff public.workspaces
+  public.billing_catalog public.prices public.invoices mushavo_internal.billing_history
+  public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
+  public.accounts public.movements mushavo_internal.cash_requests public.budgets public.requests
+  public.bills public.bill_schedule_versions public.bill_occurrences public.bill_amount_adjustments public.payments
+  public.set_aside_targets public.set_aside_entries public.statement_imports public.statement_lines
+  public.statement_matches public.payment_voids public.payday_plans public.payday_plan_accounts
+  public.bill_funding_rules public.expected_inflows public.payment_cash_treatments
+  public.business_setup public.business_income mushavo_internal.business_commands
+)
+budget_fingerprints() {
+  db -At -v tables="${budget_tables[*]}" -v phase="$1" <<'SQL'
+set timezone='UTC';
+select format($query$
+  select %L, count(*), encode(sha256(convert_to(coalesce(
+    string_agg(contents, E'\n' order by contents collate "C"),''),'UTF8')),'hex')
+  from (select (%s)::text as contents from %s as r) as rows
+$query$, name,
+  case when :'phase'='source' and name='public.reminder_preferences' then
+    $projection$to_jsonb(r) || '{"enabled":false,"verified_at":null,"verified_address_hash":null}'::jsonb$projection$
+  else 'to_jsonb(r)' end, name::regclass)
+from unnest(string_to_array(:'tables',' ')) as t(name) order by name collate "C"
+\gexec
+select format('select %L, last_value, is_called from %s', sequence_name, sequence_name::regclass)
+from pg_get_serial_sequence('mushavo_internal.billing_history','id') as seq(sequence_name)
+\gexec
+SQL
+}
+restore_budget() {
+  [[ "$active" == "$restore_project" ]] || return 1
+  # Restore existing rows without rerunning signup, accounting or schedule triggers.
+  # PostgreSQL's internal FK triggers stay enabled throughout the dependency-ordered
+  # COPY. Any missing referenced row aborts the entire transaction.
+  {
+    cat <<'SQL'
+do $$begin
+  if exists(select from auth.users) or exists(select from public.workspaces)
+     or exists(select from public.prices) or exists(select from public.invoices)
+     or exists(select from mushavo_internal.billing_history) then
+    raise exception 'Recovery destination must be a newly migrated, empty fixture'; end if;
+end$$;
+-- Migration 015 seeds the four plan definitions even on an empty target. Replace
+-- those defaults with the source's configured catalogue in this transaction.
+delete from public.billing_catalog;
+create temporary table budget_triggers on commit drop as
+  select tgrelid::regclass as relation, tgname, tgenabled from pg_trigger
+  where not tgisinternal and tgenabled in ('O','A')
+    and tgrelid=any(string_to_array(:'tables',' ')::regclass[]);
+select format('alter table %s disable trigger %I',relation,tgname) from budget_triggers
+\gexec
+SQL
+    cat "$sandbox/fixture.sql"
+    cat <<'SQL'
+-- An enabled subscription requires a working unsubscribe key. Keys and outbound
+-- jobs belong to the old environment. Keep the chosen time/zone and require a
+-- fresh opt-in before this installation can queue anything for the recipient.
+update public.reminder_preferences set enabled=false,verified_at=null,verified_address_hash=null
+where enabled or verified_at is not null or verified_address_hash is not null;
+set constraints all immediate;
+select format('alter table %s enable %s trigger %I',relation,
+  case when tgenabled='A' then 'always' else '' end,tgname) from pg_temp.budget_triggers
+\gexec
+SQL
+  } | db --single-transaction -v tables="${budget_tables[*]}" -f - >/dev/null
+}
+
 start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
@@ -83,17 +153,31 @@ for suite in connected_budget financial_flow shared_cashbook world_currencies cu
   fi
 done
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" confirm-email
+node "$repo/tests/reminder_inbox.mjs" "$sandbox/$active.json" "$active"
 recovery backup
-in_db pg_dump -h 127.0.0.1 -U supabase_admin -d postgres --data-only --disable-triggers \
-  --no-owner --no-privileges --table=auth.users --table=auth.identities \
-  --table=public.users --table=public.staff --table=public.workspaces --table=public.bills --table=public.payments >"$sandbox/fixture.sql"
+reminder_preference=$(db -At -v source=true -f - <"$repo/tests/reminder_recovery.sql")
+budget_fingerprints source >"$sandbox/budget-before"
+dump_tables=()
+for table in "${budget_tables[@]}"; do dump_tables+=(--table="$table"); done
+billing_sequence=$(db -Atc "select pg_get_serial_sequence('mushavo_internal.billing_history','id')::regclass")
+dump_tables+=(--table="$billing_sequence")
+in_db pg_dump -h 127.0.0.1 -U supabase_admin -d postgres --data-only \
+  --no-owner --no-privileges "${dump_tables[@]}" >"$sandbox/fixture.sql"
 backup_time=$(date +%s)
 finish_stack
 
 restore_start=$(date +%s)
 start_stack "$restore_project" false
 migrate
-db <"$sandbox/fixture.sql" >/dev/null
+restore_budget
+budget_fingerprints restore >"$sandbox/budget-after"
+if ! cmp -s "$sandbox/budget-before" "$sandbox/budget-after"; then
+  echo "::error::Restored budget table counts or data differ from the source." >&2
+  exit 1
+fi
+echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, and the billing history sequence."
+db -v source=false -v preference="$reminder_preference" -f - <"$repo/tests/reminder_recovery.sql" >/dev/null
+echo "Verified fresh reminder opt-in on the restored schedule in a rolled-back transaction."
 recovery restore
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."

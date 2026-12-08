@@ -29,11 +29,11 @@ async function scenario(){
   }
   const click=async selector=>{const el=select(selector);if(!el)throw Error('Missing '+selector);el.click();await tick();};
   const timeZones=['UTC','Africa/Johannesburg','America/Argentina/Buenos_Aires','America/New_York','Asia/Kathmandu','US/Eastern','posix/Africa/Johannesburg'];
-  let preference=null, zonesAvailable=false;
+  let preference=null, zonesAvailable=false, senderAvailable=true;
   window.fetch=async(url,opts={})=>{
     const address=new URL(url,'https://fictional.invalid'),route=address.pathname.split('/').pop(),body=opts.body?JSON.parse(opts.body):null;
     calls.push({route,body});
-    if(route==='reminder_sender_available')return Response.json(true);
+    if(route==='reminder_sender_available')return Response.json(senderAvailable);
     if(route==='reminder_time_zones')return zonesAvailable?Response.json(timeZones):Response.json({message:'Temporary failure'},{status:503});
     if(route==='reminder_preferences')return Response.json(preference?[preference]:[]);
     if(route==='reminder_settings'){
@@ -93,6 +93,9 @@ async function scenario(){
   existing.elements.time.value='10:30';existing.requestSubmit();
   await waitFor('[data-form="bp-reminder-request"]',existing);
   if(!preference.enabled||preference.timezone!=='US/Eastern'||preference.local_time!=='10:30')throw Error('Changing delivery time replaced the saved zone');
+  dlg.close();senderAvailable=false;
+  await click('[data-planner="reminders"]');requireText('email delivery is temporarily unavailable');
+  if(select('[data-form="bp-reminder-request"]')||!select('[data-form="bp-reminder-off"]'))throw Error('Offline sender offered delivery changes or blocked opting out');
   dlg.close();
   await click('[data-planner="imports"]');requireText('Bank or mobile-money statement');if(select('input[type=file]').accept!=='.csv,text/csv')throw Error('Missing CSV selector');
   const upload=select('[data-form="bp-file"]'), transfer=new DataTransfer();

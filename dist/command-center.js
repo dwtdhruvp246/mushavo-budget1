@@ -157,7 +157,7 @@ function commandDueDetails(item) {
   const {b,d,space,member,rows}=item, key=b.id+'/'+d, paid=item.status==='Paid';
   const payers=[...new Set(rows.map(row=>row.payer_name).filter(Boolean))].join(', ');
   return `${commandFacts([['Responsible',member?.name || accountDisplayName(session.user)],['Category',b.category],['Amount due',money(b.amount,b.currency)],['Paid',money(item.paid,b.currency)],['Outstanding',money(item.left,b.currency)]])}
-    <div class="cc-tags">${commandTag(occurrenceStatusLabel(item))}${payers?commandTag('Paid by '+payers):''}${!b.purchase ? commandTag('Daily reminder from '+(b.reminder ?? 3)+' days before') : ''}</div>
+    <div class="cc-tags">${commandTag(occurrenceStatusLabel(item))}${payers?commandTag('Paid by '+payers):''}${!b.purchase ? commandTag('Reminder window starts '+(b.reminder ?? 3)+' days before') : ''}</div>
     ${rows.length ? '<ul class="cc-history" aria-label="Payment history">'+rows.map(p=>`<li><span>${safe(p.paid_date)} · ${money(p.amount,b.currency)} · ${safe(p.method)}${p.payer_name?' · Paid by '+displayText(p.payer_name):''}${p.recorder_name?' · Recorded by '+displayText(p.recorder_name):''}${p.reference?' · '+displayText(p.reference):''}${p.notes?' · '+displayText(p.notes):''}</span>${p.proof_path ? commandAction('View proof','proof',p.id) : ''}</li>`).join('')+'</ul>' : ''}
     <div class="cc-actions">${!b.purchase && space.id===data.w.id?installmentButton('Installment and target','installment',b.id,d):''}${paid ? commandTag('Paid in full','cc-family') : commandCanWrite(space) ? commandAction('Edit','edit',key)+commandAction('Record payment','record',key) : ''}</div>`;
 }
@@ -338,7 +338,7 @@ function commandSchedule(item) {
     select('Repeats','recurrence',commandCadences,cadence)+
     '<div data-cc-interval '+(!cadence.startsWith('Every N')?'hidden':'')+'>'+field('Interval','interval_count','number',`min="1" max="${cadence==='Every N months'?120:3650}" value="${safe(b?.interval_count||1)}"`)+'</div>'+
     field('Due day','day','number',`min="1" max="31" value="${b?.schedule_day ?? Number(start.slice(8))}"`)+field('Schedule starts','start','month',`value="${safe(start.slice(0,7))}"`)+
-    field('Remind days before (daily until due date)','reminder','number',`min="0" max="30" value="${b?.reminder??3}"`)+commandNote('Notes','notes',b?.notes),b?'Save changes':'Save bill'));
+    field('Remind days before (daily until due date)','reminder','number',`min="0" max="30" value="${b?.reminder??3}"`)+billReminderSetup(w.id)+commandNote('Notes','notes',b?.notes),b?'Save changes':'Save bill'));
   if (historic) {
     const f=dlg.querySelector('form');
     for (const name of ['amount','day','start','interval_count']) f.elements[name].readOnly=true;
@@ -353,6 +353,7 @@ async function commandChangeDestination(el) {
   error.hidden=true;
   place.innerHTML=''; place.hidden=w?.kind!=='Family'; button.disabled=true;
   const id=el.value;
+  f.querySelector('[data-reminder-settings-link]').href=reminderSettingsUrl(id);
   try {
     if (!w || w.suspended || w.kind==='Business' || (w.kind==='Personal' && w.owner_id!==session.user.id)) throw Error('Choose an accessible workspace.');
     if (w.kind==='Family') {

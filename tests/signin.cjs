@@ -66,6 +66,48 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
   return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app};
 }
 async function test() {
+  for (const query of [
+    'workspace=family&tab=Payments&bill=rent&installment=2026-11-30',
+    'workspace=family&tab=Settings&reminders=verify',
+    'workspace=family&tab=Settings' // Verification emails sent before the dialog link was added.
+  ]) {
+    const opened=harness(null,true);
+    opened.location.pathname='/workspace';
+    opened.location.search='?'+query+'&ignored=unused';
+    await opened.run('start()');
+    const signIn='/app.html?next=reminder&'+query, destination='/workspace?'+query;
+    assert.deepEqual(opened.redirects,[signIn]);
+    opened.location.pathname='/app.html';
+    opened.location.search=new URL(signIn,opened.location.origin).search;
+    await opened.submit('login');
+    assert.equal(opened.redirects.at(-1),destination);
+
+    const cached=harness(null,true,token);
+    cached.location.pathname='/app.html';
+    cached.location.search=opened.location.search;
+    await cached.run('start()');
+    assert.equal(cached.redirects.at(-1),destination);
+    for (const entry of [destination,signIn]) {
+      const expired=new URL(entry,cached.location.origin);
+      cached.location.pathname=expired.pathname;
+      cached.location.search=expired.search;
+      assert.ok(cached.run("redirectSessionError(sessionError('Sign in again','session_expired'))"));
+      assert.equal(cached.redirects.at(-1),signIn);
+    }
+  }
+  const malformed=harness(null,true);
+  malformed.location.pathname='/app.html';
+  for (const query of ['?next=https://example.invalid','?next=reminder&workspace=family&tab=Payments&bill=rent',
+    '?next=reminder&workspace=https%3A%2F%2Fexample.invalid&tab=Settings']) {
+    malformed.location.search=query;
+    await malformed.submit('login');
+    assert.equal(malformed.redirects.at(-1),'/workspace');
+  }
+  const reminderStaff=harness('Finance',true);
+  reminderStaff.location.pathname='/app.html';
+  reminderStaff.location.search='?next=reminder&workspace=family&tab=Settings&reminders=verify';
+  await reminderStaff.submit('login');
+  assert.deepEqual(reminderStaff.redirects,['/admin']);
   const invited=harness(null,true,token);
   invited.location.pathname='/sign-in/';
   invited.location.search='?next=invitations';

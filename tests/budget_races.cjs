@@ -24,4 +24,5 @@ module.exports=async function budgetRaces(request,workspace){
   const payments=await Promise.allSettled([pay(randomUUID()),pay(randomUUID())]);
   assert.equal(payments.filter(r=>r.status==='fulfilled').length,1,'Two cashiers must not pay the same remaining installment twice.');
   console.log('Concurrent reserves, duplicate statement confirmations and competing installment payments passed through the authenticated API.');
+  return {account,bill,target,batch,line:line.id};
 };
