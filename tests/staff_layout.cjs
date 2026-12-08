@@ -597,6 +597,20 @@ async function run() {
       {id:'electricity-1',bill_id:'electricity',due_date:'2026-11-16',paid_date:'2026-11-10',decimal_value:'40.00'}]
   };
 
+  const installmentRows={
+    bills:[
+      {...bill,id:'weekly',name:'Weekly groceries',currency:'USD',decimal_value:'20.00',due_date:'2025-11-01',recurrence:'Every N days',interval_count:7},
+      {...bill,id:'retired',name:'Retired subscription',currency:'USD',decimal_value:'100.00',due_date:'2025-11-03',recurrence:'Monthly',paused:true},
+      {...bill,id:'free-locked',name:'Free-plan paused subscription',currency:'USD',decimal_value:'15.00',due_date:'2025-11-05',recurrence:'Monthly',paused:false}
+    ],
+    payments:[
+      {id:'weekly-first',bill_id:'weekly',due_date:'2025-11-01',paid_date:'2025-11-01',decimal_value:'20.00'},
+      {id:'weekly-partial',bill_id:'weekly',due_date:'2025-11-08',paid_date:'2025-11-08',decimal_value:'5.00'},
+      {id:'retired-paid',bill_id:'retired',due_date:'2025-11-03',paid_date:'2025-11-04',decimal_value:'100.00'},
+      {id:'free-locked-paid',bill_id:'free-locked',due_date:'2025-11-05',paid_date:'2025-11-06',decimal_value:'15.00'}
+    ]
+  };
+
   // Exercise paid, partial and legacy Family entries without changing other screen fixtures.
   const familyBill={...bill,workspace_id:family.id,id:'school-fees',name:'School fees',category:'School',
     currency:'KWD',decimal_value:'60.005',due_date:'2026-10-05',recurrence:'Monthly',
@@ -616,6 +630,7 @@ async function run() {
     try {
       const url = new URL(req.url, origin);
       const familyHistory=/\bhistory_fixture=1\b/.test(req.headers.cookie || '');
+      const installmentFixture=/\binstallment_fixture=1\b/.test(req.headers.cookie || '');
       const leftFamily=familyHistory && /\bhistory_family_left=1\b/.test(req.headers.cookie || '');
       const textLayout=/\btext_layout=1\b/.test(req.headers.cookie || '');
       function send(type, body, status = 200) {
@@ -694,7 +709,9 @@ async function run() {
           const role=owner?'Owner':leftFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
             reminder_sender_available:true,reminder_time_zones:['UTC','Africa/Johannesburg'],
-            record_workspace_visit:null,member_role:role,free_payment_states:[],command_roster:familyHistory && selected.id===family.id?[assignedMember]:[],roster:[],family_notifications:[],family_cleanup_paths:[],
+            record_workspace_visit:null,member_role:role,
+            free_payment_states:installmentFixture && selected.id===personal.id?[{id:'free-locked',active:false}]:[],
+            command_roster:familyHistory && selected.id===family.id?[assignedMember]:[],roster:[],family_notifications:[],family_cleanup_paths:[],
             family_hub:{owned:1,limit:1,subscribed:true,editable:selected.id===ownedFamily.id,owner:selected.id===ownedFamily.id,
               people:selected.kind==='Family'?[{id:selected.owner_id,name:'Jamie Mokoena',role:'Owner',status:'Active',assigned:1},
                 {id:'m2',name:'Alex Mokoena',role:'Member',status:'Active',assigned:0}]:[],invitations:[],active:2,pending:1,paid:4,available:1,payments:1,started:'2026-11-01',paid_through:selected.paid_through},
@@ -704,6 +721,11 @@ async function run() {
               value_date:'2026-11-16',party:'Example customer',source:'Bank transfer'}],budgets:[],setup:null}
           };
           const method=url.pathname.split('/').pop();
+          if (installmentFixture && method==='record_payment') {
+            installmentRows.payments.push({id:params.p_id,bill_id:params.p_bill,due_date:params.p_due,
+              paid_date:params.p_date,decimal_value:params.p_amount,method:params.p_method});
+            return send('application/json','null');
+          }
           if(Object.hasOwn(replies,method)) return send('application/json',JSON.stringify(replies[method]));
         }
         if (url.pathname==='/rest/v1/workspaces') {
@@ -734,6 +756,7 @@ async function run() {
           const scope=url.searchParams.get('workspace_id') || url.searchParams.get('bills.workspace_id');
           const table=url.pathname.split('/').pop();
           let rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[table]||[]);
+          if (installmentFixture && scope==='eq.'+personal.id && installmentRows[table]) rows=installmentRows[table];
           if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
           if (textLayout && table==='accounts') rows=rows.map(row=>row.id==='ledger-savings'
             ? {...row,name:specimens.account,decimal_value:specimens.amount} : row);

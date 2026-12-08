@@ -29,7 +29,7 @@ const ctx = vm.createContext({
   window: { MUSHAVO_CONFIG: {}, print() { printed = root.innerHTML; } }
 });
 const run = code => vm.runInContext(code, ctx);
-for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','command-center.js','business-ledger.js', 'public-ui.js', 'cashbook.js', 'exchange.js','staff.js','shared.js','boot.js']) {
+for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','command-center.js','business-ledger.js', 'public-ui.js', 'cashbook.js', 'exchange.js','payment-history.js','staff.js','shared.js','boot.js']) {
   run(fs.readFileSync('dist/' + file, 'utf8'));
 }
 const workspace = { id: 'fixture', kind: 'Personal', plan: 'Free', currency: 'USD', owner_id:'owner' };
@@ -106,9 +106,82 @@ function checkPreviousUnpaidDisclosure() {
   }
 }
 
+async function checkRetiredReportHistory() {
+  const saved = {bills:fixture.bills, payments:fixture.payments};
+  const nominal = '2026-05-31', effective = '2026-06-02';
+  const legacy = {...bill,id:'legacy',name:'Legacy',due_date:'2026-06-05',amount:100,recurrence:'Monthly'};
+  const moved = {...bill,id:'moved',name:'Moved',due_date:nominal,amount:90,recurrence:'Once-off',installment_plan:{
+    versions:[{starts:nominal,first_due:nominal,anchor_day:31,cadence:'Once-off',amount:90}],
+    slots:[{nominal_due:nominal,effective_due:effective,amount:'82.50'}]
+  }};
+  try {
+    fixture.bills = [legacy,moved];
+    fixture.payments = [
+      {id:'original',bill_id:'legacy',due_date:legacy.due_date,paid_date:'2026-06-04',amount:100},
+      {bill_id:'legacy',due_date:'2026-07-05',paid_date:'2026-07-08',amount:100,voided_at:'2026-07-09'},
+      {id:'first',bill_id:'moved',due_date:nominal,effective_due:effective,paid_date:'2026-06-01',amount:20},
+      {id:'second',bill_id:'moved',due_date:nominal,effective_due:effective,paid_date:'2026-07-03',amount:15},
+      {bill_id:'moved',due_date:nominal,effective_due:effective,paid_date:'2026-06-30',amount:45,voided_at:'2026-07-02'}
+    ];
+    checkSummary('Reports','USD',[182.50,135,47.50]);
+    fixture.bills = fixture.bills.map(b=>({...b,plan_paused:true}));
+    checkSummary('Reports','USD',[182.50,135,47.50]);
+    assert.match(root.innerHTML,/data-payment-history="first"/);
+    await click('export');
+    const cappedReport = await download.text();
+    run("month='2026-07'");
+    checkSummary('Reports','USD',[0,0,0]);
+    await click('export');
+    assert.equal((await download.text()).split('\r\n').length,1);
+    run("month='2026-06'");
+    fixture.bills = fixture.bills.map(b=>({...b,plan_paused:false,paused:true}));
+    checkSummary('Reports','USD',[182.50,135,47.50]);
+    await click('print');
+    assert.match(printed,/Moved/);
+    assert.ok(printed.includes(format(47.50,'USD')));
+    await click('export');
+    assert.equal(await download.text(),cappedReport,'Removing a capped schedule preserves its recorded installments');
+    assert.deepEqual((await download.text()).split('\r\n').slice(1),[
+      '"Moved","2026-06-02","USD","82.50","35.00","47.50","2026-05-31","2026-06-01, 2026-07-03"',
+      '"Legacy","2026-06-05","USD","100.00","100.00","0.00","2026-06-05","2026-06-04"'
+    ]);
+    const historyLink = /data-payment-history="first" href="([^"]+)"/.exec(root.innerHTML);
+    assert.ok(historyLink, 'The retired installment links to its specific payment history');
+    location.search = new URL(historyLink[1].replaceAll('&amp;','&'),location.origin).search;
+    run('drawWorkspace()');
+    assert.match(root.innerHTML,/data-history-due="2026-05-31" open/);
+    assert.match(root.innerHTML,/data-history-installment="first"[^>]+aria-current="true"/);
+    for (const amount of [35,47.50]) assert.ok(root.innerHTML.includes(format(amount,'USD')));
+    assert.doesNotMatch(root.innerHTML,/data-form="record"|data-planner="installment"/);
+    assert.equal(run("exchangeMonthRows('2026-06',['USD'])[0].totals.paid"),'135.00');
+    for (const period of ['2026-05','2026-07','2026-08']) {
+      run('month='+JSON.stringify(period));
+      checkSummary('Reports','USD',[0,0,0]);
+      await click('export');
+      assert.equal((await download.text()).split('\r\n').length,1);
+    }
+    // Some older payment records carry their effective date without a plan snapshot.
+    fixture.payments.push(
+      {id:'corrected',bill_id:'legacy',due_date:'2026-09-05',effective_due:'2026-09-06',
+        paid_date:'2026-08-01',amount:25,voided_at:'2026-08-02'},
+      {id:'prepaid',bill_id:'legacy',due_date:'2026-09-05',effective_due:'2026-10-01',paid_date:'2026-08-01',amount:25}
+    );
+    run("month='2026-10'");
+    checkSummary('Reports','USD',[100,25,75]);
+    await click('export');
+    assert.match(await download.text(),/"2026-10-01","USD","100.00","25.00","75.00","2026-09-05","2026-08-01"/);
+    const history = run("paymentHistoryDetail('legacy','prepaid')");
+    assert.ok(history.includes('Due '+run("historyDate('2026-10-01')")+' · originally '));
+  } finally {
+    Object.assign(fixture,saved);
+    run("month='2026-06'");
+  }
+}
+
 async function test() {
   checkLedgerLookups();
   checkPreviousUnpaidDisclosure();
+  await checkRetiredReportHistory();
   checkBudget('2026-06', 'USD', 100, 0, 30, 70);
   fixture.bills.push({ ...bill, id: 'paused', name: 'Paused', amount: 88, paused: true });
   fixture.bills.push({ ...bill, id: 'other', name: 'Transport', currency: 'ZAR', amount: 12.50 });

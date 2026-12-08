@@ -88,4 +88,35 @@ for (const tab of ['Dashboard','Payments','Cashbook','Family & Members','Reports
   evaluate('drawWorkspace()');
   assert.match(root.innerHTML, /<main/);
 }
+ctx.location.search='?tab=Payments';
+ctx.crypto={randomUUID:()=>'fictional-payment'};
+const weekly={id:'weekly',name:'Weekly subscription',workspace_id:'fixture',currency:'USD',category:'Other',
+  amount:'20.00',due_date:'2026-11-01',recurrence:'Every N days',interval_count:7};
+ctx.testBills=[weekly,
+  {...weekly,id:'moved',name:'Moved installment',due_date:'2026-10-14',recurrence:'Once-off',plan_revision:2,
+    installment_plan:{versions:[{starts:'2026-10-14',first_due:'2026-10-14',cadence:'Once-off',anchor_day:14,amount:'20.00'}],
+      slots:[{nominal_due:'2026-10-14',effective_due:'2026-11-14',amount:'26.00'}]}},
+  {...weekly,id:'later',name:'December fee',due_date:'2026-12-04',recurrence:'Once-off'},
+  {...weekly,id:'locked',name:'Paused by plan fixture',plan_paused:true}];
+ctx.testPayments=[
+  {id:'paid',bill_id:'weekly',due_date:'2026-11-01',paid_date:'2026-11-01',amount:'20.00'},
+  {id:'moved-part',bill_id:'moved',due_date:'2026-10-14',paid_date:'2026-11-14',amount:'10.00'}];
+evaluate("data.bills=testBills;data.payments=testPayments;month='2026-11';drawWorkspace()");
+const list = evaluate('paymentList()');
+assert.deepEqual([...list.matchAll(/data-detail="weekly" data-date="([^"]+)"/g)].map(match=>match[1]),
+  ['2026-11-08','2026-11-15','2026-11-22','2026-11-29'],'Every unpaid weekly installment has its own action');
+assert.equal((list.match(/data-bill-history="weekly"/g)||[]).length,5,'All five weekly installments link to bill history');
+assert.match(list,/data-detail="moved" data-date="2026-11-14"/);
+assert.match(list,/data-bill-history="later"/);
+assert.doesNotMatch(list,/data-detail="later"/,'An unscheduled month should only link to history');
+assert.equal((list.match(/data-bill-history="locked"/g)||[]).length,1,'A plan-paused bill offers history without projecting weekly installments');
+assert.doesNotMatch(list,/data-detail="locked"/);
+assert.match(root.innerHTML,/data-month value="2026-11"/,'Payments has a month picker');
+evaluate("dlg.showModal=()=>{};showDetail('moved','2026-11-14')");
+const paymentDialog=evaluate('dlg.innerHTML');
+assert.match(paymentDialog,/name="due" value="2026-10-14"/,'Recording a moved installment uses its original identity');
+assert.match(paymentDialog,/name="revision" value="2"/);
+assert.match(paymentDialog,/max="16.00"/,'The form limits payment to the selected installment’s remaining amount');
+evaluate("data.w.kind='Family';data.w.paid_through='2099-01-01';data.role='Viewer'");
+assert.doesNotMatch(evaluate('paymentList()'),/data-detail=/,'Viewers get history links without recording actions');
 console.log('Public HTML, USD installments, plan links, account views, workspace views and anchored schedule checks passed.');
