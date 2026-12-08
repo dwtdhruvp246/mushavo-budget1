@@ -155,6 +155,7 @@ done
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" confirm-email
 node "$repo/tests/reminder_inbox.mjs" "$sandbox/$active.json" "$active"
 recovery backup
+reminder_preference=$(db -At -v source=true -f - <"$repo/tests/reminder_recovery.sql")
 budget_fingerprints source >"$sandbox/budget-before"
 dump_tables=()
 for table in "${budget_tables[@]}"; do dump_tables+=(--table="$table"); done
@@ -175,6 +176,8 @@ if ! cmp -s "$sandbox/budget-before" "$sandbox/budget-after"; then
   exit 1
 fi
 echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, and the billing history sequence."
+db -v source=false -v preference="$reminder_preference" -f - <"$repo/tests/reminder_recovery.sql" >/dev/null
+echo "Verified fresh reminder opt-in on the restored schedule in a rolled-back transaction."
 recovery restore
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."

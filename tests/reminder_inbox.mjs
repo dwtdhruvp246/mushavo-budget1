@@ -97,5 +97,6 @@ assert.equal(reminder.params.get('bill'),bill.id);
 assert.equal(reminder.params.get('installment'),due);
 const [linked]=await api('/rest/v1/bills?select=id,workspace_id,due_date&id=eq.'+reminder.params.get('bill'),await signIn());
 assert.deepEqual(linked,{id:bill.id,workspace_id:workspace.id,due_date:due});
-await rpc('reminder_settings',token,setting('off'));
+// Leave this fictional preference enabled so the separate restore can prove
+// it keeps the delivery time but requires a fresh opt-in.
 console.log('Verified one six-digit email and one scheduled installment email in the isolated inbox, with fresh customer sign-in.');
