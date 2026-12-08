@@ -66,11 +66,11 @@ function paymentHistoryDetail(billId, paymentId) {
   const openDate=selected?.due_date || dates[0];
   const groups=dates.map(due=>{
     const group=byDue.get(due);
-    const effective=bill.installment_plan?.slots.find(s=>s.nominal_due===due)?.effective_due||due;
+    const effective=recordedEffectiveDate(bill,due,group);
     const o=occurrence(bill,effective,group);
     const open=due===openDate;
     return '<details class="history-group" data-history-due="'+safe(due)+'"'+(open?' open':'')+'><summary>'+
-      '<span>Due '+historyDate(effective)+(effective!==due?' · originally '+historyDate(due):'')+'<small>'+group.length+' '+(group.length===1?'payment':'payments')+' · '+safe(o.status)+'</small></span>'+
+      '<span>Due '+historyDate(effective)+(effective!==due?' · originally '+historyDate(due):'')+'<small>'+group.length+' '+(group.length===1?'payment':'payments')+' · '+safe(occurrenceStatusLabel(o))+'</small></span>'+
       '<span class="history-group-amount"><b>'+money(o.paid,bill.currency)+' recorded</b>'+
       '<small>'+money(o.left,bill.currency)+' remaining</small></span></summary><div data-history-entries>'+
       (open?paymentHistoryEntries(group,bill,paymentId,people):'')+'</div></details>';
@@ -78,7 +78,7 @@ function paymentHistoryDetail(billId, paymentId) {
   const nominal=new URLSearchParams(location.search).get('installment');
   const saved=bill.installment_plan?.slots.find(s=>s.nominal_due===nominal);
   const due=saved?.effective_due||nominal;
-  const openInstallment=due && /^\d{4}-\d\d-\d\d$/.test(due) && monthDates(bill,due.slice(0,7)).includes(due);
+  const openInstallment=!scheduleIsInactive(bill) && due && /^\d{4}-\d\d-\d\d$/.test(due) && monthDates(bill,due.slice(0,7)).includes(due);
   const details=openInstallment?installmentButton('Open installment due '+due,'installment',bill.id,due):'';
   const skipped=(bill.installment_plan?.slots||[]).filter(s=>s.skipped).map(s=>'<p>Skipped installment · '+historyDate(s.nominal_due)+'</p>').join('');
   return '<div data-payment-history-detail data-history-bill="'+safe(bill.id)+'">'+back+

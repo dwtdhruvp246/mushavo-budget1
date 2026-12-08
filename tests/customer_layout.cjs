@@ -110,6 +110,79 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     await resize(initialWidth);
   }
 
+  async function checkRecurringPayments() {
+    document.cookie='installment_fixture=1; path=/';
+    const url='/workspace?workspace=currency-personal&tab=';
+    const month='2025-11', due=month+'-15';
+    await open(url+'Reports','.month-bills');
+    change(q('[data-month]'),month);
+    const retired=[...doc().querySelectorAll('.month-bills .bill-row')].find(row=>row.textContent.includes('Retired subscription'));
+    expect(retired?.querySelector('time')?.dateTime===month+'-03' && retired.textContent.includes('Paid') &&
+      q('.month-metric-recorded').textContent.includes('140.00'),'Reports lost a recorded payment on a retired or Free-plan paused schedule');
+    // Capture the same blob the Export CSV button gives the browser.
+    const win=frame.contentWindow, linkPrototype=win.HTMLAnchorElement.prototype;
+    const click=linkPrototype.click;
+    let csv,filename;
+    linkPrototype.click=function() {
+      if (!this.download) return click.call(this);
+      filename=this.download;
+      csv=win.fetch(this.href).then(response=>response.text());
+    };
+    try { q('[data-export]').click(); } finally { linkPrototype.click=click; }
+    const rows=(await csv || '').split('\r\n');
+    expect(filename==='mushavo-2025-11.csv' && rows.filter(row=>row.includes('Retired subscription')).length===1 &&
+      rows.includes('"Retired subscription","2025-11-03","USD","100.00","100.00","0.00"') &&
+      rows.includes('"Free-plan paused subscription","2025-11-05","USD","15.00","15.00","0.00"'),
+      'CSV should include the recorded installments on retired and Free-plan paused schedules');
+    retired.querySelector('[data-payment-history]').click();
+    const receipt='[data-history-installment="retired-paid"][aria-current="true"]';
+    await until(()=>q(receipt),'The report did not open the retired installment receipt');
+    expect(q(receipt).textContent.includes('100.00') && !q('form[data-form=record]'),'A retired receipt lost its payment or allowed another recording');
+    frame.contentWindow.history.back();
+    await until(()=>q('.month-bills'),'Browser Back lost the historical report');
+    change(q('[data-month]'),'2025-12');
+    expect(!/Retired subscription|Free-plan paused subscription/.test(q('.month-bills').textContent),
+      'Inactive schedules created another month of bills');
+    change(q('[data-month]'),month);
+    q('#workspace-navigation a[href$=Dashboard]').click();
+    const partial='[data-cc-body="weekly/2025-11-08"]';
+    await until(()=>q(partial),'Dashboard lost the selected month');
+    const overdue=[...doc().querySelectorAll('.cc-metric')].find(card=>card.querySelector('span')?.textContent==='Overdue');
+    expect(overdue?.querySelector('strong').textContent==='4','Overdue count must include the partially paid November installment');
+    for (const filter of ['Partial','Overdue']) {
+      change(q('select[name=status]'),filter);
+      const summary=q(partial)?.closest('details')?.querySelector('summary')?.textContent || '';
+      expect(/partial/i.test(summary) && /overdue/i.test(summary),'Partial overdue installment missing from '+filter+' filter');
+    }
+    change(q('select[name=status]'),'All statuses');
+    q('#workspace-navigation a[href$=Payments]').click();
+    const dates=()=>[...doc().querySelectorAll('#bill-list [data-bill-history="weekly"]')].map(link=>link.closest('.bill-row').querySelector('time').dateTime);
+    const weeklyAction=day=>'#bill-list [data-detail="weekly"][data-date="'+day+'"]';
+    await until(()=>q('#bill-list'),'Could not open the installment list');
+    expect(!q('#bill-list [data-detail="free-locked"]') && q('[data-payment-history="free-locked-paid"]'),
+      'The Free-plan paused bill must keep its receipt without offering a payment');
+    change(q('[data-month]'),'2025-10');
+    expect(!q('#bill-list [data-detail="weekly"]'),'Payments offered a date before the weekly schedule began');
+    change(q('[data-month]'),month);
+    const weeks=['01','08','15','22','29'].map(day=>month+'-'+day).join(',');
+    expect(dates().join(',')===weeks,'Payments must show all five weekly dates once in calendar order');
+    expect(!q(weeklyAction(month+'-01')),'A fully paid installment offered another recording action');
+    q(weeklyAction(due)).click();
+    const form=q('#dialog form[data-form=record]');
+    expect(form?.elements.id.value==='weekly' && form.elements.due.value===due && Number(form.elements.amount.value)===20,
+      'The later installment payment form selected the wrong bill, date or balance');
+    form.elements.paid.value=due;
+    const key=form.elements.key.value;
+    form.querySelector('button[type=submit]').click();
+    await until(()=>q('[data-payment-history="'+key+'"]'),'Submitting the later installment did not add it to Payment history');
+    const later=q('#bill-list time[datetime="'+due+'"]').closest('.bill-row');
+    expect(dates().join(',')===weeks && later.textContent.includes('Paid') && !q(weeklyAction(due)) &&
+      q(weeklyAction(month+'-22')) && doc().querySelectorAll('[data-payment-history="'+key+'"]').length===1,
+      'Recording one installment duplicated a payment, left it payable, or affected another due date');
+    document.cookie='installment_fixture=; path=/; max-age=0';
+    await open(url+'Payments','#bill-list');
+  }
+
   async function checkPaymentHistory() {
     const detail='[data-payment-history-detail]';
     const installment=id=>'[data-history-installment="'+id+'"]';
@@ -308,7 +381,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   for (const [section,selector] of [['Payments','#bill-list'],['Cashbook','#cashbook-ledger'],['Family & Members','.family-hub'],
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
-    if(section==='Payments') await checkPaymentHistory();
+    if(section==='Payments') { await checkRecurringPayments(); await checkPaymentHistory(); }
     if(section==='Settings') {
       await checkSettings();
       await preview('customer-settings-desktop',1440,900);

@@ -104,7 +104,12 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
 .cc-dialog>p,.cc-choices p {font-size:.88rem;color:var(--cc-muted)}
 .cc-choices,.cc-dialog form {display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cc-choices article {display:flex;flex-direction:column;align-items:start;background:white;border:1px solid var(--cc-border);border-radius:14px;padding:15px}
-.cc-choices article>span {color:#09775c;background:#def5ea;border-radius:10px;padding:4px 9px;font-size:1.3rem;margin-bottom:9px}
+.cc-choices article:first-child {grid-column:1/-1}
+@media(min-width:761px){
+  .cc-choices article:first-child {display:grid;grid-template-columns:1fr auto;column-gap:16px;align-items:center}
+  .cc-choices article:first-child p {grid-column:1;margin-bottom:0}
+  .cc-choices article:first-child button {grid-column:2;grid-row:1/3;margin:0}
+}
 .cc-choices h3 {font-size:1rem}.cc-choices button {margin-top:auto}
 .cc-dialog form {margin:16px 0 0}
 .cc-dialog .cc-wide,.cc-dialog .cc-pay-mode,.cc-dialog form>.error,.cc-dialog form>[type=submit] {grid-column:1/-1}
