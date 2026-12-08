@@ -14,7 +14,7 @@ const ctx=vm.createContext({navigator:{language:'en-GB'},Intl,Date,URL,URLSearch
   window:{MUSHAVO_CONFIG:{}},location:{pathname:'/workspace',search:''},
   localStorage:{getItem:()=>null},crypto:{randomUUID:()=>'fixture-key'}});
 const run=source=>vm.runInContext(source,ctx);
-for(const name of ['currency-data','currency-core','runtime','currencies','app','shared','exchange','command-center']) {
+for(const name of ['currency-data','currency-core','runtime','currencies','workspace-frame','app','shared','exchange','command-center']) {
   run(fs.readFileSync('dist/'+name+'.js','utf8'));
 }
 const w={id:'house',kind:'Family',name:'Home',owner_id:'mom',currency:'USD',paid_through:'2099-01-01'};
@@ -153,6 +153,7 @@ assert.match(dialog.innerHTML,/Record a bill payment/);
 assert.match(dialog.innerHTML,/Record a one-time purchase/);
 run('commandSchedule()');
 for(const label of ['Workspace','Bill name','Amount due','Schedule starts','Due day','Remind days before','Notes','Save bill']) assert.ok(dialog.innerHTML.includes(label));
+assert.match(dialog.innerHTML,/href="\/workspace\?workspace=home1&amp;tab=Settings&amp;reminders=verify" target="_blank"/);
 run('commandPurchase()');
 for(const label of ['Record a one-time purchase','Purchase name','Paid by','Payment date','Receipt or proof (optional)','Save purchase']) assert.ok(dialog.innerHTML.includes(label));
 run('commandRecord(model.groups[0][0])');

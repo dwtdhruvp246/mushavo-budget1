@@ -36,14 +36,15 @@ export async function runReminderJob(req, env, fetcher=fetch) {
   for(;processed<20;processed++){
     const item=await rpc('claim_bill_reminder',{p_token:jobToken});
     if(!item)break;
+    const verify=item.kind==='verify';
     const link=new URL('https://mushavobudget.com/workspace');
     link.searchParams.set('workspace',item.workspace);
-    link.searchParams.set('tab',item.kind==='verify'?'Settings':'Payments');
-    if(item.bill){link.searchParams.set('bill',item.bill);link.searchParams.set('installment',item.nominal);}
+    link.searchParams.set('tab',verify?'Settings':'Payments');
+    if(verify)link.searchParams.set('reminders','verify');
+    else{link.searchParams.set('bill',item.bill);link.searchParams.set('installment',item.nominal);}
     const off=new URL('https://mushavobudget.com/api/reminders/unsubscribe');
     off.searchParams.set('key',item.unsubscribe);
-    const verify=item.kind==='verify';
-    const content=(verify?'Your Mushavo reminder verification code is '+item.code+'. Enter it in your workspace settings within 30 minutes.':
+    const content=(verify?'Your Mushavo reminder verification code is '+item.code+'. Open the link below and enter the code within 30 minutes. Sign in if prompted.':
       'A scheduled installment needs your attention. Sign in to see its current details.')+'\n\n'+link.href+'\n\nTurn off these reminders: '+off.href;
     let outcome='unknown',provider=null;
     try{

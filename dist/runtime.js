@@ -87,10 +87,32 @@ function emailLimitMessage(retryAt) {
 function sessionError(message, code) {
   return Object.assign(new Error(message), {code});
 }
+function reminderReturnParams() {
+  const source=new URLSearchParams(location.search);
+  const workspace=source.get('workspace'), tab=source.get('tab');
+  if (!workspace || !/^[a-zA-Z0-9_-]{1,64}$/.test(workspace)) return null;
+  const destination=new URLSearchParams({workspace,tab});
+  if (tab==='Settings') {
+    if (source.get('reminders')==='verify') destination.set('reminders','verify');
+  } else if (tab==='Payments') {
+    const bill=source.get('bill'), installment=source.get('installment');
+    if (!bill || !/^[a-zA-Z0-9_-]{1,64}$/.test(bill) || !/^\d{4}-\d{2}-\d{2}$/.test(installment)) return null;
+    destination.set('bill',bill);
+    destination.set('installment',installment);
+  } else return null;
+  return destination;
+}
+function workspaceSignInPath() {
+  const path=loc();
+  const reminderSignIn=['/app.html','/sign-in'].includes(path) && new URLSearchParams(location.search).get('next')==='reminder';
+  if (!['/workspace','/v1'].includes(path) && !reminderSignIn) return '/app.html';
+  const destination=reminderReturnParams();
+  return destination ? '/app.html?next=reminder&'+destination : '/app.html';
+}
 function redirectSessionError(error) {
   if (!['account_unavailable', 'session_expired'].includes(error.code)) return false;
   setSession(null);
-  location.replace(error.code === 'account_unavailable' ? '/app.html?access=unavailable' : '/app.html');
+  location.replace(error.code === 'account_unavailable' ? '/app.html?access=unavailable' : workspaceSignInPath());
   return true;
 }
 function backendUrl(path) {
@@ -168,6 +190,10 @@ async function checkAccess(candidate) {
 function landingPath(access, next) {
   if (access.staff_role || access.staff_mfa_required) return '/admin';
   if (access.customer && next === 'privacy') return '/privacy#requests';
+  if (access.customer && next === 'reminder') {
+    const destination=reminderReturnParams();
+    if (destination) return '/workspace?'+destination;
+  }
   return next === 'support' ? '/workspace?tab=Support' : '/workspace';
 }
 const post=(p,b)=>api(p,{method:'POST',body:b});

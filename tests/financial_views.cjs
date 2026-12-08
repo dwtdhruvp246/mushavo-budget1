@@ -123,6 +123,14 @@ async function checkRetiredReportHistory() {
       {id:'second',bill_id:'moved',due_date:nominal,effective_due:effective,paid_date:'2026-07-03',amount:15},
       {bill_id:'moved',due_date:nominal,effective_due:effective,paid_date:'2026-06-30',amount:45,voided_at:'2026-07-02'}
     ];
+    location.search='?tab=Payments&bill=legacy&installment=2026-06-05';
+    const olderInstallment=run("paymentHistoryDetail('legacy',null)");
+    assert.match(olderInstallment,/data-history-due="2026-06-05" open/);
+    assert.doesNotMatch(olderInstallment,/data-history-due="2026-07-05" open/);
+    location.search='?tab=Payments&bill=moved&installment='+effective;
+    const wrongNominal=run("paymentHistoryDetail('moved',null)");
+    assert.match(wrongNominal,/no longer on the active schedule/);
+    assert.doesNotMatch(wrongNominal,/data-planner="installment"|data-history-due="[^"]+" open/);
     checkSummary('Reports','USD',[182.50,135,47.50]);
     fixture.bills = fixture.bills.map(b=>({...b,plan_paused:true}));
     checkSummary('Reports','USD',[182.50,135,47.50]);

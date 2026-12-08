@@ -30,7 +30,7 @@ const budgetPlanner=(()=>{
     for(const row of rows)if(row.exact_daily!=null)row.daily_spend=row.exact_daily;
     return rows;
   }
-  const alive=s=>current===s && data===s.scope && session?.user?.id===s.user;
+  const alive=s=>current===s && data===s.scope && session?.user?.id===s.user && s.visit===workspaceVisit;
   function show(s,title,body){
     if(!alive(s))return;
     if(dlg.open)dlg.close();
@@ -115,7 +115,7 @@ const budgetPlanner=(()=>{
       }
       body+=block('Set-aside target',details);
     }else if(can&&manage&&left>0n)body+=block('Set-aside target',button('Set money aside for this bill','new-target'));
-    body+=block('Bill reminders',info('Daily from '+(b.reminder??3)+' days before the due date.')+button('Email reminder settings','reminders'));
+    body+=block('Bill reminders',info('The reminder window starts '+(b.reminder??3)+' days before the due date. Verify your email in this workspace to receive daily reminders.')+button('Email reminder settings','reminders'));
     show(s,b.name,body);
   }
   async function targets(s){
@@ -196,18 +196,18 @@ const budgetPlanner=(()=>{
   }
   async function reminders(s){
     const [[p],ready,zones]=await Promise.all([byWorkspace('reminder_preferences',s.scope.w.id),rpc('reminder_sender_available',{}),loadReminderZones().catch(()=>null)]);
-    let body=info(p?.enabled?'Email reminders are enabled for this workspace.':'Verify your email to receive bill reminders when the app is closed.');
-    if(!ready)body+=info('Customer email delivery is awaiting Zoho sender authorization.');
-    if(ready&&zones)body+=makeForm('reminder-request',reminderZoneSelect(zones,p?.timezone)+input('Delivery time','time','time',p?.local_time?.slice(0,5)||'09:00'),
-      p?.enabled?'Save delivery time':'Request verification code');
-    else if(ready)body+=info('Time zones could not be loaded.')+button('Retry time zones','reminders');
+    let body=info(p?.enabled?'Email reminders are enabled for this workspace.':'Verify your email to receive bill reminders for this workspace.');
+    if(!ready)body+=info('Reminder email delivery is temporarily unavailable. You can still check upcoming bills in your workspace.');
     if(p&&!p.enabled){
       // Outstanding codes from the previous release can still be pasted until they expire.
       const code=input('6-digit code from your email','code','text','',
         'inputmode="numeric" autocomplete="one-time-code" maxlength="10" pattern="[0-9]{6}|[0-9A-Fa-f]{10}" title="Enter the code from your email."');
-      body+=makeForm('reminder-confirm',code,'Verify email');
+      body+=makeForm('reminder-confirm',info('Use the latest code from your email. Each code expires after 30 minutes.')+code,'Verify email');
     }
-    if(p)body+=makeForm('reminder-off','','Turn off reminders');
+    if(ready&&zones)body+=makeForm('reminder-request',reminderZoneSelect(zones,p?.timezone)+input('Delivery time','time','time',p?.local_time?.slice(0,5)||'09:00'),
+      p?.enabled?'Save delivery time':'Request verification code');
+    else if(ready)body+=info('Time zones could not be loaded.')+button('Retry time zones','reminders');
+    if(p)body+=makeForm('reminder-off','',p.enabled?'Turn off reminders':'Cancel verification request');
     show(s,'Email reminders',body);
   }
   for(const act of ['request','confirm','off'])recordForm('reminder-'+act,async(s,v)=>{
@@ -466,7 +466,7 @@ async function imports(s){
     try{await action(s,control.dataset.planAction);}catch(error){notify(error.message);}
   });
   return {suggested,async open(mode,id,day){
-    const s=current={scope:data,user:session.user.id,sequence:++serial};
+    const s=current={scope:data,user:session.user.id,sequence:++serial,visit:workspaceVisit};
     if(mode==='installment')return installment(s,id,day);
     if(mode==='reminders')return reminders(s);
     if(mode==='targets')return targets(s);

@@ -62,6 +62,8 @@ const envs={SUPABASE_URL:config.url,SUPABASE_SERVICE_ROLE_KEY:'fixture-service',
 const env=k=>envs[k], request=new Request(config.url+'/functions/v1/bill-reminders',{method:'POST',headers:{'X-Mushavo-Job':'x'.repeat(48)}});
 async function deliver(status,ambiguous=false,kind='due'){
   let claimed=false,finished,sent;
+  const billId='76500000-0000-4000-a000-000000000021';
+  const unsubscribeKey='76500000-0000-4000-a000-000000000022';
   const mock=async(url,opts)=>{
     const path=new URL(url).pathname;
     if(path.endsWith('/reminder_job_authorized'))return Response.json(true);
@@ -69,20 +71,27 @@ async function deliver(status,ambiguous=false,kind='due'){
     if(path.endsWith('/oauth/v2/token'))return Response.json({access_token:'fixture-token'});
     if(path.endsWith('/claim_bill_reminder')){
       if(claimed)return Response.json(null);claimed=true;
-      const item=kind==='verify'?{kind,code:'004261'}:{kind,bill:uid,nominal:'2028-02-29'};
-      return Response.json({id:uid,lease:uid,to:'fictional@example.invalid',workspace:uid,unsubscribe:uid,...item});
+      const item=kind==='verify'?{kind,code:'004261'}:{kind,bill:billId,nominal:'2028-02-29'};
+      return Response.json({id:uid,lease:uid,to:'fictional@example.invalid',workspace:uid,unsubscribe:unsubscribeKey,...item});
     }
     if(path.endsWith('/messages')){
       sent=JSON.parse(opts.body);assert.equal(sent.fromAddress,'notifications@mushavobudget.com');
-      if(kind==='verify')assert.match(sent.content,/\b004261\b/);
-      else assert.match(sent.content,/installment=2028-02-29/);
       assert.equal(opts.headers.Authorization,'Zoho-oauthtoken fixture-token');if(ambiguous)throw Error('lost acknowledgement');
       return Response.json({status:{code:status},data:{messageId:'fixture-receipt'}},{status});
     }
     if(path.endsWith('/finish_bill_reminder')){finished=JSON.parse(opts.body);return new Response(null,{status:204});}
     throw Error('Unexpected external path '+path);
   };
-  assert.equal((await runReminderJob(request,env,mock)).status,200);assert.ok(sent);return finished.p_state;
+  assert.equal((await runReminderJob(request,env,mock)).status,200);
+  assert.ok(sent);
+  const links=sent.content.match(/https:\/\/\S+/g);
+  const destination=kind==='verify' ? 'tab=Settings&reminders=verify' : 'tab=Payments&bill='+billId+'&installment=2028-02-29';
+  assert.deepEqual(links,[
+    'https://mushavobudget.com/workspace?workspace='+uid+'&'+destination,
+    'https://mushavobudget.com/api/reminders/unsubscribe?key='+unsubscribeKey
+  ]);
+  if(kind==='verify')assert.match(sent.content,/\b004261\b/);
+  return finished.p_state;
 }
 assert.equal(await deliver(200),'sent');assert.equal(await deliver(429),'retry');assert.equal(await deliver(200,true),'unknown');
 assert.equal(await deliver(200,false,'verify'),'sent');

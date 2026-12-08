@@ -30,6 +30,13 @@ function monthDates(bill,period) {
   for(const s of plan.slots)if(!s.skipped && s.effective_due.slice(0,7)===period)dates.add(s.effective_due);
   return [...dates].sort();
 }
+function reminderSettingsUrl(workspaceId) {
+  return workspaceUrl('Settings',workspaceId)+'&reminders=verify';
+}
+function billReminderSetup(workspaceId) {
+  return '<p class="cc-wide">To receive reminder emails, verify your email for this workspace. '+
+    '<a data-reminder-settings-link href="'+safe(reminderSettingsUrl(workspaceId))+'" target="_blank" rel="noopener">Open email reminder settings (new tab)</a></p>';
+}
 function installmentButton(label,action,bill='',date='') {
   return '<button type="button" data-planner="'+safe(action)+'" data-item="'+safe(bill)+'" data-day="'+safe(date)+'">'+safe(label)+'</button>';
 }
@@ -376,14 +383,16 @@ function writeWorkspaceScreen(section, body, ready = true) {
   }
 }
 
-function hideUnavailablePaymentHistory() {
+function showUnavailableWorkspaceLink(section) {
   ++loadGeneration;
   openingWorkspace=null;
   renderedGeneration=null;
   data=null;
   if (dlg.open) dlg.close();
-  root.innerHTML=workspaceHeader()+'<main class="wrap" id="workspace-content" tabindex="-1"><h1>Payments</h1>'+
-    '<p role="status">This payment history is unavailable.</p><a data-history-back href="/workspace?tab=Payments">Back to payments</a></main>';
+  const message=section==='Payments'
+    ? '<p role="status">This payment history is unavailable.</p><a data-history-back href="/workspace?tab=Payments">Back to payments</a>'
+    : '<p role="status">These workspace settings are unavailable to this account.</p><a href="/workspace">Back to workspace</a>';
+  root.innerHTML=workspaceHeader()+'<main class="wrap" id="workspace-content" tabindex="-1"><h1>'+safe(section)+'</h1>'+message+'</main>';
   focusWorkspaceSection(true);
 }
 
@@ -395,7 +404,7 @@ function focusWorkspaceSection(scrollTop) {
 
 async function showWorkspaceSection({refresh = false, navigation = false, scrollTop = false} = {}) {
   const visit = ++workspaceVisit;
-  if (!session?.user) { location.replace('/app.html'); return; }
+  if (!session?.user) { location.replace(workspaceSignInPath()); return; }
   try {
     const warm = !refresh && freshWorkspace();
     if (!warm) {
@@ -424,11 +433,13 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     let section = tab();
     const params=new URLSearchParams(location.search);
-    // Normal navigation may fall back to Personal. A bill URL belongs only to
-    // its requested workspace and must never be silently opened in that fallback.
-    if (section==='Payments' && params.has('bill') && (scope.w.kind==='Business' ||
-        params.has('workspace') && params.get('workspace')!==scope.w.id)) {
-      hideUnavailablePaymentHistory();
+    const detail=section==='Payments' && params.has('bill');
+    const verifyReminders=section==='Settings' && params.get('reminders')==='verify';
+    // A reminder belongs to the workspace named by the email, including older Settings links.
+    const wrongWorkspace=params.has('workspace') && params.get('workspace')!==scope.w.id;
+    const invalidSettingsLink=verifyReminders && (!params.has('workspace') || scope.w.kind==='Business');
+    if (((detail || section==='Settings') && wrongWorkspace) || (detail && scope.w.kind==='Business') || invalidSettingsLink) {
+      showUnavailableWorkspaceLink(section);
       return;
     }
     const legal = workspaceSections(scope.w.kind,scope.role,scope.w);
@@ -441,13 +452,12 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       history.replaceState(null,'','/workspace?'+params);
     }
     localStorage.setItem('mb.workspace.'+session.user.id,scope.w.id);
-    const detail = section==='Payments' && params.has('bill');
-    if (detail && warm) {
-      // Recheck current membership before displaying cached financial records from a deep link.
-      writeWorkspaceScreen(section,workspaceLoading('payment history'),false);
+    if ((detail || verifyReminders) && warm) {
+      // Recheck membership before opening a link using previously loaded workspace data.
+      writeWorkspaceScreen(section,workspaceLoading(section),false);
       const role=await rpc('member_role',{w:scope.w.id});
       if (visit!==workspaceVisit || data!==scope || scope.generation!==loadGeneration) return;
-      if (!role) { hideUnavailablePaymentHistory(); return; }
+      if (!role) { showUnavailableWorkspaceLink(section); return; }
       if (scope.role && role!==scope.role) {
         return showWorkspaceSection({refresh:true,navigation,scrollTop});
       }
@@ -460,7 +470,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       await Promise.all([ensureWorkspaceFeature(feature),...missing.map(name => loadWorkspaceResource(name,scope))]);
       if (visit !== workspaceVisit || data !== scope || scope.generation !== loadGeneration) return;
     }
-    if (detail && scope.w.kind==='Family' && !scope.role) { hideUnavailablePaymentHistory(); return; }
+    if ((detail || verifyReminders) && scope.w.kind==='Family' && !scope.role) { showUnavailableWorkspaceLink(section); return; }
     const showsTotals = scope.w.kind!=='Business' && (section === 'Dashboard' || section === 'Reports');
     if (showsTotals && !workspaceCurrencies().includes(currency)) currency = scope.w.currency;
     const dashboardFx = section==='Dashboard' && [scope.bills,scope.commandPersonal?.bills].some(rows=>
@@ -476,6 +486,11 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     drawWorkspace();
     recordWorkspaceVisit(scope);
+    if (verifyReminders) {
+      await ensureWorkspaceFeature('budget-planner');
+      if (visit===workspaceVisit && scope===data) await budgetPlanner.open('reminders');
+      return;
+    }
     const selected = detail && document.querySelector('[data-history-installment][aria-current="true"]');
     if (selected) {
       selected.focus({preventScroll:true});
@@ -677,7 +692,7 @@ function showDetail(id,date) {
 }
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
 if('retry'in a)workspace();
-if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+currencyPicker('Bill currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount due','amount',data.w.currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
+if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+currencyPicker('Bill currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount due','amount',data.w.currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+billReminderSetup(data.w.id)+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
 if('detail'in a)showDetail(a.detail,a.date);
 if('movement'in a)modal('Cashbook movement',form('movement',field('Description','label')+select('Direction','direction',['Cash In','Cash Out'])+currencyPicker('Currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency)+field('Value date','date','date',`value="${today()}"`),'Save movement'));
 if ('export' in a) {

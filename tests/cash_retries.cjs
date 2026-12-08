@@ -49,4 +49,5 @@ module.exports = async function checkCashRetries(request, workspace, payment) {
   await send({...retry,p_received:170});
   assert.equal((await rows()).length, 6);
   console.log('Simultaneous and repeated cash entries, atomic cross-currency transfer, linked cash out and reversal passed.');
+  return deposit;
 };

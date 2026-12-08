@@ -5,6 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes, createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
+const budget = require('./budget_recovery.cjs');
 
 const [mode, directory, statusFile] = process.argv.slice(2);
 const status = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
@@ -14,10 +15,15 @@ assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname) && origin.protoco
 const key = status.PUBLISHABLE_KEY || status.ANON_KEY;
 assert.ok(key, 'A local public API key is required');
 const manifest = path.join(directory, 'fixture.json');
-const objectBackup = path.join(directory, 'receipt.pdf');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const receipt = fs.readFileSync(path.join(__dirname, 'fixtures/receipt.pdf'));
+// Equal-length replacements keep the fixture PDF's object offsets and stream length intact.
+const familyReceipt = Buffer.from(receipt.toString('latin1').replace('Fixture purchase','Family utilities').replace('USD 12.34','USD 35.00'),'latin1');
+const billingReceipt = Buffer.from(receipt.toString('latin1').replace('Fixture purchase','Subscription fee').replace('USD 12.34','USD 12.50'),'latin1');
+assert.equal(familyReceipt.length,receipt.length);
+assert.equal(billingReceipt.length,receipt.length);
 let token;
+const sessions=new Map();
 
 async function request(route, { method = 'GET', body, bytes = false } = {}) {
   const url = new URL(route, origin);
@@ -44,16 +50,79 @@ async function ready() {
     catch (error) { if (i === 29) throw error; await delay(500); }
   }
 }
-async function receiptAsOwner(payment) {
-  const rows = await request('/rest/v1/payments?select=id,amount,proof_path&id=eq.' + payment);
+async function readReceipt(proof) {
+  const invoice=proof.bucket==='billing-proofs';
+  const rows = await request('/rest/v1/'+(invoice?'invoices?select=id,amount,proof_path,user_id':'payments?select=id,amount,proof_path,recorder')+'&id=eq.'+proof.record);
   assert.equal(rows.length, 1);
-  assert.equal(Number(rows[0].amount), 12.34);
-  assert.equal(rows[0].proof_path, payment + '/fixture.pdf');
-  const signed = await request('/storage/v1/object/sign/payment-proofs/' + rows[0].proof_path,
+  assert.equal(Number(rows[0].amount), proof.amount);
+  assert.equal(rows[0].proof_path, proof.objectPath);
+  assert.equal(invoice?rows[0].user_id:rows[0].recorder,proof.owner);
+  const signed = await request('/storage/v1/object/sign/'+proof.bucket+'/'+proof.objectPath,
     { method:'POST', body:{expiresIn:60} });
   const bytes = await request('/storage/v1' + signed.signedURL, {bytes:true});
-  assert.equal(hash(bytes), hash(receipt));
+  assert.equal(hash(bytes), proof.digest);
   return bytes;
+}
+async function signIn(credentials,expectedId) {
+  if(!sessions.has(credentials.email)) {
+    const session=await request('/auth/v1/token?grant_type=password',{method:'POST',body:credentials});
+    sessions.set(credentials.email,session);
+  }
+  const session=sessions.get(credentials.email);
+  if(expectedId) assert.equal(session.user.id,expectedId);
+  token=session.access_token;
+  assert.ok(token);
+  return session;
+}
+async function seedBilling(provision,credentials,owner,personal) {
+  const financeCredentials={email:'recovery-finance@example.com',password:randomBytes(24).toString('base64url')};
+  const finance=await provision('/auth/v1/admin/users',{...financeCredentials,email_confirm:true,app_metadata:{staff_only:true}});
+  await provision('/rest/v1/staff',{user_id:finance.id,role:'Finance'});
+  const price=randomUUID(),invoice=randomUUID(),objectPath=owner+'/'+invoice+'/subscription.pdf';
+  await provision('/rest/v1/prices',{id:price,plan:'Personal',cycle:'Monthly',currency:'USD',amount:12.50,payment_instructions:'Fixture instructions'});
+  const args={p_workspace:personal,p_price:price,p_purchase:'renew',p_seats:1,p_name:null};
+  const quote=await request('/rest/v1/rpc/billing_quote',{method:'POST',body:args});
+  await request('/storage/v1/object/billing-proofs/'+objectPath,{method:'POST',body:billingReceipt});
+  await request('/rest/v1/rpc/billing_submit',{method:'POST',body:{...args,p_id:invoice,p_quote:quote,p_method:'EFT',p_date:'2024-02-29',
+    p_ref:'Personal upgrade fixture',p_notes:null,p_proof:objectPath,p_payer_name:'Fixture owner'}});
+  await signIn(financeCredentials,finance.id);
+  await request('/rest/v1/rpc/billing_review',{method:'POST',body:{p_id:invoice,p_approve:true,p_reason:null}});
+  await signIn(credentials,owner);
+  const [record]=await request('/rest/v1/invoices?select=receipt&id=eq.'+invoice);
+  assert.ok(record?.receipt);
+  return {invoice,price,objectPath,receipt:record.receipt,termEnd:quote.term_end,finance:finance.id,financeCredentials};
+}
+async function checkBilling(f) {
+  const b=f.billing;
+  const [invoice]=await request('/rest/v1/invoices?select=id,user_id,status,workspace_id,price_id,receipt,reviewed_by,term_end&id=eq.'+b.invoice);
+  assert.deepEqual(invoice,{id:b.invoice,user_id:f.budget.owner,status:'Approved',workspace_id:f.budget.personal,price_id:b.price,
+    receipt:b.receipt,reviewed_by:b.finance,term_end:b.termEnd});
+  const [price]=await request('/rest/v1/prices?select=plan,cycle,currency,amount&id=eq.'+b.price);
+  assert.deepEqual(price,{plan:'Personal',cycle:'Monthly',currency:'USD',amount:12.5});
+}
+async function checkRecoverableBudget(fixture) {
+  const f=fixture.budget;
+  await signIn(fixture.credentials,f.owner);
+  await budget.checkOwner(request,f);
+  await checkBilling(fixture);
+  const summary=await request('/rest/v1/rpc/billing_summary',{method:'POST',body:{p_workspace:f.personal}});
+  assert.equal(summary.plan,'Personal');
+  assert.deepEqual(summary.history.map(row=>[row.invoice_id,Number(row.amount),row.currency]),[[fixture.billing.invoice,12.50,'USD']]);
+  await Promise.all(fixture.proofs.map(readReceipt));
+  await signIn(fixture.viewerCredentials,f.viewer);
+  await budget.checkViewer(request,f);
+  await readReceipt(fixture.proofs[1]);
+  const sign=proof=>request('/storage/v1/object/sign/'+proof.bucket+'/'+proof.objectPath,{method:'POST',body:{expiresIn:30}});
+  await assert.rejects(sign(fixture.proofs[0]),/returned 4\d\d/);
+  await assert.rejects(sign(fixture.proofs[2]),/returned 4\d\d/);
+  await signIn(fixture.outsiderCredentials,fixture.outsider);
+  assert.deepEqual(await request('/rest/v1/bills?select=id&workspace_id=eq.'+f.family),[]);
+  assert.deepEqual(await request('/rest/v1/payments?select=id&id=eq.'+f.payment),[]);
+  for(const proof of fixture.proofs) await assert.rejects(sign(proof),/returned 4\d\d/);
+  await signIn(fixture.billing.financeCredentials,fixture.billing.finance);
+  await checkBilling(fixture);
+  await readReceipt(fixture.proofs[2]);
+  await assert.rejects(sign(fixture.proofs[0]),/returned 4\d\d/);
 }
 async function run() {
   await ready();
@@ -72,7 +141,7 @@ async function run() {
       return raw ? JSON.parse(raw) : null;
     }
     await provision('/auth/v1/admin/users', {...credentials,email_confirm:true});
-    const signedIn = await request('/auth/v1/token?grant_type=password', {method:'POST', body:credentials});
+    const signedIn = await signIn(credentials);
     token = signedIn.access_token;
     assert.ok(token, 'The fixture owner can sign in');
     const spaces = await request('/rest/v1/workspaces?select=id&kind=eq.Personal');
@@ -101,7 +170,7 @@ async function run() {
     await sign(proof);
     const otherCredentials={email:'fixture-other@example.com',password:randomBytes(24).toString('base64url')};
     await provision('/auth/v1/admin/users',{...otherCredentials,email_confirm:true});
-    const second=await request('/auth/v1/token?grant_type=password',{method:'POST',body:otherCredentials});
+    const second=await signIn(otherCredentials);
     token=second.access_token;
     await assert.rejects(sign(proof), /returned 4\d\d/);
     await assert.rejects(sign(otherProof), /returned 4\d\d/);
@@ -143,23 +212,33 @@ async function run() {
     await request('/rest/v1/rpc/family_delete',{method:'POST',body:{p_workspace:family,p_name:'Receipt rehearsal'}});
     await discard(familyProof);
     assert.deepEqual(await request('/rest/v1/rpc/family_cleanup_paths',{method:'POST',body:{}}),[]);
-    const original = await receiptAsOwner(payment);
-    await require('./cash_retries.cjs')(request, spaces[0].id, payment);
-    await require('./budget_races.cjs')(request, spaces[0].id);
-    fs.writeFileSync(objectBackup, original, {mode:0o600});
-    fs.writeFileSync(manifest, JSON.stringify({credentials, payment, digest:hash(original)}), {mode:0o600});
-    console.log('Synthetic payment and owner-readable receipt captured.');
+    const recovered=await budget.seed(request,provision,spaces[0].id,signedIn.user.id,second.user.id,payment);
+    const sharedPath=recovered.payment+'/family.pdf';
+    await request('/storage/v1/object/payment-proofs/'+sharedPath,{method:'POST',body:familyReceipt});
+    await request('/rest/v1/rpc/attach_proof',{method:'POST',body:{p_id:recovered.payment,p_path:sharedPath}});
+    const outsiderCredentials={email:'budget-outsider@example.com',password:randomBytes(24).toString('base64url')};
+    const outsider=await provision('/auth/v1/admin/users',{...outsiderCredentials,email_confirm:true});
+    const billing=await seedBilling(provision,credentials,recovered.owner,recovered.personal);
+    const proofs=[
+      {bucket:'payment-proofs',record:payment,objectPath:proof,file:'personal.pdf',amount:12.34,digest:hash(receipt),owner:recovered.owner},
+      {bucket:'payment-proofs',record:recovered.payment,objectPath:sharedPath,file:'family.pdf',amount:35,digest:hash(familyReceipt),owner:recovered.owner},
+      {bucket:'billing-proofs',record:billing.invoice,objectPath:billing.objectPath,file:'subscription.pdf',amount:12.50,digest:hash(billingReceipt),owner:recovered.owner}
+    ];
+    for(const entry of proofs) fs.writeFileSync(path.join(directory,entry.file),await readReceipt(entry),{mode:0o600});
+    const fixture={budget:recovered,billing,credentials,viewerCredentials:otherCredentials,outsider:outsider.id,outsiderCredentials,proofs};
+    await checkRecoverableBudget(fixture);
+    fs.writeFileSync(manifest,JSON.stringify(fixture),{mode:0o600});
+    console.log('Reconciled the fictional source budget and captured three private objects from both proof buckets.');
   } else if (mode === 'restore') {
     const fixture = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    const login = await request('/auth/v1/token?grant_type=password', {method:'POST', body:fixture.credentials});
-    assert.ok(login.access_token, 'The restored owner must be able to sign in again');
-    token = login.access_token;
-    const bytes = fs.readFileSync(objectBackup);
-    assert.equal(hash(bytes), fixture.digest);
-    await request('/storage/v1/object/payment-proofs/' + fixture.payment + '/fixture.pdf', {method:'POST', body:bytes});
-    const restored = await receiptAsOwner(fixture.payment);
-    assert.equal(hash(restored), fixture.digest);
-    console.log('Restored owner signed in, opened the linked USD 12.34 receipt and matched its SHA-256 checksum.');
+    await signIn(fixture.credentials,fixture.budget.owner);
+    for(const proof of fixture.proofs) {
+      const bytes=fs.readFileSync(path.join(directory,proof.file));
+      assert.equal(hash(bytes),proof.digest);
+      await request('/storage/v1/object/'+proof.bucket+'/'+proof.objectPath,{method:'POST',body:bytes});
+    }
+    await checkRecoverableBudget(fixture);
+    console.log('Restored and reconciled USD/ZAR cash, transfers, installments, reserves, bank statement, payday plan, Family roles, Business budget and approved subscription. Three private files matched their SHA-256 checksums.');
   } else throw Error('Expected backup or restore mode');
 }
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

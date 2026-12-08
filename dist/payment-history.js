@@ -63,7 +63,8 @@ function paymentHistoryDetail(billId, paymentId) {
 
   const byDue = groupRows(rows,p=>p.due_date);
   const dates = [...byDue.keys()].sort().reverse();
-  const openDate=selected?.due_date || dates[0];
+  const nominal=new URLSearchParams(location.search).get('installment');
+  const openDate=selected?.due_date || nominal || dates[0];
   const groups=dates.map(due=>{
     const group=byDue.get(due);
     const effective=recordedEffectiveDate(bill,due,group);
@@ -75,11 +76,12 @@ function paymentHistoryDetail(billId, paymentId) {
       '<small>'+money(o.left,bill.currency)+' remaining</small></span></summary><div data-history-entries>'+
       (open?paymentHistoryEntries(group,bill,paymentId,people):'')+'</div></details>';
   }).join('');
-  const nominal=new URLSearchParams(location.search).get('installment');
   const saved=bill.installment_plan?.slots.find(s=>s.nominal_due===nominal);
   const due=saved?.effective_due||nominal;
-  const openInstallment=!scheduleIsInactive(bill) && due && /^\d{4}-\d\d-\d\d$/.test(due) && monthDates(bill,due.slice(0,7)).includes(due);
-  const details=openInstallment?installmentButton('Open installment due '+due,'installment',bill.id,due):'';
+  const openInstallment=!scheduleIsInactive(bill) && !saved?.skipped && due && /^\d{4}-\d\d-\d\d$/.test(due) &&
+    monthDates(bill,due.slice(0,7)).includes(due) && installmentSlot(bill,due).nominal===nominal;
+  const details=openInstallment ? installmentButton('Open installment due '+due,'installment',bill.id,due) :
+    nominal ? '<p role="status">The installment in this link is no longer on the active schedule.</p>' : '';
   const skipped=(bill.installment_plan?.slots||[]).filter(s=>s.skipped).map(s=>'<p>Skipped installment · '+historyDate(s.nominal_due)+'</p>').join('');
   return '<div data-payment-history-detail data-history-bill="'+safe(bill.id)+'">'+back+
     '<section class="panel"><h2>'+displayText(bill.name)+'</h2><dl class="history-facts">'+facts.join('')+'</dl>'+details+skipped+'</section>'+

@@ -24,6 +24,8 @@ Set Supabase Vault secret `mushavo_reminder_endpoint` to this project's deployed
 
 Users verify their email for each workspace with a six-digit code. Each code can be used once and expires after 30 minutes. Delivery checks current membership, assignment, subscription status, email address and installment balance. Unsubscribe works while signed out and requires an explicit confirmation. A timeout after a send is recorded as an unknown outcome. Inspect that delivery with the provider before any manual retry. Monitor counts by state and last successful sender probe. Diagnostics expire after thirty days.
 
+Verification emails link to the code form for their workspace. Due emails identify the original installment so the app can find its current due date after a schedule change. Both links carry their destination through sign-in and recheck workspace access. The isolated release tests deliver the worker’s messages to a local inbox and exercise both links in a browser. When changing email links, publish the compatible workspace client before the sender.
+
 [Zoho Mail send API](https://www.zoho.com/mail/help/api/post-send-an-email.html)
 
 ## Financial checks
