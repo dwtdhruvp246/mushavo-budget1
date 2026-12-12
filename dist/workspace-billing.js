@@ -36,6 +36,20 @@ const workspaceBilling = (() => {
     const result=await api(q('invoices?'+params),{headers:{Prefer:'count=exact'},withTotal:true});
     return {invoices:result.rows,invoiceTotal:result.total,invoicePage:page};
   }
+  // A receipt number identifies a record, but never grants access. Look it up independently
+  // of the first page so an older approval still opens the correct receipt.
+  async function readReceipt(d,receipt) {
+    if (!owned(d.w) || d.billing.role!=='Owner') return null;
+    const owner=session.user.id, workspace=d.w.id;
+    const params=new URLSearchParams({
+      select:'id,user_id,workspace_id,workspace_name,receipt,status,plan,cycle,currency,amount:amount::text,purchase_type,seats,created_at,payment_date,method,payer_name,reference,term_start,term_end',
+      workspace_id:'eq.'+workspace,user_id:'eq.'+owner,receipt:'eq.'+receipt,
+      status:'eq.Approved',purchase_type:'eq.renew',limit:'1'
+    });
+    const [row]=await api(q('invoices?'+params));
+    return row && row.workspace_id===workspace && row.user_id===owner && row.receipt===receipt &&
+      row.purchase_type==='renew' && row.status==='Approved' ? row : null;
+  }
   async function load(id) {
     const [summary,prices]=await Promise.all([
       rpc('billing_summary',{p_workspace:id}),
@@ -123,7 +137,7 @@ const workspaceBilling = (() => {
   function invoiceFacts(i) {
     return [ ['Invoice',i.id],['Purchase',purchaseName(i.purchase_type)],['Seats',i.seats],['Billing period',i.cycle],
       ['Submitted',date(i.created_at)],['Payment date',i.payment_date && date(i.payment_date)],['Payment method',i.method],
-      ['Name on payment',i.payer_name],['Reference',i.reference],['Term',i.term_end && (date(i.term_start)+' – '+date(i.term_end))],['Review reason',i.review_reason],['Receipt',i.receipt]
+      ['Name on payment',i.payer_name],['Reference',i.reference],['Term (UTC)',i.term_end && (date(i.term_start)+' – '+date(i.term_end))],['Review reason',i.review_reason],['Receipt',i.receipt]
     ].filter(([,v])=>v!=null && v!=='').map(([k,v])=>fact(k,v)).join('');
   }
   function invoiceList(b) {
@@ -191,6 +205,30 @@ const workspaceBilling = (() => {
   function showDialog(title,body) {
     if(dlg.open)dlg.close();
     modal(title,body);
+  }
+  function showEmailLink(d,params) {
+    const {w,billing:b}=d;
+    if (data!==d || !owned(w) || b.role!=='Owner' || params.get('workspace')!==w.id) return;
+    const row=b.linkedReceipt;
+    if (params.has('receipt')) {
+      if (!row || row.receipt!==params.get('receipt')) return;
+      return showDialog('Payment receipt','<div class="bl-workspace"><div><strong>'+displayText(row.workspace_name||w.name)+
+        '</strong><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p></div>'+
+        '<dl class="bl-invoice-facts">'+invoiceFacts(row)+'</dl>'+
+        button('Print / Save receipt PDF','receipt','data-id="'+safe(row.id)+'"',false,true)+'</div>');
+    }
+    const current=Date.parse(b.paid_through)===Date.parse(params.get('expires')) && b.plan===w.kind;
+    const price=b.prices.find(p=>p.plan===w.kind && p.cycle===b.cycle && p.currency===b.currency);
+    const reason=!current ? 'The subscription has changed since this reminder was sent. Check the current paid-through date before paying.'
+      : availability(d,'renew') || (!price && 'The previous billing period or currency is unavailable. Check the current plans before paying.');
+    if (reason) return showDialog('Subscription update','<p>'+safe(reason)+'</p><button data-close>View subscription</button>');
+    // Only open the existing manual quote. Nothing is submitted by following a link.
+    return open('renew',w.id,w.kind,price.id).catch(error=>{
+      if (data!==d) return;
+      const alert=dlg.querySelector('[data-billing-error]');
+      if (dlg.open && alert) alert.textContent=error.message;
+      else notify(error.message);
+    });
   }
   const effectivePlan = (i,w) => i.mode==='seats'?'seats':w.kind===i.plan?'renew':'new';
   function draftArgs(i) {
@@ -416,7 +454,8 @@ const workspaceBilling = (() => {
     if(action==='refresh')return workspace();
     if(action==='page')return loadInvoices(d,Math.max(0,Number(a.dataset.page)||0));
     if(action==='receipt' || action==='proof') {
-      const row=d.billing.invoices?.find(i=>i.id===a.dataset.id);
+      const row=action==='receipt' && d.billing.linkedReceipt?.id===a.dataset.id
+        ? d.billing.linkedReceipt : d.billing.invoices?.find(i=>i.id===a.dataset.id);
       if(!row || !owned(d.w))return;
       if(action==='proof') {
         const popup=window.open('about:blank','_blank');
@@ -432,7 +471,7 @@ const workspaceBilling = (() => {
         if(!popup)throw Error('Allow a new tab to print the receipt.');
         popup.opener=null;
         popup.document.open();
-        popup.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Mushavo Budget receipt '+safe(row.receipt)+'</title><body><main><h1>Mushavo Budget</h1><h2>Payment receipt</h2><p>'+displayText(d.w.name)+'</p><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p><dl>'+invoiceFacts(row)+'</dl></main></body></html>');
+        popup.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Mushavo Budget receipt '+safe(row.receipt)+'</title><body><main><h1>Mushavo Budget</h1><h2>Payment receipt</h2><p>'+displayText(row.workspace_name||d.w.name)+'</p><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p><dl>'+invoiceFacts(row)+'</dl></main></body></html>');
         popup.document.close();
         popup.document.body.className='bl-print';
         const styles=popup.document.createElement('link');
@@ -519,7 +558,7 @@ const workspaceBilling = (() => {
       else notify(e.message);
     }
   });
-  return {load,render,open};
+  return {load,render,open,readReceipt,showEmailLink};
 })();
 
 function readWorkspaceBilling(workspaceId) { return workspaceBilling.load(workspaceId); }

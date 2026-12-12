@@ -15,6 +15,9 @@ begin;
 do $$begin
   if exists(select from vault.secrets where name='mushavo_reminder_endpoint') then
     raise exception 'The reminder recovery check requires an isolated stack without a sender endpoint'; end if;
+  if exists(select from mushavo_internal.subscription_mail_config where enabled_at is not null)
+     or exists(select from mushavo_internal.subscription_mail) then
+    raise exception 'Subscription delivery must start disabled and empty after restore'; end if;
   if exists(select from public.reminder_preferences where enabled or verified_at is not null or verified_address_hash is not null)
      or exists(select from mushavo_internal.reminder_verification)
      or exists(select from mushavo_internal.reminder_deliveries) then

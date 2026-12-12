@@ -44,6 +44,7 @@ function reminderJourneyFixture(family) {
       if(path.endsWith('/reminder_job_authorized'))return Response.json(true);
       if(path.endsWith('/oauth/v2/token'))return Response.json({access_token:'fixture'});
       if(path.endsWith('/reminder_sender_online'))return new Response(null,{status:204});
+      if(path.endsWith('/claim_subscription_mail'))return Response.json(null);
       if(path.endsWith('/claim_bill_reminder')){
         const next=jobs.shift();
         return Response.json(next?{id:'fake-job',lease:'fake-lease',to:'owner@example.invalid',workspace:workspace.id,unsubscribe:'fake-unsubscribe',...next}:null);

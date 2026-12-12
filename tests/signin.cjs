@@ -66,7 +66,11 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
   return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app};
 }
 async function test() {
+  const billingLink='workspace=82500000-0000-4000-a000-000000000001&tab=Subscription';
+  const receipt='82500000-0000-4000-a000-000000000002';
   for (const query of [
+    billingLink+'&renew=1&expires=2026-12-20T10%3A30%3A00.123456%2B00%3A00',
+    billingLink+'&receipt='+receipt,
     'workspace=family&tab=Payments&bill=rent&installment=2026-11-30',
     'workspace=family&tab=Settings&reminders=verify',
     'workspace=family&tab=Settings' // Verification emails sent before the dialog link was added.
@@ -98,6 +102,11 @@ async function test() {
   const malformed=harness(null,true);
   malformed.location.pathname='/app.html';
   for (const query of ['?next=https://example.invalid','?next=reminder&workspace=family&tab=Payments&bill=rent',
+    '?next=reminder&'+billingLink+'&receipt=bad',
+    '?next=reminder&'+billingLink+'&renew=1&expires=bad',
+    '?next=reminder&'+billingLink+'&renew=1&receipt='+receipt,
+    '?next=reminder&'+billingLink+'&renew=1&price=external',
+    '?next=reminder&'+billingLink+'&receipt='+receipt+'&workspace='+receipt,
     '?next=reminder&workspace=https%3A%2F%2Fexample.invalid&tab=Settings']) {
     malformed.location.search=query;
     await malformed.submit('login');

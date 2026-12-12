@@ -69,6 +69,7 @@ async function deliver(status,ambiguous=false,kind='due'){
     if(path.endsWith('/reminder_job_authorized'))return Response.json(true);
     if(path.endsWith('/reminder_sender_online'))return new Response(null,{status:204});
     if(path.endsWith('/oauth/v2/token'))return Response.json({access_token:'fixture-token'});
+    if(path.endsWith('/claim_subscription_mail'))return Response.json(null);
     if(path.endsWith('/claim_bill_reminder')){
       if(claimed)return Response.json(null);claimed=true;
       const item=kind==='verify'?{kind,code:'004261'}:{kind,bill:billId,nominal:'2028-02-29'};

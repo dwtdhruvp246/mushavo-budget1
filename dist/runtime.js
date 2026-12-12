@@ -92,7 +92,21 @@ function reminderReturnParams() {
   const workspace=source.get('workspace'), tab=source.get('tab');
   if (!workspace || !/^[a-zA-Z0-9_-]{1,64}$/.test(workspace)) return null;
   const destination=new URLSearchParams({workspace,tab});
-  if (tab==='Settings') {
+  if (tab==='Subscription' || tab==='Subscription & Billing') {
+    const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+    if (!uuid.test(workspace) || source.has('price') || source.has('renew')===source.has('receipt') ||
+        ['workspace','tab','renew','receipt','expires'].some(key=>source.getAll(key).length>1)) return null;
+    if (source.has('receipt')) {
+      if (!uuid.test(source.get('receipt')) || source.has('expires')) return null;
+      destination.set('receipt',source.get('receipt'));
+    } else {
+      const expires=source.get('expires');
+      if (source.get('renew')!=='1' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(expires)
+          || !Number.isFinite(Date.parse(expires))) return null;
+      destination.set('renew','1');
+      destination.set('expires',expires);
+    }
+  } else if (tab==='Settings') {
     if (source.get('reminders')==='verify') destination.set('reminders','verify');
   } else if (tab==='Payments') {
     const bill=source.get('bill'), installment=source.get('installment');
