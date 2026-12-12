@@ -7,11 +7,20 @@ export PATH="$sdk/cmdline-tools/latest/bin:$sdk/emulator:$sdk/platform-tools:$PA
 if [ -c /dev/kvm ] && [ ! -w /dev/kvm ]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
+export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 image='system-images;android-35;google_apis;x86_64'
 sdkmanager --install "$image" >/dev/null
-echo no | avdmanager create avd -n mushavo -k "$image" --device pixel_6 --force
+echo no | avdmanager create avd -n mushavo -k "$image" --device pixel_6 --force --path "$ANDROID_AVD_HOME/mushavo.avd"
+test -s "$ANDROID_AVD_HOME/mushavo.avd/config.ini"
+# Set the absolute path explicitly for SDKs whose AVD managers and emulators
+# use different defaults for the directory that contains the device index.
+printf 'avd.ini.encoding=UTF-8\npath=%s/mushavo.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/mushavo.ini"
+emulator -list-avds | grep -Fx mushavo
 adb start-server
-emulator -avd mushavo -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+emulator -avd mushavo -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'adb emu kill > /dev/null 2>&1 || true' EXIT
 for attempt in {1..90}; do

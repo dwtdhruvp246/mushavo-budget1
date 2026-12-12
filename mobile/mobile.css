@@ -41,3 +41,21 @@ body{overscroll-behavior-y:contain}
   #toast{bottom:90px}
 }
 @media(max-height:510px){.workspace-screen .phone-bar{display:none}.mobile-brand{margin:0 0 12px}.mobile-brand img{width:80px}}
+@media (max-width:760px) {
+  .workspace-screen:not(.business-frame) .workspace-topbar{display:flex;gap:9px;padding:8px 10px}
+  .workspace-screen .workspace-topbar .workspace-wordmark{width:48px}
+  .workspace-screen .workspace-top-name strong{font-size:.93rem}
+  .workspace-screen .workspace-top-name small{font-size:.72rem}
+  .workspace-screen .workspace-topbar button{min-height:44px}
+  .workspace-screen .cc-spotlight+.cc-panel{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap}
+  .workspace-screen .cc-spotlight+.cc-panel strong{width:100%}
+  .workspace-screen .cc-spotlight+.cc-panel button{flex:1 1 auto;min-height:44px}
+  .workspace-screen .bl-card .bl-facts{margin-top:14px}
+  .workspace-screen .bl-card .bl-plan-tag{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .cc-spotlight p:not(.cc-eyebrow){text-wrap:balance}
+}
+@media (max-width:370px) {
+  .workspace-screen .workspace-topbar button.workspace-menu{font-size:0;gap:0;padding:6px 12px}
+  .workspace-screen .workspace-topbar button.workspace-menu i{font-size:18px}
+  .workspace-screen .workspace-top-name small{display:none}
+}

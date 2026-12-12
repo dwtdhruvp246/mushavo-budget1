@@ -57,6 +57,11 @@ edit('runtime.js',[
     "if (error.code === 'mobile_staff') { location.replace('/app.html?access=staff'); return true; }\n  if (!['account_unavailable', 'session_expired'].includes(error.code)) return false;"],
   [/if \(result\?\.redirectTo\) location.assign\(result.redirectTo\);/g,'if (result?.redirectTo) location.replace(result.redirectTo);']
 ]);
+edit('workspace-frame.js',[
+  [/displayText\(workspaceLabel\(w\)\)\+\n    '<\/strong><small>'/g,
+    "displayText(w.kind==='Personal'?'Personal':workspaceLabel(w))+\n    '</strong><small>'"],
+  [/data-workspace-menu aria-expanded/g, 'data-workspace-menu aria-label="Menu" aria-expanded']
+]);
 edit('app.js',[
   [/\(data.staff\?\.length\?'<a href="\/admin">Open platform console<\/a>':''\)\+/g,''],
   [/if \(!access.customer\) \{ data = null; location.replace\('\/admin'\); return; \}/g,

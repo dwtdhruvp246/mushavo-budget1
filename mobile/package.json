@@ -9,15 +9,15 @@
     "android": "bash android.sh"
   },
   "dependencies": {
-    "@capacitor/core": "8.5.2",
-    "@capacitor/android": "8.5.2",
+    "@capacitor/core": "8.7.1",
+    "@capacitor/android": "8.7.1",
     "@capacitor/app": "8.1.2",
     "@capacitor/browser": "8",
     "@capacitor/filesystem": "8",
     "@capacitor/share": "8"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.5.2",
+    "@capacitor/cli": "8.7.1",
     "playwright": "1.58.2"
   }
 }
