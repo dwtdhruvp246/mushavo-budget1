@@ -391,6 +391,8 @@ function showUnavailableWorkspaceLink(section) {
   if (dlg.open) dlg.close();
   const message=section==='Payments'
     ? '<p role="status">This payment history is unavailable.</p><a data-history-back href="/workspace?tab=Payments">Back to payments</a>'
+    : section==='Subscription'
+    ? '<p role="status">This subscription link is unavailable. Open the original email and sign in as the workspace owner.</p><a href="/workspace">Back to workspace</a>'
     : '<p role="status">These workspace settings are unavailable to this account.</p><a href="/workspace">Back to workspace</a>';
   root.innerHTML=workspaceHeader()+'<main class="wrap" id="workspace-content" tabindex="-1"><h1>'+safe(section)+'</h1>'+message+'</main>';
   focusWorkspaceSection(true);
@@ -406,6 +408,16 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
   const visit = ++workspaceVisit;
   if (!session?.user) { location.replace(workspaceSignInPath()); return; }
   try {
+    const params=new URLSearchParams(location.search);
+    const subscriptionLink=params.has('renew') || params.has('receipt');
+    if (subscriptionLink) {
+      if (!['Subscription','Subscription & Billing'].includes(tab()) || !reminderReturnParams()) {
+        showUnavailableWorkspaceLink('Subscription');
+        return;
+      }
+      // Email links require current ownership, payment review state and expiry, even on back/forward.
+      refresh=true;
+    }
     const warm = !refresh && freshWorkspace();
     if (!warm) {
       if (data && (!wantedWorkspaceId() || wantedWorkspaceId()===data.w.id) && document.getElementById('workspace-navigation')) {
@@ -426,13 +438,16 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       currency = currencies.has(saved) ? saved : data.w.currency;
     }
     const scope = data;
+    if (subscriptionLink && (scope.w.owner_id!==session.user.id || scope.w.id!==params.get('workspace'))) {
+      showUnavailableWorkspaceLink('Subscription');
+      return;
+    }
     if (scope.w.kind==='Business' && !Object.hasOwn(scope,'role')) {
       if (scope.w.owner_id===session.user.id) scope.role='Owner';
       else await loadWorkspaceResource('role',scope);
       if (visit!==workspaceVisit || scope!==data || scope.generation!==loadGeneration) return;
     }
-    let section = tab();
-    const params=new URLSearchParams(location.search);
+    let section = subscriptionLink ? (scope.w.kind==='Business'?'Subscription & Billing':'Subscription') : tab();
     const detail=section==='Payments' && params.has('bill');
     const verifyReminders=section==='Settings' && params.get('reminders')==='verify';
     // A reminder belongs to the workspace named by the email, including older Settings links.
@@ -471,6 +486,17 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       if (visit !== workspaceVisit || data !== scope || scope.generation !== loadGeneration) return;
     }
     if ((detail || verifyReminders) && scope.w.kind==='Family' && !scope.role) { showUnavailableWorkspaceLink(section); return; }
+    if (subscriptionLink) {
+      if (scope.billing.role!=='Owner') { showUnavailableWorkspaceLink('Subscription'); return; }
+      if (params.has('receipt')) {
+        const receipt=await workspaceBilling.readReceipt(scope,params.get('receipt'));
+        if (visit!==workspaceVisit || scope!==data || scope.generation!==loadGeneration) return;
+        if (!receipt) { showUnavailableWorkspaceLink('Subscription'); return; }
+        scope.billing.linkedReceipt=receipt;
+      }
+      // Consume the link once. Refreshing or submitting a payment must not reopen the prompt.
+      history.replaceState(null,'',workspaceUrl(section,scope.w.id));
+    }
     const showsTotals = scope.w.kind!=='Business' && (section === 'Dashboard' || section === 'Reports');
     if (showsTotals && !workspaceCurrencies().includes(currency)) currency = scope.w.currency;
     const dashboardFx = section==='Dashboard' && [scope.bills,scope.commandPersonal?.bills].some(rows=>
@@ -486,6 +512,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     drawWorkspace();
     recordWorkspaceVisit(scope);
+    if (subscriptionLink) return workspaceBilling.showEmailLink(scope,params);
     if (verifyReminders) {
       await ensureWorkspaceFeature('budget-planner');
       if (visit===workspaceVisit && scope===data) await budgetPlanner.open('reminders');

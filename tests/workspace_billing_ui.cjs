@@ -159,6 +159,45 @@ async function examples() {
   dlg.close();delete data.billing.invoices;data.billing.has_pending=true;
   select('main').innerHTML=renderWorkspaceBilling(data);
   check(select('[data-billing-action=renew]').disabled && select('[data-billing-action=seats]').disabled,'A pending review must lock overlapping changes.');
+  await flush();
+  const renewal=w=>new URLSearchParams({workspace:w.id,renew:'1',expires:w.paid_through});
+  const writesBefore=calls.filter(c=>c.name==='billing_submit').length;
+  await workspaceBilling.showEmailLink(data,renewal(company));
+  check(dlg.open && dlg.textContent.includes('awaiting review') && !select('[data-billing-purchase]'),'Pending renewal prompted another payment.');
+  dlg.close();
+  data.billing.has_pending=false;
+  await workspaceBilling.showEmailLink(data,renewal(company));
+  check(dlg.open && select('[data-billing-purchase]') && dlg.textContent.includes('Renew subscription'),'Business renewal link lost its billing action.');
+  dlg.close();
+  paint(foreign);
+  await workspaceBilling.showEmailLink(data,renewal(foreign));
+  check(!dlg.open && !await workspaceBilling.readReceipt(data,'private'),'A member opened an owner billing link.');
+  paint(family);
+  await workspaceBilling.showEmailLink(data,renewal({...family,paid_through:'2098-01-01T00:00:00Z'}));
+  check(dlg.open && dlg.textContent.includes('changed') && !select('[data-billing-purchase]'),'An old renewal opened a new quote.');
+  dlg.close();
+  await workspaceBilling.showEmailLink(data,renewal(family));
+  const quoteCall=calls.at(-1);
+  check(dlg.open && quoteCall.name==='billing_quote' && quoteCall.args.p_workspace===family.id &&
+    quoteCall.args.p_price==='f' && quoteCall.args.p_purchase==='renew','The owner renewal did not open the matching quote.');
+  dlg.close();
+  const receipt='82500000-0000-4000-a000-000000000002';
+  const row={id:'historical',receipt,workspace_name:'Previous name',term_start:'2027-01-01T10:00:00Z',term_end:'2027-12-31T22:15:00Z',workspace_id:family.id,user_id:'alice',status:'Approved',purchase_type:'renew',amount:'90.00',currency:'USD',plan:'Family'};
+  api=async url=>{
+    const params=new URL(url,'https://fixture.invalid').searchParams;
+    for(const key of ['workspace_id','user_id','status','purchase_type','receipt']) check(params.get(key)==='eq.'+row[key],'Missing receipt filter '+key);
+    return [row];
+  };
+  data.billing.linkedReceipt=await workspaceBilling.readReceipt(data,receipt);
+  await workspaceBilling.showEmailLink(data,new URLSearchParams({workspace:family.id,receipt}));
+  check(dlg.textContent.includes('Previous name') && dlg.textContent.includes('Term (UTC)'),'The receipt must use the original workspace name and label UTC dates.');
+  check(dlg.open && dlg.textContent.includes(receipt) && select('dialog [data-billing-action=receipt][data-id=historical]'),'The linked receipt must be printable even outside the first invoice page.');
+  dlg.close();
+  for(const wrong of [{user_id:'other'},{workspace_id:'other'},{status:'In review'},{purchase_type:'seats'},{receipt:'other'}]) {
+    api=async()=>[{...row,...wrong}];
+    check(!await workspaceBilling.readReceipt(data,receipt),'A mismatched receipt was accepted.');
+  }
+  check(calls.filter(c=>c.name==='billing_submit').length===writesBefore,'An email link submitted a payment.');
   return 'billing-ui-passed';
 }
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p && fs.existsSync(p));

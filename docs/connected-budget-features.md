@@ -34,3 +34,28 @@ Verification emails link to the code form for their workspace. Due emails identi
 - Import a CSV from the selected account. Replaying a confirmed batch must preserve movement counts. Include two equal legitimate purchases, a separate wallet fee, a paired own-account transfer and a payment already recorded in Cashbook.
 - Reserve cash against a bill. The ledger balance stays constant while available cash falls. Confirm payment from the earmarked account, reverse its debit, and check the reserve is restored once. A Family target exposes reported amounts only.
 - Check the lowest available balance for every account on every day before payday. Compare the closing balance to the intraday low when money arrives later. Review unmatched payments, unassigned bills and spending assumptions before displaying a covered result.
+
+## Subscription renewal emails
+
+The workspace owner receives three reminders and one payment receipt for a paid term. Renewal still requires a manual payment and staff approval. These transactional messages use the confirmed account address independently of the owner's bill reminder opt-in. They never read a member's email or use the payer name as a delivery address.
+
+| Event | Delivery rule |
+| --- | --- |
+| Three days left | On the third calendar day before expiry, at 09:00 or the expiry clock time if earlier. |
+| One day left | On the previous calendar day at the same scheduled time. |
+| Expiry | On the first five-minute check at or after the paid-through timestamp. Expiry notices lapse after 24 hours. |
+| Renewal approved | On the next check after approval. Includes the amount paid, receipt ID, new paid-through date and an owner-only link to print or save the receipt. |
+
+The clock uses the owner's saved time zone for that workspace, then their Personal workspace setting, then UTC. The sender checks the plan, owner, eligibility, invoice status and date again when it claims a message. Pending review pauses notices. A decline permits any notice whose window remains open. A successful renewal changes the term immediately, including when extra seats only take effect later. Old reminders cannot open a new quote for a different term. An initial upgrade to Personal, a new shared workspace and a seat purchase do not trigger renewal receipts.
+
+The displayed renewal amount uses the active price for the current plan, term, currency and seat count. Owners confirm the latest quote in Subscription before paying. Missing prices lead to instructions to check the quote or contact support. No bank details, payment references or proof files are embedded in emails.
+
+### Release and checks
+
+1. Run `sh routes.sh`, the browser billing checks and `bash tests/isolated-backend.sh` against disposable data. The latter sends only to the local inbox. Review the approved email subjects and check the sign-in links for Personal, Family and Business.
+2. After approval for production, publish the compatible client and verify the deployed assets against the tested commit. Apply migration 038 to the project used by that client. A new installation has a null activation time. Keep it disabled until both client and sender are ready.
+3. Deploy the existing `bill-reminders` function with its complete directory, including `subscription-mail.mjs`. Preserve the existing scheduler token check, Zoho sender configuration and five-minute job. Confirm both subscription RPCs are service-only, the existing job is active, and the queue is empty before first activation.
+4. Activate by running `update mushavo_internal.subscription_mail_config set enabled_at=now() where singleton and enabled_at is null returning enabled_at;` as the database operator. The initial timestamp excludes earlier expiries and approvals. Inspect the next scheduled run and queue counts without printing addresses or tokens.
+5. For rollback, set `enabled_at=null` on the singleton before reverting the sender or client. In-flight handoffs can still finish. Reconcile any intervening approvals before reactivation. Recovery environments must start with no sender endpoint, no subscription delivery rows and no activation timestamp.
+
+Only a matching lease can complete a delivery. Explicit rate or authorization refusals allow up to four attempts. An uncertain handoff, a lost acknowledgement or a timed-out lease requires checking the provider before any retry. Queue records expire after thirty days. Review failures and unknown outcomes by state. A provider acknowledgement alone cannot confirm inbox placement.

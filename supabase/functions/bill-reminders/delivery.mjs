@@ -1,3 +1,4 @@
+import {subscriptionMail} from './subscription-mail.mjs';
 const sender = 'notifications@mushavobudget.com';
 const regions = {
   US:['accounts.zoho.com','mail.zoho.com'], EU:['accounts.zoho.eu','mail.zoho.eu'],
@@ -9,6 +10,20 @@ const reply = (status, body) => new Response(JSON.stringify(body), {status,heade
 async function request(url, options, fetcher) {
   return fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});
 }
+function billMail(item) {
+  const verify=item.kind==='verify';
+  const link=new URL('https://mushavobudget.com/workspace');
+  link.searchParams.set('workspace',item.workspace);
+  link.searchParams.set('tab',verify?'Settings':'Payments');
+  if(verify)link.searchParams.set('reminders','verify');
+  else{link.searchParams.set('bill',item.bill);link.searchParams.set('installment',item.nominal);}
+  const off=new URL('https://mushavobudget.com/api/reminders/unsubscribe');
+  off.searchParams.set('key',item.unsubscribe);
+  const content=(verify?'Your Mushavo reminder verification code is '+item.code+'. Open the link below and enter the code within 30 minutes. Sign in if prompted.':
+    'A scheduled installment needs your attention. Sign in to see its current details.')+'\n\n'+link.href+'\n\nTurn off these reminders: '+off.href;
+  return {subject:verify?'Verify your Mushavo bill reminders':'Mushavo bill reminder',content,mailFormat:'plaintext'};
+}
+
 export async function runReminderJob(req, env, fetcher=fetch) {
   if (req.method!=='POST') return reply(405,{error:'POST required'});
   const jobToken=req.headers.get('X-Mushavo-Job');
@@ -32,30 +47,50 @@ export async function runReminderJob(req, env, fetcher=fetch) {
   const token=await auth.json();
   if(!auth.ok || !token.access_token) return reply(503,{error:'Sender authorization unavailable'});
   await rpc('reminder_sender_online',{});
-  let processed=0;
+  let processed=0, subscriptionUnavailable=false;
   for(;processed<20;processed++){
-    const item=await rpc('claim_bill_reminder',{p_token:jobToken});
+    // Give verification the first slot and alternate queues so neither can monopolise a batch.
+    const queues=processed%2 ? ['subscription_mail','bill_reminder'] : ['bill_reminder','subscription_mail'];
+    let item, queue;
+    for (queue of queues) {
+      if(queue==='subscription_mail' && subscriptionUnavailable)continue;
+      try {
+        item=await rpc('claim_'+queue,{p_token:jobToken});
+      } catch(error) {
+        if(queue!=='subscription_mail')throw error;
+        // Leave any uncertain lease untouched and keep serving existing verification codes.
+        subscriptionUnavailable=true;
+        continue;
+      }
+      if(item)break;
+    }
     if(!item)break;
-    const verify=item.kind==='verify';
-    const link=new URL('https://mushavobudget.com/workspace');
-    link.searchParams.set('workspace',item.workspace);
-    link.searchParams.set('tab',verify?'Settings':'Payments');
-    if(verify)link.searchParams.set('reminders','verify');
-    else{link.searchParams.set('bill',item.bill);link.searchParams.set('installment',item.nominal);}
-    const off=new URL('https://mushavobudget.com/api/reminders/unsubscribe');
-    off.searchParams.set('key',item.unsubscribe);
-    const content=(verify?'Your Mushavo reminder verification code is '+item.code+'. Open the link below and enter the code within 30 minutes. Sign in if prompted.':
-      'A scheduled installment needs your attention. Sign in to see its current details.')+'\n\n'+link.href+'\n\nTurn off these reminders: '+off.href;
+    const finish=async(state,provider=null)=>{
+      try {
+        await rpc('finish_'+queue,{p_id:item.id,p_lease:item.lease,p_state:state,p_provider:provider});
+      } catch(error) {
+        if(queue!=='subscription_mail')throw error;
+        subscriptionUnavailable=true;
+      }
+    };
+    let mail;
+    try {
+      if(!/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(item.to))throw Error('Expected one address');
+      mail=queue==='subscription_mail'?subscriptionMail(item):billMail(item);
+    } catch {
+      await finish('failed');
+      continue;
+    }
     let outcome='unknown',provider=null;
     try{
       const res=await request('https://'+hosts[1]+'/api/accounts/'+account+'/messages',{method:'POST',headers:{Authorization:'Zoho-oauthtoken '+token.access_token,'Content-Type':'application/json'},
-        body:JSON.stringify({fromAddress:sender,toAddress:item.to,subject:verify?'Verify your Mushavo bill reminders':'Mushavo bill reminder',content,mailFormat:'plaintext'})},fetcher);
+        body:JSON.stringify({fromAddress:sender,toAddress:item.to,...mail})},fetcher);
       const data=await res.json().catch(()=>null);
       if(res.ok && Number(data?.status?.code)>=200 && Number(data?.status?.code)<300){outcome='sent';provider=String(data.data?.messageId||'accepted');}
       else if(res.status===429 || res.status===401 || res.status===403) outcome='retry';
       else if(res.status>=400 && res.status<500) outcome='failed';
     } catch { /* A timeout after submission has an unknown delivery outcome. */ }
-    await rpc('finish_bill_reminder',{p_id:item.id,p_lease:item.lease,p_state:outcome,p_provider:provider});
+    await finish(outcome,provider);
   }
-  return reply(200,{processed});
+  return reply(subscriptionUnavailable?503:200,{processed,subscriptionUnavailable});
 }
