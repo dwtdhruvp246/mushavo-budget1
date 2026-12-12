@@ -28,20 +28,47 @@ for attempt in {1..90}; do
   if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]]; then break; fi
   sleep 3
 done
-adb shell input keyevent 82
+test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+# Let the virtual device finish package provisioning before installing.
+adb shell input keyevent KEYCODE_HOME
+sleep 10
 adb shell svc wifi disable
 adb shell svc data disable
-adb install out/Mushavo-Budget-1.3.1-Pilot.apk
+adb install --no-incremental out/Mushavo-Budget-1.3.1-Pilot.apk
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
 adb shell am start -W -n com.mushavobudget.pilot/.MainActivity
 for i in {1..12}; do
   sleep 2
   adb shell uiautomator dump /sdcard/launch.xml > /dev/null || continue
   adb pull /sdcard/launch.xml "$RUNNER_TEMP/launch.xml" >/dev/null
-  if grep -qi 'Welcome back' "$RUNNER_TEMP/launch.xml" && grep -qi 'Sign in' "$RUNNER_TEMP/launch.xml" && grep -qi 'Email address' "$RUNNER_TEMP/launch.xml"; then
+  # The runner is a fresh offline AVD with no accounts. Inspect just the visible
+  # package and labels to distinguish system startup dialogs from the app.
+  python3 - "$RUNNER_TEMP/launch.xml" <<'PYTHON'
+import sys, re, subprocess
+from xml.etree import ElementTree
+nodes = list(ElementTree.parse(sys.argv[1]).iter('node'))
+labels = [n.get('text') for n in nodes if n.get('text')]
+print('Foreground packages', sorted(set(n.get('package','') for n in nodes)), 'First labels',labels[:6])
+if any(s.startswith(('System UI ', 'Pixel Launcher ', 'Android System ', 'Google Play services ', 'Process system ')) for s in labels):
+    for n in nodes:
+        if n.get('resource-id') == 'android:id/aerr_wait' and n.get('text','').lower() == 'wait':
+            a,b,c,d = map(int, re.findall(r'\d+', n.get('bounds')))
+            subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)],check=True)
+PYTHON
+  if grep -q 'package="com.mushavobudget.pilot"' "$RUNNER_TEMP/launch.xml" && grep -qi 'Welcome back'  "$RUNNER_TEMP/launch.xml" && grep -qi 'Sign in' "$RUNNER_TEMP/launch.xml" && grep -qi 'Email address' "$RUNNER_TEMP/launch.xml"; then
     echo "Confirmed the installed Android 15 app launches offline and displays its sign-in form."
     exit 0
   fi
+  if [ "$i" -eq 5 ]; then
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    adb shell am start -W -n com.mushavobudget.pilot/.MainActivity
+  fi
 done
+adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
 adb logcat -d -s AndroidRuntime:E | tail -40
 echo 'Sign-in screen did not appear.'
 exit 1
