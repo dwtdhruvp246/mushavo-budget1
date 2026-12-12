@@ -6,10 +6,10 @@ const policyContent = (() => {
     return `<section id="${id}" class="policy-section" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${title}</h2>${content}</section>`;
   }
-  function page(title, intro, sections) {
+  function page(title, intro, sections, date, displayDate) {
     return `<header class="public-heading"><h1>${title}</h1><p class="pub-lede">${intro}</p></header>
       <div class="policy-body">${sections.join('')}
-      <p class="policy-date">Updated <time datetime="2026-12-01">1 December 2026</time></p></div>`;
+      <p class="policy-date">Updated <time datetime="${date}">${displayDate}</time></p></div>`;
   }
   function privacy(signedIn) {
     const review = signedIn
@@ -40,7 +40,7 @@ const policyContent = (() => {
         <p>The team needs to confirm account ownership before acting on a request. A request involving a shared workspace also needs a review of its owner, other members’ payment history, and any billing or support records. You can ask which records and backup copies can be removed and how long they are kept.</p>
         <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>
         <p>For account deletion, sign in to see which workspaces are affected. You can confirm a request for review, check its status or cancel a pending request.</p>${review}`)
-    ]);
+    ], '2026-12-01', '1 December 2026');
   }
   function terms() {
     return page('Terms of use', 'Using your workspace, recording payments and choosing a Mushavo Budget subscription.', [
@@ -52,13 +52,15 @@ const policyContent = (() => {
         <p>Workspace owners manage invitations and roles. Read the <a class="pub-link" href="/privacy#receipts">receipt privacy information</a> before uploading proof.</p>`),
       section('subscriptions', 'Plans, payment and renewal', `
         <p>You can start with Personal Free. The <a class="pub-link" href="/pricing">pricing page</a> shows the available plans, schedule limits and included people. Check the plan, workspace, term, currency and total on the quote in Subscription before paying.</p>
-        <p>Follow the payment instructions on your quote. If the quote has no instructions, use its enquiry link to request them before paying. After you pay, submit your reference for review. Approval applies the purchase to the quoted workspace and creates a billing receipt. You can check the review status, paid-through date and renewal options in Subscription. Renewals use the manual billing process.</p>
+        <p><strong>We do not charge you automatically.</strong> Until we accept payments on this website, the workspace owner must renew each paid subscription manually. To renew, choose your next term in Subscription.</p>
+        <p>Pay outside Mushavo Budget using the instructions on your quote. If the quote has no instructions, use its enquiry link to request them before paying. After you pay, submit your payment reference in Subscription.</p>
+        <p>A member of our Finance team or a Super Admin must verify and approve your payment. After approval, Mushavo Budget applies the purchase to the quoted workspace and generates a receipt. For renewals, it automatically extends your subscription for the term shown on your quote. You can check the review status, paid-through date and receipt in Subscription.</p>
         <p>If paid Personal access expires, up to five bill schedules stay active on Free. Extra schedules keep their history and pause. An expired paid shared workspace becomes read-only until renewal. When choosing places for a shared workspace, count the owner, current members and pending invitations.</p>
         <p>For a question about a charge, cancellation or refund, contact the team with your invoice reference. Include only the details needed to identify the invoice.</p>`),
       section('support', 'Getting help', `
         <p>Use workspace Support for a question about a bill. Family tickets and replies are shared with everyone in that workspace. For sign-in trouble, a billing question or a question about these terms, you can contact Mushavo’s Support and Super Admin staff privately using the contact form.</p>
         <p><a class="pub-link" href="/contact?topic=Support">Contact the Mushavo Budget team</a></p>`)
-    ]);
+    ], '2026-12-12', '12 December 2026');
   }
   return {privacy,terms};
 })();
