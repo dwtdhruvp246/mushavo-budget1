@@ -9,6 +9,7 @@ node tests/rate-cache.mjs
 node tests/site-worker.mjs
 node tests/budget_planning.mjs
 node tests/subscription_mail.mjs
+node tests/payment_notifications.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
 node tests/public_contact.cjs

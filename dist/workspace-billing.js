@@ -1,7 +1,8 @@
 'use strict';
 
 const workspaceBilling = (() => {
-  const methods = ['EFT','Bank deposit','Cash','Card','Other'];
+  const legacyMethods = ['EFT','Bank deposit','Cash','Card','Other'];
+  const methodLabels={bank_transfer:'Bank transfer',ecocash:'EcoCash',innbucks:'InnBucks',cash:'Cash',other:'Other'};
   const invoicePageSize = 20;
   const prefs = new Map();
   const dates = new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
@@ -36,20 +37,25 @@ const workspaceBilling = (() => {
     const result=await api(q('invoices?'+params),{headers:{Prefer:'count=exact'},withTotal:true});
     return {invoices:result.rows,invoiceTotal:result.total,invoicePage:page};
   }
-  // A receipt number identifies a record, but never grants access. Look it up independently
-  // of the first page so an older approval still opens the correct receipt.
-  async function readReceipt(d,receipt) {
+  // A link identifies a record but never grants access. Look up the exact invoice even
+  // if it has dropped off the first page. An unapproved new workspace has no target ID.
+  async function linkedInvoice(d,id,approved) {
     if (!owned(d.w) || d.billing.role!=='Owner') return null;
     const owner=session.user.id, workspace=d.w.id;
+    const status=approved?'Approved':'Declined';
     const params=new URLSearchParams({
-      select:'id,user_id,workspace_id,workspace_name,receipt,status,plan,cycle,currency,amount:amount::text,purchase_type,seats,created_at,payment_date,method,payer_name,reference,term_start,term_end',
-      workspace_id:'eq.'+workspace,user_id:'eq.'+owner,receipt:'eq.'+receipt,
-      status:'eq.Approved',purchase_type:'eq.renew',limit:'1'
+      select:'id,user_id,workspace_id,source_workspace_id,workspace_name,receipt,status,plan,cycle,currency,amount:amount::text,purchase_type,seats,created_at,payment_date,method,payer_name,reference,term_start,term_end'+(approved?'':',review_reason'),
+      user_id:'eq.'+owner,status:'eq.'+status,limit:'1',
+      ...(approved?{workspace_id:'eq.'+workspace,receipt:'eq.'+id}:
+        {id:'eq.'+id,or:'(workspace_id.eq.'+workspace+',and(workspace_id.is.null,purchase_type.eq.new,source_workspace_id.eq.'+workspace+'))'})
     });
     const [row]=await api(q('invoices?'+params));
-    return row && row.workspace_id===workspace && row.user_id===owner && row.receipt===receipt &&
-      row.purchase_type==='renew' && row.status==='Approved' ? row : null;
+    if (!row || row.user_id!==owner || row.status!==status || (approved?row.receipt:row.id)!==id) return null;
+    const newRequest=!approved && row.workspace_id===null && row.purchase_type==='new' && row.source_workspace_id===workspace;
+    return row.workspace_id===workspace || newRequest ? row : null;
   }
+  const readReceipt=(d,id)=>linkedInvoice(d,id,true);
+  const readReview=(d,id)=>linkedInvoice(d,id,false);
   async function load(id) {
     const [summary,prices]=await Promise.all([
       rpc('billing_summary',{p_workspace:id}),
@@ -147,7 +153,9 @@ const workspaceBilling = (() => {
     const start=b.invoicePage*invoicePageSize+1;
     return b.invoices.map(i=>'<article class="bl-invoice"><header class="bl-split"><strong>'+safe(i.plan)+' · '+safe(money(i.amount,i.currency))+'</strong>'+badge(i.status,i.status==='Approved')+'</header><dl class="bl-invoice-facts">'+invoiceFacts(i)+'</dl><div class="bl-actions">'+
       (i.receipt && i.status==='Approved'?button('Print / Save receipt PDF','receipt','data-id="'+safe(i.id)+'"'):'')+
-      (i.status==='Awaiting payment'?'<button type="button" data-invoice="'+safe(i.id)+'" data-payment-required="'+(minorUnits(i.amount,i.currency)>0n)+'">Submit payment reference</button>':'')+
+      (i.status==='Awaiting payment' ? i.currency==='USD' && minorUnits(i.amount,i.currency)>0n && offeredMethods(b)?.length
+        ? button('Get a current quote','requote','data-id="'+safe(i.id)+'"')
+        : '<button type="button" data-invoice="'+safe(i.id)+'" data-payment-required="'+(minorUnits(i.amount,i.currency)>0n)+'">Submit payment reference</button>' : '')+
       (i.proof_path?button('View proof','proof','data-id="'+safe(i.id)+'"'):'')+'</div></article>').join('')+
       '<nav class="bl-page" aria-label="Billing history pages">'+button('Previous','page','data-page="'+(b.invoicePage-1)+'"',b.invoicePage===0)+'<span>'+start+'–'+(start+b.invoices.length-1)+' of '+b.invoiceTotal+'</span>'+button('Next','page','data-page="'+(b.invoicePage+1)+'"',start+b.invoices.length>b.invoiceTotal)+'</nav>';
   }
@@ -178,13 +186,31 @@ const workspaceBilling = (() => {
     }
     return prices.length?'':'No billing price has been published.';
   }
+  // An explicit empty list supersedes legacy instructions. Never read destinations
+  // from the catalogue, customer history or a previous quote.
+  function offeredMethods(source) {
+    if (!Object.hasOwn(source,'payment_methods')) return null;
+    if (!Array.isArray(source.payment_methods)) return [];
+    return source.payment_methods.filter(m=>m && Object.hasOwn(methodLabels,m.key) && methodLabels[m.key]===m.label);
+  }
+  function paymentSummary(d) {
+    if (!owned(d.w)) return '';
+    const list=offeredMethods(d.billing);
+    if (!list && d.w.kind!=='Business') return '';
+    const message=!list ? d.billing.instructions || 'Payment instructions will appear with a configured quote.'
+      : list.length ? 'Choose one of these methods on your USD quote. After paying, submit your reference for review.'
+      : 'Open a quote to request payment instructions from the billing team before paying.';
+    return '<section class="bl-card bl-pay-summary"><h2>Manual payment and review</h2>'+
+      (list?.length?'<ul aria-label="Available payment methods">'+list.map(m=>'<li>'+safe(m.label)+'</li>').join('')+'</ul>':'')+
+      '<p class="bl-instructions">'+displayText(message)+'</p></section>';
+  }
   function business(d) {
     const b=d.billing,owner=owned(d.w);
     const renew=availability(d,'renew'),seats=availability(d,'seats');
     if(owner && !b.invoices && !b.invoiceError)queueMicrotask(()=>{if(data===d)void loadInvoices(d);});
     const rows=[['Activation date',b.started_at?date(b.started_at):'Not recorded'],['Billing cycle',b.cycle || 'Not recorded'],['Paid through',b.paid_through?date(b.paid_through):'No expiry'],['Time remaining',remaining(b.paid_through).label],['Current seats',owner?b.seats+' purchased · '+b.used+' used or reserved':b.seats],...(owner && b.next_seats_at?[['Scheduled seats',b.next_seats+' from '+date(b.next_seats_at)]]:[])];
     return heading('Plan & access','Subscription & Billing','Subscription dates, status, and renewal access.','h1')+'<section class="bl-section">'+heading('Plan & access','Subscription & Billing','Business subscription ownership, billing cycle, access state, and renewal date.')+accessNotice(d)+'<div class="bl-business-grid"><article class="bl-card">'+eyebrow('Current access')+'<header class="bl-split"><h2>'+safe(b.plan)+'</h2>'+badge(b.status,b.status==='Active')+'</header><dl class="bl-rows">'+rows.map(([k,v])=>fact(k,v)).join('')+'</dl></article><article class="bl-card">'+eyebrow('Owner billing')+'<h2>Plan and capacity</h2><p>'+safe(renew || 'Renew your term or request additional seats.')+'</p><div class="bl-actions">'+button('Renew subscription','renew','',!!renew,true)+button('Purchase more seats','seats','',!!seats)+button('Refresh status','refresh')+'</div>'+(seats && seats!==renew?'<small>'+safe(seats)+'</small>':'')+'</article></div></section>'+
-      (owner?'<section class="bl-card">'+eyebrow('Payment instructions')+'<h2>Manual payment and review</h2><p class="bl-instructions">'+displayText(b.instructions || 'Payment instructions will appear with a configured quote.')+'</p></section><section class="bl-card">'+eyebrow('Invoices and receipts')+'<h2>Billing history</h2><div data-invoice-list>'+invoiceList(b)+'</div></section>':'');
+      paymentSummary(d)+(owner?'<section class="bl-card">'+eyebrow('Invoices and receipts')+'<h2>Billing history</h2><div data-invoice-list>'+invoiceList(b)+'</div></section>':'');
   }
   function render(d) {
     if(!d?.billing || !d.w)return '';
@@ -199,7 +225,7 @@ const workspaceBilling = (() => {
     const contents=d.w.kind==='Business'?business(d):
       '<header class="bl-split bl-heading">'+heading('Subscription','Plan and billing','Your selected workspace, billing dates and other plans.','h1')+
       (owner?button('Submit payment','pay','',b.status==='Suspended' || !b.prices.length,true):'')+'</header>'+
-      selected(d)+accessNotice(d)+ownPlans(d)+freePanel(d)+catalogue(d)+(owner?ownerHistory(d):'');
+      selected(d)+accessNotice(d)+paymentSummary(d)+ownPlans(d)+freePanel(d)+catalogue(d)+(owner?ownerHistory(d):'');
     return '<div class="bl-workspace" data-billing-root="'+safe(d.w.id)+'">'+contents+'</div>';
   }
   function showDialog(title,body) {
@@ -209,6 +235,17 @@ const workspaceBilling = (() => {
   function showEmailLink(d,params) {
     const {w,billing:b}=d;
     if (data!==d || !owned(w) || b.role!=='Owner' || params.get('workspace')!==w.id) return;
+    if (params.has('review')) {
+      const review=b.linkedReview;
+      if (!review || review.id!==params.get('review') || review.status!=='Declined') return;
+      return showDialog('Payment declined','<div class="bl-workspace"><div><strong>'+displayText(review.workspace_name||w.name)+
+        '</strong><p>'+safe(review.plan)+' · '+safe(money(review.amount,review.currency))+'</p></div>'+
+        '<aside class="bl-notice"><strong>Reason for declining</strong><p class="bl-instructions">'+
+        displayText(review.review_reason || 'Contact the billing team with your invoice number.')+'</p></aside>'+
+        '<dl class="bl-invoice-facts">'+invoiceFacts({...review,review_reason:null})+'</dl>'+
+        '<p>If you have already paid, check with the billing team before paying again.</p>'+
+        button('View payment history','history','',false,true)+'</div>');
+    }
     const row=b.linkedReceipt;
     if (params.has('receipt')) {
       if (!row || row.receipt!==params.get('receipt')) return;
@@ -271,6 +308,24 @@ const workspaceBilling = (() => {
       '<div data-billing-details></div><p class="error" role="alert" data-billing-error></p><footer class="bl-actions"><button type="submit" class="primary" hidden>Submit for review</button><button type="button" data-close>Cancel</button></footer></form>';
     showDialog(eyebrow('Subscription payment')+'<span data-billing-title>'+safe(titleFor(i))+'</span>',body);
   }
+  function destination(method) {
+    if (!method) return '';
+    const d=method.details;
+    const lines=method.key==='bank_transfer'
+      ? [['Bank',d.bank],['Account name',d.account_name],['Account number',d.account_number],['Branch',d.branch]]
+      : ['ecocash','innbucks'].includes(method.key) ? [['Recipient',d.name],[method.label+' number',d.number]] : [];
+    return '<div class="bl-destination"><strong>'+safe(method.label)+'</strong>'+
+      (lines.length ? '<dl>'+lines.filter(([,value])=>value).map(([label,value])=>fact(label,value)).join('')+'</dl>'
+        : '<p class="bl-instructions">'+displayText(d.instructions)+'</p>')+
+      (d.note ? '<p class="bl-instructions">'+displayText(d.note)+'</p>' : '')+'</div>';
+  }
+  function methodSelector(list,chosen) {
+    return '<div class="bl-method"><label>Payment method<select name="method" data-select-payment required aria-controls="bl-destination">'+
+      '<option value="">Choose a payment method</option>'+list.map(m=>opt(m.label,chosen)).join('')+'</select></label>'+
+      '<div id="bl-destination" data-payment-destination aria-live="polite" aria-atomic="true">'+
+      destination(list.find(m=>m.label===chosen))+'</div>'+
+      '<p>Pay outside Mushavo Budget, then enter your payment details below.</p></div>';
+  }
   function quoteFields(i,q,f) {
     const extra=i.mode==='seats',b=i.billing,business=i.workspace.kind==='Business',shared=i.plan!=='Personal';
     const amounts=(v)=>money(v,q.currency);
@@ -285,13 +340,18 @@ const workspaceBilling = (() => {
       ['Base plan',amounts(q.base_amount)],...(shared?[['Additional people',Math.max(0,Number(i.seats)-q.included_seats)+' · '+amounts(extraCharge)]]:[]),
       ['Amount due',amounts(q.amount)]];
     if(extra && business)entries.push(['Total to pay',amounts(q.amount)]);
-    const supplied=q.instructions?.trim();
-    const needsInstructions=positive && !supplied;
+    const list=offeredMethods(q)?.filter(m=>m.details && typeof m.details==='object');
+    const supplied=list ? '' : q.instructions?.trim();
+    const needsInstructions=positive && !supplied && !list?.length;
     const instructions=needsInstructions
       ? '<p>Ask the billing team for payment instructions before paying.</p><p><a class="btn primary" href="'+safe(planComparison.paymentInstructionsUrl(q.plan,q.cycle,q.currency))+'" target="_blank" rel="noopener">Request payment instructions (opens in a new tab)</a></p>'
+      : positive && list?.length ? methodSelector(list,i.notes.method)
       : positive?'<p class="bl-instructions"><strong>How to pay</strong><br>'+displayText(supplied)+'</p>':'';
     const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl>'+instructions+'<small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
-    const fields='<div class="bl-fields">'+(positive?'<label>Name on payment (person or company)<input name="payerName" required maxlength="160" value="'+safe(i.notes.payerName || '')+'"></label><label>Payment method<select name="method" required>'+methods.map(m=>opt(m,i.notes.method || methods[0])).join('')+'</select></label><label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" aria-describedby="billing-proof-audience" accept="image/jpeg,image/png,image/webp,application/pdf"><small id="billing-proof-audience">JPG, PNG, WebP or PDF up to 10 MiB. You and authorised Finance or Super Admin staff can view proof attached to this invoice.</small></label>':'')+
+    const offlineMethod=!list ? '<label>Payment method<select name="method" required>'+legacyMethods.map(m=>opt(m,i.notes.method || legacyMethods[0])).join('')+'</select></label>'
+      : !list.length ? '<label>Payment method<select name="method" required><option value="Other">Arranged with Finance</option></select></label>' : '';
+    const fields='<div class="bl-fields">'+(positive?'<label>Name on payment (person or company)<input name="payerName" required maxlength="160" value="'+safe(i.notes.payerName || '')+'"></label>'+offlineMethod+
+      '<label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" aria-describedby="billing-proof-audience" accept="image/jpeg,image/png,image/webp,application/pdf"><small id="billing-proof-audience">JPG, PNG, WebP or PDF up to 10 MiB. You and authorised Finance or Super Admin staff can view proof attached to this invoice.</small></label>':'')+
       '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
     const existingProof=f.elements.proof;
     const deferReference=needsInstructions && !i.alreadyPaid;
@@ -311,6 +371,7 @@ const workspaceBilling = (() => {
   function invalidate(i,f) {
     ++i.revision;
     i.alreadyPaid=false;
+    delete i.notes.method;
     i.quote=null;
     i.requestId=crypto.randomUUID();
     f.querySelector('[data-billing-details]').replaceChildren();
@@ -333,7 +394,7 @@ const workspaceBilling = (() => {
     // A live new term may start a few seconds later. Monetary values remain exact.
     return JSON.stringify([q.price_id,q.currency,q.plan,q.cycle,q.purchase_type,q.name,q.seats,q.included_seats,q.current_seats,
       q.amount,q.base_amount,q.monthly_seat_price,q.term_seat_price,q.full_months,q.term_start?.slice(0,10),q.term_end?.slice(0,10),
-      q.billing_month_start?.slice(0,10),q.billing_month_end?.slice(0,10),q.instructions]);
+      q.billing_month_start?.slice(0,10),q.billing_month_end?.slice(0,10),q.instructions,q.payment_methods]);
   }
   function requireIntent(i,f) {
     if(!current(i,f))throw Error('The selected workspace changed. Open a new quote in your current workspace.');
@@ -353,10 +414,19 @@ const workspaceBilling = (() => {
       let payload=sent;
       if(!payload) {
         const args=draftArgs(i);
-        const fresh=i.workspace.kind==='Business' && Date.parse(i.quote.expires_at)>Date.now()?i.quote:await rpc('billing_quote',args);
+        const fresh=await rpc('billing_quote',args);
         requireIntent(i,f);
-        if(Date.parse(i.quote.expires_at)<=Date.now() || comparableQuote(fresh)!==comparableQuote(i.quote)) {
+        const methodsChanged=JSON.stringify(fresh.payment_methods)!==JSON.stringify(i.quote.payment_methods);
+        // A Business seat rate is prorated to the second. Its issued price stays locked
+        // until expiry, but any destination change requires a new review immediately.
+        const lockedRate=i.workspace.kind==='Business' && i.mode==='seats';
+        if(Date.parse(i.quote.expires_at)<=Date.now() || methodsChanged || !lockedRate && comparableQuote(fresh)!==comparableQuote(i.quote)) {
+          if(methodsChanged) {
+            delete i.notes.method;
+            i.alreadyPaid=false;
+          }
           i.quote=fresh;quoteFields(i,fresh,f);
+          if(methodsChanged && f.elements.method) f.elements.method.focus();
           throw Error('Your quote has been updated. Review the new details before submitting.');
         }
         const proof=file ? await uploadReceipt(f,'billing-proofs',i.userId+'/'+i.requestId,file) : null;
@@ -373,7 +443,13 @@ const workspaceBilling = (() => {
       await workspace();
     } catch(error) {
       // Replay the identical request after an ambiguous transport failure.
-      if(error.status && error.status<500)i.payload=null;
+      if(error.status && error.status<500) {
+        i.payload=null;
+        // An administrator may disable a destination while proof is being uploaded.
+        if(current(i,f) && /payment instructions changed|currently available payment method/i.test(error.message)) {
+          invalidate(i,f);
+        }
+      }
       throw error;
     } finally {
       finish?.();
@@ -452,6 +528,26 @@ const workspaceBilling = (() => {
       return;
     }
     if(action==='refresh')return workspace();
+    if(action==='requote' && owned(d.w)) {
+      const row=d.billing.invoices?.find(i=>i.id===a.dataset.id && i.status==='Awaiting payment');
+      if(!row || (row.workspace_id||row.source_workspace_id)!==d.w.id || row.user_id!==session.user.id)return;
+      const price=rowsFor(d.billing,row.plan,row.cycle,row.currency)[0];
+      if(!price)throw Error('This price is no longer available. Contact the billing team with your invoice number.');
+      if(d.billing.has_pending || d.billing.pending_plans?.includes(row.plan))throw Error('A payment is already under review.');
+      return open(row.purchase_type==='seats'?'seats':'choose',d.w.id,row.plan,price.id);
+    }
+    if(action==='history' && owned(d.w)) {
+      dlg.close();
+      const history=document.querySelector('[data-billing-history]');
+      if(history) history.open=true;
+      const target=history?.querySelector('summary') || document.querySelector('[data-invoice-list]');
+      if(target) {
+        if(!history) target.tabIndex=-1;
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'start'});
+      }
+      return;
+    }
     if(action==='page')return loadInvoices(d,Math.max(0,Number(a.dataset.page)||0));
     if(action==='receipt' || action==='proof') {
       const row=action==='receipt' && d.billing.linkedReceipt?.id===a.dataset.id
@@ -514,6 +610,11 @@ const workspaceBilling = (() => {
   },true);
   document.addEventListener('change',event=>{
     const el=event.target;
+    if(el.matches('[data-select-payment]') && intent?.quote && current(intent,el.form)) {
+      const choice=offeredMethods(intent.quote)?.find(m=>m.label===el.value && m.details);
+      el.form.querySelector('[data-payment-destination]').innerHTML=destination(choice);
+      return;
+    }
     if(el.matches('[data-billing-currency]')) {
       optionsFor(data).currency=el.value;redrawCatalog(data);document.querySelector('select[data-billing-currency]')?.focus({preventScroll:true});return;
     }
@@ -558,7 +659,7 @@ const workspaceBilling = (() => {
       else notify(e.message);
     }
   });
-  return {load,render,open,readReceipt,showEmailLink};
+  return {load,render,open,readReceipt,readReview,showEmailLink};
 })();
 
 function readWorkspaceBilling(workspaceId) { return workspaceBilling.load(workspaceId); }

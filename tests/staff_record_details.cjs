@@ -108,7 +108,8 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   await resize(320);
   await openList('Plans');
   expect(!link(keys.retiredPrice),'Inactive price appeared in the published list');
-  await clickRecord(keys.familyPrice,'Use the household payment reference.');
+  await clickRecord(keys.familyPrice,'request instructions from the team');
+  expect(!contains('Use the household payment reference.'),'An obsolete per-price direction was shown');
   expect(contains('12.345') && contains('1.025') && contains('Recurring payment schedules') &&
     contains('CSV export') && contains('Not included') && fits(320),'Published price facts or features missing on mobile');
   const feature = label => [...detail().querySelectorAll('.staff-plan-features li')].find(row=>row.textContent.includes(label));
@@ -119,6 +120,8 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   detail().querySelector('[data-price]').click();
   expect(q('dialog[open] [name="amount"]')?.value==='12.345' &&
     q('dialog[open] [name="included_seats"]')?.value==='7','Detail opened the wrong price for editing');
+  expect(!q('dialog [name="payment_instructions"]') && q('dialog').textContent.includes('Payment Methods'),
+    'The old price editor must direct staff to Payment Methods');
   q('dialog [data-close]').click();
   frame.contentWindow.history.back();
   await until(()=>link(keys.familyPrice) && !detail(),'Back failed to restore the published price list');
@@ -126,7 +129,7 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   await clickRecord(keys.businessPrice,'Approval controls');
   expect(contains('999') && feature('Approval controls')?.dataset.included==='true' && !contains('Use the household payment reference.'),'Business price reused Family details');
   await go(priceAddress,'Plans');
-  await until(()=>contains('Use the household payment reference.'),'Direct price URL did not open its current detail');
+  await until(()=>contains('12.345') && contains('request instructions from the team'),'Direct price URL did not open its current detail');
   await go('/admin?tab=Plans&record='+keys.retiredPrice,'Plans');
   await until(()=>!q('#staff-content[aria-busy=true]') && /unavailable|no longer published/i.test(q('main').textContent),
     'Inactive price deep link did not show its unavailable state');

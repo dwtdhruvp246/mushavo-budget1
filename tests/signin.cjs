@@ -71,6 +71,7 @@ async function test() {
   for (const query of [
     billingLink+'&renew=1&expires=2026-12-20T10%3A30%3A00.123456%2B00%3A00',
     billingLink+'&receipt='+receipt,
+    billingLink+'&review='+receipt,
     'workspace=family&tab=Payments&bill=rent&installment=2026-11-30',
     'workspace=family&tab=Settings&reminders=verify',
     'workspace=family&tab=Settings' // Verification emails sent before the dialog link was added.
@@ -103,6 +104,8 @@ async function test() {
   malformed.location.pathname='/app.html';
   for (const query of ['?next=https://example.invalid','?next=reminder&workspace=family&tab=Payments&bill=rent',
     '?next=reminder&'+billingLink+'&receipt=bad',
+    '?next=reminder&'+billingLink+'&review=bad',
+    '?next=reminder&'+billingLink+'&review='+receipt+'&receipt='+receipt,
     '?next=reminder&'+billingLink+'&renew=1&expires=bad',
     '?next=reminder&'+billingLink+'&renew=1&receipt='+receipt,
     '?next=reminder&'+billingLink+'&renew=1&price=external',
@@ -111,6 +114,35 @@ async function test() {
     malformed.location.search=query;
     await malformed.submit('login');
     assert.equal(malformed.redirects.at(-1),'/workspace');
+  }
+  for(const role of ['Super Admin','Finance','Support',null]) {
+    const settings=harness(role,!role);
+    settings.location.pathname='/admin';
+    settings.location.search='?tab=Payment+Methods';
+    await settings.run('start()');
+    assert.equal(settings.redirects.at(-1),'/app.html?next=methods');
+    settings.location.pathname='/app.html';
+    settings.location.search='?next=methods';
+    await settings.submit('login');
+    assert.equal(settings.redirects.at(-1),!role?'/workspace':role==='Super Admin'?'/admin?tab=Payment+Methods':'/admin');
+  }
+  const reviewPath='/admin?tab=Finance&record='+receipt;
+  for(const role of ['Super Admin','Finance','Support',null]) {
+    const staff=harness(role,!role);
+    staff.location.pathname='/admin';
+    staff.location.search='?tab=Finance&record='+receipt;
+    await staff.run('start()');
+    const expected='/app.html?next=finance&record='+receipt;
+    assert.equal(staff.redirects.at(-1),expected);
+    staff.location.pathname='/app.html';
+    staff.location.search=expected.slice('/app.html'.length);
+    await staff.submit('login');
+    assert.equal(staff.redirects.at(-1),!role?'/workspace':role==='Support'?'/admin':reviewPath);
+    if(role==='Finance'){
+      staff.location.search+='&record='+receipt;
+      await staff.submit('login');
+      assert.equal(staff.redirects.at(-1),'/admin');
+    }
   }
   const reminderStaff=harness('Finance',true);
   reminderStaff.location.pathname='/app.html';

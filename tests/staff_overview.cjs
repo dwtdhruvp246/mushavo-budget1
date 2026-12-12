@@ -24,6 +24,10 @@ async function test(){
   assert.deepEqual(json("permittedStaffTabs('Support')"),['Dashboard','Enquiries','Support']);
   assert.deepEqual(json("permittedStaffTabs('Finance')"),['Dashboard','Finance']);
   assert.deepEqual(json("permittedStaffTabs('other')"),[]);
+  assert.ok(json("permittedStaffTabs('Super Admin')").includes('Payment Methods'));
+  for (const role of ['Support','Finance']) {
+    assert.throws(()=>run("renderStaffPage('Payment Methods','"+role+"',[])"),/does not have access/);
+  }
 
   const users=[{user_id:'one',email:'one@example.invalid',confirmed:false},
     {user_id:'two',email:'two@example.invalid',confirmed:true}];
@@ -60,12 +64,13 @@ async function test(){
   const details=run("renderStaffRecord('Plans','Super Admin',{record:price,catalog},price.id,50,0)");
   assert.equal(details.prices[0],price,'The detail view keeps the raw offer for the existing edit form');
   assert.ok(details.body.includes('tab=Plans&amp;offset=50') && details.body.includes('Edit price price offer-two'));
-  for (const value of ['512.345','10.000 per year','1.111','8 (plan default)','Unlimited','Closed to new purchases','Include &lt;reference&gt;'])
+  for (const value of ['512.345','10.000 per year','1.111','8 (plan default)','Unlimited','Closed to new purchases','request instructions from the team'])
     assert.ok(details.body.includes(value),'Missing offer detail '+value);
   assert.ok(details.body.includes('data-feature="Approval controls" data-included="true"'));
   assert.ok(details.body.includes('data-feature="Full audit history" data-included="false"'));
   assert.equal(details.body.split('data-feature="New &lt;feature&gt;"').length,2,'Every extra live feature appears once');
-  assert.ok(!details.body.includes('<feature>') && !details.body.includes('<reference>'));
+  assert.ok(!details.body.includes('<feature>') && !details.body.includes('reference'));
+  assert.ok(run("staffPriceDetail({...price,currency:'USD'},catalog).body").includes('tab=Payment+Methods'));
   const override=run("staffPriceDetail({...price,included_seats:3,term_seat_price:null,monthly_seat_price:'0.000'},{...catalog,item_limit:25}).body");
   assert.ok(override.includes('<dd>3</dd>') && override.includes('<dd>25</dd>') && override.includes('0.000 per month'));
   const missing=run("staffPriceDetail(price,null).body");
@@ -169,6 +174,21 @@ async function test(){
   assert.equal(writes[0][0],'staff_family_allowance');
   assert.equal(writes[0][1].p_user_id,'account');
   assert.equal(writes[0][1].p_limit,3);
-  console.log('Staff analytics: exact paginated totals, role-specific views and UTC activity periods passed.');
+  const priceWrites=[];
+  Object.assign(context,{adminData:{role:'Super Admin',prices:[price]},currencies:new Set(['KWD']),
+    minorUnits:value=>BigInt(value.replace('.','')),decimalAmount:units=>String(units/1000n)+'.'+String(units%1000n).padStart(3,'0'),
+    api:async(path,{body})=>{priceWrites.push({path,body});return [{id:price.id}];},
+    post:async(path,body)=>priceWrites.push({path,body})});
+  await run('writeStaffPrice(price)');
+  await run("writeStaffPrice({...price,id:null,plan:'Personal'})");
+  assert.equal(priceWrites.length,2);
+  assert.equal(priceWrites[0].path,'/rest/v1/prices?id=eq.offer-two&select=id');
+  assert.equal(priceWrites[0].body.term_seat_price,'10.000');
+  assert.equal(priceWrites[1].body.included_seats,1);
+  for (const {body} of priceWrites) {
+    assert.equal(body.amount,'512.345');
+    assert.ok(!Object.hasOwn(body,'payment_instructions'),'Pricing must not overwrite payment instructions');
+  }
+  console.log('Staff analytics, role-specific views, pricing and Payment Methods access passed.');
 }
 test().catch(error=>{console.error(error.message);process.exitCode=1;});

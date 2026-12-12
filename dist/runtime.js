@@ -94,11 +94,12 @@ function reminderReturnParams() {
   const destination=new URLSearchParams({workspace,tab});
   if (tab==='Subscription' || tab==='Subscription & Billing') {
     const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-    if (!uuid.test(workspace) || source.has('price') || source.has('renew')===source.has('receipt') ||
-        ['workspace','tab','renew','receipt','expires'].some(key=>source.getAll(key).length>1)) return null;
-    if (source.has('receipt')) {
-      if (!uuid.test(source.get('receipt')) || source.has('expires')) return null;
-      destination.set('receipt',source.get('receipt'));
+    if (!uuid.test(workspace) || source.has('price') || ['renew','receipt','review'].filter(k=>source.has(k)).length!==1 ||
+        ['workspace','tab','renew','receipt','review','expires'].some(key=>source.getAll(key).length>1)) return null;
+    if (source.has('receipt') || source.has('review')) {
+      const intent=source.has('receipt')?'receipt':'review';
+      if (!uuid.test(source.get(intent)) || source.has('expires')) return null;
+      destination.set(intent,source.get(intent));
     } else {
       const expires=source.get('expires');
       if (source.get('renew')!=='1' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(expires)
@@ -116,8 +117,21 @@ function reminderReturnParams() {
   } else return null;
   return destination;
 }
+function financeRecord() {
+  const source=new URLSearchParams(location.search);
+  const record=source.get('record');
+  return source.getAll('record').length===1 && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(record) ? record : null;
+}
 function workspaceSignInPath() {
   const path=loc();
+  const query=new URLSearchParams(location.search);
+  if ((path==='/admin' && query.get('tab')==='Payment Methods') ||
+      (['/app.html','/sign-in'].includes(path) && query.get('next')==='methods')) return '/app.html?next=methods';
+  if ((path==='/admin' && query.get('tab')==='Finance') ||
+      (['/app.html','/sign-in'].includes(path) && query.get('next')==='finance')) {
+    const id=financeRecord();
+    if (id) return '/app.html?next=finance&record='+id;
+  }
   const reminderSignIn=['/app.html','/sign-in'].includes(path) && new URLSearchParams(location.search).get('next')==='reminder';
   if (!['/workspace','/v1'].includes(path) && !reminderSignIn) return '/app.html';
   const destination=reminderReturnParams();
@@ -202,7 +216,12 @@ async function checkAccess(candidate) {
   return access;
 }
 function landingPath(access, next) {
-  if (access.staff_role || access.staff_mfa_required) return '/admin';
+  if (access.staff_role || access.staff_mfa_required) {
+    if (next==='methods' && (access.staff_mfa_required || access.staff_role==='Super Admin')) return '/admin?tab=Payment+Methods';
+    const id=next==='finance' && financeRecord();
+    return id && (access.staff_mfa_required || ['Super Admin','Finance'].includes(access.staff_role))
+      ? '/admin?tab=Finance&record='+id : '/admin';
+  }
   if (access.customer && next === 'privacy') return '/privacy#requests';
   if (access.customer && next === 'reminder') {
     const destination=reminderReturnParams();
@@ -217,7 +236,8 @@ const financialColumns = {accounts:'opening',bills:'amount',payments:'amount',mo
 async function read(table, query='', embed='', allPages=false) {
   const column = financialColumns[table];
   const exact = column ? ',decimal_value:'+column+'::text' : '';
-  const path=q(table+'?select=*'+exact+embed+query);
+  const projection=table==='prices'?'id,plan,cycle,currency,amount,active,included_seats,monthly_seat_price,term_seat_price':'*';
+  const path=q(table+'?select='+projection+exact+embed+query);
   let rows;
   if(allPages) {
     // Stable ordering and the exact total also handle installations with a lower PostgREST page cap.

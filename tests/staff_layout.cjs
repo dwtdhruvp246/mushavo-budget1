@@ -10,6 +10,7 @@ const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
 const {checkReminderJourney,reminderJourneyFixture}=require('./reminder_journey.cjs');
 const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=require('./staff_record_details.cjs');
+const {methodFixture,checkStaffMethods}=require('./staff_payment_methods.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
@@ -173,7 +174,7 @@ async function exerciseConsole() {
       expect(!visible(menu) && visible(nav), 'Desktop navigation should be visible at ' + width);
     }
     checkMenuVersion(nav,'Super Admin');
-    expect(nav.querySelectorAll('a').length === 9, 'Super Admin is missing a section');
+    expect(nav.querySelectorAll('a').length === 10 && nav.querySelector('a[href="/admin?tab=Payment+Methods"]'), 'Super Admin is missing a section');
     expect(nav.querySelector('[aria-current="page"]')?.textContent.trim() === 'Dashboard', 'Current page missing');
     const cards = [...doc().querySelectorAll('.staff-content .staff-metric')];
     expect(cards.length === 3 && [...cards,q('.staff-content'),q('.staff-sidebar')].every(hasBorder),
@@ -234,6 +235,7 @@ async function exerciseConsole() {
   expect([...doc().querySelectorAll('.staff-content .panel')].every(hasBorder), 'Users panels lost their borders');
 
   await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits},recordIds);
+  await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
   await go('/admin?tab=Plans','Plans');
   q('[data-price]').click();
   const billingInput=q('dialog .currency-query');
@@ -511,6 +513,7 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
@@ -560,6 +563,7 @@ async function run() {
   const result = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   let origin;
   const forbiddenRequests=[];
+  const methods=methodFixture();
   const apiTraffic={paths:[],pending:0};
   const single=staffFixtures(false),mixed=staffFixtures(true);
   const longTextRows={...single,enquiries:[{id:'text-enquiry',topic:'Payment enquiry',name:'Example customer',
@@ -676,6 +680,7 @@ async function run() {
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
           ';const checkReminderJourney='+checkReminderJourney.toString()+
           ';const checkStaffRecordDetails='+checkStaffRecordDetails.toString()+';const recordIds='+JSON.stringify(recordIds)+
+          ';const checkStaffMethods='+checkStaffMethods.toString()+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
           ';const livePlans='+JSON.stringify(livePlans)+';('+
@@ -788,6 +793,13 @@ async function run() {
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (['staff_payment_methods','save_payment_method'].includes(staffRpc) && req.method==='POST') {
+        if (role!=='Super Admin') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        return methods(staffRpc,req,send);
+      }
       if (['staff_invoice_detail','staff_directory_detail','staff_price_detail'].includes(staffRpc) && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req) chunks.push(chunk);

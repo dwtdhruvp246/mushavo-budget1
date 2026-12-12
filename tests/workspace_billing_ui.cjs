@@ -33,11 +33,15 @@ async function examples() {
   function paint(w) {data=scope(w);document.querySelector('main').innerHTML=renderWorkspaceBilling(data);}
   switchToWorkspaceScreen=async id=>paint(spaces.find(s=>s.id===id));
   const calls=[];
-  let charged='1.00', instructions='Fixture payment destination', simulateLoss=false, releaseFreeSave;
+  let charged='1.00', instructions='Fixture payment destination', simulateLoss=false, rejectChanged=false, releaseFreeSave, paymentMethods;
   rpc=async (name,args)=>{
     calls.push({name,args});
     if(name==='save_free_payments')await new Promise(resolve=>{releaseFreeSave=resolve;});
     if(name==='billing_submit' && simulateLoss){simulateLoss=false;throw Error('Connection lost');}
+    if(name==='billing_submit' && rejectChanged){
+      rejectChanged=false;
+      throw Object.assign(Error('Payment instructions changed. Refresh the quote before continuing.'),{status:400});
+    }
     if(name!=='billing_quote')return;
     const price=prices.find(p=>p.id===args.p_price),extra=args.p_purchase==='seats';
     return {workspace_id:args.p_workspace,price_id:price.id,plan:price.plan,name:args.p_name || data.w.name,
@@ -45,7 +49,8 @@ async function examples() {
       base_amount:price.amount,included_seats:price.included_seats || 4,seats:extra?4+args.p_seats:args.p_seats,
       current_seats:4,full_months:0,term_start:'2098-02-01T00:00:00Z',term_end:'2099-02-01T00:00:00Z',
       billing_month_start:'2098-03-01T00:00:00Z',billing_month_end:'2098-04-01T00:00:00Z',monthly_seat_price:price.monthly_seat_price,
-      term_seat_price:price.term_seat_price,instructions,expires_at:'2098-03-01T00:15:00Z'};
+      term_seat_price:price.term_seat_price,instructions,expires_at:'2098-03-01T00:15:00Z',
+      ...(paymentMethods===undefined?{}:{payment_methods:extra && charged==='0.00'?[]:paymentMethods})};
   };
   api=async url=> {
     const params=new URL(url,'https://fixture.invalid').searchParams;
@@ -160,6 +165,92 @@ async function examples() {
   select('main').innerHTML=renderWorkspaceBilling(data);
   check(select('[data-billing-action=renew]').disabled && select('[data-billing-action=seats]').disabled,'A pending review must lock overlapping changes.');
   await flush();
+  const bank={key:'bank_transfer',label:'Bank transfer',details:{bank:'Fixture Bank',account_name:'Example & Co.',account_number:'0000112233',branch:'Central',note:'<img src=x>\nFirst line'}};
+  const eco={key:'ecocash',label:'EcoCash',details:{name:'Wallet A',number:'0770000011'}};
+  const inn={key:'innbucks',label:'InnBucks',details:{name:'Wallet B',number:'0770000022'}};
+  const cash={key:'cash',label:'Cash',details:{instructions:'Visit the office'}};
+  const other={key:'other',label:'Other',details:{instructions:'Talk to the team'}};
+  paymentMethods=[bank,eco,inn,cash,other];
+  const method=()=>select('dialog [name=method]');
+  const details=()=>select('dialog [data-payment-destination]');
+  const submitPaid=async()=>{
+    select('dialog [name=payerName]').value='Test customer';
+    select('dialog [name=reference]').value='fixture-ref';
+    select('dialog form').requestSubmit();
+    await flush();
+  };
+  for (const w of [home,family,company,foreign]) {
+    data=scope(w);
+    data.billing.payment_methods=paymentMethods.map(({key,label})=>({key,label}));
+    select('main').innerHTML=renderWorkspaceBilling(data);
+    const text=select('main').textContent;
+    check(text.includes('EcoCash')===(w!==foreign) && !text.includes('0000112233') && !text.includes('Fixture payment instructions'),
+      'The summary should show enabled method names only to the owner and never reuse old instructions.');
+    await flush();
+  }
+  paint(home);
+  await openWorkspaceBilling('renew',home.id);
+  check(method()?.required && !method().value && !select('dialog form').checkValidity() &&
+    [...method().options].filter(o=>o.value).map(o=>o.value).join('|')===paymentMethods.map(m=>m.label).join('|'),
+    'A current quote must require an enabled payment method.');
+  check(!dlg.textContent.includes(instructions),'The quote exposed obsolete payment instructions.');
+  change(method(),'Bank transfer');
+  for(const value of Object.values(bank.details))check(details().textContent.includes(value),'Missing bank detail '+value);
+  check(!details().querySelector('img') && details().getAttribute('aria-live')==='polite','Payment details must be readable live text.');
+  for(const m of [eco,inn,cash,other]){
+    change(method(),m.label);
+    check(Object.values(m.details).every(value=>details().textContent.includes(value)) &&
+      !details().textContent.includes('0000112233'),'Wrong destination for '+m.label);
+  }
+  change(method(),'EcoCash');
+  const priorWrites=calls.filter(c=>c.name==='billing_submit').length;
+  paymentMethods=[inn,cash];
+  await submitPaid();
+  check(calls.filter(c=>c.name==='billing_submit').length===priorWrites && !method().value &&
+    !dlg.textContent.includes('EcoCash') && !dlg.textContent.includes(eco.details.number) && select('[data-billing-error]').textContent.includes('updated'),
+    'A disabled destination must be cleared when the quote refreshes.');
+  change(method(),'InnBucks');
+  await submitPaid();
+  check(calls.at(-1).args.p_method==='InnBucks' && !dlg.open,'Personal payment method did not match the selected destination.');
+  paint(family);
+  paymentMethods=[];
+  await openWorkspaceBilling('renew',family.id);
+  check(!method() && !select('dialog [name=reference]') && select('dialog .bl-quote a[href*="payment-instructions"]') &&
+    !dlg.textContent.includes(instructions),'A quote without enabled methods must refer to Finance.');
+  select('[data-billing-action=paid-reference]').click();
+  check(method().value==='Other' && !dlg.textContent.includes('Bank transfer'),'The offline arrangement must not propose a disabled method.');
+  await submitPaid();
+  check(calls.at(-1).args.p_method==='Other','An arranged payment must submit as Other.');
+  paint(company);await flush();
+  paymentMethods=[eco,bank];
+  await openWorkspaceBilling('renew',company.id);
+  select('dialog [data-billing-action=quote]').click();await flush();
+  change(method(),'EcoCash');
+  paymentMethods=[{...eco,details:{...eco.details,number:'0770000012'}},bank];
+  await submitPaid();
+  check(dlg.open && !method().value && !dlg.textContent.includes(eco.details.number),'The Business form must recheck even same-name destination changes.');
+  change(method(),'EcoCash');
+  check(details().textContent.includes('0770000012'),'Updated wallet details missing.');
+  await submitPaid();
+  check(calls.at(-1).args.p_method==='EcoCash' && !dlg.open,'Incorrect Business payment method.');
+  data=scope(family);
+  data.billing.payment_methods=[{key:'ecocash',label:'EcoCash'}];
+  paymentMethods=[eco];
+  data.billing.invoices=[{id:'old',user_id:'alice',workspace_id:family.id,status:'Awaiting payment',plan:'Family',purchase_type:'renew',currency:'USD',cycle:'Annual',amount:'90.00'}];
+  data.billing.invoiceTotal=1;
+  data.billing.invoicePage=0;
+  select('main').innerHTML=renderWorkspaceBilling(data);
+  check(!select('[data-invoice]') && select('[data-billing-action=requote]'),'Legacy USD invoices need a current quote when methods are enabled.');
+  select('[data-billing-action=requote]').click();await flush();
+  check(dlg.open && method()?.options[1]?.value==='EcoCash','Legacy invoice did not load current methods.');
+  change(method(),'EcoCash');
+  rejectChanged=true;
+  await submitPaid();
+  check(!details() && !method() && !select('dialog [data-billing-action=quote]').hidden && select('dialog [type=submit]').hidden,
+    'A payment method disabled during submission must be cleared and require a new quote.');
+  dlg.close();
+  paymentMethods=undefined;
+  paint(company);await flush();data.billing.has_pending=true;
   const renewal=w=>new URLSearchParams({workspace:w.id,renew:'1',expires:w.paid_through});
   const writesBefore=calls.filter(c=>c.name==='billing_submit').length;
   await workspaceBilling.showEmailLink(data,renewal(company));
@@ -185,7 +276,7 @@ async function examples() {
   const row={id:'historical',receipt,workspace_name:'Previous name',term_start:'2027-01-01T10:00:00Z',term_end:'2027-12-31T22:15:00Z',workspace_id:family.id,user_id:'alice',status:'Approved',purchase_type:'renew',amount:'90.00',currency:'USD',plan:'Family'};
   api=async url=>{
     const params=new URL(url,'https://fixture.invalid').searchParams;
-    for(const key of ['workspace_id','user_id','status','purchase_type','receipt']) check(params.get(key)==='eq.'+row[key],'Missing receipt filter '+key);
+    for(const key of ['workspace_id','user_id','status','receipt']) check(params.get(key)==='eq.'+row[key],'Missing receipt filter '+key);
     return [row];
   };
   data.billing.linkedReceipt=await workspaceBilling.readReceipt(data,receipt);
@@ -193,10 +284,34 @@ async function examples() {
   check(dlg.textContent.includes('Previous name') && dlg.textContent.includes('Term (UTC)'),'The receipt must use the original workspace name and label UTC dates.');
   check(dlg.open && dlg.textContent.includes(receipt) && select('dialog [data-billing-action=receipt][data-id=historical]'),'The linked receipt must be printable even outside the first invoice page.');
   dlg.close();
-  for(const wrong of [{user_id:'other'},{workspace_id:'other'},{status:'In review'},{purchase_type:'seats'},{receipt:'other'}]) {
+  for(const purchase_type of ['seats','new']){
+    api=async()=>[{...row,purchase_type}];
+    check(await workspaceBilling.readReceipt(data,receipt),'An approved '+purchase_type+' receipt was inaccessible.');
+  }
+  for(const wrong of [{user_id:'other'},{workspace_id:'other'},{status:'In review'},{receipt:'other'}]) {
     api=async()=>[{...row,...wrong}];
     check(!await workspaceBilling.readReceipt(data,receipt),'A mismatched receipt was accepted.');
   }
+  const declined={...row,id:'declined',status:'Declined',receipt:null,review_reason:'Please check <b>reference</b>.',method:'EFT'};
+  api=async url=>{
+    const params=new URL(url,'https://fixture.invalid').searchParams;
+    check(params.get('status')==='eq.Declined' && params.get('user_id')==='eq.alice' && params.get('id')==='eq.declined',
+      'Review lookup should target a declined invoice from the current owner.');
+    return [declined];
+  };
+  data.billing.linkedReview=await workspaceBilling.readReview(data,declined.id);
+  await workspaceBilling.showEmailLink(data,new URLSearchParams({workspace:family.id,review:declined.id}));
+  check(dlg.open && dlg.textContent.includes(declined.review_reason) && !dlg.querySelector('b') &&
+    dlg.textContent.includes('EFT') && !dlg.querySelector('[data-billing-purchase]'),'The payment decline reason should display without initiating another payment.');
+  dlg.close();
+  for(const wrong of [{user_id:'other'},{workspace_id:'other'},{status:'Approved'},{id:'other'}]){
+    api=async()=>[{...declined,...wrong}];
+    check(!await workspaceBilling.readReview(data,declined.id),'An unrelated payment decision was shown.');
+  }
+  api=async()=>[{...declined,workspace_id:null,source_workspace_id:home.id,purchase_type:'new'}];
+  check(!await workspaceBilling.readReview(data,declined.id),'A new workspace decline was displayed outside the source workspace.');
+  paint(home);
+  check(await workspaceBilling.readReview(data,declined.id),'The original owner could not access a new workspace decline.');
   check(calls.filter(c=>c.name==='billing_submit').length===writesBefore,'An email link submitted a payment.');
   return 'billing-ui-passed';
 }
@@ -220,7 +335,7 @@ try {
   assert.equal(result.status,0,result.error?.message || result.stderr);
   const output=/<output id="result">([^<]*)<\/output>/.exec(result.stdout)?.[1];
   assert.equal(output,'billing-ui-passed',output);
-  console.log('Billing catalogue, Family owner/member access, exact quotes, retry, historical invoices, zero-charge capacity and Business billing controls passed in Chrome.');
+  console.log('Billing catalogue, owner access, payment methods, quote refresh, retry, zero-charge capacity, receipts and declined reviews passed in Chrome.');
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

@@ -3,7 +3,7 @@ begin;
 set constraints all immediate;
 update public.prices set active=false;
 insert into public.prices(plan,cycle,currency,amount,included_seats,payment_instructions,active)
-values ('Family','Annual','KWD',98765432101234.567,7,'Fixture payment instructions',true)
+values ('Family','Annual','KWD',98765432101234.567,7,'',true)
 on conflict(plan,cycle,currency) do update set amount=excluded.amount,included_seats=excluded.included_seats,
   payment_instructions=excluded.payment_instructions,active=true;
 insert into public.prices(plan,cycle,currency,amount,active)
