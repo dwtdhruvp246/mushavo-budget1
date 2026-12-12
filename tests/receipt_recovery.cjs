@@ -79,7 +79,7 @@ async function seedBilling(provision,credentials,owner,personal) {
   const finance=await provision('/auth/v1/admin/users',{...financeCredentials,email_confirm:true,app_metadata:{staff_only:true}});
   await provision('/rest/v1/staff',{user_id:finance.id,role:'Finance'});
   const price=randomUUID(),invoice=randomUUID(),objectPath=owner+'/'+invoice+'/subscription.pdf';
-  await provision('/rest/v1/prices',{id:price,plan:'Personal',cycle:'Monthly',currency:'USD',amount:12.50,payment_instructions:'Fixture instructions'});
+  await provision('/rest/v1/prices',{id:price,plan:'Personal',cycle:'Monthly',currency:'USD',amount:12.50});
   const args={p_workspace:personal,p_price:price,p_purchase:'renew',p_seats:1,p_name:null};
   const quote=await request('/rest/v1/rpc/billing_quote',{method:'POST',body:args});
   await request('/storage/v1/object/billing-proofs/'+objectPath,{method:'POST',body:billingReceipt});

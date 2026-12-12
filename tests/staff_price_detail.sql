@@ -7,8 +7,8 @@ insert into public.staff(user_id,role) values ('28000000-0000-4000-a000-00000000
 insert into auth.mfa_factors(id,user_id,factor_type,status,created_at,updated_at) values
   ('28000000-0000-4000-a000-000000000010','28000000-0000-4000-a000-000000000001','totp','verified',now(),now());
 insert into public.prices(id,plan,cycle,currency,amount,included_seats,monthly_seat_price,term_seat_price,payment_instructions,active) values
-  ('28000000-0000-4000-a000-000000000011','Business','Annual','KWD',123.456,8,3.125,31.007,'Synthetic annual instructions',true),
-  ('28000000-0000-4000-a000-000000000012','Business','Monthly','KWD',12.345,null,null,null,'Withdrawn',false);
+  ('28000000-0000-4000-a000-000000000011','Business','Annual','KWD',123.456,8,3.125,31.007,'',true),
+  ('28000000-0000-4000-a000-000000000012','Business','Monthly','KWD',12.345,null,null,null,'',false);
 update public.billing_catalog set title='Fixture business',features=array['Finance analytics','Fixture feature'],available=false
 where plan='Business';
 
@@ -47,7 +47,7 @@ begin
     or detail#>>'{record,id}' is distinct from price_id::text
     or detail#>>'{record,currency}' is distinct from 'KWD' or detail#>>'{record,cycle}' is distinct from 'Annual'
     or detail#>>'{record,included_seats}' is distinct from '8'
-    or detail#>>'{record,payment_instructions}' is distinct from 'Synthetic annual instructions'
+    or detail#>>'{record,payment_instructions}' is distinct from ''
     then raise exception 'Price detail did not preserve the published offer'; end if;
   if detail#>>'{catalog,title}' is distinct from 'Fixture business'
     or detail#>'{catalog,features}' is distinct from '["Finance analytics","Fixture feature"]'::jsonb

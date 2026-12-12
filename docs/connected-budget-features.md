@@ -59,3 +59,19 @@ The displayed renewal amount uses the active price for the current plan, term, c
 5. For rollback, set `enabled_at=null` on the singleton before reverting the sender or client. In-flight handoffs can still finish. Reconcile any intervening approvals before reactivation. Recovery environments must start with no sender endpoint, no subscription delivery rows and no activation timestamp.
 
 Only a matching lease can complete a delivery. Explicit rate or authorization refusals allow up to four attempts. An uncertain handoff, a lost acknowledgement or a timed-out lease requires checking the provider before any retry. Queue records expire after thirty days. Review failures and unknown outcomes by state. A provider acknowledgement alone cannot confirm inbox placement.
+
+## Payment methods and decisions
+
+The Super Admin manages Bank transfer, EcoCash, InnBucks, Cash and Other in **Admin → Configuration → Payment Methods**. Each starts off. Save a draft, verify the receiving details independently and enable each approved option. Enter only the details a paying owner needs. Never enter banking passwords, PINs or verification codes. The change history records the administrator, date, revision and enabled state without copying past account numbers.
+
+An owner can see enabled instructions on a positive USD quote under Subscription. Other currencies and unconfigured quotes give the owner a way to request instructions or submit an already arranged payment. Payments take place outside the website. Changes to the receiving details require the owner to check a fresh quote. On an older installed app, use the current website if the selected method is missing. Finance should check an existing payment against the original arrangement before asking anyone to pay again.
+
+Every five minutes, the existing sender checks for payments awaiting review and emails eligible Finance and Super Admin staff. The signed-in reviewer can open the invoice from the alert. An owner receives a private link after a decline and a receipt after approval of a new paid plan or paid extra places. The existing renewal sender handles genuine renewals. A no-charge change has no payment receipt. Staff alerts and decision emails omit account numbers, proof files, references and review notes.
+
+### Deployment and recovery
+
+1. Run the offline, browser and isolated backend checks. Check every price, including inactive prices, for existing instructions before applying migration 039. If any exist, pause for a review of those destinations. Keep the previous client and sender for rollback.
+2. With migration 038 in place, apply 039 and 040 in order. Verify five disabled methods and restricted access. Publish the compatible website and deploy the complete bill-reminders function with its existing authentication and delivery settings. Verify the served build, empty new queue, scheduler and sender before activation.
+3. Activate the new notifications once with `update mushavo_internal.payment_mail_config set enabled_at=now() where singleton and enabled_at is null returning enabled_at;`. Keep the separate subscription mail schedule active. Review queue counts and reconcile uncertain deliveries with the provider before retrying.
+4. To roll back, clear the payment activation timestamp before reverting the sender. Disable methods in the admin panel before reverting the website. Retain the private tables, invoices and audit history. Review pending invoices and intervening decisions before reactivation.
+5. Protect backups of the private payment methods and change history together with the billing records. Restore into an isolated environment without sender endpoints, queue rows, review markers or mail activation timestamps. Verify receiving details before accepting payments. Re-enable sending only after the recovery checks.

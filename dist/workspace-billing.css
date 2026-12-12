@@ -78,6 +78,14 @@
 .bl-rows .bl-fact {padding:.55rem 0;border-bottom:1px solid #bac7bf}
 .bl-rows .bl-fact:last-child {border-bottom:0}
 .bl-instructions {white-space:pre-line}
+.bl-pay-summary ul {list-style:none;display:flex;flex-wrap:wrap;gap:.45rem;margin:.75rem 0;padding:0}
+.bl-pay-summary li {font-size:.9rem;font-weight:650;color:#164f40;background:#eaf6ef;border:1px solid #90baa8;border-radius:8px;padding:.3rem .72rem}
+.bl-method {margin-top:.85rem}
+.bl-method>p {font-size:.9rem;color:#314a40}
+.bl-destination {margin-top:.7rem;padding:.85rem 1rem;border:1px solid #8db3a0;border-radius:10px;background:#fff;color:#143d31;overflow-wrap:anywhere}
+.bl-destination dl {display:grid;gap:.5rem 1.5rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));margin-top:.6rem}
+.bl-destination dd {user-select:all;white-space:pre-wrap;font-variant-numeric:tabular-nums}
+.bl-destination p:last-child {margin-bottom:0}
 .bl-invoice {padding:1rem 0;border-top:1px solid #9dac9f}
 .bl-invoice-facts {margin:.65rem 0!important;gap:.5rem 1rem;font-size:.91rem}
 .bl-invoice-facts dd {overflow-wrap:anywhere}

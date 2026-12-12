@@ -9,7 +9,7 @@ insert into public.prices(id,plan,cycle,currency,amount,included_seats,monthly_s
 ('77000000-0000-4000-a000-000000000010','Family','Annual','USD',120,2,5,null),
 ('77000000-0000-4000-a000-000000000011','Business','Monthly','KWD',10.005,1,null,20.005);
 insert into public.prices(id,plan,cycle,currency,amount,payment_instructions) values
-('77000000-0000-4000-a000-000000000012','Personal','Monthly','USD',12.50,'Fixture transfer instructions'),
+('77000000-0000-4000-a000-000000000012','Personal','Monthly','USD',12.50,''),
 ('77000000-0000-4000-a000-000000000013','Personal','Annual','USD',120,'');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','77000000-0000-4000-a000-000000000001',true);
@@ -24,8 +24,8 @@ begin
   if q->>'instructions' is distinct from '' or (q->>'amount')::numeric is distinct from 120 then
     raise exception 'Blank manual instructions changed the published annual quote'; end if;
   q:=public.billing_quote(personal,price,'renew',1,null);
-  if q->>'instructions' is distinct from 'Fixture transfer instructions' or (q->>'amount')::numeric is distinct from 12.50 then
-    raise exception 'The first Personal quote lost its configured instructions or price'; end if;
+  if q->'payment_methods' is distinct from '[]'::jsonb or (q->>'amount')::numeric is distinct from 12.50 then
+    raise exception 'The first Personal quote included unconfigured methods or lost its price'; end if;
   perform public.billing_submit(request_id,personal,price,'renew',1,null,q,'EFT',current_date,'First Personal',null,null,'Fixture payer');
   perform public.billing_submit(request_id,personal,price,'renew',1,null,q,'EFT',current_date,'First Personal',null,null,'Fixture payer');
   select * into strict invoice from public.invoices where workspace_id=personal;
