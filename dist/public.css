@@ -31,6 +31,7 @@ body:has(.pub-header) { background: #eef3f5; }
 .policy-body { max-width: 52rem; margin-inline: auto; padding: clamp(1rem, 3vw, 2.5rem); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .policy-section + .policy-section, .policy-date { border-top: 1px solid var(--rule); margin-top: 1.5rem; padding-top: 1.5rem; }
 .policy-section h2 { font-size: clamp(1.35rem, 3vw, 1.8rem); }
+[data-public-page="/terms"] .policy-section > p,
 .policy-section p, .policy-facts > div { margin-top: .75rem; }
 .policy-facts dt { font-weight: 700; }
 .policy-facts dd { margin: .25rem 0 0; }
