@@ -1,0 +1,88 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const {Script} = require('node:vm');
+const dir = path.join(__dirname,'www');
+const source = path.resolve(__dirname,'../dist');
+const production = require('../config/production.json');
+const {url,key,siteOrigin} = require('../scripts/pages-config.cjs').buildConfig(production,{CF_PAGES:'0'});
+assert.equal(siteOrigin, 'https://mushavobudget.com');
+const version = require('./package.json').version;
+assert.match(version,/^\d+\.\d+\.\d+$/);
+const config = {
+  appId:'com.mushavobudget.pilot', appName:'Mushavo Budget', webDir:'www',
+  backgroundColor:'#ffffff', loggingBehavior:'none',
+  android:{allowMixedContent:false,webContentsDebuggingEnabled:false,captureInput:false},
+  plugins:{SystemBars:{insetsHandling:'native',initialViewportFitValueHint:'contain',style:'LIGHT'}}
+};
+fs.writeFileSync(path.join(__dirname,'capacitor.config.json'),JSON.stringify(config,null,2)+'\n');
+fs.rmSync(dir,{recursive:true,force:true});
+fs.mkdirSync(path.join(dir,'assets'), {recursive:true});
+const write = (file,value)=>fs.writeFileSync(path.join(dir,file),value);
+const read = file=>fs.readFileSync(path.join(dir,file),'utf8');
+const styles = ['style','exchange','workspace-content','workspace-nav'];
+const scripts = ['unsaved-work','runtime','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared'];
+const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'];
+for(const file of [...styles,...features].map(s=>s+'.css')
+  .concat([...scripts,...features].map(s=>s+'.js'),
+    ['dm-sans-latin.woff2','dm-sans-variable.woff2','mushavo-budget-wb2.png','mushavo-app-512.png','mushavo-m-budget.png','mushavo-budget.png'].map(s=>'assets/'+s))) {
+  fs.copyFileSync(path.join(source,file),path.join(dir,file));
+}
+for (const file of ['mobile.css','mobile.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
+require('./companion.cjs')(dir);
+require('./transport.cjs')(dir);
+
+// Keep the browser's generated pages intact. Every extensionless Capacitor
+// route returns this same shell, then mobile.js selects the entry view.
+function edit(file,patches) {
+  let value=read(file).replaceAll('\r\n','\n');
+  for (const [pattern,replacement] of patches) {
+    assert.equal(value.match(pattern)?.length,1,'Review mobile integration in '+file+' at '+pattern);
+    value=value.replace(pattern,()=>replacement);
+  }
+  write(file,value);
+}
+for(const file of ['runtime.js','app.js','cashbook.js','shared.js']) {
+  write(file,read(file).replaceAll('localStorage','sessionStorage'));
+}
+edit('runtime.js',[
+  [/const nav = [^\n]+\nconst foot = [^\n]+\n/g,''],
+  [/  if \(access\?\.customer !== true[^\n]+\n/g,
+    "  if (access?.staff_role || access?.staff_mfa_required) {\n    setSession(null);\n    throw sessionError('Staff accounts must use the Mushavo website.', 'mobile_staff');\n  }\n  if (access?.customer !== true) {\n"],
+  [/function landingPath\(access, next\) \{[\s\S]*?\n\}\n/g,''],
+  [/    try \{ await post\('\/auth\/v1\/logout', \{\}\); \} catch \{\}\n    setSession\(null\);\n    location.assign\('\/'\);/g,'    await mobileSignOut();'],
+  [/if \(!\['account_unavailable', 'session_expired'\]\.includes\(error\.code\)\) return false;/g,
+    "if (error.code === 'mobile_staff') { location.replace('/app.html?access=staff'); return true; }\n  if (!['account_unavailable', 'session_expired'].includes(error.code)) return false;"],
+  [/if \(result\?\.redirectTo\) location.assign\(result.redirectTo\);/g,'if (result?.redirectTo) location.replace(result.redirectTo);']
+]);
+edit('app.js',[
+  [/\(data.staff\?\.length\?'<a href="\/admin">Open platform console<\/a>':''\)\+/g,''],
+  [/if \(!access.customer\) \{ data = null; location.replace\('\/admin'\); return; \}/g,
+    "if (!access.customer) throw sessionError(accountUnavailable, 'account_unavailable');"],
+  [/ target="_blank" rel="noopener">Open email reminder settings \(new tab\)/g,'>Open email reminder settings'],
+  [/  const main = document.getElementById\('workspace-content'\);\n  const frameKey/g,
+    "  updatePhoneBar(section);\n  const main = document.getElementById('workspace-content');\n  const frameKey"],
+  [/'<\/main><\/div>'\+\(business\?workspaceBottomBar\(section\):''\)/g,
+    "'</main></div>'+(business?workspaceBottomBar(section):phoneBar(section))"]
+]);
+const html = [
+  '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+  '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=contain,interactive-widget=resizes-content">',
+  '<meta name="referrer" content="no-referrer">',
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src '+url+'; font-src \'self\'; img-src \'self\' data: blob:; object-src \'none\'; frame-src \'none\'; base-uri \'none\'; form-action \'none\'">',
+  '<meta name="application-version" content="'+version+'"><title>Mushavo Budget</title>',
+  ...[...styles,'mobile'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
+  '</head><body><div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
+  '<div id="toast" role="status"></div><div id="connection" role="status" hidden>Offline · Reconnect to refresh your budget</div>',
+  ...['config',...scripts,'transport','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
+  '</body></html>'
+].join('\n');
+for(const entry of ['index.html','app.html']) write(entry,html);
+for(const file of fs.readdirSync(dir).filter(name=>name.endsWith('.js'))) {
+  const code=read(file);
+  new Script(code,{filename:file});
+  assert.doesNotMatch(code,/service_role|sb_secret_|localStorage|billing_submit|submit_invoice|billing_quote|plan-comparison\.js|\/pricing\b|serviceWorker\.register|window\.open\(/i,file);
+}
+console.log('Built customer assets with a local entry page and the public Mushavo client configuration.');

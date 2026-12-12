@@ -1,0 +1,140 @@
+'use strict';
+
+// The two same-origin web endpoints cannot run on the local Capacitor origin.
+// Keep ordinary Supabase and binary uploads on the existing web transport.
+const mobileTransport = (() => {
+  const origin = 'https://mushavobudget.com';
+  const project = '__APPROVED_PROJECT__';
+  const keyDigest = '__PUBLISHABLE_DIGEST__';
+  const unavailable = 'This feature needs a connected Mushavo app.';
+  const changed = 'Your workspace changed. Open this screen again.';
+  const native = () => window.Capacitor?.isNativePlatform?.() === true;
+
+  async function requireNativeBuild() {
+    if (!native() || config?.url !== project || config.siteOrigin !== origin ||
+        !/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.key)) throw Error(unavailable);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(config.key));
+    if (Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('') !== keyDigest) {
+      throw Error(unavailable);
+    }
+  }
+
+  async function requireCustomer(scope) {
+    await requireNativeBuild();
+    if (!scope?.userId || scope !== data || session?.user?.id !== scope.userId ||
+        session?.appAccess?.customer !== true || session.appAccess.staff_mfa_required ||
+        session.appAccess.staff_role || !session.access_token) throw Error(changed);
+  }
+
+  async function worker(path, body) {
+    const scope = data;
+    await requireCustomer(scope);
+    const options = {
+      url: origin + path, method: body ? 'POST' : 'GET',
+      headers: {Authorization: 'Bearer ' + session.access_token},
+      disableRedirects: true, responseType: 'json', connectTimeout: 6500, readTimeout: body ? 30000 : 6500
+    };
+    if (body) {
+      options.headers['Content-Type'] = 'application/json';
+      options.data = body;
+    }
+    let response;
+    try {
+      response = await window.Capacitor.Plugins.CapacitorHttp.request(options);
+    } catch {
+      throw Error('Mushavo could not connect. Check your connection and try again.');
+    }
+    await requireCustomer(scope);
+    if (response?.status !== 200 || !response.data || typeof response.data !== 'object') {
+      const detail = response?.status === 400 && typeof response.data?.error === 'string' ? response.data.error : '';
+      throw Error(detail || 'Mushavo could not complete this request. Please try again.');
+    }
+    return response.data;
+  }
+
+  async function rates(codes) {
+    if (typeof codes !== 'string' || !/^[A-Z]{3}(?:,[A-Z]{3}){0,152}$/.test(codes)) throw Error('Choose valid currencies.');
+    return worker('/api/exchange-rates?currencies=' + encodeURIComponent(codes));
+  }
+
+  async function importStatement(body) {
+    if (typeof body?.csv !== 'string' || new TextEncoder().encode(body.csv).length > 2097152) {
+      throw Error('Choose a CSV up to 2 MiB.');
+    }
+    return worker('/api/statement-import', body);
+  }
+
+  async function openProof(payment) {
+    const scope = data;
+    await requireCustomer(scope);
+    const path = payment?.proof_path;
+    const problem = 'This receipt is unavailable. Reopen the payment and try again.';
+    if (!path || !/^[\w-]+\/[\w-]+(?:\.[\w-]+)?$/.test(path) ||
+        !path.startsWith(payment.id + '/') ||
+        !(scope.payments?.includes(payment) || scope.commandPersonal?.payments?.includes(payment))) {
+      throw Error(problem);
+    }
+    const route = '/object/sign/payment-proofs/' + path;
+    try {
+      const result = await post('/storage/v1' + route, {expiresIn: 60});
+      const prefix = route + '?token=';
+      const signed = result?.signedURL;
+      if (typeof signed !== 'string' || !signed.startsWith(prefix) ||
+          !/^[\w.-]+$/.test(signed.slice(prefix.length)) || payment.proof_path !== path) throw Error(problem);
+      await requireCustomer(scope);
+      await window.Capacitor.Plugins.Browser.open({url: project + '/storage/v1' + signed});
+    } catch {
+      // A failed browser or storage operation can carry the signed URL in its error.
+      throw Error(problem);
+    }
+  }
+
+  // A selected app may read the report after the native chooser has returned.
+  // Keep it briefly in private cache. Sweep old exports on restart after process loss.
+  const grace = 10 * 60 * 1000;
+  const cache = 'CACHE';
+  const reportName = /^mushavo-\d{4}-\d\d-[a-f0-9-]{36}\.csv$/;
+  async function discard(path) {
+    try { await window.Capacitor.Plugins.Filesystem.deleteFile({path, directory:cache}); }
+    catch { /* The OS may already have cleared its cache. */ }
+  }
+  async function sweep() {
+    await requireNativeBuild();
+    const {files} = await window.Capacitor.Plugins.Filesystem.readdir({path:'',directory:cache});
+    for (const file of files) {
+      if (file.type !== 'file' || !reportName.test(file.name) || !Number.isFinite(file.mtime)) continue;
+      const remaining = file.mtime + grace - Date.now();
+      if (remaining <= 0) await discard(file.name);
+      else setTimeout(() => discard(file.name), Math.min(remaining,grace));
+    }
+  }
+  void sweep().catch(() => {});
+
+  let sharing = false;
+  async function shareReport(month, csv) {
+    if (sharing) return;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw Error('Choose a report month.');
+    const scope = data;
+    const path = 'mushavo-' + month + '-' + crypto.randomUUID() + '.csv';
+    sharing = true;
+    let started = false;
+    try {
+      await requireCustomer(scope);
+      const {Filesystem, Share} = window.Capacitor.Plugins;
+      started = true;
+      const {uri} = await Filesystem.writeFile({path, directory:cache, data:csv, encoding:'utf8'});
+      await requireCustomer(scope);
+      const file = new URL(uri);
+      if (file.protocol !== 'file:' || file.host || file.search || file.hash || !file.pathname.endsWith('/' + path)) throw Error();
+      await Share.share({title:'Mushavo Budget report', dialogTitle:'Share CSV report', files:[file.href]});
+      setTimeout(() => discard(path), grace);
+    } catch {
+      if (started) await discard(path);
+      throw Error('The report was not shared. Try again to choose a destination.');
+    } finally {
+      sharing = false;
+    }
+  }
+
+  return Object.freeze({rates, importStatement, openProof, shareReport});
+})();

@@ -1,0 +1,152 @@
+'use strict';
+
+const nativeApp = window.Capacitor?.Plugins?.App;
+const mobileLinks = new Set(['/forgot-password','/resend','/privacy','/privacy#requests','/terms','/contact?topic=Support','/sign-in/?next=invitations']);
+let leaving = false;
+
+async function mobileSignOut() {
+  if (leaving) return;
+  leaving = true;
+  const token = session?.access_token;
+  setSession(null);
+  sessionStorage.clear();
+  if (dlg.open) dlg.close();
+  root.innerHTML = '<main class="mobile-wait" role="status">Signing out…</main>';
+  try {
+    if (token) await fetch(backendUrl('/auth/v1/logout?scope=local'), {
+      method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+token},
+      credentials:'omit',redirect:'error',signal:AbortSignal.timeout(3500)
+    });
+  } catch { /* Clear the local session even when disconnected. */ }
+  sessionStorage.clear();
+  location.replace('/app.html');
+}
+
+function showPhoneLogin() {
+  const access = new URLSearchParams(location.search).get('access');
+  const message = access==='staff' ? 'Staff accounts must use the Mushavo website.' :
+    access==='unavailable' ? accountUnavailable : '';
+  root.innerHTML = '<main class="mobile-login">'+
+    '<div class="mobile-brand"><img src="/assets/mushavo-budget-wb2.png" width="124" height="124" alt="Mushavo Budget"></div>'+
+    '<section aria-labelledby="welcome"><h1 id="welcome">Welcome back</h1>'+
+    '<p>Sign in with your Mushavo Budget account.</p>'+
+    '<form id="mobile-login" data-form="login" method="post">'+
+    '<label for="email">Email address</label><input id="email" type="email" inputmode="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="you@example.com">'+
+    '<label for="password">Password</label><div class="phone-password">'+
+    '<input type="password" name="password" id="password" autocomplete="current-password" required placeholder="Enter your password">'+
+    '<button type="button" id="reveal" aria-controls="password" aria-label="Show password">Show</button></div>'+
+    '<a class="phone-forgot" href="/forgot-password">Forgot password?</a>'+
+    '<p role="alert" class="error" '+(message?'':'hidden')+'>'+safe(message)+'</p>'+
+    '<button class="phone-continue" type="submit">Sign in <span aria-hidden="true">→</span></button></form>'+
+    '<a class="phone-confirm" href="/resend">Resend confirmation email</a></section>'+
+    '<footer><a href="/privacy">Privacy</a><i aria-hidden="true"></i><a href="/terms">Terms of use</a>'+
+    '<small>Android pilot · '+safe(appVersion())+' · Live accounts</small></footer></main>';
+  const password = document.getElementById('password');
+  document.getElementById('reveal').onclick = event => {
+    const hidden = password.type==='password';
+    password.type=hidden?'text':'password';
+    event.currentTarget.textContent=hidden?'Hide':'Show';
+    event.currentTarget.setAttribute('aria-label',(hidden?'Hide':'Show')+' password');
+  };
+}
+
+pageForms.set('login',async (_type,values,form) => {
+  if (!navigator.onLine) throw Error('You’re offline. Reconnect and try again.');
+  form.setAttribute('aria-busy','true');
+  const submit = form.querySelector('[type="submit"]');
+  submit.textContent='Signing in…';
+  try {
+    const signedIn = await api('/auth/v1/token?grant_type=password',{
+      method:'POST',token:null,body:{email:values.email.trim().toLowerCase(),password:values.password}
+    });
+    await checkAccess(signedIn);
+    form.elements.password.value='';
+    return {redirectTo:'/workspace'};
+  } catch(error) {
+    setSession(null);
+    if (error instanceof TypeError) throw Error('Could not reach Mushavo. Check your connection and try again.');
+    if (error.status===400 && error.code==='invalid_credentials') throw Error('Check your email address and password.');
+    throw error;
+  } finally {
+    form.removeAttribute('aria-busy');
+    submit.textContent='Sign in';
+  }
+});
+
+function phoneBar(section) {
+  const items=[
+    ['Dashboard','Home','M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z'],
+    ['Payments','Payments','M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21ZM9 8h6M9 12h4'],
+    data.w.kind==='Personal'
+      ? ['Cashbook','Cashbook','M20 8V6H4a2 2 0 0 1 2-2h11M4 6v12a2 2 0 0 0 2 2h14v-5M21 11h-5v4h5Z']
+      : ['Family & Members','Family','M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm4-3q6 3 0 6m0 4q5 1 4 6'],
+    ['Reports','Reports','M4 20h16M6 16v-5m6 5V4m6 12V8']
+  ];
+  return '<nav class="phone-bar" aria-label="Quick access">'+items.map(([name,label,d])=>
+    '<a href="'+safe(workspaceUrl(name))+'" data-shortcut="'+safe(name)+'"'+(name===section?' aria-current="page"':'')+'>'+
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>'+
+    label+'</a>').join('')+'</nav>';
+}
+function updatePhoneBar(section) {
+  for(const a of document.querySelectorAll('[data-shortcut]')) {
+    if(a.dataset.shortcut===section) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
+}
+document.addEventListener('workspace-drawer-change',()=>{
+  const bar = document.querySelector('.phone-bar');
+  if (bar) bar.inert=!!document.querySelector('.drawer-open');
+});
+document.addEventListener('click',async event=>{
+  const link=event.target.closest?.('a[href]');
+  if(!link) return;
+  const href=link.getAttribute('href');
+  if(href.startsWith('#') || /^\/workspace(?:\?|$)/.test(href)) return;
+  event.preventDefault();
+  if (!mobileLinks.has(href)) return;
+  const url='https://mushavobudget.com'+href;
+  try { await window.Capacitor.Plugins.Browser.open({url}); }
+  catch { notify('Could not open this page. Use mushavobudget.com in your browser.'); }
+},true);
+
+function phoneBack({canGoBack}) {
+  if (leaving) return;
+  if (dlg.open) {
+    if (!unsavedWork.hasPending() || confirm('Close without saving?')) dlg.close();
+    return;
+  }
+  if(document.querySelector('.drawer-open')) {setWorkspaceDrawer(false);return;}
+  if (session && isWorkspaceRoute() && canGoBack) {
+    if(!unsavedWork.hasPending() || confirm('Leave without saving?')) history.back();
+  } else {
+    void nativeApp?.minimizeApp();
+  }
+}
+function showNetworkState() {
+  document.getElementById('connection').hidden=navigator.onLine;
+}
+window.addEventListener('online',showNetworkState);
+window.addEventListener('offline',showNetworkState);
+showNetworkState();
+
+if (nativeApp) {
+  void nativeApp.addListener('backButton',phoneBack);
+  let backgroundAt;
+  void nativeApp.addListener('appStateChange',({isActive})=>{
+    if (!isActive) { backgroundAt=Date.now(); return; }
+    if (backgroundAt && Date.now()-backgroundAt>30000 && session && isWorkspaceRoute() &&
+        !dlg.open && !unsavedWork.hasPending() && navigator.onLine) void workspace();
+    backgroundAt=null;
+  });
+}
+// Do not restore an old document from Android's back stack after logout.
+window.addEventListener('pageshow',event=>{
+  if(event.persisted && (!sessionStorage.getItem('mb.session') || !isWorkspaceRoute())) location.reload();
+});
+if (!session?.user) {
+  if (isWorkspaceRoute()) history.replaceState(null,'','/app.html');
+  showPhoneLogin();
+} else {
+  if(!isWorkspaceRoute()) history.replaceState(null,'','/workspace');
+  void workspace();
+}

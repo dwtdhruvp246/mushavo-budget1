@@ -33,7 +33,7 @@ jobs:
         run: |
           set -eu
           test -d "$ANDROID_HOME/build-tools"
-          if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts; fi
+          npm ci --ignore-scripts
           npm ls --depth=0
           npx --no-install cap --version
       - name: Keep resolved dependencies for reproducibility
@@ -44,7 +44,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Prepare web application and run isolated checks
-        if: hashFiles('mobile/android.sh') != ''
+        if: hashFiles('mobile/build.cjs') != ''
         run: |
           set -eu
           cd ..
