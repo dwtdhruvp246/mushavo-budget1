@@ -50,7 +50,9 @@
       <p>If the request is fulfilled, your Personal workspace and the Family or Business workspaces you own will close. Other members of those workspaces will lose access.</p>
       <h4>Other workspaces you belong to</h4>${scope.joined.length || !scope.restricted ? workspaceList(scope.joined,false) : ''}
       ${scope.restricted?'<p>Verify your email to see all shared workspaces before confirming this request.</p><p><a class="pub-link" href="/sign-in/?next=invitations">Verify email for shared workspaces</a>. Then return to account deletion review.</p>':''}
-      <p>Your access to these workspaces will end. Their authorised members will keep shared payment history, recorded payer or recorder names, and attached proof.</p>
+      <p>Your access to these workspaces will end. Their authorised members will keep shared account details, transactions, saved names and receipts.</p>
+      ${!scope.restricted && scope.joined.some(workspace=>workspace.kind==='Family')
+        ? '<p>When we verify an accepted Family invitation belongs to you, the proposed deletion process removes your email from that invitation. The owner keeps the invitation date and status. Saved names, notes or receipts may still identify you.</p>' : ''}
       <p>The team will check ownership and discuss how billing records, support history and backup copies are handled before fulfilling a request. Submitting this form starts a review.</p>
       ${pending ? `${request.stale?'<p role="status">The affected workspaces or their members changed. Cancel this request to confirm the updated list.</p>':''}
         <button type="button" data-privacy-action="cancel">Cancel this request</button>` : scope.restricted?'':submit}

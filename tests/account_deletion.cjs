@@ -10,6 +10,12 @@ async function run() {
   assert.match(publicSite.render('/privacy'), /href="\/sign-in\?next=privacy"/);
   assert.doesNotMatch(publicSite.render('/privacy'), /data-account-deletion/);
   assert.match(publicSite.render('/privacy',true), /data-privacy-action="open"/);
+  for (const signedIn of [false,true]) {
+    const notice=publicSite.render('/privacy',signedIn);
+    assert.match(notice,/email address from the accepted invitation/);
+    assert.match(notice,/invitation date and accepted status/);
+    assert.match(notice,/shared account details, transactions, saved names and receipts/);
+  }
 
   const forms=new Map(), clicks=new Map(), events=new Map(), calls=[];
   const active={user:{id:'fixture-owner',email:'owner@example.invalid'},access_token:'fixture-main'};
@@ -69,6 +75,13 @@ async function run() {
   await action('open');
   assert.match(host.innerHTML,/Family &amp; friends/);
   assert.match(host.innerHTML,/Other company/);
+  assert.doesNotMatch(host.innerHTML,/accepted Family invitation/i);
+  space.joined.push({id:'joined',name:'Shared home',kind:'Family'});
+  await action('open');
+  assert.match(host.innerHTML,/accepted Family invitation/i);
+  assert.match(host.innerHTML,/invitation date and status/);
+  assert.match(host.innerHTML,/shared account details, transactions, saved names and receipts/);
+  space.joined.pop();
   assert.match(host.innerHTML,/name="impact" required/);
   await assert.rejects(submit(undefined),/confirm/i);
   space.restricted=true;

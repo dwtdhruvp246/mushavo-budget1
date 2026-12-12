@@ -47,7 +47,11 @@ function familyInviteRow(invite) {
   } else if (invite.status==='Pending' && invite.can_cancel) {
     actions=familyButton('Cancel invitation','cancel-invite',{id:invite.id});
   }
-  const detail=(invite.incoming?'You were invited':'Invited '+invite.email)+' · '+invite.role+' · '+familyDate(invite.created_at);
+  let recipient='You were invited';
+  if (!invite.incoming) {
+    recipient=invite.status==='Accepted' && !invite.email ? 'Former member' : 'Invited '+invite.email;
+  }
+  const detail=recipient+' · '+invite.role+' · '+familyDate(invite.created_at);
   return '<article class="fh-record"><div><strong>'+displayText(invite.workspace_name)+'</strong><p>'+displayText(detail)+'</p></div>'+
     '<div class="fh-tags"><span class="fh-chip '+(invite.status==='Pending'?'fh-pending':'')+'">'+safe(invite.status)+'</span></div>'+
     (actions?'<div class="fh-row-actions">'+actions+'</div>':'')+'</article>';

@@ -70,6 +70,43 @@ migrate() {
 }
 recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$active.json"; }
 
+family_invitation_check() {
+  [[ "$active" == "$restore_project" ]] || return 1
+  local fixture="$repo/tests/family_invitation_erasure.cjs"
+  local manifest="$sandbox/family-invitation.json"
+  local status="$sandbox/$active.json"
+  node "$fixture" "$status" "$manifest" seed
+  node "$fixture" "$status" "$manifest" before
+  # This fixture exercises the invitation operation independently. Only the
+  # freshly provisioned fictional identity and its own case may be used.
+  local case_id
+  case_id=$(node -p 'require(process.argv[1]).request' "$manifest")
+  db -v case_id="$case_id" <<'SQL'
+begin;
+select set_config('fixture.family_case', :'case_id', true) is not null;
+do $$
+declare
+  subject uuid;
+  plan jsonb;
+begin
+  select r.user_id into strict subject
+    from mushavo_internal.account_deletion_requests r
+    join auth.users u on u.id=r.user_id
+    where r.id=current_setting('fixture.family_case')::uuid and r.status='Pending review'
+      and u.email like 'family-review-%@example.com';
+  plan:=mushavo_internal.family_invitation_erasure_plan(subject);
+  if plan->>'requires_review' is distinct from 'false' or jsonb_array_length(plan->'accepted')<>1 then
+    raise exception 'Unexpected fictional invitation scope';
+  end if;
+  perform mushavo_internal.detach_accepted_family_invitations(subject,plan->'accepted');
+  perform mushavo_internal.check_detached_family_invitations(subject,plan->'accepted');
+end $$;
+commit;
+SQL
+  node "$fixture" "$status" "$manifest" after
+  node "$fixture" "$status" "$manifest" remove
+}
+
 # Customer budgets and their billing state. Auth identity/factor rows are distinct from
 # customer access, workspace settings and membership. Receipt bytes use Storage separately.
 # Fresh sign-in and reminder verification do not need old sessions, delivery jobs or codes.
@@ -144,7 +181,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
+for suite in connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion family_invitation_erasure family_invitation_responses; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
@@ -182,6 +219,7 @@ recovery restore
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" immediate
+family_invitation_check
 
 if ((${#sql_failures[@]})); then
   echo "Failed SQL suites: ${sql_failures[*]}" >&2

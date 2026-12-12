@@ -6,10 +6,10 @@ const policyContent = (() => {
     return `<section id="${id}" class="policy-section" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${title}</h2>${content}</section>`;
   }
-  function page(title, intro, sections) {
+  function page(title, intro, sections, date='2026-12-01', displayDate='1 December 2026') {
     return `<header class="public-heading"><h1>${title}</h1><p class="pub-lede">${intro}</p></header>
       <div class="policy-body">${sections.join('')}
-      <p class="policy-date">Updated <time datetime="2026-12-01">1 December 2026</time></p></div>`;
+      <p class="policy-date">Updated <time datetime="${date}">${displayDate}</time></p></div>`;
   }
   function privacy(signedIn) {
     const review = signedIn
@@ -36,11 +36,12 @@ const policyContent = (() => {
         <p>To contact staff privately, use the <a href="/contact?topic=Support">contact form</a>. Enquiries go to Support and Super Admin staff outside the workspace. We use the message, topic and reply email you provide to handle your question. The form uses hourly identifiers derived from the reply email and network address to limit repeated submissions.</p>`),
       section('requests', 'Access, corrections and deletion', `
         <p>To ask for a copy of your information, correct a record or get help with a deletion request, use the contact form with your account email and tell us what you need. You can reach it while signed out. Keep passwords, receipts and identity documents out of the message.</p>
-        <p>Removing a member from a Family ends their workspace access. The Family keeps its existing payment history, including attached receipts and any saved names of the person responsible, the payer and the person who recorded the payment.</p>
+        <p>Removing a member from a Family ends their workspace access. When you delete your own account, authorised members of a Family you joined can still see shared account details, transactions, saved names and receipts. A saved name, note or receipt may still identify you or contain your email address.</p>
+        <p>Under the proposed deletion process, we remove your email address from the accepted invitation once we verify it belongs to you. The Family owner keeps the invitation date and accepted status. If the link to your account is uncertain or a dispute or legal requirement affects the record, we review it separately.</p>
         <p>The team needs to confirm account ownership before acting on a request. A request involving a shared workspace also needs a review of its owner, other members’ payment history, and any billing or support records. You can ask which records and backup copies can be removed and how long they are kept.</p>
         <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>
         <p>For account deletion, sign in to see which workspaces are affected. You can confirm a request for review, check its status or cancel a pending request.</p>${review}`)
-    ]);
+    ], '2026-12-12', '12 December 2026');
   }
   function terms() {
     return page('Terms of use', 'Using your workspace, recording payments and choosing a Mushavo Budget subscription.', [

@@ -40,8 +40,8 @@ do $$begin
   assert public.family_notifications()='[]'::jsonb;
   assert not exists(select 1 from public.command_roster('fa200000-0000-4000-a000-000000000001'));
   begin perform public.staff_family_allowance('fa100000-0000-4000-a000-000000000001',2);raise exception 'Customer changed an allowance'; exception when insufficient_privilege then null;end;
-  begin perform public.family_hub('fa200000-0000-4000-a000-000000000001'); raise exception 'Outsider saw Family'; exception when no_data_found then null; end;
-  begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Outsider accepted'; exception when no_data_found then null; end;
+  begin perform public.family_hub('fa200000-0000-4000-a000-000000000001'); raise exception 'Outsider saw Family'; exception when sqlstate 'PT404' then null; end;
+  begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Outsider accepted'; exception when sqlstate 'PT404' then null; end;
   begin perform public.family_delete('fa200000-0000-4000-a000-000000000001','Green family'); raise exception 'Outsider deleted'; exception when no_data_found then null; end;
 end$$;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
@@ -50,8 +50,8 @@ do $$begin
   assert public.family_notifications()='[]'::jsonb;
   assert public.family_hub((select id from public.workspaces where kind='Personal' and owner_id=auth.uid()))->'invitations'='[]'::jsonb;
   assert not exists(select from public.invites where id='fa300000-0000-4000-a000-000000000001');
-  begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Unverified invitation accepted'; exception when no_data_found then null; end;
-  begin perform public.manage_invite('fa300000-0000-4000-a000-000000000001','Declined'); raise exception 'Unverified invitation declined'; exception when no_data_found then null; end;
+  begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Unverified invitation accepted'; exception when sqlstate 'PT404' then null; end;
+  begin perform public.manage_invite('fa300000-0000-4000-a000-000000000001','Declined'); raise exception 'Unverified invitation declined'; exception when sqlstate 'PT404' then null; end;
 end$$;
 do $$declare example record;
 begin
