@@ -177,12 +177,13 @@ test('Phone • sign in, save one installment, verify plan, switch workspace and
   assert.deepEqual(errors,[]);
 });
 
-test('Phone • staff and MFA accounts cannot enter the customer workspace',async t=>{
-  const {page,paths,errors}=await phone(t,{customer:false,staff_role:'Finance',staff_mfa_required:true},320);
+test('Phone • unassigned accounts cannot enter the staff console or customer workspace',async t=>{
+  const {page,paths,errors}=await phone(t,{customer:false,staff_role:null,staff_mfa_required:false},320);
   await page.locator('#mobile-login [role=alert]:visible').waitFor();
-  assert.match(await page.locator('#mobile-login [role=alert]').textContent(),/Staff accounts/);
+  assert.match(await page.locator('#mobile-login [role=alert]').textContent(),/unavailable/);
   assert(paths.includes('/rest/v1/rpc/app_access'));
   assert(!paths.includes('/rest/v1/workspaces'));
+  assert(!paths.includes('/rest/v1/rpc/staff_navigation'));
   assert(await page.evaluate(()=>!sessionStorage.getItem('mb.session') && !localStorage.getItem('mb.session')));
   assert.deepEqual(errors,[]);
 });

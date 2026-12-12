@@ -1,15 +1,29 @@
-# Mushavo Budget • Android pilot 1.3.1
+# Mushavo Budget • Android pilot 1.3.2
 
-This is a signed test application for existing customer accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the real workspace and its members. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+This is a signed test application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
 
 ## Scope
 
-The pilot adds Android navigation, an app icon, a phone sign-in screen, device sharing for CSV reports and browser handoff for short-lived receipt links. It bundles the current customer interface and uses the existing Supabase public client configuration. Private storage and server access checks stay in force. No customer data or signing keys are packaged.
+The pilot adds Android navigation, an app icon, a phone sign-in screen, device sharing for CSV reports and browser handoff for short-lived receipt links. It bundles the customer and staff interfaces and uses the existing Supabase public client configuration. Private storage and server access checks stay in force. No customer data or signing keys are packaged.
 
-- Use the website for account creation, staff access, renewal, subscription payments and new purchases. The phone shows plan status and keeps the free-plan schedule selection.
+- Use the website for account creation, customer renewals and subscription purchases. The phone shows plan status and keeps the free-plan schedule selection.
 - Complete password recovery, email confirmation and invitation verification in the browser. Then return to the app to sign in.
 - Use the existing email reminder controls. There is no new push service, biometric authentication, offline payment queue or app store rollout.
 - Web code changes require a fresh build. The app refreshes records on entry, after edits, and on return after 30 seconds when online and no form is being edited. The website may need a refresh to show mobile edits.
+
+## Staff access
+
+Use the same email address, password and authenticator as on the website. The server decides which screens and actions are available. A customer cannot choose a staff role. A dual-role account opens the staff console first and can switch to its customer workspace if the server permits it.
+
+| Website role | Sections |
+| --- | --- |
+| Super Admin | Dashboard, Analytics, Workspaces, Users, Plans, Finance, Enquiries, Support, Settings |
+| Finance | Dashboard, Finance |
+| Support | Dashboard, Enquiries, Support |
+
+Staff screens reuse the website role checks, authenticator setup and verification, server requests and action handlers. Finance and Super Admin can open a signed proof only from the matching invoice. Closing or changing an invoice during a request cancels the handoff. Staff screens revalidate on return unless an authenticator challenge, dialog or unsaved change needs to be preserved.
+
+The previous pilot used a one-time signing key. Save open work and uninstall Android pilot 1.3.1 before installing this build. No changes to server data are required.
 
 ## Build and checks
 
@@ -36,9 +50,9 @@ The workflow links each candidate commit to its test results and APK. The signed
 
 | Audit controls | Pilot checks | Release owner |
 | --- | --- | --- |
-| 10–24, 58–59, 79–80, 119 | Fictional customer login, staff and MFA exclusion, two workspaces, local logout, blocked re-entry | Account access |
+| 10–24, 58–59, 79–80, 119 | Fictional customer and staff sign-ins, MFA verification and token rotation, staff role changes, two workspaces, local logout, blocked re-entry | Account access |
 | 36, 38–40, 51–52, 83–84, 90–92 | One USD 35.25 installment against USD 120.00, USD 84.75 outstanding, payment history, plan status and report amounts | Payments |
 | 29–32, 42–43, 75, 99–100 | Receipt ownership, short-lived signed URLs, changed-account guards and private report cache. Native sharing and HTTP use test doubles | Mobile |
 | 44–47, 61–63, 65–73, 101–105 | Phone viewports, no checkout, public configuration only, source and APK checks, offline launch | Release |
 
-No database, authorization policy, production web or messaging changes ship in this branch. Before wider distribution verify real-device keyboard and navigation, receipt selection and opening, report sharing, recovery links and cross-device refresh with an authorized test account. Repeat the checks on every candidate. Stop distribution if access, balances, proof handling or duplicate submissions fail. Removing the pilot leaves the website and server records intact.
+No database, authorization policy, production website or messaging changes ship in this branch. Before wider distribution verify real-device keyboard and navigation, receipt selection and opening, report sharing, recovery links and cross-device refresh with an authorized test account. Repeat the checks on every candidate. Stop distribution if access, balances, proof handling or duplicate submissions fail. Removing the pilot leaves the website and server records intact.

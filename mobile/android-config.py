@@ -74,6 +74,8 @@ for name,value in [('windowSplashScreenAnimatedIcon','@drawable/mushavo_mark'),
     item.text = value
 tree.write(styles, encoding='utf-8', xml_declaration=True)
 gradle = Path('android/app/build.gradle')
-text, count = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"',r'\g<1>"1.3.1-pilot"',gradle.read_text())
+text, count = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"',r'\g<1>"1.3.2-pilot"',gradle.read_text())
+assert count == 1
+text, count = re.subn(r'(?m)^(\s*versionCode\s+)\d+',r'\g<1>2',text)
 assert count == 1
 gradle.write_text(text)

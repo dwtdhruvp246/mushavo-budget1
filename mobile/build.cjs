@@ -23,19 +23,23 @@ const write = (file,value)=>fs.writeFileSync(path.join(dir,file),value);
 const read = file=>fs.readFileSync(path.join(dir,file),'utf8');
 const styles = ['style','exchange','workspace-content','workspace-nav'];
 const scripts = ['unsaved-work','runtime','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared'];
+// Use separate pages as on the website. Customer event handlers must not react
+// to staff forms (e.g. a support ticket's status picker).
+const staffStyles = ['style','staff'];
+const staffScripts = ['unsaved-work','runtime','currency-data','currency-core','currencies','plan-comparison','staff','shared'];
 const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'];
-for(const file of [...styles,...features].map(s=>s+'.css')
-  .concat([...scripts,...features].map(s=>s+'.js'),
+for(const file of [...new Set([...styles,...staffStyles,...features])].map(s=>s+'.css')
+  .concat([...new Set([...scripts,...staffScripts,...features])].map(s=>s+'.js'),
     ['dm-sans-latin.woff2','dm-sans-variable.woff2','mushavo-budget-wb2.png','mushavo-app-512.png','mushavo-m-budget.png','mushavo-budget.png'].map(s=>'assets/'+s))) {
   fs.copyFileSync(path.join(source,file),path.join(dir,file));
 }
-for (const file of ['mobile.css','mobile.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+for (const file of ['mobile.css','mobile.js','staff-proof.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);
 require('./transport.cjs')(dir);
 
-// Keep the browser's generated pages intact. Every extensionless Capacitor
-// route returns this same shell, then mobile.js selects the entry view.
+// Adapt the packaged copies only. The website controls account admission,
+// staff roles, authenticator challenges, grants, invoices and ticket permissions.
 function edit(file,patches) {
   let value=read(file).replaceAll('\r\n','\n');
   for (const [pattern,replacement] of patches) {
@@ -44,18 +48,19 @@ function edit(file,patches) {
   }
   write(file,value);
 }
-for(const file of ['runtime.js','app.js','cashbook.js','shared.js']) {
+for(const file of ['runtime.js','app.js','cashbook.js','shared.js','staff.js']) {
   write(file,read(file).replaceAll('localStorage','sessionStorage'));
 }
 edit('runtime.js',[
   [/const nav = [^\n]+\nconst foot = [^\n]+\n/g,''],
-  [/  if \(access\?\.customer !== true[^\n]+\n/g,
-    "  if (access?.staff_role || access?.staff_mfa_required) {\n    setSession(null);\n    throw sessionError('Staff accounts must use the Mushavo website.', 'mobile_staff');\n  }\n  if (access?.customer !== true) {\n"],
-  [/function landingPath\(access, next\) \{[\s\S]*?\n\}\n/g,''],
   [/    try \{ await post\('\/auth\/v1\/logout', \{\}\); \} catch \{\}\n    setSession\(null\);\n    location.assign\('\/'\);/g,'    await mobileSignOut();'],
-  [/if \(!\['account_unavailable', 'session_expired'\]\.includes\(error\.code\)\) return false;/g,
-    "if (error.code === 'mobile_staff') { location.replace('/app.html?access=staff'); return true; }\n  if (!['account_unavailable', 'session_expired'].includes(error.code)) return false;"],
   [/if \(result\?\.redirectTo\) location.assign\(result.redirectTo\);/g,'if (result?.redirectTo) location.replace(result.redirectTo);']
+]);
+edit('staff.js',[
+  [/    const popup=window\.open\('about:blank','_blank'\);[\s\S]*?    \} catch\(error\) \{ popup\.close\(\); notify\(error\.message\); \}/g,
+    "    try { await openStaffProof(view, button); }\n    catch { notify('The payment proof could not be opened. Refresh the invoice and try again.'); }"],
+  [/<button type="button" data-staff-authenticator>/g,
+    "\${session.appAccess?.customer===true && !session.appAccess?.staff_mfa_required ? '<a href=\"/workspace\">Open my budget</a>' : ''}<button type=\"button\" data-staff-authenticator>"]
 ]);
 edit('workspace-frame.js',[
   [/displayText\(workspaceLabel\(w\)\)\+\n    '<\/strong><small>'/g,
@@ -63,16 +68,16 @@ edit('workspace-frame.js',[
   [/data-workspace-menu aria-expanded/g, 'data-workspace-menu aria-label="Menu" aria-expanded']
 ]);
 edit('app.js',[
-  [/\(data.staff\?\.length\?'<a href="\/admin">Open platform console<\/a>':''\)\+/g,''],
   [/if \(!access.customer\) \{ data = null; location.replace\('\/admin'\); return; \}/g,
-    "if (!access.customer) throw sessionError(accountUnavailable, 'account_unavailable');"],
+    "if (!access.customer || access.staff_mfa_required) { data = null; location.replace('/admin.html'); return; }"],
   [/ target="_blank" rel="noopener">Open email reminder settings \(new tab\)/g,'>Open email reminder settings'],
   [/  const main = document.getElementById\('workspace-content'\);\n  const frameKey/g,
     "  updatePhoneBar(section);\n  const main = document.getElementById('workspace-content');\n  const frameKey"],
   [/'<\/main><\/div>'\+\(business\?workspaceBottomBar\(section\):''\)/g,
     "'</main></div>'+(business?workspaceBottomBar(section):phoneBar(section))"]
 ]);
-const html = [
+function documentShell(styles, scripts) {
+  return [
   '<!doctype html><html lang="en"><head><meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=contain,interactive-widget=resizes-content">',
   '<meta name="referrer" content="no-referrer">',
@@ -83,11 +88,13 @@ const html = [
   '<div id="toast" role="status"></div><div id="connection" role="status" hidden>Offline · Reconnect to refresh your budget</div>',
   ...['config',...scripts,'transport','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
-].join('\n');
-for(const entry of ['index.html','app.html']) write(entry,html);
+  ].join('\n');
+}
+for(const entry of ['index.html','app.html']) write(entry,documentShell(styles,scripts));
+write('admin.html',documentShell(staffStyles,[...staffScripts,'staff-proof']));
 for(const file of fs.readdirSync(dir).filter(name=>name.endsWith('.js'))) {
   const code=read(file);
   new Script(code,{filename:file});
   assert.doesNotMatch(code,/service_role|sb_secret_|localStorage|billing_submit|submit_invoice|billing_quote|plan-comparison\.js|\/pricing\b|serviceWorker\.register|window\.open\(/i,file);
 }
-console.log('Built customer assets with a local entry page and the public Mushavo client configuration.');
+console.log('Built separate customer and staff screens with shared sign-in and the public Mushavo client configuration.');

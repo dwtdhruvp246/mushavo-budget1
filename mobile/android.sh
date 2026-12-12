@@ -10,7 +10,12 @@ python3 android-config.py
 npx --no-install cap sync android
 (
   cd android
-  ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
+  # On a busy hosted runner a dependency mirror can return a transient 429.
+  # Retry downloads once with the same pinned coordinates and local Gradle cache.
+  if ! ./gradlew --no-daemon --max-workers=2 :app:assembleRelease; then
+    sleep 25
+    ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
+  fi
 )
 tools=$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
 unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -18,7 +23,7 @@ test -s "$unsigned"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p out
-apk=out/Mushavo-Budget-1.3.1-Pilot.apk
+apk=out/Mushavo-Budget-1.3.2-Pilot.apk
 "$tools/zipalign" -f -P 16 4 "$unsigned" "$tmp/aligned.apk"
 # A fresh, disposable signing identity is generated for this single pilot.
 # It cannot sign a future install over this one or a production release.
@@ -34,6 +39,7 @@ unset PILOT_PASS
 "$tools/aapt" dump badging "$apk" > "$tmp/badging"
 grep -E '^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity):' "$tmp/badging"
 grep -q "^package: name='com.mushavobudget.pilot'" "$tmp/badging"
+grep -q "versionCode='2' versionName='1.3.2-pilot'" "$tmp/badging"
 grep -q "^launchable-activity: name='com.mushavobudget.pilot.MainActivity'" "$tmp/badging"
 ! grep -q '^application-debuggable' "$tmp/badging" || exit 1
 python3 - "$apk" <<'PY'

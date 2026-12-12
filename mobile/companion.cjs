@@ -36,7 +36,7 @@ module.exports = function companion(directory) {
       source = source.slice(0, start) + next + source.slice(end);
     }
     source = transform({replace, span, unique}) ?? source;
-    assert.doesNotMatch(source, /billing_quote|billing_submit|billing-proofs|submit_invoice|review_invoice|staff_grant|data-invoice|openWorkspaceBilling|plan-comparison|data-billing-purchase|subscriptionLink|\/pricing|\b(?:buy|upgrade|new-family)\b|\brenew (?:the |your )?(?:business|subscription)|\bpayment instructions\b/i, name + ' contains a web purchase path');
+    assert.doesNotMatch(source, /billing_quote|billing_submit|billing-proofs|submit_invoice|review_invoice|data-invoice|openWorkspaceBilling|plan-comparison|data-billing-purchase|subscriptionLink|\/pricing|\b(?:buy|upgrade|new-family)\b|\brenew (?:the |your )?(?:business|subscription)|\bpayment instructions\b/i, name + ' contains a web purchase path');
     new Script(source, {filename:name});
     output.set(file, source);
   }
@@ -93,8 +93,11 @@ module.exports = function companion(directory) {
   edit('shared.js', ({span, replace}) => {
     replace("    case 'invoices': return read(name,'&user_id=eq.'+scope.userId);\n");
     replace("    case 'prices': return read(name);\n");
-    span("invoice:()=>rpc('submit_invoice'", 'reply:async()=>');
-    span("if('invoice'in a)", "if('attach'in a)");
+    span("invoice:()=>rpc('submit_invoice'", "grant:()=>rpc('staff_grant'");
+    replace("grant:()=>rpc('staff_grant',", "grant:()=>{if(loc()!=='/admin'||adminData?.role!=='Super Admin')throw Error('Administrator access required.');return rpc('staff_grant',");
+    replace("p_until:v.until,p_seats:v.seats}),", "p_until:v.until,p_seats:v.seats})},");
+    span("if('invoice'in a)", "if('grant'in a)");
+    replace("if('grant'in a)modal(", "if('grant'in a && loc()==='/admin' && adminData?.role==='Super Admin')modal(");
     replace("'quote'in a?['quote',{p_price:a.quote,p_id:crypto.randomUUID()}]:");
     replace("'approveInvoice'in a||'declineInvoice'in a?['review_invoice',{p_id:a.approveInvoice||a.declineInvoice,p_approve:'approveInvoice'in a}]:");
   });

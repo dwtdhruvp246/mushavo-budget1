@@ -36,7 +36,7 @@ adb shell input keyevent KEYCODE_HOME
 sleep 10
 adb shell svc wifi disable
 adb shell svc data disable
-adb install --no-incremental out/Mushavo-Budget-1.3.1-Pilot.apk
+adb install --no-incremental out/Mushavo-Budget-1.3.2-Pilot.apk
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n com.mushavobudget.pilot/.MainActivity

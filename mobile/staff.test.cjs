@@ -1,0 +1,249 @@
+'use strict';
+
+// Exercise the packaged UI against an isolated role-aware fixture. No route
+// falls through to the network, including unexpected requests and redirects.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium} = require('playwright');
+const root = path.resolve(__dirname,'www');
+const origin = 'https://localhost';
+const service = require('../config/production.json').url;
+const types = {'.html':'text/html','.js':'application/javascript','.css':'text/css',
+  '.png':'image/png','.woff2':'font/woff2','.svg':'image/svg+xml'};
+const roles = {
+  'Super Admin':['Dashboard','Analytics','Workspaces','Users','Plans','Finance','Enquiries','Support','Settings'],
+  Finance:['Dashboard','Finance'],
+  Support:['Dashboard','Enquiries','Support']
+};
+const invoice = {id:'demo-invoice',account:{id:'demo-owner',email:'buyer@example.invalid',profile_available:true},
+  workspace_id:'demo-space',workspace_name:'Demo household',status:'In review',plan:'Family',
+  amount:'125.50',currency:'ZAR',reference:'DEMO-123',payer_name:'Test owner'};
+const rows = {
+  Workspaces:[{wid:'demo-space',workspace:'Demo household',kind:'Family',plan:'Family'}],
+  Users:[{user_id:'demo-owner',email:'buyer@example.invalid',confirmed:true}],
+  Enquiries:[{id:'demo-enquiry',name:'Demo contact',topic:'Support',status:'New',message:'Fixture question'}],
+  Support:[{id:'demo-ticket',subject:'Fixture ticket',status:'Open',message:'Fixture reply needed'}],
+  Finance:[invoice]
+};
+const helpers = {enquiries:'Enquiries',tickets:'Support',invoices:'Finance'};
+
+async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
+  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',
+    args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+  t.after(()=>browser.close());
+  const context=await browser.newContext({viewport:{width,height:820},deviceScaleFactor:2,
+    locale:'en-US',timezoneId:'Africa/Johannesburg',isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  const state={role,customer,mfa,token:'demo-access',reads:[],errors:[],logouts:0,checks:0,verified:0};
+  const user={id:'demo-staff',email:'operator@example.invalid',user_metadata:{full_name:'Demo Operator'}};
+  await context.addInitScript(()=>{
+    window.staffFixture={};
+    window.Capacitor={isNativePlatform:()=>true,Plugins:{
+      App:{addListener:async (name,fn)=>{window.staffFixture[name]=fn;},minimizeApp:async()=>{}},
+      Filesystem:{readdir:async()=>({files:[]})},Browser:{open:async()=>{}}
+    }};
+  });
+  await context.route('**/*',async route=>{
+    const req=route.request(), url=new URL(req.url()), endpoint=url.pathname;
+    if(url.origin===origin){
+      const file=path.resolve(root,endpoint.includes('.')?endpoint.slice(1):'index.html');
+      if(file.startsWith(root+path.sep)&&fs.existsSync(file)&&fs.statSync(file).isFile())
+        return route.fulfill({path:file,contentType:types[path.extname(file)]||'application/octet-stream'});
+    }
+    const reject=message=>{
+      state.errors.push(message+' '+endpoint);
+      return route.abort('blockedbyclient');
+    };
+    if(url.origin!==service)return reject('Unexpected route');
+    const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers':'authorization, apikey, content-type, prefer'};
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    const send=(value,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
+    const session=()=>({user,access_token:state.token,refresh_token:state.token+'-refresh',expires_at:4102444800});
+    if(endpoint==='/auth/v1/token'&&url.search==='?grant_type=password')return send(session());
+    if((await req.allHeaders()).authorization!=='Bearer '+state.token)return reject('Incorrect test session');
+    if(endpoint==='/auth/v1/logout'){
+      if(url.searchParams.get('scope')!=='local')return reject('Wrong logout scope');
+      state.logouts++;return send({});
+    }
+    if(endpoint==='/rest/v1/rpc/app_access'){
+      state.checks++;
+      return send({customer:state.customer,staff_role:state.mfa?null:state.role,staff_mfa_required:state.mfa});
+    }
+    if(state.mfa){
+      if(endpoint==='/auth/v1/user')return send({factors:[
+        {id:'pending',status:'unverified',factor_type:'totp'},
+        {id:'test-factor',status:'verified',factor_type:'totp'}
+      ]});
+      if(endpoint==='/auth/v1/factors/test-factor/challenge')return send({id:'test-challenge'});
+      if(endpoint==='/auth/v1/factors/test-factor/verify'){
+        const params=req.postDataJSON();
+        if(params.challenge_id!=='test-challenge')return reject('Missing challenge');
+        if(params.code!=='123456')return send({message:'Invalid test code'},400);
+        state.mfa=false;state.verified++;state.token='demo-verified';
+        return send(session());
+      }
+      if(endpoint==='/rest/v1/rpc/staff_navigation')
+        return send({message:'Verification required.',details:'staff_mfa_required'},403);
+      return reject('Unexpected operation before verification');
+    }
+    const base={role:state.role,customer:state.customer};
+    const allowed=roles[state.role]||[];
+    if(endpoint==='/rest/v1/rpc/staff_navigation'){
+      const tab=req.postDataJSON().p_tab;
+      if(!state.role)return send(base);
+      if(!allowed.includes(tab))return reject('Unexpected restricted read of '+tab);
+      state.reads.push(tab);
+      if(tab==='Dashboard'||tab==='Analytics'){
+        const services=Object.keys(helpers).filter(key=>allowed.includes(helpers[key]))
+          .map(key=>({key,count:1,buckets:[],recent:[]}));
+        const workspaces=tab==='Analytics'?{total:1,customers:1,prices:0,directory:rows.Workspaces,
+          mix:[{kind:'Family',count:1},{kind:'Personal',count:0},{kind:'Business',count:0}]}:null;
+        return send({...base,overview:{now:new Date().toISOString(),services,workspaces}});
+      }
+      const list=rows[tab]||[];
+      return send({...base,rows:list,total:list.length});
+    }
+    if(endpoint==='/rest/v1/rpc/staff_invoice_detail'&&allowed.includes('Finance')&&
+       req.postDataJSON().p_id===invoice.id)return send({...base,...invoice});
+    if(endpoint==='/rest/v1/ticket_messages'&&req.method()==='GET'&&
+       allowed.includes('Support')&&url.searchParams.get('ticket_id')==='eq.demo-ticket')return send([]);
+    return reject('Unexpected staff request');
+  });
+  const page=await context.newPage();
+  page.on('pageerror',error=>state.errors.push(error.message));
+  page.setDefaultTimeout(9000);
+  await page.goto(origin+'/');
+  await page.locator('#mobile-login input[name=email]').fill(user.email);
+  await page.locator('#mobile-login input[name=password]').fill('fictional-staff-password');
+  await page.locator('#mobile-login [type=submit]').click();
+  return {page,state};
+}
+
+async function dashboard({page,state}) {
+  await page.locator('[data-staff-chart]').waitFor();
+  assert.match(new URL(page.url()).pathname,/^\/admin(?:\.html|\/)?$/);
+  assert.equal(await page.locator('.staff-role').textContent(),state.role);
+  assert.deepEqual(await page.locator('#staff-sections a span').allTextContents(),roles[state.role]);
+  const targets=await page.locator('.staff-app a[href*="tab="]').evaluateAll(links=>
+    links.map(link=>new URL(link.href).searchParams.get('tab')));
+  assert(targets.every(tab=>roles[state.role].includes(tab)));
+  assert.equal(await page.locator('#workspace-content').count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('mb.session')),null);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Staff dashboard overflows');
+  assert.deepEqual(state.errors,[]);
+}
+async function openTab(page,tab) {
+  const menu=page.locator('.staff-menu-toggle');
+  if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();
+  await page.locator('#staff-sections a').filter({hasText:tab}).click();
+  await page.locator('#staff-content:not([aria-busy=true]) h1').filter({hasText:tab}).waitFor();
+  assert.equal(await page.locator('#staff-content [role=alert]:visible').count(),0);
+}
+async function signOut({page,state}){
+  await page.locator('.staff-header [data-signout]').click();
+  await page.locator('#mobile-login').waitFor();
+  assert.equal(state.logouts,1);
+  assert(await page.evaluate(()=>!sessionStorage.getItem('mb.session')&&!localStorage.getItem('mb.session')));
+  const before=state.reads.length;
+  await page.goto(origin+'/admin');
+  await page.locator('#mobile-login').waitFor();
+  assert.equal(await page.locator('.staff-layout').count(),0);
+  assert.equal(state.reads.length,before);
+  assert.deepEqual(state.errors,[]);
+}
+
+test('Staff • Super Admin has the complete website menu and can open management controls',async t=>{
+  const app=await staffPhone(t,'Super Admin');
+  const {page,state}=app;
+  await dashboard(app);
+  if(process.env.MOBILE_SCREENSHOTS){
+    fs.mkdirSync(process.env.MOBILE_SCREENSHOTS,{recursive:true});
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    await page.screenshot({path:path.join(process.env.MOBILE_SCREENSHOTS,'05-staff.png'),animations:'disabled'});
+    await page.locator('.staff-menu-toggle').click();
+    await page.locator('#staff-sections').waitFor();
+    await page.screenshot({path:path.join(process.env.MOBILE_SCREENSHOTS,'06-staff-menu.png'),animations:'disabled'});
+  }
+  await openTab(page,'Analytics');
+  await page.locator('.staff-table').waitFor({state:'attached'});
+  await openTab(page,'Workspaces');
+  await page.locator('[data-grant]').click();
+  await page.locator('dialog[open] [data-form=grant]').waitFor();
+  await page.locator('dialog [data-close]').click();
+  await openTab(page,'Users');
+  await page.locator('[data-family-allowance]').waitFor();
+  await openTab(page,'Plans');
+  await page.locator('[data-price]').click();
+  await page.locator('dialog[open] [data-form=price]').waitFor();
+  await page.locator('dialog [data-close]').click();
+  await openTab(page,'Settings');
+  assert.match(await page.locator('#staff-content').innerText(),/Platform settings/);
+  assert(state.reads.includes('Plans'));
+  await signOut(app);
+});
+
+test('Staff • Finance takes priority over a customer membership and preserves invoice review permissions',async t=>{
+  const app=await staffPhone(t,'Finance',{customer:true,width:360});
+  const {page}=app;
+  await dashboard(app);
+  await openTab(page,'Finance');
+  await page.locator('[data-staff-invoice]').click();
+  await page.locator('[data-staff-detail]').waitFor();
+  assert.equal(await page.locator('[data-staff-detail] a[href*="tab=Users"],[data-staff-detail] a[href*="tab=Workspaces"]').count(),0);
+  await page.locator('[data-staff-start-payment-review]').click();
+  const review=page.locator('dialog[open] [data-staff-payment-review]');
+  await review.locator('button[value=decline]').click();
+  await review.locator('[role=alert]:visible').waitFor();
+  assert.match(await review.innerText(),/reason for declining/);
+  await page.locator('dialog [data-close]').click();
+  await signOut(app);
+});
+
+test('Staff • Support can open enquiries and tickets without accessing financial records',async t=>{
+  const app=await staffPhone(t,'Support',{width:375});
+  const {page,state}=app;
+  await dashboard(app);
+  await openTab(page,'Enquiries');
+  await page.locator('[data-close-enquiry]').waitFor();
+  await openTab(page,'Support');
+  await page.locator('[data-thread]').click();
+  await page.locator('dialog[open] [data-form=reply] select[name=status]').waitFor();
+  await page.locator('dialog [data-close]').click();
+  assert(!state.reads.includes('Finance'));
+  await signOut(app);
+});
+
+test('Staff • a removed staff-only role cannot reopen a cached dashboard',async t=>{
+  const app=await staffPhone(t,'Support');
+  const {page,state}=app;
+  await dashboard(app);
+  await openTab(page,'Support');
+  const before=state.reads.length;
+  state.role=null;
+  await page.locator('.staff-menu-toggle').click();
+  await page.locator('#staff-sections a').filter({hasText:'Dashboard'}).click();
+  await page.locator('#mobile-login').waitFor();
+  assert.equal(state.reads.length,before);
+  assert.equal(await page.locator('.staff-app').count(),0);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('mb.session')),null);
+  assert.deepEqual(state.errors,[]);
+});
+
+test('Staff • MFA blocks records until the correct test code rotates the session',async t=>{
+  const app=await staffPhone(t,'Finance',{mfa:true});
+  const {page,state}=app;
+  const gate=page.locator('[data-staff-code-gate] [data-staff-code]');
+  await gate.locator('input[name=code]').fill('000000');
+  await gate.locator('[type=submit]').click();
+  await gate.locator('[role=alert]').filter({hasText:'Invalid test code'}).waitFor();
+  assert.deepEqual(state.reads,[]);
+  assert.equal(await page.locator('#staff-sections').count(),0);
+  await gate.locator('input[name=code]').fill('123456');
+  await gate.locator('[type=submit]').click();
+  await dashboard(app);
+  assert.equal(state.verified,1);
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('mb.session')).access_token),state.token);
+  await signOut(app);
+});

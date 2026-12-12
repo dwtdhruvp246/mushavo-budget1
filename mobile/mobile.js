@@ -1,6 +1,8 @@
 'use strict';
 
 const nativeApp = window.Capacitor?.Plugins?.App;
+const staffDocument = typeof adminPage === 'function';
+const onCustomerPage = () => !staffDocument && isWorkspaceRoute();
 const mobileLinks = new Set(['/forgot-password','/resend','/privacy','/privacy#requests','/terms','/contact?topic=Support','/sign-in/?next=invitations']);
 let leaving = false;
 
@@ -24,8 +26,7 @@ async function mobileSignOut() {
 
 function showPhoneLogin() {
   const access = new URLSearchParams(location.search).get('access');
-  const message = access==='staff' ? 'Staff accounts must use the Mushavo website.' :
-    access==='unavailable' ? accountUnavailable : '';
+  const message = access==='unavailable' ? accountUnavailable : '';
   root.innerHTML = '<main class="mobile-login">'+
     '<div class="mobile-brand"><img src="/assets/mushavo-budget-wb2.png" width="124" height="124" alt="Mushavo Budget"></div>'+
     '<section aria-labelledby="welcome"><h1 id="welcome">Welcome back</h1>'+
@@ -59,9 +60,9 @@ pageForms.set('login',async (_type,values,form) => {
     const signedIn = await api('/auth/v1/token?grant_type=password',{
       method:'POST',token:null,body:{email:values.email.trim().toLowerCase(),password:values.password}
     });
-    await checkAccess(signedIn);
+    const destination = landingPath(await checkAccess(signedIn));
     form.elements.password.value='';
-    return {redirectTo:'/workspace'};
+    return {redirectTo:destination==='/admin' ? '/admin.html' : destination};
   } catch(error) {
     setSession(null);
     if (error instanceof TypeError) throw Error('Could not reach Mushavo. Check your connection and try again.');
@@ -101,7 +102,7 @@ document.addEventListener('click',async event=>{
   const link=event.target.closest?.('a[href]');
   if(!link) return;
   const href=link.getAttribute('href');
-  if(href.startsWith('#') || /^\/workspace(?:\?|$)/.test(href)) return;
+  if(href.startsWith('#') || /^\/(workspace|admin)\/?(?:\?|$)/.test(href)) return;
   event.preventDefault();
   if (!mobileLinks.has(href)) return;
   const url='https://mushavobudget.com'+href;
@@ -116,7 +117,9 @@ function phoneBack({canGoBack}) {
     return;
   }
   if(document.querySelector('.drawer-open')) {setWorkspaceDrawer(false);return;}
-  if (session && isWorkspaceRoute() && canGoBack) {
+  const menu = document.querySelector('.staff-menu-toggle[aria-expanded="true"]');
+  if (menu) {menu.click();menu.focus();return;}
+  if (session && (staffDocument || onCustomerPage()) && canGoBack) {
     if(!unsavedWork.hasPending() || confirm('Leave without saving?')) history.back();
   } else {
     void nativeApp?.minimizeApp();
@@ -134,19 +137,35 @@ if (nativeApp) {
   let backgroundAt;
   void nativeApp.addListener('appStateChange',({isActive})=>{
     if (!isActive) { backgroundAt=Date.now(); return; }
-    if (backgroundAt && Date.now()-backgroundAt>30000 && session && isWorkspaceRoute() &&
-        !dlg.open && !unsavedWork.hasPending() && navigator.onLine) void workspace();
+    if (backgroundAt && session && !dlg.open && !unsavedWork.hasPending()) {
+      if (staffDocument && adminData) {
+        // Revalidate on return. Do not replace an active authenticator challenge.
+        void adminPage();
+      } else if (onCustomerPage() && Date.now()-backgroundAt>30000 && navigator.onLine) {
+        void workspace();
+      }
+    }
     backgroundAt=null;
   });
 }
 // Do not restore an old document from Android's back stack after logout.
 window.addEventListener('pageshow',event=>{
-  if(event.persisted && (!sessionStorage.getItem('mb.session') || !isWorkspaceRoute())) location.reload();
+  if(event.persisted && !staffDocument && (!sessionStorage.getItem('mb.session') || !onCustomerPage())) location.reload();
 });
-if (!session?.user) {
-  if (isWorkspaceRoute()) history.replaceState(null,'','/app.html');
+// The web console expects /admin in history. Capacitor serves its own local
+// HTML entry for that page so staff and workspace handlers never run together.
+if (staffDocument) {
+  history.replaceState(null,'','/admin'+location.search+location.hash);
+  if (!session?.user) location.replace('/app.html');
+  else void adminPage();
+} else if (!session?.user) {
+  if (onCustomerPage() || loc()==='/admin') history.replaceState(null,'','/app.html');
   showPhoneLogin();
+} else if (loc()==='/admin') {
+  location.replace('/admin.html'+location.search+location.hash);
+} else if (!onCustomerPage() && landingPath(session.appAccess || {})==='/admin') {
+  location.replace('/admin.html');
 } else {
-  if(!isWorkspaceRoute()) history.replaceState(null,'','/workspace');
+  if(!onCustomerPage()) history.replaceState(null,'','/workspace');
   void workspace();
 }

@@ -23,7 +23,7 @@ const mobileTransport = (() => {
     await requireNativeBuild();
     if (!scope?.userId || scope !== data || session?.user?.id !== scope.userId ||
         session?.appAccess?.customer !== true || session.appAccess.staff_mfa_required ||
-        session.appAccess.staff_role || !session.access_token) throw Error(changed);
+        !session.access_token) throw Error(changed);
   }
 
   async function worker(path, body) {
@@ -136,5 +136,5 @@ const mobileTransport = (() => {
     }
   }
 
-  return Object.freeze({rates, importStatement, openProof, shareReport});
+  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, shareReport});
 })();
