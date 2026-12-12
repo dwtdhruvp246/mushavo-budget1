@@ -1,0 +1,71 @@
+do $checks$
+declare
+  subject uuid:='fa100000-0000-4000-a000-000000000002';
+  other uuid:='fa100000-0000-4000-a000-000000000003';
+  family uuid:='fa200000-0000-4000-a000-000000000001';
+  invitation uuid:='fa300000-0000-4000-a000-000000000001';
+  job uuid:=gen_random_uuid(); empty_job uuid:=gen_random_uuid();
+  receipt jsonb; proof text; preserved jsonb; before_change jsonb; blockers jsonb;
+begin
+  assert not has_function_privilege('authenticated','public.account_erasure_step(uuid,text,text)','execute');
+  assert not has_function_privilege('anon','public.account_erasure_restore(uuid,uuid,text,timestamptz,jsonb,text)','execute');
+  insert into mushavo_internal.account_erasure_jobs(case_id,subject_id,stage)
+    values(job,subject,'approved'),(empty_job,other,'approved');
+  assert mushavo_internal.erasure_intent(empty_job)=jsonb_build_object('version',1,'case_id',empty_job,'subject_id',other);
+  assert mushavo_internal.erasure_inventory(subject)->'blockers'='[]'::jsonb;
+  receipt:=mushavo_internal.erasure_intent(job);
+  proof:=mushavo_internal.erasure_mac(receipt);
+  assert jsonb_array_length(receipt->'accepted_family_invitations')=1;
+  assert receipt#>>'{accepted_family_invitations,0,id}'=invitation::text and receipt::text not like '%@%';
+  select to_jsonb(i) into before_change from public.invites i where i.id=invitation;
+  preserved:=before_change-'email'-'recipient_id';
+  begin
+    perform public.account_erasure_step(job,'prepare','wrong-proof');
+    raise exception 'Unsigned decision accepted';
+  exception when sqlstate 'PT409' then null; end;
+  perform set_config('mushavo.fixture_hold','true',true);
+  blockers:=mushavo_internal.erasure_inventory(subject)->'blockers';
+  assert blockers='["support_or_legal_review","billing_review","staff_identity","other_contributor"]'::jsonb;
+  begin
+    perform public.account_erasure_step(job,'prepare',proof);
+    raise exception 'Unrelated hold bypassed';
+  exception when sqlstate 'PT409' then null; end;
+  perform set_config('mushavo.fixture_hold','false',true);
+  insert into mushavo_internal.removed_family_members(workspace_id,user_id,display_name,email,relationship_role)
+    values(family,subject,'Member','history@example.invalid','Teen');
+  assert mushavo_internal.erasure_inventory(subject)->'blockers'='["shared_contact_history"]'::jsonb;
+  delete from mushavo_internal.removed_family_members where workspace_id=family and user_id=subject;
+  update public.invites set created_at=null where id=invitation;
+  assert mushavo_internal.erasure_inventory(subject)->'blockers'='["shared_contact_history"]'::jsonb;
+  update public.invites set created_at=(before_change->>'created_at')::timestamptz where id=invitation;
+  perform public.account_erasure_restore(job,subject,'fixture',now(),receipt,proof);
+  update public.invites set relationship_role='Other' where id=invitation;
+  begin
+    perform public.account_erasure_step(job,'prepare',proof);
+    raise exception 'Stale signed invitation accepted';
+  exception when sqlstate 'PT409' then null; end;
+  assert (select stage='approved' from mushavo_internal.account_erasure_jobs where case_id=job);
+  update public.invites set relationship_role=before_change->>'relationship_role' where id=invitation;
+  assert (select to_jsonb(i)=before_change from public.invites i where i.id=invitation);
+  perform public.account_erasure_step(job,'prepare',proof);
+  assert (select email is null and recipient_id is null and to_jsonb(i)-'email'-'recipient_id'=preserved
+    from public.invites i where i.id=invitation);
+  update public.invites set email='stale@example.invalid' where id=invitation;
+  begin
+    perform public.account_erasure_step(job,'finish');
+    raise exception 'Premature completion accepted';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.account_erasure_restore(job,subject,'fixture',now(),receipt,proof);
+    raise exception 'Stale prepared snapshot accepted';
+  exception when sqlstate 'PT409' then null; end;
+  update public.invites set email=null where id=invitation;
+  perform public.account_erasure_step(job,'finish');
+  perform public.account_erasure_restore(job,subject,'fixture',now(),receipt,proof);
+  update public.invites set email='stale@example.invalid' where id=invitation;
+  begin
+    perform public.account_erasure_restore(job,subject,'fixture',now(),receipt,proof);
+    raise exception 'Stale completed snapshot accepted';
+  exception when sqlstate 'PT409' then null; end;
+  assert (select email='stale@example.invalid' from public.invites where id=invitation);
+end $checks$;

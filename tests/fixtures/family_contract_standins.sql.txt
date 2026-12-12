@@ -1,0 +1,79 @@
+-- Fictional shape tests only. The harness provides a disposable 037+045
+-- database, a real invitation lifecycle and a rollback-only transaction.
+do $$begin
+  if current_setting('mushavo.contract_fixture',true) is distinct from 'local-045'
+    or to_regclass('mushavo_internal.account_erasure_jobs') is not null then
+    raise exception 'Expected the isolated contract fixture';
+  end if;
+end $$;
+
+create table mushavo_internal.account_erasure_jobs(
+  case_id uuid primary key,subject_id uuid,stage text,intent jsonb,intent_tag text
+);
+create function mushavo_internal.erasure_mac(payload jsonb) returns text
+language sql stable set search_path='' as $$
+  select encode(extensions.hmac(payload::text,current_setting('mushavo.fixture_mac'),'sha256'),'hex')
+$$;
+create function mushavo_internal.erasure_inventory(subject uuid,restoring jsonb default null) returns jsonb
+language plpgsql stable set search_path='' as $$
+declare reasons text[]:='{}'; addr text;
+begin
+  select email into addr from auth.users where id=subject;
+  if exists(select from public.invites i join public.workspaces w on w.id=i.workspace_id
+      where w.owner_id<>subject and (i.recipient_id=subject or (i.recipient_id is null and lower(i.email)=lower(addr))))
+    or exists(select from mushavo_internal.removed_family_members m
+      where m.user_id=subject and (m.email is not null or m.phone is not null or m.colour is not null)) then
+    reasons:=array_append(reasons,'shared_contact_history');
+  end if;
+  if current_setting('mushavo.fixture_hold',true)='true' then
+    reasons:=reasons||array['support_or_legal_review','billing_review','staff_identity','other_contributor'];
+  end if;
+  return jsonb_build_object('blockers',to_jsonb(reasons));
+end $$;
+create function mushavo_internal.erasure_intent(case_key uuid) returns jsonb
+language sql stable set search_path='' set timezone='UTC' as $$
+  select jsonb_build_object('version',1,'case_id',j.case_id,'subject_id',j.subject_id)
+  from mushavo_internal.account_erasure_jobs j where j.case_id=case_key and j.stage='approved'
+$$;
+create function mushavo_internal.erasure_prepare(case_key uuid,proof text) returns void
+language plpgsql set search_path='' as $$
+declare j mushavo_internal.account_erasure_jobs; plan jsonb; subject uuid;
+begin
+  select * into strict j from mushavo_internal.account_erasure_jobs where case_id=case_key for update;
+  if j.stage<>'approved' then raise sqlstate 'PT409'; end if;
+  lock table public.invites,public.workspaces in share row exclusive mode nowait;
+  subject:=j.subject_id;
+  if mushavo_internal.erasure_inventory(subject)->'blockers'<>'[]'::jsonb then raise sqlstate 'PT409'; end if;
+  plan:=coalesce(j.intent,mushavo_internal.erasure_intent(case_key));
+  if proof is null or proof is distinct from mushavo_internal.erasure_mac(plan) then raise sqlstate 'PT409'; end if;
+  update mushavo_internal.account_erasure_jobs set stage='external_pending',intent=plan,intent_tag=proof where case_id=case_key;
+end $$;
+create function public.account_erasure_step(p_case uuid,p_action text default 'status',p_proof text default null)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare j mushavo_internal.account_erasure_jobs;
+begin
+  select * into strict j from mushavo_internal.account_erasure_jobs where case_id=p_case for update;
+  if p_action='prepare' then perform mushavo_internal.erasure_prepare(p_case,p_proof);
+  elsif p_action='finish' then
+    if j.stage<>'external_pending' then raise sqlstate 'PT409'; end if;
+    update mushavo_internal.account_erasure_jobs set stage='complete',subject_id=null,intent=null where case_id=p_case;
+  end if;
+  return jsonb_build_object('case_id',p_case);
+end $$;
+create function public.account_erasure_restore(p_case uuid,p_subject uuid,p_signature text,p_approved_at timestamptz,
+  p_intent jsonb,p_proof text) returns jsonb
+language plpgsql security invoker set search_path='' as $$
+declare j mushavo_internal.account_erasure_jobs;
+begin
+  if p_proof is null or p_intent is null or p_proof is distinct from mushavo_internal.erasure_mac(p_intent)
+      or p_subject::text is distinct from p_intent->>'subject_id' then raise insufficient_privilege; end if;
+  select * into strict j from mushavo_internal.account_erasure_jobs where case_id=p_case for update;
+  if j.stage in ('external_pending','complete') then
+    if j.intent_tag is distinct from p_proof then raise sqlstate 'PT409'; end if;
+  else
+    update mushavo_internal.account_erasure_jobs set intent=p_intent where case_id=p_case;
+  end if;
+  return jsonb_build_object('case_id',p_case);
+end $$;
+revoke all on function public.account_erasure_step(uuid,text,text),
+  public.account_erasure_restore(uuid,uuid,text,timestamptz,jsonb,text) from public,anon,authenticated,service_role;

@@ -179,6 +179,10 @@ SQL
 
 start_stack "$source_project" true
 migrate
+if [[ ! -f "$repo/migrations/044_account_erasure.sql" ]]; then
+  # This rollback-only contract test is for the stand-alone invitation change.
+  python3 -B "$repo/tests/family_erasure_adapter.py" | db >/dev/null
+fi
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
 for suite in connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion family_invitation_erasure family_invitation_responses; do
