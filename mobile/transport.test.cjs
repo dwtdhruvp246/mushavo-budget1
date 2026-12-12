@@ -1,4 +1,6 @@
 'use strict';
+// Release checks 23–32, 36, 44–49, 75, 83–89 and 104. Synthetic native
+// plugins and payment records only. The VM has no network implementation.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +10,7 @@ const {test} = require('node:test');
 const production = require('../config/production.json');
 const adapt = require('./transport.cjs');
 
-function fixture(t) {
+function fixture(t, files = []) {
   const dir = fs.mkdtempSync(path.join(__dirname, 'test-transport-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
   for (const file of ['app.js', 'shared.js', 'command-center.js', 'business-ledger.js', 'budget-planner.js']) {
@@ -17,13 +19,14 @@ function fixture(t) {
   const read = name => fs.readFileSync(path.join(dir, name), 'utf8');
   adapt(dir);
   const actions = [];
+  const sweep = Promise.withResolvers();
   const plugins = {
     CapacitorHttp: {request: async req => {
       actions.push(req);
       return {status: 200, data: {as_of: '2026-01-01', rates: {USD: 1, ZAR: 17}}};
     }},
     Filesystem: {
-      readdir: async () => ({files: []}),
+      readdir: async () => { setImmediate(sweep.resolve); return {files}; },
       writeFile: async req => {actions.push(req); return {uri: 'file:///cache/' + req.path};},
       deleteFile: async req => {actions.push({remove: req.path});}
     },
@@ -44,7 +47,7 @@ function fixture(t) {
     }
   });
   const bridge = vm.runInContext(read('transport.js') + '\nmobileTransport',context);
-  return {context, plugins, config, callbacks, actions, bridge, payment, read, dir};
+  return {context, plugins, config, callbacks, actions, bridge, payment, read, dir, swept:sweep.promise};
 }
 
 test('Customer bundle routes only the intended worker calls and keeps the CSV formula guard', t => {
@@ -82,17 +85,28 @@ test('Rates and CSV staging use explicit HTTPS endpoints with no redirects or cr
 });
 
 test('Preview and non-native environments cannot send data to live services', async t => {
-  const {plugins,actions,config,bridge,payment,context} = fixture(t);
+  const {actions,config,bridge,payment,context} = fixture(t);
   config.url='https://fixture.invalid';
   await assert.rejects(bridge.rates('ZAR'));
   await assert.rejects(bridge.openProof(payment));
   Object.assign(config,production,{key:'sb_publishable_test'});
   await assert.rejects(bridge.importStatement({csv:'private'}));
+  await assert.rejects(bridge.shareReport('2026-10','sample'));
   Object.assign(config,production);
+  context.session.appAccess.staff_mfa_required = true;
+  await assert.rejects(bridge.rates('USD'));
+  context.session.appAccess.staff_mfa_required = false;
   context.window.Capacitor.isNativePlatform = () => false;
   await assert.rejects(bridge.rates('USD'));
   assert.equal(actions.length,0);
-  assert.ok(plugins);
+});
+
+test('Statement size is measured in UTF-8 bytes and native exceptions are redacted', async t => {
+  const {actions,bridge,plugins} = fixture(t);
+  await assert.rejects(bridge.importStatement({csv:'€'.repeat(700000)}),/2 MiB/);
+  assert.equal(actions.length,0);
+  plugins.CapacitorHttp.request = async req => { throw Error(req.headers.Authorization); };
+  await assert.rejects(bridge.importStatement({csv:'sample'}),/could not connect/);
 });
 
 test('Only the payment’s own short-lived, signed storage URL may open', async t => {
@@ -125,4 +139,54 @@ test('CSV sharing uses a unique private cache file with delayed deletion and val
   assert.equal(actions.length,2);
   for (const cleanup of callbacks) await cleanup();
   assert.equal(actions[2].remove,actions[0].path);
+});
+
+test('The packaged report preserves installment totals, formula escaping, dates and currency scope', async t => {
+  const {context,actions,read} = fixture(t);
+  const clicks = [];
+  context.document = {addEventListener:(event,handler) => {if (event === 'click') clicks.push(handler);}};
+  context.navigator = {language:'en-ZA'};
+  context.today = () => '2026-12-12';
+  context.notify = message => assert.fail(message);
+  const bill = {id:'power',name:'=Power "West"',due_date:'2026-12-15',currency:'ZAR',amount:'120.00',recurrence:'Once-off'};
+  context.data.bills = [bill, {...bill,id:'foreign',currency:'USD'}, {...bill,id:'old',due_date:'2026-11-15'}];
+  context.data.payments = [{bill_id:bill.id,due_date:bill.due_date,amount:'35.25',paid_date:'2026-12-12'}];
+  for (const file of ['currency-data.js','currency-core.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist',file),'utf8'),context);
+  }
+  vm.runInContext(read('app.js') + "\ncurrency='ZAR';",context);
+  const share = clicks.find(handler => String(handler).includes('mobileTransport.shareReport('));
+  await share({target:{closest:()=>({dataset:{export:''}})}});
+  assert.equal(actions[0].data,
+    '"Name","Due date","Currency","Due","Recorded","Remaining"\r\n' +
+    '"\'=Power ""West""","2026-12-15","ZAR","120.00","35.25","84.75"');
+  assert.equal(actions[1].files[0],'file:///cache/' + actions[0].path);
+});
+
+test('An account change while preparing an export discards the file without opening the share chooser', async t => {
+  const {context,actions,bridge,plugins} = fixture(t);
+  const write = plugins.Filesystem.writeFile;
+  plugins.Filesystem.writeFile = async req => {
+    context.session.user.id = 'other-account';
+    return write(req);
+  };
+  await assert.rejects(bridge.shareReport('2026-09', 'sample'));
+  assert.equal(actions.length,2);
+  assert.equal(actions[1].remove,actions[0].path);
+});
+
+test('Process restart cleans only Mushavo report files and respects the handoff delay',async t => {
+  const past = 'mushavo-2026-06-' + webcrypto.randomUUID() + '.csv';
+  const current = 'mushavo-2026-07-' + webcrypto.randomUUID() + '.csv';
+  const {actions,callbacks,swept} = fixture(t,[
+    {type:'file',name:past,mtime:1},
+    {type:'file',name:current,mtime:Date.now()},
+    {type:'file',name:'foreign-file.csv',mtime:1},
+    {type:'directory',name:current,mtime:1}
+  ]);
+  await swept;
+  assert.deepEqual(actions.filter(a=>a.remove).map(a=>a.remove),[past]);
+  assert.equal(callbacks.length,1);
+  await callbacks[0]();
+  assert.equal(actions.at(-1).remove,current);
 });

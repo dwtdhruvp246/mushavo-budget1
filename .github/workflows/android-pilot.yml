@@ -36,15 +36,11 @@ jobs:
           npm ci --ignore-scripts
           npm ls --depth=0
           npx --no-install cap --version
-      - name: Keep resolved dependencies for reproducibility
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobile-lock
-          path: mobile/package-lock.json
-          if-no-files-found: error
-          retention-days: 7
+      - name: Check dependency advisories
+        run: |
+          npm audit --omit=dev
+          npm audit || echo "Review development-only dependencies before distribution"
       - name: Prepare web application and run isolated checks
-        if: hashFiles('mobile/build.cjs') != ''
         run: |
           set -eu
           cd ..
@@ -52,12 +48,16 @@ jobs:
           cd mobile
           npm run bundle
           export CHROME_BIN="$(command -v google-chrome)"
-          npm test
+          MOBILE_SCREENSHOTS=previews npm test
+      - name: Store fictional phone previews for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: mock-phone-previews
+          path: mobile/previews/*.png
+          retention-days: 3
       - name: Package and verify signed pilot
-        if: hashFiles('mobile/android.sh') != ''
         run: npm run android
       - name: Downloadable Android app
-        if: hashFiles('mobile/android.sh') != ''
         uses: actions/upload-artifact@v4
         with:
           name: Mushavo-Budget-Android-Pilot
@@ -66,3 +66,6 @@ jobs:
             mobile/out/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+      - name: Confirm installation and offline launch on Android 15
+        timeout-minutes: 9
+        run: bash launch-check.sh

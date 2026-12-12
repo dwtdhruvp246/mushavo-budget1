@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Run only on a clean checkout. No production signing material is accepted.
+set -euo pipefail
+cd "$(dirname "$0")"
+test -s www/index.html
+test -s capacitor.config.json
+if [ -e android ]; then echo "Android directory already exists. Use a fresh checkout."; exit 1; fi
+npx --no-install cap add android
+python3 android-config.py
+npx --no-install cap sync android
+(
+  cd android
+  ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
+)
+tools=$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
+test -s "$unsigned"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p out
+apk=out/Mushavo-Budget-1.3.1-Pilot.apk
+"$tools/zipalign" -f -P 16 4 "$unsigned" "$tmp/aligned.apk"
+# A fresh, disposable signing identity is generated for this single pilot.
+# It cannot sign a future install over this one or a production release.
+export PILOT_PASS=$(openssl rand -hex 30)
+keytool -genkeypair -keystore "$tmp/pilot.p12" -storetype PKCS12 -storepass:env PILOT_PASS \
+  -alias pilot -keyalg RSA -keysize 3072 -sigalg SHA256withRSA -validity 365 \
+  -dname 'CN=Mushavo Budget Test Build' -noprompt
+"$tools/apksigner" sign --ks "$tmp/pilot.p12" --ks-key-alias pilot --ks-pass env:PILOT_PASS \
+  --out "$apk" "$tmp/aligned.apk"
+unset PILOT_PASS
+"$tools/apksigner" verify --verbose --print-certs "$apk"
+"$tools/zipalign" -c -P 16 4 "$apk"
+"$tools/aapt" dump badging "$apk" > "$tmp/badging"
+grep -E '^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity):' "$tmp/badging"
+grep -q "^package: name='com.mushavobudget.pilot'" "$tmp/badging"
+grep -q "^launchable-activity: name='com.mushavobudget.pilot.MainActivity'" "$tmp/badging"
+! grep -q '^application-debuggable' "$tmp/badging" || exit 1
+python3 - "$apk" <<'PY'
+import json, sys, zipfile, pathlib
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    config=json.loads(apk.read('assets/capacitor.config.json'))
+    assert config['appId']=='com.mushavobudget.pilot' and not config.get('server')
+    assert config['loggingBehavior']=='none' and config['android']['webContentsDebuggingEnabled'] is False
+    for path in pathlib.Path('www').rglob('*'):
+        if path.is_file():
+            assert apk.read('assets/public/'+str(path.relative_to('www')))==path.read_bytes(), path
+    installed={p['pkg'] for p in json.loads(apk.read('assets/capacitor.plugins.json'))}
+    assert {'@capacitor/app','@capacitor/browser','@capacitor/share','@capacitor/filesystem'}<=installed
+    print('The APK contains the tested pages and all required native plugins.')
+PY
+(cd out && sha256sum *.apk > SHA256SUMS && sha256sum --check SHA256SUMS)

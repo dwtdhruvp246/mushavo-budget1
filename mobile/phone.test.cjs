@@ -13,6 +13,16 @@ const apiOrigin = require('../config/production.json').url;
 const types = {'.html':'text/html', '.js':'application/javascript', '.css':'text/css',
   '.png':'image/png', '.woff2':'font/woff2', '.svg':'image/svg+xml'};
 
+// Screenshots are opt-in and come only from the intercepted fictional journey.
+async function capture(page,name) {
+  const dir=process.env.MOBILE_SCREENSHOTS;
+  if (!dir) return;
+  fs.mkdirSync(dir,{recursive:true});
+  await page.evaluate(()=>document.fonts.ready.then(()=>true));
+  await page.waitForFunction(()=>!document.querySelector('#toast')?.textContent);
+  await page.screenshot({path:path.join(dir,name+'.png'),animations:'disabled',caret:'hide'});
+}
+
 async function phone(t, role, width) {
   const browser = await chromium.launch({
     executablePath:process.env.CHROME_BIN || '/usr/bin/chromium',
@@ -20,7 +30,7 @@ async function phone(t, role, width) {
   });
   t.after(() => browser.close());
   const context = await browser.newContext({
-    viewport:{width,height:800}, isMobile:true, hasTouch:true,
+    viewport:{width,height:800}, isMobile:true, hasTouch:true, deviceScaleFactor:2,
     locale:'en-US', timezoneId:'Africa/Johannesburg', serviceWorkers:'block'
   });
   const user = {id:'u1',email:'pilot@example.invalid',user_metadata:{full_name:'Test Customer'}};
@@ -72,7 +82,7 @@ async function phone(t, role, width) {
     if (endpoint==='/auth/v1/token' && url.search==='?grant_type=password') {
       return send({user,access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:4102444800});
     }
-    if (req.headers().authorization !== 'Bearer fixture-access') errors.push('Missing test session on '+endpoint);
+    if ((await req.allHeaders()).authorization !== 'Bearer fixture-access') errors.push('Missing test session on '+endpoint);
     if (endpoint==='/auth/v1/logout') {
       if (url.searchParams.get('scope')!=='local') errors.push('Logout would also affect website sessions');
       return send({});
@@ -107,6 +117,7 @@ async function phone(t, role, width) {
   await page.goto(local+'/');
   await page.locator('#mobile-login').waitFor();
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Sign-in overflows a phone');
+  if (role.customer) await capture(page,'01-sign-in');
   await page.locator('[href="/forgot-password"]').click();
   assert.deepEqual(await page.evaluate(()=>window.testBridge.links),['https://mushavobudget.com/forgot-password']);
   await page.locator('input[name=email]').fill(user.email);
@@ -123,10 +134,12 @@ test('Phone • sign in, save one installment, verify plan, switch workspace and
   assert.match(await page.locator('.cc-spotlight').innerText(),/120\.00/);
   assert(!await page.evaluate(()=>localStorage.getItem('mb.session')));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Dashboard overflows a phone');
+  await capture(page,'02-dashboard');
   await page.locator('.cc-spotlight [data-cc-record]').click();
   const form=page.locator('[data-form=cc-record]');
   await form.locator('[value=partial]').check();
   await form.locator('[name=amount]').fill('35.25');
+  await capture(page,'03-payment');
   await form.locator('button[type=submit]').click();
   await page.locator('.cc-spotlight').filter({hasText:'84.75'}).waitFor();
   assert.equal(payments.length,1);
@@ -145,6 +158,7 @@ test('Phone • sign in, save one installment, verify plan, switch workspace and
   await page.getByRole('heading',{name:'Plan status'}).waitFor();
   assert.match(await page.locator('.bl-workspace').innerText(),/Free/);
   assert.equal(await page.locator('[data-billing-purchase], [href*="/pricing"]').count(),0);
+  await capture(page,'04-plan');
   await menu();
   await page.locator('[data-space]').selectOption('group');
   await page.locator('.bl-workspace h2').filter({hasText:'Test household'}).waitFor();
