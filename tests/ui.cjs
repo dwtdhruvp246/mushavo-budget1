@@ -60,7 +60,14 @@ for (const route of ['/privacy','/terms']) {
 }
 evaluate(fs.readFileSync('dist/policy-content.js','utf8'));
 assert.match(evaluate("publicSite.render('/privacy', true)"), /href="\/contact\?topic=Privacy"/);
-assert.match(evaluate("publicSite.render('/terms', false)"), /href="\/privacy#receipts"/);
+const terms = evaluate("publicSite.render('/terms', false)");
+assert.match(terms, /href="\/privacy#receipts"/);
+const renewal = terms.match(/<section id="subscriptions"[^>]*>([\s\S]*?)<\/section>/)[1];
+assert.match(renewal, /do not charge you automatically/);
+assert.match(renewal, /Until we accept payments on this website, the workspace owner must renew each paid subscription manually/);
+assert.match(renewal, /Pay outside Mushavo Budget[\s\S]*submit your payment reference/);
+assert.match(renewal, /Finance team or a Super Admin must verify and approve your payment/);
+assert.match(renewal, /After approval[\s\S]*generates a receipt[\s\S]*automatically extends your subscription/);
 
 ctx.prices = [
   {plan:'Family', cycle:'Monthly', currency:'USD', amount:9, id:'monthly-fixture'},
