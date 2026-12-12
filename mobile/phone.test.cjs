@@ -23,7 +23,7 @@ async function capture(page,name) {
   await page.screenshot({path:path.join(dir,name+'.png'),animations:'disabled',caret:'hide'});
 }
 
-async function phone(t, role, width) {
+async function phone(t, role, width, {offline=false}={}) {
   const browser = await chromium.launch({
     executablePath:process.env.CHROME_BIN || '/usr/bin/chromium',
     args:['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']
@@ -117,11 +117,12 @@ async function phone(t, role, width) {
   await page.goto(local+'/');
   await page.locator('#mobile-login').waitFor();
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Sign-in overflows a phone');
-  if (role.customer) await capture(page,'01-sign-in');
+  if (role.customer && !offline) await capture(page,'01-sign-in');
   await page.locator('[href="/forgot-password"]').click();
   assert.deepEqual(await page.evaluate(()=>window.testBridge.links),['https://mushavobudget.com/forgot-password']);
   await page.locator('input[name=email]').fill(user.email);
   await page.locator('input[name=password]').fill('fixture-only-password');
+  if(offline) await context.setOffline(true);
   await page.locator('#mobile-login button[type=submit]').click();
   return {page,paths,payments,errors};
 }
@@ -183,5 +184,23 @@ test('Phone • staff and MFA accounts cannot enter the customer workspace',asyn
   assert(paths.includes('/rest/v1/rpc/app_access'));
   assert(!paths.includes('/rest/v1/workspaces'));
   assert(await page.evaluate(()=>!sessionStorage.getItem('mb.session') && !localStorage.getItem('mb.session')));
+  assert.deepEqual(errors,[]);
+});
+
+test('Phone • offline entry makes no request and a reconnect permits one login', async t=>{
+  const {page,paths,errors}=await phone(t,{customer:true},360,{offline:true});
+  await page.locator('#connection:visible').waitFor();
+  await page.locator('#mobile-login [role=alert]:visible').waitFor();
+  assert.equal(paths.length,0);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('mb.session')),null);
+  await page.locator('#reveal').click();
+  assert.equal(await page.locator('#password').getAttribute('type'),'text');
+  await page.locator('#reveal').click();
+  assert.equal(await page.locator('#password').getAttribute('type'),'password');
+  await page.context().setOffline(false);
+  await page.locator('#connection').waitFor({state:'hidden'});
+  await page.locator('#mobile-login button[type=submit]').click();
+  await page.locator('#cc-next-title').waitFor();
+  assert.equal(paths.filter(s=>s==='/auth/v1/token').length,1);
   assert.deepEqual(errors,[]);
 });
