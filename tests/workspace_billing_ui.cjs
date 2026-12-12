@@ -14,6 +14,8 @@ async function examples() {
   const warnsOnLeave = () => !window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
   const flush = () => new Promise(r=>setTimeout(r,20));
   const choose = plan => select('.bl-plan [data-plan="'+plan+'"]');
+  const country = () => select('dialog [name=paymentCountry]');
+  const payFrom = async code => {change(country(),code);await flush();};
   const home={id:'personal',kind:'Personal',name:'My budget',plan:'Free',currency:'USD',owner_id:'alice'};
   const family={id:'family',kind:'Family',name:'Family fixture',plan:'Family',currency:'USD',billing_cycle:'Annual',owner_id:'alice',paid_through:'2099-02-01T00:00:00Z'};
   const company={...family,id:'business',kind:'Business',plan:'Business',name:'Business fixture'};
@@ -27,14 +29,23 @@ async function examples() {
   const bills=Array.from({length:6},(_,i)=>({id:'bill-'+i,name:'Payment '+i,active:i<5}));
   function scope(w) {
     return {w,spaces,billing:{catalog,prices,free_items:w===home?bills:[],plan:w.plan,status:'Active',cycle:w.billing_cycle,
-      currency:'USD',seats:4,active:2,pending:1,used:3,history:[],active_items:5,pending_plans:[],paid_through:w.paid_through,
+      payment_methods:[],payment_country_required:true,currency:'USD',seats:4,active:2,pending:1,used:3,history:[],active_items:5,pending_plans:[],paid_through:w.paid_through,
       started_at:w===home?null:'2098-02-01T00:00:00Z',role:w===foreign?'Member':'Owner',instructions:'Fixture payment instructions'}};
   }
   function paint(w) {data=scope(w);document.querySelector('main').innerHTML=renderWorkspaceBilling(data);}
   switchToWorkspaceScreen=async id=>paint(spaces.find(s=>s.id===id));
   const calls=[];
-  let charged='1.00', instructions='Fixture payment destination', simulateLoss=false, rejectChanged=false, releaseFreeSave, paymentMethods;
-  rpc=async (name,args)=>{
+  const bank={key:'bank_transfer',label:'Bank transfer',country:'ZW',details:{bank:'Fixture Bank',account_name:'Example & Co.',account_number:'0000112233',branch:'Central',note:'<img src=x>\nFirst line'}};
+  const eco={key:'ecocash',label:'EcoCash',country:'ZW',details:{name:'Wallet A',number:'0770000011'}};
+  const inn={key:'innbucks',label:'InnBucks',country:'ZW',details:{name:'Wallet B',number:'0770000022'}};
+  const cash={key:'cash',label:'Cash',country:'ZW',details:{instructions:'Visit the office'}};
+  const other={key:'other',label:'Other',country:'ZW',details:{instructions:'Talk to the team'}};
+  const zaBank={...bank,country:'ZA',details:{...bank.details,bank:'ZA Fixture',account_number:'1234500'}};
+  const askFinance=()=>select('dialog [data-billing-action=request-instructions]');
+  let holdRequest=false, releaseRequest, requestError;
+  let legacy=false, holdQuote=false, releaseQuote, wrongCountry=false;
+  let charged='1.00', instructions='Fixture payment destination', simulateLoss=false, rejectChanged=false, releaseFreeSave, paymentMethods=[eco];
+  const mockRpc=async (name,args)=>{
     calls.push({name,args});
     if(name==='save_free_payments')await new Promise(resolve=>{releaseFreeSave=resolve;});
     if(name==='billing_submit' && simulateLoss){simulateLoss=false;throw Error('Connection lost');}
@@ -42,7 +53,17 @@ async function examples() {
       rejectChanged=false;
       throw Object.assign(Error('Payment instructions changed. Refresh the quote before continuing.'),{status:400});
     }
+    if(name==='request_payment_instructions'){
+      if(requestError)throw requestError;
+      if(holdRequest)await new Promise(resolve=>{releaseRequest=resolve;});
+      return {requested:true};
+    }
     if(name!=='billing_quote')return;
+    if(legacy && 'p_country' in args)throw Object.assign(Error('Missing billing_quote signature'),{code:'PGRST202',status:404});
+    if(holdQuote){
+      holdQuote=false;
+      await new Promise(resolve=>{releaseQuote=resolve;});
+    }
     const price=prices.find(p=>p.id===args.p_price),extra=args.p_purchase==='seats';
     return {workspace_id:args.p_workspace,price_id:price.id,plan:price.plan,name:args.p_name || data.w.name,
       currency:price.currency,cycle:price.cycle,purchase_type:args.p_purchase,amount:extra?charged:price.amount,
@@ -50,9 +71,13 @@ async function examples() {
       current_seats:4,full_months:0,term_start:'2098-02-01T00:00:00Z',term_end:'2099-02-01T00:00:00Z',
       billing_month_start:'2098-03-01T00:00:00Z',billing_month_end:'2098-04-01T00:00:00Z',monthly_seat_price:price.monthly_seat_price,
       term_seat_price:price.term_seat_price,instructions,expires_at:'2098-03-01T00:15:00Z',
-      ...(paymentMethods===undefined?{}:{payment_methods:extra && charged==='0.00'?[]:paymentMethods})};
+      ...(legacy?{payment_methods:[eco]}:{
+        payment_country:wrongCountry?'ZA':args.p_country,
+        payment_methods:!args.p_country || price.currency!=='USD' || extra && charged==='0.00'?[]:
+          args.p_country==='ZA'?[zaBank,eco]:args.p_country==='ZW'?paymentMethods:[]})};
   };
-  api=async url=> {
+  api=async (path,opts)=>path.startsWith('/rest/v1/rpc/')?mockRpc(path.split('/').at(-1),opts.body):invoicesFor(path);
+  let invoicesFor=async url=> {
     const params=new URL(url,'https://fixture.invalid').searchParams;
     check(params.get('user_id')==='eq.alice','Owner filter missing on billing history.');
     const page=Number(params.get('offset'));
@@ -87,25 +112,29 @@ async function examples() {
   check(calls.find(c=>c.name==='save_free_payments').args.p_bills.length===5,'Five-payment selector did not save exact selection.');
   function checkPaidQuote(amount,currency) {
     const summary=select('dialog .bl-quote'),reference=select('dialog [name=reference]');
-    check(summary?.textContent.includes(money(amount,currency)) && summary.textContent.includes(instructions) &&
+    check(summary?.textContent.includes(money(amount,currency)) && !summary.textContent.includes(instructions) &&
       reference && (summary.compareDocumentPosition(reference)&Node.DOCUMENT_POSITION_FOLLOWING),
       'The '+currency+' quote amount and destination must appear before customers enter a payment reference.');
   }
   check(choose('Personal').textContent.trim()==='Upgrade to Personal','The first Personal plan action must offer an upgrade.');
   choose('Personal').click();await flush();
   check(select('dialog [data-billing-title]')?.textContent==='Upgrade to Personal','First-time Personal purchase must use an upgrade heading.');
+  check(country()?.required && !country().value && country().labels[0].textContent.includes('Paying from') &&
+    !select('dialog [name=method]') && !select('dialog [name=reference]') && !dlg.textContent.includes(instructions) &&
+    select('dialog [type=submit]').hidden && calls.at(-1).args.p_country===null,
+    'An initial quote must require a country and withhold every destination, including legacy instructions.');
+  check(country().options.length===250 && country().querySelector('[value="ZW"]').textContent==='Zimbabwe',
+    'The production country list must include all 249 choices plus an empty placeholder.');
+  await payFrom('ZW');
   checkPaidQuote('11.21','USD');
+  check(select('dialog [name=method]').options[1].value==='EcoCash','A configured country must show its available payment choices.');
   check(!calls.some(c=>c.name==='billing_submit'),'Opening a first paid quote submitted a payment.');
   dlg.close();
-  const configuredInstructions=instructions;
-  instructions='   ';data.billing.instructions='';
+  legacy=true;
   choose('Personal').click();await flush();
-  const help=select('dialog .bl-quote a[href]');
-  const destination=new URL(help?.getAttribute('href') || '', 'https://fixture.invalid');
-  const offer={topic:'Sales',request:'payment-instructions',plan:'Personal',cycle:'Monthly',currency:'USD'};
-  check(destination.pathname==='/contact' && Object.entries(offer).every(([key,value])=>destination.searchParams.get(key)===value) &&
-    [...destination.searchParams].length===Object.keys(offer).length && help.target==='_blank' && help.relList.contains('noopener'),
-    'A paid quote without instructions must open private help for the exact public offer while keeping the quote available.');
+  await payFrom('GB');
+  check(!dlg.textContent.includes(instructions) && !dlg.textContent.includes('EcoCash'),'Legacy quotes must withhold all unscoped destinations.');
+  check(askFinance() && !select('dialog .bl-quote a[href]'),'A missing destination must use the signed-in Finance request.');
   check(!select('dialog [name=reference]') && select('dialog [type=submit]').hidden,'Missing instructions must offer help before requesting payment evidence.');
   select('dialog [data-billing-action=paid-reference]').click();await flush();
   check(document.activeElement===select('dialog [name=payerName]') && !select('dialog [type=submit]').hidden,
@@ -117,7 +146,7 @@ async function examples() {
   check(personalSubmission?.args.p_ref==='already-paid' && personalSubmission.args.p_quote.amount==='11.21' &&
     personalSubmission.args.p_purchase==='renew',
     'The customer who already paid must still be able to submit their Personal reference for review.');
-  instructions=configuredInstructions;data.billing.instructions='Fixture payment instructions';
+  legacy=false;
   select('[data-billing-action=cycle][data-cycle=Annual]').click();
   change(select('[data-billing-currency]'),'JPY');
   check(choose('Personal').disabled && !choose('Family').disabled,'Missing price must disable only the unavailable plan.');
@@ -125,7 +154,11 @@ async function examples() {
   check(select('dialog [name=cycle]').value==='Annual' && select('dialog [name=currency]').value==='JPY','Catalogue filters must carry into the purchase.');
   check(select('[name=seats]').value==='4','Purchase default must use the catalogue seat allowance.');
   change(select('[name=workspaceName]'),'New family');await flush();
-  check(!select('dialog [type=submit]').hidden,'A valid shared-workspace name should produce a quote.');
+  check(country()?.required && !country().value,'A new quote must ask for the payment country.');
+  await payFrom('ZW');
+  check(!select('dialog [name=method]') && askFinance(),
+    'A non-USD quote must still ask for the country and offer help without USD destinations.');
+  select('dialog [data-billing-action=paid-reference]').click();
   checkPaidQuote('15000','JPY');
   check(select('[name=payerName]').required && !select('[name=payerName]').value,'The payer must be declared for a paid purchase.');
   select('[name=payerName]').value='Avery Fixture Ltd';
@@ -142,13 +175,15 @@ async function examples() {
   paint(foreign);
   check(!select('[data-billing-action=pay]') && !select('[data-billing-history]') && select('main').textContent.includes('Plan managed and paid for by the family owner'),'Member must see owner-managed summary and no private review history.');
   paint(family);await openWorkspaceBilling('seats','family');
+  await payFrom('ZW');
+  change(select('dialog [name=method]'),'EcoCash');
   check(select('[name=seats]').value==='1' && !select('dialog [type=submit]').hidden,'Family seat quote must begin at one additional place.');
   check(select('[data-billing-details]').textContent.includes('4 → 5'),'Quote must show the actual prospective capacity.');
   charged='0.00';
   select('[name=payerName]').value='Avery Fixture';
   select('[name=reference]').value='changed';
   select('dialog form').requestSubmit();await flush();
-  check(select('[data-billing-error]').textContent.includes('updated') && !select('[name=method]') && !select('[name=payerName]'),'Changed quote must ask for a second review, hiding payment details on zero.');
+  check(select('[data-billing-error]').textContent.includes('updated') && !country() && !select('[name=method]') && !select('[name=payerName]'),'Changed quote must ask for a second review, hiding payment details on zero.');
   check(select('dialog [type=submit]').textContent==='Request free remaining days','No-charge request label mismatch.');
   select('dialog form').requestSubmit();await flush();
   const seat=calls.filter(c=>c.name==='billing_submit').at(-1).args;
@@ -165,11 +200,6 @@ async function examples() {
   select('main').innerHTML=renderWorkspaceBilling(data);
   check(select('[data-billing-action=renew]').disabled && select('[data-billing-action=seats]').disabled,'A pending review must lock overlapping changes.');
   await flush();
-  const bank={key:'bank_transfer',label:'Bank transfer',details:{bank:'Fixture Bank',account_name:'Example & Co.',account_number:'0000112233',branch:'Central',note:'<img src=x>\nFirst line'}};
-  const eco={key:'ecocash',label:'EcoCash',details:{name:'Wallet A',number:'0770000011'}};
-  const inn={key:'innbucks',label:'InnBucks',details:{name:'Wallet B',number:'0770000022'}};
-  const cash={key:'cash',label:'Cash',details:{instructions:'Visit the office'}};
-  const other={key:'other',label:'Other',details:{instructions:'Talk to the team'}};
   paymentMethods=[bank,eco,inn,cash,other];
   const method=()=>select('dialog [name=method]');
   const details=()=>select('dialog [data-payment-destination]');
@@ -181,15 +211,16 @@ async function examples() {
   };
   for (const w of [home,family,company,foreign]) {
     data=scope(w);
-    data.billing.payment_methods=paymentMethods.map(({key,label})=>({key,label}));
+    if(w===company)data.billing.payment_methods=paymentMethods.map(({key,label})=>({key,label}));
     select('main').innerHTML=renderWorkspaceBilling(data);
     const text=select('main').textContent;
-    check(text.includes('EcoCash')===(w!==foreign) && !text.includes('0000112233') && !text.includes('Fixture payment instructions'),
-      'The summary should show enabled method names only to the owner and never reuse old instructions.');
+    check(!text.includes('EcoCash') && text.includes('Manual payment and review')===(w!==foreign) && !text.includes('0000112233') && !text.includes('Fixture payment instructions'),
+      'The owner summary must not reveal methods or reuse old instructions.');
     await flush();
   }
   paint(home);
   await openWorkspaceBilling('renew',home.id);
+  await payFrom('ZW');
   check(method()?.required && !method().value && !select('dialog form').checkValidity() &&
     [...method().options].filter(o=>o.value).map(o=>o.value).join('|')===paymentMethods.map(m=>m.label).join('|'),
     'A current quote must require an enabled payment method.');
@@ -197,6 +228,24 @@ async function examples() {
   change(method(),'Bank transfer');
   for(const value of Object.values(bank.details))check(details().textContent.includes(value),'Missing bank detail '+value);
   check(!details().querySelector('img') && details().getAttribute('aria-live')==='polite','Payment details must be readable live text.');
+  holdQuote=true;
+  change(country(),'GB');
+  check(!method() && !details() && !select('dialog [name=reference]') && select('dialog [type=submit]').hidden,
+    'Changing country must clear the old destination immediately.');
+  await payFrom('ZA');
+  releaseQuote();await flush();
+  check(country().value==='ZA' && method()?.options.length===2 && !dlg.textContent.includes('EcoCash') && !method().value,
+    'Out-of-order quotes or wrongly scoped entries must never override the latest country.');
+  change(method(),'Bank transfer');
+  check(details().textContent.includes('1234500') && !details().textContent.includes('0000112233'),
+    'Two countries with the same method label showed the wrong bank account.');
+  await payFrom('');
+  check(!country().value && !details() && !method() && !select('dialog [name=reference]'),'Clearing the country left a destination visible.');
+  wrongCountry=true;
+  await payFrom('ZW');
+  check(!method() && !details() && select('[data-billing-error]').textContent,'A response from the wrong country must be rejected.');
+  wrongCountry=false;
+  await payFrom('ZW');
   for(const m of [eco,inn,cash,other]){
     change(method(),m.label);
     check(Object.values(m.details).every(value=>details().textContent.includes(value)) &&
@@ -211,20 +260,56 @@ async function examples() {
     'A disabled destination must be cleared when the quote refreshes.');
   change(method(),'InnBucks');
   await submitPaid();
-  check(calls.at(-1).args.p_method==='InnBucks' && !dlg.open,'Personal payment method did not match the selected destination.');
+  check(calls.at(-1).args.p_method==='InnBucks' && calls.at(-1).args.p_quote.payment_country==='ZW' && !('p_country' in calls.at(-1).args) && !dlg.open,'Personal payment method did not match the selected destination.');
   paint(family);
   paymentMethods=[];
   await openWorkspaceBilling('renew',family.id);
-  check(!method() && !select('dialog [name=reference]') && select('dialog .bl-quote a[href*="payment-instructions"]') &&
+  await payFrom('GB');
+  check(!method() && !select('dialog [name=reference]') && askFinance() && dlg.textContent.includes('how to pay from United Kingdom') &&
     !dlg.textContent.includes(instructions),'A quote without enabled methods must refer to Finance.');
+  check(!calls.some(c=>c.name==='request_payment_instructions') && askFinance().textContent==='Request instructions from Finance' &&
+    /account email/i.test(dlg.textContent) && /payment country/i.test(dlg.textContent) && /selected plan/i.test(dlg.textContent),
+    'A Finance request must need an explicit click and explain what will be shared.');
+  holdRequest=true;
+  const original=calls.at(-1);
+  askFinance().click();askFinance().click();
+  check(askFinance().disabled && calls.filter(c=>c.name==='request_payment_instructions').length===1 &&
+    original.name==='billing_quote' && JSON.stringify(calls.at(-1).args)===JSON.stringify(original.args),
+    'A single in-flight Finance request should contain only the same country and offer as the quote.');
+  await payFrom('ZA');
+  releaseRequest();await flush();
+  check(!dlg.textContent.includes('Finance received') && method()?.options[1]?.value==='Bank transfer','An old Finance response replaced the new country.');
+  holdRequest=false;
+  await payFrom('ZW');
+  paymentMethods=[bank];
+  requestError=Object.assign(Error('Refresh your quote to check the payment instructions.'),{code:'PT400'});
+  askFinance().click();await flush();
+  check(country().value==='ZW' && method()?.options[1]?.value==='Bank transfer' && !askFinance(),
+    'A destination added while asking for instructions must refresh the selected country.');
+  await payFrom('GB');
+  for(const limit of [{code:'PT429'},{status:429}]) {
+    requestError=Object.assign(Error('Rate limit'),limit);
+    askFinance().click();await flush();
+    check(dlg.textContent.includes('You can make four new requests per hour. Please try again later.') && !askFinance().disabled,
+      'The Finance request limit must give useful retry guidance.');
+  }
+  requestError=Error('Transport failure');
+  askFinance().click();await flush();
+  check(!askFinance().disabled && !dlg.textContent.includes('Finance received') && dlg.textContent.includes('could not confirm'),
+    'A failed Finance request must allow a retry and never claim success.');
+  requestError=null;
+  askFinance().click();await flush();
+  check(dlg.textContent.includes('Finance received the request and can reply to your account email.') && (!askFinance() || askFinance().disabled),
+    'A confirmed Finance request must show the reply channel and prevent duplicate clicks.');
   select('[data-billing-action=paid-reference]').click();
   check(method().value==='Other' && !dlg.textContent.includes('Bank transfer'),'The offline arrangement must not propose a disabled method.');
   await submitPaid();
-  check(calls.at(-1).args.p_method==='Other','An arranged payment must submit as Other.');
+  check(calls.at(-1).args.p_method==='Other' && calls.at(-1).args.p_quote.payment_country==='GB','An arranged payment must submit as Other.');
   paint(company);await flush();
   paymentMethods=[eco,bank];
   await openWorkspaceBilling('renew',company.id);
   select('dialog [data-billing-action=quote]').click();await flush();
+  await payFrom('ZW');
   change(method(),'EcoCash');
   paymentMethods=[{...eco,details:{...eco.details,number:'0770000012'}},bank];
   await submitPaid();
@@ -234,7 +319,6 @@ async function examples() {
   await submitPaid();
   check(calls.at(-1).args.p_method==='EcoCash' && !dlg.open,'Incorrect Business payment method.');
   data=scope(family);
-  data.billing.payment_methods=[{key:'ecocash',label:'EcoCash'}];
   paymentMethods=[eco];
   data.billing.invoices=[{id:'old',user_id:'alice',workspace_id:family.id,status:'Awaiting payment',plan:'Family',purchase_type:'renew',currency:'USD',cycle:'Annual',amount:'90.00'}];
   data.billing.invoiceTotal=1;
@@ -242,6 +326,8 @@ async function examples() {
   select('main').innerHTML=renderWorkspaceBilling(data);
   check(!select('[data-invoice]') && select('[data-billing-action=requote]'),'Legacy USD invoices need a current quote when methods are enabled.');
   select('[data-billing-action=requote]').click();await flush();
+  check(country()?.required && !country().value && !method(),'Old invoices must open a fresh country selection.');
+  await payFrom('ZW');
   check(dlg.open && method()?.options[1]?.value==='EcoCash','Legacy invoice did not load current methods.');
   change(method(),'EcoCash');
   rejectChanged=true;
@@ -249,7 +335,7 @@ async function examples() {
   check(!details() && !method() && !select('dialog [data-billing-action=quote]').hidden && select('dialog [type=submit]').hidden,
     'A payment method disabled during submission must be cleared and require a new quote.');
   dlg.close();
-  paymentMethods=undefined;
+  paymentMethods=[];
   paint(company);await flush();data.billing.has_pending=true;
   const renewal=w=>new URLSearchParams({workspace:w.id,renew:'1',expires:w.paid_through});
   const writesBefore=calls.filter(c=>c.name==='billing_submit').length;
@@ -274,7 +360,7 @@ async function examples() {
   dlg.close();
   const receipt='82500000-0000-4000-a000-000000000002';
   const row={id:'historical',receipt,workspace_name:'Previous name',term_start:'2027-01-01T10:00:00Z',term_end:'2027-12-31T22:15:00Z',workspace_id:family.id,user_id:'alice',status:'Approved',purchase_type:'renew',amount:'90.00',currency:'USD',plan:'Family'};
-  api=async url=>{
+  invoicesFor=async url=>{
     const params=new URL(url,'https://fixture.invalid').searchParams;
     for(const key of ['workspace_id','user_id','status','receipt']) check(params.get(key)==='eq.'+row[key],'Missing receipt filter '+key);
     return [row];
@@ -285,15 +371,15 @@ async function examples() {
   check(dlg.open && dlg.textContent.includes(receipt) && select('dialog [data-billing-action=receipt][data-id=historical]'),'The linked receipt must be printable even outside the first invoice page.');
   dlg.close();
   for(const purchase_type of ['seats','new']){
-    api=async()=>[{...row,purchase_type}];
+    invoicesFor=async()=>[{...row,purchase_type}];
     check(await workspaceBilling.readReceipt(data,receipt),'An approved '+purchase_type+' receipt was inaccessible.');
   }
   for(const wrong of [{user_id:'other'},{workspace_id:'other'},{status:'In review'},{receipt:'other'}]) {
-    api=async()=>[{...row,...wrong}];
+    invoicesFor=async()=>[{...row,...wrong}];
     check(!await workspaceBilling.readReceipt(data,receipt),'A mismatched receipt was accepted.');
   }
   const declined={...row,id:'declined',status:'Declined',receipt:null,review_reason:'Please check <b>reference</b>.',method:'EFT'};
-  api=async url=>{
+  invoicesFor=async url=>{
     const params=new URL(url,'https://fixture.invalid').searchParams;
     check(params.get('status')==='eq.Declined' && params.get('user_id')==='eq.alice' && params.get('id')==='eq.declined',
       'Review lookup should target a declined invoice from the current owner.');
@@ -305,10 +391,10 @@ async function examples() {
     dlg.textContent.includes('EFT') && !dlg.querySelector('[data-billing-purchase]'),'The payment decline reason should display without initiating another payment.');
   dlg.close();
   for(const wrong of [{user_id:'other'},{workspace_id:'other'},{status:'Approved'},{id:'other'}]){
-    api=async()=>[{...declined,...wrong}];
+    invoicesFor=async()=>[{...declined,...wrong}];
     check(!await workspaceBilling.readReview(data,declined.id),'An unrelated payment decision was shown.');
   }
-  api=async()=>[{...declined,workspace_id:null,source_workspace_id:home.id,purchase_type:'new'}];
+  invoicesFor=async()=>[{...declined,workspace_id:null,source_workspace_id:home.id,purchase_type:'new'}];
   check(!await workspaceBilling.readReview(data,declined.id),'A new workspace decline was displayed outside the source workspace.');
   paint(home);
   check(await workspaceBilling.readReview(data,declined.id),'The original owner could not access a new workspace decline.');
@@ -323,19 +409,17 @@ try {
   const js=name=>'<script src="'+asset(name)+'"></script>';
   const css=name=>'<link rel="stylesheet" href="'+asset(name)+'">';
   const fixture=path.join(tmp,'index.html');
-  fs.writeFileSync(fixture,'<!doctype html><html lang="en"><title>Billing fixture</title>'+css('style.css')+css('workspace-billing.css')+'<main></main><dialog id="dialog"></dialog><output id="result"></output>'+
-    js('unsaved-work.js')+js('currency-data.js')+js('currency-core.js')+'<script>let data;const session={user:{id:"alice"}},dlg=document.querySelector("dialog"),money=formattedAmount;'+
-    'const safe=s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll(\'"\',"&quot;");'+
-    'const displayText=safe,today=()=>new Date().toISOString().slice(0,10),q=x=>x,notify=()=>{},workspace=async()=>{};let rpc,api,switchToWorkspaceScreen;'+
-    'function modal(title,body){dlg.innerHTML="<header><h2>"+title+"</h2><button data-close>Close</button></header>"+body;dlg.showModal();}'+
-    'document.addEventListener("click",e=>{if(e.target.hasAttribute("data-close"))dlg.close()});</script>'+js('plan-comparison.js')+js('workspace-billing.js')+
+  fs.writeFileSync(fixture,'<!doctype html><html lang="en"><title>Billing fixture</title>'+css('style.css')+css('workspace-billing.css')+'<main id="app"></main><div id="toast"></div><dialog id="dialog"></dialog><output id="result"></output>'+
+    js('unsaved-work.js')+js('currency-data.js')+js('currency-core.js')+js('runtime.js')+
+    '<script>session={user:{id:"alice"}};let switchToWorkspaceScreen;const workspace=async()=>{};</script>'+
+    js('plan-comparison.js')+js('workspace-billing.js')+
     '<script>('+examples.toString()+')().then(r=>document.querySelector("#result").textContent=r).catch(e=>document.querySelector("#result").textContent="FAILED "+e.stack);</script></html>');
   const result=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--allow-file-access-from-files',
     '--user-data-dir='+path.join(tmp,'profile'),'--virtual-time-budget=4000','--dump-dom',pathToFileURL(fixture).href],{encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
   assert.equal(result.status,0,result.error?.message || result.stderr);
   const output=/<output id="result">([^<]*)<\/output>/.exec(result.stdout)?.[1];
   assert.equal(output,'billing-ui-passed',output);
-  console.log('Billing catalogue, owner access, payment methods, quote refresh, retry, zero-charge capacity, receipts and declined reviews passed in Chrome.');
+  console.log('Billing catalogue, owner access, payment countries, Finance requests, quote refresh, retry, zero-charge capacity, receipts and declined reviews passed in Chrome.');
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

@@ -234,7 +234,7 @@ async function exerciseConsole() {
   expect(fits(320), 'A long customer email overflows on mobile');
   expect([...doc().querySelectorAll('.staff-content .panel')].every(hasBorder), 'Users panels lost their borders');
 
-  await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits},recordIds);
+  await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,preview},recordIds);
   await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
   await go('/admin?tab=Plans','Plans');
   q('[data-price]').click();
@@ -514,6 +514,7 @@ function sendStaffRows(req,res,url,rows) {
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
   'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
+  'staff-requests-desktop':[1440,920], 'staff-requests-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
@@ -564,6 +565,8 @@ async function run() {
   let origin;
   const forbiddenRequests=[];
   const methods=methodFixture();
+  const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
+    cycle:'Annual',currency:'USD',created_at:'2026-12-07T09:14:00Z'}];
   const apiTraffic={paths:[],pending:0};
   const single=staffFixtures(false),mixed=staffFixtures(true);
   const longTextRows={...single,enquiries:[{id:'text-enquiry',topic:'Payment enquiry',name:'Example customer',
@@ -793,6 +796,18 @@ async function run() {
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (staffRpc==='close_payment_request' && req.method==='POST') {
+        if (!['Finance','Super Admin'].includes(role)) {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        const chunks=[];
+        for await (const chunk of req) chunks.push(chunk);
+        const {p_id}=JSON.parse(Buffer.concat(chunks).toString());
+        if (p_id!==paymentRequests[0]?.id) return send('application/json','{}',400);
+        paymentRequests.shift();
+        return send('application/json','null');
+      }
       if (['staff_payment_methods','save_payment_method'].includes(staffRpc) && req.method==='POST') {
         if (role!=='Super Admin') {
           forbiddenRequests.push(role+' /'+staffRpc);
@@ -814,7 +829,10 @@ async function run() {
         const chunks=[];
         for await (const chunk of req)chunks.push(chunk);
         const request=JSON.parse(Buffer.concat(chunks).toString());
-        return send('application/json',JSON.stringify(staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0)));
+        const response=staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0);
+        if (request.p_tab==='Finance' && !request.p_offset && ['Super Admin','Finance'].includes(role))
+          Object.assign(response,{payment_requests:paymentRequests,payment_request_count:paymentRequests.length});
+        return send('application/json',JSON.stringify(response));
       }
       if (url.pathname === '/rest/v1/rpc/app_access') {
         return send('application/json', JSON.stringify({customer:false,staff_role:role}));

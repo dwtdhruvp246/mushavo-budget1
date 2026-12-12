@@ -28,9 +28,16 @@ begin
   update mushavo_internal.payment_mail_config set enabled_at=now() where singleton;
   set local role authenticated;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'aal','aal2')::text,true);
-  perform public.save_payment_method('other','{"instructions":"Fictional recovery desk"}',true,0);
+  -- Same method and revision, different destinations. Neither may overwrite the other.
+  perform public.save_payment_method('other','{"instructions":"Fictional Harare desk"}',true,0,'ZW');
+  perform public.save_payment_method('other','{"instructions":"Fictional Cape Town desk"}',true,0,'ZA');
   perform set_config('request.jwt.claims',jsonb_build_object('sub',buyer,'aal','aal1')::text,true);
-  quote:=public.billing_quote(workspace,price,'renew',1,null);
+  -- Preserve this request from a third country separately from the payment.
+  if public.request_payment_instructions(workspace,price,'renew',1,null,'GB')->'requested'
+     is distinct from 'true'::jsonb then raise exception 'Instruction request missing before backup'; end if;
+  quote:=public.billing_quote(workspace,price,'renew',1,null,'ZW');
+  if quote#>>'{payment_methods,0,details,instructions}' is distinct from 'Fictional Harare desk'
+     or quote::text like '%Cape Town%' then raise exception 'Quote mixed payment countries'; end if;
   perform public.billing_submit(invoice,workspace,price,'renew',1,null,quote,'Other',current_date,
     'Recovery review fixture',null,null,'Fictional payer');
   reset role;
@@ -57,24 +64,36 @@ do $$begin
      or exists(select from mushavo_internal.reminder_verification)
      or exists(select from mushavo_internal.reminder_deliveries) then
     raise exception 'The restore carried a previous reminder opt-in, challenge or delivery'; end if;
-  if not exists(select from public.invoices where reference='Recovery review fixture' and status='In review')
-    then raise exception 'The pending payment itself must survive restore'; end if;
+  if not exists(select from public.invoices where reference='Recovery review fixture' and status='In review'
+     and quote_snapshot->>'payment_country'='ZW' and not (quote_snapshot ? 'payment_methods'))
+    then raise exception 'Pending invoice must retain the country and omit destination details'; end if;
+  if (select count(*) from mushavo_internal.payment_instruction_requests r
+      join public.invoices i on i.user_id=r.owner_id and i.source_workspace_id=r.workspace_id
+      where i.reference='Recovery review fixture' and r.country='GB' and r.plan='Personal'
+        and r.cycle='Monthly' and r.currency='USD' and r.closed_at is null)<>1 then
+    raise exception 'Instruction request must retain the correct owner, workspace, country and plan'; end if;
   perform mushavo_internal.reminder_tick();
   if exists(select from mushavo_internal.payment_mail) or exists(select from mushavo_internal.payment_review_entry)
      or exists(select from mushavo_internal.subscription_mail) then
     raise exception 'The first scheduled tick replayed historical messages'; end if;
 end$$;
 do $$
-declare admin_id uuid;
+declare admin_id uuid; zw jsonb; za jsonb;
 begin
   select c.changed_by into strict admin_id from mushavo_internal.payment_method_changes c
     join public.staff s on s.user_id=c.changed_by and s.role='Super Admin'
-    where c.key='other' and c.revision=1 and c.enabled;
+    where c.key='other' and c.revision=1 and c.enabled and c.country in ('ZW','ZA')
+    group by c.changed_by having count(distinct c.country)=2;
   set local role authenticated;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'aal','aal2')::text,true);
-  if (public.staff_payment_methods() @> '[{"key":"other","enabled":true,"revision":1,
-      "details":{"instructions":"Fictional recovery desk"}}]'::jsonb) is not true then
-    raise exception 'Restored payment destination does not match the staff configuration'; end if;
+  zw:=public.staff_payment_methods('ZW');
+  za:=public.staff_payment_methods('ZA');
+  if (zw @> '[{"country":"ZW","key":"other","enabled":true,"revision":1,
+      "details":{"instructions":"Fictional Harare desk"}}]'::jsonb) is not true
+     or (za @> '[{"country":"ZA","key":"other","enabled":true,"revision":1,
+      "details":{"instructions":"Fictional Cape Town desk"}}]'::jsonb) is not true
+     or zw::text like '%Cape Town%' or za::text like '%Harare%' then
+    raise exception 'Restored payment settings crossed country boundaries or lost a revision'; end if;
   reset role;
   perform set_config('request.jwt.claims','{}',true);
 end$$;
@@ -89,7 +108,7 @@ declare p public.reminder_preferences;
 begin
   select * into strict p from public.reminder_preferences where id=current_setting('mushavo_test.preference')::uuid;
   begin
-    perform public.staff_payment_methods();
+    perform public.staff_payment_methods('ZW');
     raise exception 'A customer could read the restored administrator settings';
   exception when insufficient_privilege then null; end;
   if public.reminder_settings(p.workspace_id,'request',p.timezone,p.local_time) is distinct from 'pending' then

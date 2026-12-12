@@ -66,6 +66,15 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
   return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app};
 }
 async function test() {
+  const countries=harness(null,true);
+  const rendered=countries.run('paymentCountryOptions()');
+  const options=[...rendered.matchAll(/<option value="([A-Z]{2})">/g)].map(m=>m[1]);
+  const codes=fs.readFileSync('migrations/041_payment_countries.sql','utf8').match(/string_to_array\('([A-Z ]+)'/)[1].split(' ');
+  assert.equal(new Set(options).size,249);
+  assert.deepEqual(options.sort(),codes);
+  assert.ok(!rendered.includes(' selected'),'Do not infer the payment country from account defaults');
+  assert.match(countries.run('paymentCountryOptions("ZW")'),/<option value="ZW" selected>Zimbabwe<\/option>/);
+  assert.equal(countries.run('paymentCountryName("USD")'),'');
   const billingLink='workspace=82500000-0000-4000-a000-000000000001&tab=Subscription';
   const receipt='82500000-0000-4000-a000-000000000002';
   for (const query of [
