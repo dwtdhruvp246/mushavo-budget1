@@ -1,0 +1,68 @@
+name: Mushavo Android pilot
+on:
+  push:
+    branches: [mobile/android-pilot-131]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/android-pilot.yml'
+permissions:
+  contents: read
+concurrency:
+  group: android-pilot-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    if: github.repository == 'dwtdhruvp246/mushavo-budget1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Capacitor and verify Android SDK
+        run: |
+          set -eu
+          test -d "$ANDROID_HOME/build-tools"
+          if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts; fi
+          npm ls --depth=0
+          npx --no-install cap --version
+      - name: Keep resolved dependencies for reproducibility
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-lock
+          path: mobile/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Prepare web application and run isolated checks
+        if: hashFiles('mobile/android.sh') != ''
+        run: |
+          set -eu
+          cd ..
+          sh routes.sh
+          cd mobile
+          npm run bundle
+          export CHROME_BIN="$(command -v google-chrome)"
+          npm test
+      - name: Package and verify signed pilot
+        if: hashFiles('mobile/android.sh') != ''
+        run: npm run android
+      - name: Downloadable Android app
+        if: hashFiles('mobile/android.sh') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mushavo-Budget-Android-Pilot
+          path: |
+            mobile/out/*.apk
+            mobile/out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

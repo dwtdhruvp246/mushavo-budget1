@@ -1,0 +1,23 @@
+{
+  "name": "mushavo-budget-android",
+  "version": "1.3.1",
+  "private": true,
+  "description": "Android customer companion for Mushavo Budget",
+  "scripts": {
+    "bundle": "node build.cjs",
+    "test": "node --test *.test.cjs",
+    "android": "bash android.sh"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.5.2",
+    "@capacitor/android": "8.5.2",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/browser": "8",
+    "@capacitor/filesystem": "8",
+    "@capacitor/share": "8"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.2",
+    "playwright": "1.58.2"
+  }
+}
