@@ -103,7 +103,7 @@ sql(`begin;
   update mushavo_internal.subscription_mail_config set enabled_at=now() where singleton;
   update mushavo_internal.payment_mail_config set enabled_at=now() where singleton;
   ${session(admin)}
-  select public.save_payment_method('cash','{"instructions":"Cash desk at the fictional office."}'::jsonb,true,0);
+  select public.save_payment_method('cash','{"instructions":"Cash desk at the fictional office."}'::jsonb,true,0,'ZW');
   commit;`);
 
 try {
@@ -116,13 +116,14 @@ try {
     sql(`begin;
       ${session(owner)}
       do $$declare q jsonb; begin
-        q:=public.billing_quote(${args});
+        q:=public.billing_quote(${args},'ZW');
         for n in 1..2 loop
           perform public.billing_submit('${id}',${args},q,'Cash',current_date,
             'Test reference ${id}','Private note',null,'Fixture payer');
         end loop;
       end$$;
       commit;`);
+    assert.equal(sql(`select quote_snapshot->>'payment_country' from public.invoices where id='${id}'`),'ZW');
     await check([admin,finance],'Payment awaiting review','/admin',{tab:'Finance',record:id});
     sql(`begin;
       ${session(reviewer)}
@@ -165,7 +166,7 @@ try {
   // Restore both queues and the Cash option before the other inbox and restore tests.
   sql(`begin;
     ${session(admin)}
-    select public.save_payment_method('cash','{}'::jsonb,false,1);
+    select public.save_payment_method('cash','{}'::jsonb,false,1,'ZW');
     reset role;
     update mushavo_internal.payment_mail_config set enabled_at=null where singleton;
     update mushavo_internal.subscription_mail_config set enabled_at=null where singleton;
@@ -178,6 +179,6 @@ try {
     delete from auth.users where id in (${users.map(id=>`'${id}'`).join(',')});
     commit;`);
 }
-assert.equal(sql(`select not enabled and details='{}'::jsonb from mushavo_internal.payment_methods where key='cash'`),'t');
+assert.equal(sql(`select not enabled and details='{}'::jsonb from mushavo_internal.payment_methods where country='ZW' and key='cash'`),'t');
 assert.equal(sql(`select count(*) from mushavo_internal.payment_method_changes where changed_by='${admin}'`),'0');
 console.log('Isolated inbox verified 10 private staff alerts and 5 owner decisions, including extra places, first Personal approval and a single renewal receipt.');

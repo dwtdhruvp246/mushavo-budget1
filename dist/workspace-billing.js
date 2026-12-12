@@ -1,7 +1,6 @@
 'use strict';
 
 const workspaceBilling = (() => {
-  const legacyMethods = ['EFT','Bank deposit','Cash','Card','Other'];
   const methodLabels={bank_transfer:'Bank transfer',ecocash:'EcoCash',innbucks:'InnBucks',cash:'Cash',other:'Other'};
   const invoicePageSize = 20;
   const prefs = new Map();
@@ -153,7 +152,7 @@ const workspaceBilling = (() => {
     const start=b.invoicePage*invoicePageSize+1;
     return b.invoices.map(i=>'<article class="bl-invoice"><header class="bl-split"><strong>'+safe(i.plan)+' · '+safe(money(i.amount,i.currency))+'</strong>'+badge(i.status,i.status==='Approved')+'</header><dl class="bl-invoice-facts">'+invoiceFacts(i)+'</dl><div class="bl-actions">'+
       (i.receipt && i.status==='Approved'?button('Print / Save receipt PDF','receipt','data-id="'+safe(i.id)+'"'):'')+
-      (i.status==='Awaiting payment' ? i.currency==='USD' && minorUnits(i.amount,i.currency)>0n && offeredMethods(b)?.length
+      (i.status==='Awaiting payment' ? i.currency==='USD' && minorUnits(i.amount,i.currency)>0n
         ? button('Get a current quote','requote','data-id="'+safe(i.id)+'"')
         : '<button type="button" data-invoice="'+safe(i.id)+'" data-payment-required="'+(minorUnits(i.amount,i.currency)>0n)+'">Submit payment reference</button>' : '')+
       (i.proof_path?button('View proof','proof','data-id="'+safe(i.id)+'"'):'')+'</div></article>').join('')+
@@ -186,23 +185,16 @@ const workspaceBilling = (() => {
     }
     return prices.length?'':'No billing price has been published.';
   }
-  // An explicit empty list supersedes legacy instructions. Never read destinations
-  // from the catalogue, customer history or a previous quote.
-  function offeredMethods(source) {
-    if (!Object.hasOwn(source,'payment_methods')) return null;
-    if (!Array.isArray(source.payment_methods)) return [];
-    return source.payment_methods.filter(m=>m && Object.hasOwn(methodLabels,m.key) && methodLabels[m.key]===m.label);
+  // Only an owner quote for the explicitly selected country can supply a destination.
+  function offeredMethods(q,country) {
+    if (!country || q.payment_country!==country || q.currency!=='USD' || !Array.isArray(q.payment_methods)) return [];
+    return q.payment_methods.filter(m=>m && m.country===country && Object.hasOwn(methodLabels,m.key) &&
+      methodLabels[m.key]===m.label && m.details && typeof m.details==='object');
   }
   function paymentSummary(d) {
     if (!owned(d.w)) return '';
-    const list=offeredMethods(d.billing);
-    if (!list && d.w.kind!=='Business') return '';
-    const message=!list ? d.billing.instructions || 'Payment instructions will appear with a configured quote.'
-      : list.length ? 'Choose one of these methods on your USD quote. After paying, submit your reference for review.'
-      : 'Open a quote to request payment instructions from the billing team before paying.';
-    return '<section class="bl-card bl-pay-summary"><h2>Manual payment and review</h2>'+
-      (list?.length?'<ul aria-label="Available payment methods">'+list.map(m=>'<li>'+safe(m.label)+'</li>').join('')+'</ul>':'')+
-      '<p class="bl-instructions">'+displayText(message)+'</p></section>';
+    return '<section class="bl-card"><h2>Manual payment and review</h2>'+
+      '<p>Choose the country you’re paying from on your quote to see payment options or request instructions from Finance. After paying, submit your reference for review.</p></section>';
   }
   function business(d) {
     const b=d.billing,owner=owned(d.w);
@@ -326,6 +318,16 @@ const workspaceBilling = (() => {
       destination(list.find(m=>m.label===chosen))+'</div>'+
       '<p>Pay outside Mushavo Budget, then enter your payment details below.</p></div>';
   }
+  function countrySelector(i) {
+    return '<div class="bl-country"><label>Paying from<select name="paymentCountry" autocomplete="off" required aria-controls="bl-payment-options">'+
+      '<option value="">Choose a country</option>'+paymentCountryOptions(i.country)+'</select></label></div>';
+  }
+  const requestReceived='Finance received the request and can reply to your account email.';
+  function requestInstructions(i) {
+    return '<div class="bl-finance">'+(i.requested ? '<p role="status">'+requestReceived+'</p>' :
+      '<p>Ask Finance how to pay from '+safe(paymentCountryName(i.country))+'. Finance can see your account email, payment country and selected plan.</p>'+
+      button('Request instructions from Finance','request-instructions','',false,true)+'<p role="status" data-request-status></p>')+'</div>';
+  }
   function quoteFields(i,q,f) {
     const extra=i.mode==='seats',b=i.billing,business=i.workspace.kind==='Business',shared=i.plan!=='Personal';
     const amounts=(v)=>money(v,q.currency);
@@ -340,27 +342,25 @@ const workspaceBilling = (() => {
       ['Base plan',amounts(q.base_amount)],...(shared?[['Additional people',Math.max(0,Number(i.seats)-q.included_seats)+' · '+amounts(extraCharge)]]:[]),
       ['Amount due',amounts(q.amount)]];
     if(extra && business)entries.push(['Total to pay',amounts(q.amount)]);
-    const list=offeredMethods(q)?.filter(m=>m.details && typeof m.details==='object');
-    const supplied=list ? '' : q.instructions?.trim();
-    const needsInstructions=positive && !supplied && !list?.length;
-    const instructions=needsInstructions
-      ? '<p>Ask the billing team for payment instructions before paying.</p><p><a class="btn primary" href="'+safe(planComparison.paymentInstructionsUrl(q.plan,q.cycle,q.currency))+'" target="_blank" rel="noopener">Request payment instructions (opens in a new tab)</a></p>'
-      : positive && list?.length ? methodSelector(list,i.notes.method)
-      : positive?'<p class="bl-instructions"><strong>How to pay</strong><br>'+displayText(supplied)+'</p>':'';
+    const list=offeredMethods(q,i.country);
+    const needsCountry=positive && !i.country;
+    const needsInstructions=positive && i.country && !list.length;
+    const instructions=positive ? countrySelector(i)+'<div id="bl-payment-options">'+
+      (needsCountry ? '' : needsInstructions ? requestInstructions(i) : methodSelector(list,i.notes.method))+'</div>' : '';
     const summary='<section class="bl-quote">'+eyebrow('Invoice summary')+'<h3>Review your quote</h3><dl class="bl-rows">'+entries.map(([k,v])=>fact(k,v)).join('')+'</dl>'+instructions+'<small>Quote expires '+safe(new Date(q.expires_at).toLocaleString())+'</small></section>';
-    const offlineMethod=!list ? '<label>Payment method<select name="method" required>'+legacyMethods.map(m=>opt(m,i.notes.method || legacyMethods[0])).join('')+'</select></label>'
-      : !list.length ? '<label>Payment method<select name="method" required><option value="Other">Arranged with Finance</option></select></label>' : '';
+    const offlineMethod=needsInstructions ? '<label>Payment method<select name="method" required><option value="Other">Arranged with Finance</option></select></label>' : '';
     const fields='<div class="bl-fields">'+(positive?'<label>Name on payment (person or company)<input name="payerName" required maxlength="160" value="'+safe(i.notes.payerName || '')+'"></label>'+offlineMethod+
       '<label>Payment date<input type="date" name="paymentDate" required max="'+safe(today())+'" value="'+safe(i.notes.paymentDate || today())+'"></label><label>Payment reference<input required minlength="2" maxlength="200" name="reference" value="'+safe(i.notes.reference || '')+'"></label><label>Proof of payment (optional)<input name="proof" type="file" aria-describedby="billing-proof-audience" accept="image/jpeg,image/png,image/webp,application/pdf"><small id="billing-proof-audience">JPG, PNG, WebP or PDF up to 10 MiB. You and authorised Finance or Super Admin staff can view proof attached to this invoice.</small></label>':'')+
       '<label class="bl-full">Notes (optional)<textarea name="notes" maxlength="2000">'+safe(i.notes.notes || '')+'</textarea></label></div>';
     const existingProof=f.elements.proof;
     const deferReference=needsInstructions && !i.alreadyPaid;
-    f.querySelector('[data-billing-details]').innerHTML=summary+(deferReference?button('I’ve already paid','paid-reference'):fields);
+    f.querySelector('[data-billing-details]').innerHTML=summary+
+      '<div data-reference-fields>'+(needsCountry?'':deferReference?button('I’ve already paid','paid-reference'):fields)+'</div>';
     if(f.elements.proof && existingProof?.files[0])f.elements.proof.replaceWith(existingProof);
     f.querySelector('[data-billing-action=quote]').hidden=true;
     if(f.elements.amount)f.elements.amount.value=amounts(q.amount);
     const submit=f.querySelector('[type=submit]');
-    submit.hidden=deferReference;
+    submit.hidden=needsCountry || deferReference;
     submit.textContent=positive?business?'Submit for admin review':extra?'Submit payment for review':'Submit for review':extra && !business?'Request free remaining days':'Request no-charge admin approval';
   }
   function observe(i,f) {
@@ -371,6 +371,8 @@ const workspaceBilling = (() => {
   function invalidate(i,f) {
     ++i.revision;
     i.alreadyPaid=false;
+    i.requested=false;
+    i.country=null;
     delete i.notes.method;
     i.quote=null;
     i.requestId=crypto.randomUUID();
@@ -380,27 +382,102 @@ const workspaceBilling = (() => {
     if(f.elements.amount)f.elements.amount.value='Get an exact quote';
     f.querySelector('[data-billing-error]').textContent='';
   }
-  const current = (i,f) => intent===i && session?.user?.id===i.userId && data?.w.id===i.workspace.id && dlg.open && f.isConnected;
+  const current = (i,f) => intent===i && session?.user?.id===i.userId && data?.w?.id===i.workspace.id &&
+    owned(data.w) && dlg.open && f.isConnected;
+  const quoteArgs=i=>({...draftArgs(i),p_country:i.country || null});
+  async function quoteFor(i) {
+    const args=quoteArgs(i);
+    try {
+      return await rpc('billing_quote',args);
+    } catch(error) {
+      // An older installation can quote the price only. Never show its unscoped
+      // instructions or receiving details, even after a country is selected.
+      if(error.code!=='PGRST202')throw error;
+      const {p_country,...legacy}=args;
+      return rpc('billing_quote',legacy);
+    }
+  }
+  function checkCountry(i,q) {
+    if(Object.hasOwn(q,'payment_country') && q.payment_country!==(i.country || null) && minorUnits(q.amount,q.currency)>0n)
+      throw Error('The payment country could not be confirmed. Please get a new quote.');
+  }
   async function getQuote(i,f) {
     observe(i,f);
     for(const field of f.querySelectorAll('[data-billing-controls] input,[data-billing-controls] select'))if(!field.reportValidity())return;
     if(!i.price)throw Error('This price is unavailable.');
-    const version=++i.revision, q=await rpc('billing_quote',draftArgs(i));
-    if(!current(i,f) || version!==i.revision)return;
-    i.quote=q;
-    quoteFields(i,q,f);
+    const version=++i.revision;
+    try {
+      const q=await quoteFor(i);
+      if(!current(i,f) || version!==i.revision)return;
+      checkCountry(i,q);
+      const focusCountry=f.elements.paymentCountry===document.activeElement;
+      i.quote=q;
+      quoteFields(i,q,f);
+      if(focusCountry)f.elements.paymentCountry?.focus({preventScroll:true});
+    } catch(error) {
+      if(!current(i,f) || version!==i.revision)return;
+      f.querySelector('#bl-payment-options')?.replaceChildren();
+      f.querySelector('[data-billing-action=quote]').hidden=false;
+      throw error;
+    }
+  }
+  function changeCountry(i,f,code) {
+    i.country=code || null;
+    i.quote=null;
+    i.requested=false;
+    i.alreadyPaid=false;
+    i.notes={};
+    i.requestId=crypto.randomUUID();
+    f.querySelector('[data-reference-fields]').replaceChildren();
+    f.querySelector('#bl-payment-options').innerHTML='<p role="status">Checking payment options…</p>';
+    f.querySelector('[data-billing-error]').textContent='';
+    f.querySelector('[type=submit]').hidden=true;
+    f.querySelector('[data-billing-action=quote]').hidden=true;
+    void getQuote(i,f).catch(error=>{if(current(i,f))f.querySelector('[data-billing-error]').textContent=error.message;});
+  }
+  async function askFinance(i,f,a) {
+    requireIntent(i,f);
+    const quote=i.quote;
+    if(!quote || !i.country || i.requested || i.busy || i.payload || offeredMethods(quote,i.country).length)return;
+    a.disabled=true;
+    const paid=f.querySelector('[data-billing-action=paid-reference]');
+    if(paid)paid.disabled=true;
+    const status=f.querySelector('[data-request-status]');
+    status.textContent='Sending request…';
+    try {
+      const result=await rpc('request_payment_instructions',quoteArgs(i));
+      if(!current(i,f) || quote!==i.quote || !a.isConnected)return;
+      if(result?.requested!==true)throw Error('Request not confirmed.');
+      i.requested=true;
+      status.textContent=requestReceived;
+      a.hidden=true;
+    } catch(error) {
+      if(!current(i,f) || quote!==i.quote || !a.isConnected)return;
+      if(error.code==='PT400') {
+        // Finance may have published a method since this quote was issued.
+        changeCountry(i,f,i.country);
+        return;
+      }
+      status.textContent=error.code==='PT429' || error.status===429
+        ? 'You can make four new requests per hour. Please try again later.'
+        : 'We could not confirm your request. Try again or contact support before paying.';
+      a.disabled=false;
+    } finally {
+      if(paid)paid.disabled=false;
+    }
   }
   function comparableQuote(q) {
     // A live new term may start a few seconds later. Monetary values remain exact.
     return JSON.stringify([q.price_id,q.currency,q.plan,q.cycle,q.purchase_type,q.name,q.seats,q.included_seats,q.current_seats,
       q.amount,q.base_amount,q.monthly_seat_price,q.term_seat_price,q.full_months,q.term_start?.slice(0,10),q.term_end?.slice(0,10),
-      q.billing_month_start?.slice(0,10),q.billing_month_end?.slice(0,10),q.instructions,q.payment_methods]);
+      q.billing_month_start?.slice(0,10),q.billing_month_end?.slice(0,10),q.instructions,q.payment_country,q.payment_methods]);
   }
   function requireIntent(i,f) {
     if(!current(i,f))throw Error('The selected workspace changed. Open a new quote in your current workspace.');
   }
   async function submit(i,f) {
     if(!i.quote || i.busy || f.querySelector('[data-billing-action="paid-reference"]'))return;
+    if(minorUnits(i.quote.amount,i.quote.currency)>0n && (!i.country || f.elements.paymentCountry?.value!==i.country))return;
     observe(i,f);
     if(f.elements.reference?.value.trim())i.alreadyPaid=true;
     const sent=i.payload;
@@ -414,9 +491,10 @@ const workspaceBilling = (() => {
       let payload=sent;
       if(!payload) {
         const args=draftArgs(i);
-        const fresh=await rpc('billing_quote',args);
+        const fresh=await quoteFor(i);
         requireIntent(i,f);
-        const methodsChanged=JSON.stringify(fresh.payment_methods)!==JSON.stringify(i.quote.payment_methods);
+        try {checkCountry(i,fresh);} catch(error) {invalidate(i,f);throw error;}
+        const methodsChanged=fresh.payment_country!==i.quote.payment_country || JSON.stringify(fresh.payment_methods)!==JSON.stringify(i.quote.payment_methods);
         // A Business seat rate is prorated to the second. Its issued price stays locked
         // until expiry, but any destination change requires a new review immediately.
         const lockedRate=i.workspace.kind==='Business' && i.mode==='seats';
@@ -484,7 +562,7 @@ const workspaceBilling = (() => {
       const reason=availability(d,action);
       if(reason)throw Error(reason);
     }
-    const i={workspace:target,billing:b,plan,mode:action,userId:subject,name:'',notes:{},revision:0,requestId:crypto.randomUUID(),
+    const i={workspace:target,billing:b,plan,mode:action,userId:subject,country:null,name:'',notes:{},revision:0,requestId:crypto.randomUUID(),
       cycle:selectedPrice?.cycle || (action==='seats'?b.cycle:choice.cycle),currency:selectedPrice?.currency || (action==='seats'?b.currency:choice.currency)};
     normalize(i,true);
     intent=i;showPurchase(i);
@@ -502,6 +580,7 @@ const workspaceBilling = (() => {
       f.querySelector('[data-billing-error]').textContent='';
       return getQuote(intent,f);
     }
+    if(action==='request-instructions')return askFinance(intent,a.closest('form'),a);
     if(action==='paid-reference') {
       const f=a.closest('form');
       requireIntent(intent,f);
@@ -610,8 +689,12 @@ const workspaceBilling = (() => {
   },true);
   document.addEventListener('change',event=>{
     const el=event.target;
+    if(el.matches('[data-billing-purchase] [name=paymentCountry]') && intent && !intent.busy && !intent.payload && current(intent,el.form)) {
+      changeCountry(intent,el.form,el.value);
+      return;
+    }
     if(el.matches('[data-select-payment]') && intent?.quote && current(intent,el.form)) {
-      const choice=offeredMethods(intent.quote)?.find(m=>m.label===el.value && m.details);
+      const choice=offeredMethods(intent.quote,intent.country).find(m=>m.label===el.value);
       el.form.querySelector('[data-payment-destination]').innerHTML=destination(choice);
       return;
     }

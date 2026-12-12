@@ -90,6 +90,22 @@ async function test(){
   assert.ok(former.includes('buyer@example.invalid') && !former.includes('tab=Users&amp;record=buyer'));
   const finance=run("staffInvoiceDetail(invoice,'Finance').body");
   assert.ok(!finance.includes('tab=Users') && !finance.includes('tab=Workspaces'));
+  context.paymentCountryName=code=>({ZW:'Zimbabwe',ZA:'South Africa'})[code];
+  assert.match(run("staffInvoiceDetail({...invoice,payment_country:'ZA'},'Finance').body"),/Payment country<\/dt><dd>South Africa/);
+  assert.match(run("staffInvoiceDetail({...invoice,quote_snapshot:{payment_country:'ZW'}},'Super Admin').body"),/Payment country<\/dt><dd>Zimbabwe/);
+  assert.match(finance,/Payment country<\/dt><dd><span class="muted">Not recorded/);
+  context.requests={rows:[],total:0,payment_request_count:53,payment_requests:[
+    {id:'oldest',email:'fixture+first@example.invalid',country:'ZA',plan:'Family',cycle:'Monthly',currency:'USD',created_at:'2026-12-01T08:00:00Z'},
+    {id:'second',email:'<blocked>@example.invalid',country:'ZW',plan:'Business',cycle:'Annual',currency:'USD',created_at:'2026-12-02T08:00:00Z'}
+  ]};
+  for (const role of ['Finance','Super Admin']) {
+    const requests=run("renderStaffPage('Finance','"+role+"',requests).body");
+    assert.ok(requests.includes('53') && requests.includes('South Africa') && requests.includes('Zimbabwe'));
+    assert.ok(requests.includes('data-staff-answer-request="oldest"') && requests.includes('fixture+first@example.invalid'));
+    assert.ok(!requests.includes('<blocked>') && requests.includes('&lt;blocked&gt;'));
+  }
+  assert.ok(!run("renderStaffPage('Finance','Finance',requests,50).body").includes('data-staff-answer-request'));
+  assert.throws(()=>run("renderStaffPage('Finance','Support',requests)"),/does not have access/);
   assert.match(run("staffInvoiceDetail({...invoice,payer_name:null},'Finance').body"),/Payer name \(reported\)<\/dt><dd><span class="muted">Not recorded/);
   assert.match(run("staffInvoiceDetail({...invoice,payer_name:null,amount:'0.000'},'Finance').body"),/No payment required/);
   const opened=new Date('2026-10-31T23:59:40.000Z');

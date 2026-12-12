@@ -77,7 +77,7 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 budget_tables=(
   auth.users auth.identities auth.mfa_factors public.users public.staff public.workspaces
   public.billing_catalog mushavo_internal.payment_methods mushavo_internal.payment_method_changes
-  public.prices public.invoices mushavo_internal.billing_history
+  public.prices mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
   public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
   public.accounts public.movements mushavo_internal.cash_requests public.budgets public.requests
   public.bills public.bill_schedule_versions public.bill_occurrences public.bill_amount_adjustments public.payments
@@ -114,15 +114,18 @@ restore_budget() {
 do $$begin
   if exists(select from auth.users) or exists(select from public.workspaces)
      or exists(select from public.prices) or exists(select from public.invoices)
+     or exists(select from mushavo_internal.payment_instruction_requests)
      or exists(select from mushavo_internal.payment_method_changes)
-     or exists(select from mushavo_internal.payment_methods where enabled or revision<>0 or details<>'{}'::jsonb)
+     or (select count(*) from mushavo_internal.payment_methods)<>5
+     or exists(select from mushavo_internal.payment_methods
+       where country is distinct from 'ZW' or enabled or revision<>0 or details<>'{}'::jsonb)
      or exists(select from vault.secrets where name='mushavo_reminder_endpoint')
      or not exists(select from mushavo_internal.payment_mail_config where singleton and enabled_at is null)
      or not exists(select from mushavo_internal.subscription_mail_config where singleton and enabled_at is null)
      or exists(select from mushavo_internal.billing_history) then
     raise exception 'Recovery destination must be a newly migrated, empty fixture'; end if;
 end$$;
--- Migrations 015 and 039 seed default plans and payment methods. Replace these
+-- Migrations 015, 039 and 041 seed default plans and ZW payment methods. Replace these
 -- defaults in the same transaction as the staff changes that reference them.
 delete from public.billing_catalog;
 delete from mushavo_internal.payment_methods;
@@ -152,7 +155,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in payment_methods payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
@@ -187,7 +190,7 @@ if ! cmp -s "$sandbox/budget-before" "$sandbox/budget-after"; then
 fi
 echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, and the billing history sequence."
 db -v source=false -v preference="$reminder_preference" -f - <"$repo/tests/reminder_recovery.sql" >/dev/null
-echo "Verified restored payment settings and change history, empty disabled mail queues, and fresh bill reminder opt-in."
+echo "Verified independent ZW and ZA payment settings and revision history, empty disabled mail queues, and fresh bill reminder opt-in."
 recovery restore
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."

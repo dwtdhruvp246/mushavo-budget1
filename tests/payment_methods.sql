@@ -8,10 +8,10 @@ begin
      or has_table_privilege('authenticated','mushavo_internal.payment_method_changes','select')
      or has_column_privilege('anon','public.prices','payment_instructions','select')
      or not has_column_privilege('anon','public.prices','amount','select')
-     or has_function_privilege('anon','public.staff_payment_methods()','execute')
-     or has_function_privilege('anon','public.save_payment_method(text,jsonb,boolean,integer)','execute')
-     or has_function_privilege('anon','public.billing_quote(uuid,uuid,text,int,text)','execute')
-     or has_function_privilege('authenticated','mushavo_internal.enabled_payment_methods(text,boolean)','execute')
+     or has_function_privilege('anon','public.staff_payment_methods(text)','execute')
+     or has_function_privilege('anon','public.save_payment_method(text,jsonb,boolean,integer,text)','execute')
+     or has_function_privilege('anon','public.billing_quote(uuid,uuid,text,int,text,text)','execute')
+     or has_function_privilege('authenticated','mushavo_internal.enabled_payment_methods(text,text)','execute')
     then raise exception 'Payment permissions differ from expected grants'; end if;
 end $$;
 insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values
@@ -56,11 +56,11 @@ begin
   for i in 1..5 loop
     perform set_config('request.jwt.claims',jsonb_build_object('sub','39000000-0000-4000-a000-00000000000'||i,'aal','aal1')::text,true);
     begin
-      perform public.staff_payment_methods();
+      perform public.staff_payment_methods('ZW');
       raise exception 'Unauthorised payment settings read for fixture %',i;
     exception when insufficient_privilege then null; end;
     begin
-      perform public.save_payment_method('ecocash',eco,true,0);
+      perform public.save_payment_method('ecocash',eco,true,0,'ZW');
       raise exception 'Unauthorised payment settings write for fixture %',i;
     exception when insufficient_privilege then null; end;
   end loop;
@@ -71,53 +71,64 @@ begin
   exception when sqlstate 'PT403' then null; end;
   perform set_config('request.jwt.claims',admin::text,true);
   perform public.check_app_request();
-  if jsonb_array_length(public.staff_payment_methods())<>5 or exists(select from jsonb_array_elements(public.staff_payment_methods()) m
-    where m->'details'<>'{}' or (m->>'revision')::int<>0 or (m->>'enabled')::boolean) then raise exception 'Unexpected initial setup'; end if;
-  perform public.save_payment_method('bank_transfer','{"bank":"Draft"}',false,0);
+  summary:=public.staff_payment_methods('ZW');
+  if jsonb_array_length(summary) is distinct from 5 or exists(select from jsonb_array_elements(summary) m
+    where m->>'country' is distinct from 'ZW' or m->'details'<>'{}' or (m->>'revision')::int<>0 or (m->>'enabled')::boolean)
+    then raise exception 'Unexpected initial setup'; end if;
+  method:=public.save_payment_method('bank_transfer','{"bank":"Draft"}',false,0,'ZW');
+  if method->>'country' is distinct from 'ZW' then raise exception 'Saved method missing country'; end if;
   foreach method in array array['{"bank":"Only one field"}','{"pin":"Fixture"}','{"account_name":42}',
     '{"bank":"Two\nlines","account_name":"Fixture","account_number":"001","branch":"Main"}']::jsonb[] loop
     begin
-      perform public.save_payment_method('bank_transfer',method,true,1);
+      perform public.save_payment_method('bank_transfer',method,true,1,'ZW');
       raise exception using errcode='XX000',message='Invalid details accepted';
     exception when raise_exception then null; end;
   end loop;
-  perform public.save_payment_method('bank_transfer','{"bank":"Test Bank","account_name":"Fixture","account_number":"001234","branch":"Main"}',true,1);
-  perform public.save_payment_method('ecocash',eco,true,0);
-  perform public.save_payment_method('ecocash',eco,true,0);
+  perform public.save_payment_method('bank_transfer','{"bank":"Test Bank","account_name":"Fixture","account_number":"001234","branch":"Main"}',true,1,'ZW');
+  perform public.save_payment_method('ecocash',eco,true,0,'ZW');
+  perform public.save_payment_method('ecocash',eco,true,0,'ZW');
   begin
-    perform public.save_payment_method('ecocash','{}',false,0);
+    perform public.save_payment_method('ecocash','{}',false,0,'ZW');
     raise exception 'Stale update replaced a newer destination';
   exception when serialization_failure then null; end;
-  perform public.save_payment_method('innbucks','{"name":"Fixture","number":"00000002"}',true,0);
-  perform public.save_payment_method('cash','{"instructions":"  Test office  "}',true,0);
-  perform public.save_payment_method('other','{"instructions":"Fixture arrangements"}',true,0);
+  perform public.save_payment_method('innbucks','{"name":"Fixture","number":"00000002"}',true,0,'ZW');
+  perform public.save_payment_method('cash','{"instructions":"  Test office  "}',true,0,'ZW');
+  perform public.save_payment_method('other','{"instructions":"Fixture arrangements"}',true,0,'ZW');
   perform set_config('request.jwt.claims','{"sub":"39000000-0000-4000-a000-000000000002"}',true);
-  if public.billing_summary(family) ? 'payment_methods' then raise exception 'Methods exposed to member'; end if;
+  if public.billing_summary(family) ?| array['payment_methods','payment_country_required'] then
+    raise exception 'Methods exposed to member'; end if;
   begin
-    perform public.billing_quote(family,family_price,'renew',2,null);
+    perform public.billing_quote(family,family_price,'renew',2,null,'ZW');
     raise exception 'Member accessed owner quote';
   exception when no_data_found or insufficient_privilege then null; end;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',buyer)::text,true);
   select id into strict personal from public.workspaces where owner_id=buyer and kind='Personal';
-  summary:=public.billing_summary(personal);
-  if jsonb_array_length(summary->'payment_methods') is distinct from 5 or summary::text like '%001234%'
-    or exists(select from jsonb_array_elements(summary->'payment_methods') m where m ? 'details')
-    then raise exception 'Owner summary included incorrect fields'; end if;
-  q:=public.billing_quote(family,family_price,'seats',1,null);
-  if (q->>'amount')::numeric<>0 or q->'payment_methods' is distinct from '[]'::jsonb then raise exception 'Methods on no-charge seats'; end if;
-  q:=public.billing_quote(personal,'39000000-0000-4000-a000-000000000012','renew',1,null);
-  if q->'payment_methods' is distinct from '[]'::jsonb then raise exception 'USD destinations on ZAR price'; end if;
   q:=public.billing_quote(personal,plan_id,'renew',1,null);
-  if jsonb_array_length(q->'payment_methods') is distinct from 5 or q#>>'{payment_methods,0,details,account_number}' is distinct from '001234'
+  if q->'payment_country' is distinct from 'null'::jsonb or q->'payment_methods' is distinct from '[]'::jsonb then
+    raise exception 'A quote must withhold destinations until a payment country is selected'; end if;
+  summary:=public.billing_summary(personal);
+  if summary->'payment_methods' is distinct from '[]'::jsonb
+    or summary->'payment_country_required' is distinct from 'true'::jsonb
+    or summary::text like '%001234%' or summary::text like '%EcoCash%'
+    then raise exception 'Owner summary must request a country without disclosing destinations'; end if;
+  q:=public.billing_quote(family,family_price,'seats',1,null,'ZW');
+  if (q->>'amount')::numeric<>0 or q->>'payment_country' is distinct from 'ZW' or q->'payment_methods' is distinct from '[]'::jsonb
+    then raise exception 'No-charge seats must retain the country without destinations'; end if;
+  q:=public.billing_quote(personal,'39000000-0000-4000-a000-000000000012','renew',1,null,'ZW');
+  if q->>'payment_country' is distinct from 'ZW' or q->'payment_methods' is distinct from '[]'::jsonb
+    then raise exception 'ZAR quote must retain the country without USD destinations'; end if;
+  q:=public.billing_quote(personal,plan_id,'renew',1,null,'ZW');
+  if q->>'payment_country' is distinct from 'ZW' or jsonb_array_length(q->'payment_methods') is distinct from 5
+    or q#>>'{payment_methods,0,details,account_number}' is distinct from '001234'
     or q#>>'{payment_methods,3,details,instructions}' is distinct from 'Test office' then raise exception 'Owner quote missing details'; end if;
   perform set_config('request.jwt.claims',admin::text,true);
-  perform public.save_payment_method('cash','{"instructions":"Test office"}',false,1);
+  perform public.save_payment_method('cash','{"instructions":"Test office"}',false,1,'ZW');
   perform set_config('request.jwt.claims',jsonb_build_object('sub',buyer)::text,true);
   begin
     perform public.billing_submit(request_id,personal,plan_id,'renew',1,null,q,'Cash',current_date,'Reference',null,null,'Fixture payer');
     raise exception using errcode='XX000',message='Stale quote accepted';
   exception when raise_exception then if sqlerrm not like 'Payment instructions changed%' then raise; end if; end;
-  q:=public.billing_quote(personal,plan_id,'renew',1,null);
+  q:=public.billing_quote(personal,plan_id,'renew',1,null,'ZW');
   if jsonb_array_length(q->'payment_methods')<>4 or q::text like '%Test office%' then raise exception 'Disabled details leaked'; end if;
   begin
     perform public.billing_submit(request_id,personal,plan_id,'renew',1,null,q,'Cash',current_date,'Reference',null,null,'Fixture payer');
@@ -131,14 +142,15 @@ begin
     perform public.billing_submit(request_id,personal,plan_id,'renew',1,null,q,'EcoCash',current_date,'Reference',null,null,'Fixture payer');
   end loop;
   if not exists(select from public.invoices i where i.id=request_id and i.method='EcoCash' and status='In review'
-    and not (quote_snapshot ? 'payment_methods') and quote_snapshot::text not like '%001234%')
+    and quote_snapshot->>'payment_country'='ZW' and not (quote_snapshot ? 'payment_methods') and quote_snapshot::text not like '%001234%')
     then raise exception 'Incorrect invoice or destination stored in history'; end if;
 end $$;
 reset role;
 do $$
 begin
   if (select count(*) from mushavo_internal.payment_method_changes)<>7
-     or exists(select from mushavo_internal.payment_method_changes where changed_by is distinct from '39000000-0000-4000-a000-000000000005'::uuid)
+     or exists(select from mushavo_internal.payment_method_changes
+       where country is distinct from 'ZW' or changed_by is distinct from '39000000-0000-4000-a000-000000000005'::uuid)
     then raise exception 'Payment change history incomplete or duplicated'; end if;
 end $$;
 rollback;

@@ -215,6 +215,21 @@ function staffInvoiceRow(i,offset=0) {
     i.account_email?(i.status==='Awaiting payment'?'Requested by ':'Submitted by ')+i.account_email:null,i.reference||i.id].filter(Boolean).join(' · ');
   return staffRecordRow('Finance',i.id,i.plan+' · '+money(i.amount,i.currency),detail,offset);
 }
+function staffInstructionRequests(requests,total) {
+  if (!requests.length) return '';
+  const rows=requests.map(request=>{
+    const info=[paymentCountryName(request.country),request.plan,request.cycle,request.currency].map(displayText).join(' · ');
+    const address=encodeURIComponent(request.email).replaceAll('%40','@');
+    return '<li class="staff-request"><div><a class="staff-record-link" href="mailto:'+safe(address)+'">'+displayText(request.email)+'</a>'+
+      '<p>'+info+'</p><small>Requested '+staffRecordDate(request.created_at)+'</small></div>'+
+      '<button type="button" data-staff-answer-request="'+safe(request.id)+'" aria-label="Mark answered for '+safe(request.email)+'">Mark answered</button></li>';
+  });
+  return '<details open class="staff-panel staff-requests" data-staff-requests><summary>Payment instruction requests '+
+    '<span class="staff-count">'+staffNumber.format(total)+' open</span></summary>'+
+    '<p>Reply by email first. Marking a request answered removes it from this list without sending an email.</p>'+
+    (total>rows.length?'<p>Showing the oldest '+rows.length+' requests.</p>':'')+
+    '<ul>'+rows.join('')+'</ul></details>';
+}
 function staffRecordBack(tab,offset) {
   return '<a class="staff-record-back" href="'+safe(staffHref(tab,'',offset))+'">Back to '+safe(staffDetailSections[tab].toLowerCase())+'</a>';
 }
@@ -287,10 +302,12 @@ function staffWorkspaceName(id,name,canOpen) {
 }
 function staffInvoiceDetail(i,role) {
   const admin=role==='Super Admin',free=/^0+(\.0+)?$/.test(String(i.amount));
+  const country=i.payment_country || i.quote_snapshot?.payment_country;
   const payment=staffFacts('Payment details',[
     staffFact('Payer name (reported)',displayText(i.payer_name),free?'No payment required':'Not recorded'),
     staffFact(i.status==='Awaiting payment'?'Requested by':'Submitted by',staffPerson(i.account,admin)),
     staffFact('Amount',displayText(money(i.amount,i.currency))),
+    staffFact('Payment country',country?displayText(paymentCountryName(country)):'',free?'No payment required':'Not recorded'),
     staffFact('Payment method',displayText(i.method),free?'No payment required':'Not recorded'),
     staffFact('Payment date',staffRecordDate(i.payment_date)),
     staffFact('Payment reference',displayText(i.reference)),
@@ -426,10 +443,12 @@ function renderStaffPage(tab, role, payload, offset=0) {
       return {prices:rows,body:list('Published prices',p=>staffRecordRow(tab,p.id,staffPriceTitle(p),money(p.amount,p.currency),offset,action('Edit price','price',p.id)),
         'No paid prices have been published.',action('Add price','price'))};
     case 'Payment Methods':
-      return {body:staffMethodsPage(payload)};
-    case 'Finance':
-      return {body:list('Subscription invoices',i=>staffInvoiceRow(i,offset),
+      return {methodCountry:payload.country,body:staffMethodsPage(payload.country,payload.methods)};
+    case 'Finance': {
+      const requests=offset===0?payload.payment_requests || []:[];
+      return {body:staffInstructionRequests(requests,payload.payment_request_count ?? requests.length)+list('Subscription invoices',i=>staffInvoiceRow(i,offset),
         'New subscription invoices will appear here.')};
+    }
     case 'Enquiries':
       return {body:list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
         i.status!=='Closed'?action('Close enquiry','close-enquiry',i.id):''),'New contact enquiries will appear here.')};
@@ -535,7 +554,9 @@ async function adminPage(mode = 'reload') {
     const pages = previous?.role === role ? previous.pages : new Map();
     if (methods) {
       // Keep payment details out of the navigation cache and the list markup.
-      payload=await rpc('staff_payment_methods',{});
+      const country=new URLSearchParams(location.search).get('country') || 'ZW';
+      if (!paymentCountryName(country)) throw Error('Select a valid payment country from Payment Methods.');
+      payload={country,methods:await rpc('staff_payment_methods',{p_country:country})};
       if (!current()) return;
       result=renderStaffPage(tab,role,payload);
     } else if (record) {
@@ -688,6 +709,30 @@ document.addEventListener('change',event=>{
   root.querySelector('select[data-period]')?.focus({preventScroll:true});
 });
 
+
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-staff-answer-request]'),view=adminData;
+  if (!button || button.disabled || !button.isConnected || !['Finance','Super Admin'].includes(view?.role)) return;
+  button.disabled=true;
+  button.textContent='Updating…';
+  const finish=globalThis.unsavedWork?.begin();
+  try {
+    await rpc('close_payment_request',{p_id:button.dataset.staffAnswerRequest});
+    view.pages.clear();
+    if (adminData!==view) return;
+    notify('Payment instruction request marked answered.');
+    await adminPage('refresh');
+  } catch(error) {
+    if (adminData!==view) return;
+    if (redirectSessionError(error)) { clearStaffView(); return; }
+    if (error.status===403) { await adminPage(); return; }
+    notify('Could not update this request. Refresh and try again.');
+  } finally {
+    finish?.();
+    button.disabled=false;
+    button.textContent='Mark answered';
+  }
+});
 
 document.addEventListener('click',async event=>{
   const button=event.target.closest?.('[data-staff-start-payment-review],[data-staff-invoice-proof]');
@@ -895,8 +940,15 @@ const staffMethods={
 function staffMethodState(enabled) {
   return '<span class="staff-method-state" data-enabled="'+enabled+'">'+(enabled?'Enabled':'Disabled')+'</span>';
 }
-function staffMethodsPage(methods) {
-  const rows=Object.entries(staffMethods).map(([key,method])=>{
+function staffMethodKeys(country) {
+  return country==='ZW'?Object.keys(staffMethods):['bank_transfer','cash','other'];
+}
+function staffMethodsPage(country,methods) {
+  const keys=staffMethodKeys(country);
+  if (!Array.isArray(methods) || methods.length!==keys.length || methods.some(row=>row.country!==country))
+    throw Error('Could not confirm the payment methods for this country. Refresh and try again.');
+  const rows=keys.map(key=>{
+    const method=staffMethods[key];
     const row=methods.find(item=>item.key===key);
     if (!row || typeof row.enabled!=='boolean') throw Error('Payment methods are unavailable. Refresh and try again.');
     return '<li class="staff-method-row"><div><h3>'+safe(row.label)+'</h3><p>'+method.hint+'</p>'+
@@ -904,9 +956,11 @@ function staffMethodsPage(methods) {
       staffMethodState(row.enabled)+'<button type="button" data-staff-method="'+key+'" aria-label="Manage '+safe(row.label)+'">Manage</button></li>';
   });
   return '<section class="staff-panel staff-methods"><header class="staff-panel-head"><div><h2>Subscription payments</h2>'+
-    '<p>Enabled methods appear on USD quotes for all plans. Customers pay outside Mushavo Budget and submit a reference for review.</p></div>'+
-    '<strong class="staff-method-count">'+methods.filter(row=>row.enabled).length+' of '+rows.length+' enabled</strong></header>'+
-    '<ul>'+rows.join('')+'</ul><p class="staff-method-help">For other currencies, or when all methods are disabled, customers can request instructions from the team.</p></section>';
+    '<p>Each country has its own payment settings. Customers see enabled methods when they choose that country on a USD quote.</p></div>'+
+    '<label class="staff-method-country">Payment country<select data-staff-method-country>'+paymentCountryOptions(country)+'</select></label></header>'+
+    '<div class="staff-method-summary"><h3>'+safe(paymentCountryName(country))+'</h3>'+
+    '<strong class="staff-method-count" role="status">'+methods.filter(row=>row.enabled).length+' of '+rows.length+' enabled</strong></div>'+
+    '<ul>'+rows.join('')+'</ul><p class="staff-method-help">For other currencies, or when all methods for this country are disabled, customers can request instructions from the team.</p></section>';
 }
 function staffMethodField(key,label,details,enabled) {
   const value=safe(details[key]),long=key==='note' || key==='instructions';
@@ -919,33 +973,45 @@ function staffMethodField(key,label,details,enabled) {
 }
 function staffMethodEditor(row) {
   const fields=[...staffMethods[row.key].fields,['note','Note for customers (optional)']];
-  return '<form class="fields" data-form="staff-method" data-key="'+row.key+'" data-revision="'+row.revision+'" autocomplete="off">'+
+  return '<form class="fields" data-form="staff-method" data-country="'+safe(row.country)+'" data-key="'+row.key+'" data-revision="'+row.revision+'" autocomplete="off">'+
     '<fieldset aria-label="Payment details">'+
     '<p>Enter only details customers need to pay in USD. Never share PINs, one-time codes or sign-in credentials.</p>'+
     '<div class="staff-method-fields">'+fields.map(([key,label])=>staffMethodField(key,label,row.details,row.enabled)).join('')+'</div>'+
     '<label class="staff-method-publish"><input type="checkbox" role="switch" name="enabled" aria-describedby="method-help"'+(row.enabled?' checked':'')+'>'+
-    '<span>Show on USD subscription quotes</span></label>'+
+    '<span>Show on USD quotes for '+safe(paymentCountryName(row.country))+'</span></label>'+
     '<p id="method-help">While disabled, you can save a draft. To enable, complete all fields except the note.</p></fieldset>'+
     '<p role="alert" class="error" hidden></p><button type="submit" class="dark">Save method</button></form>';
 }
+document.addEventListener('change',async event=>{
+  const picker=event.target;
+  if (!picker.matches?.('[data-staff-method-country]') || adminData?.role!=='Super Admin' || !picker.isConnected) return;
+  const country=picker.value;
+  if (country===adminData.methodCountry || !paymentCountryName(country)) return;
+  const target=new URL(location.href);
+  target.searchParams.set('country',country);
+  history.replaceState(null,'',target.href);
+  // Navigation clears the previous list immediately and invalidates pending edits.
+  await adminPage('navigate');
+  if (adminData?.methodCountry===country) root.querySelector('[data-staff-method-country]')?.focus({preventScroll:true});
+});
 document.addEventListener('click',async event=>{
   const button=event.target.closest?.('[data-staff-method]'),view=adminData;
   if (!button || button.disabled || view?.role!=='Super Admin' || view.loadingMethod) return;
-  const key=button.dataset.staffMethod;
-  if (!Object.hasOwn(staffMethods,key)) return;
+  const key=button.dataset.staffMethod,country=view.methodCountry;
+  if (!country || !staffMethodKeys(country).includes(key)) return;
   view.loadingMethod=true;
   const status=root.querySelector('[data-method-feedback="'+key+'"]');
   status.textContent='Loading payment details…';
   try {
     // Read again when opening the editor so a revoked role cannot reveal details.
-    const methods=await rpc('staff_payment_methods',{});
+    const methods=await rpc('staff_payment_methods',{p_country:country});
     if (view!==adminData || !button.isConnected) return;
     status.textContent='';
     if (dlg.open) return;
-    const row=methods.find(item=>item.key===key);
+    const row=methods.find(item=>item.key===key && item.country===country);
     if (!row || !Number.isSafeInteger(row.revision)) throw Error();
     button.focus({preventScroll:true});
-    modal(safe(row.label),staffMethodEditor(row));
+    modal(safe(row.label)+'<small class="staff-method-location">'+safe(paymentCountryName(country))+'</small>',staffMethodEditor(row));
     dlg.querySelector('[data-method-required]').focus({preventScroll:true});
   } catch(error) {
     if (view!==adminData) return;
@@ -963,8 +1029,9 @@ document.addEventListener('close',event=>{
   if (event.target===dlg && !dlg.open && dlg.querySelector('[data-form="staff-method"]')) dlg.replaceChildren();
 },true);
 pageForms.set('staff-method',async (_type,values,f)=>{
-  const view=adminData,key=f.dataset.key,enabled=f.elements.enabled.checked;
-  if (view?.role!=='Super Admin' || !Object.hasOwn(staffMethods,key) || !f.isConnected || !dlg.open)
+  const view=adminData,key=f.dataset.key,country=f.dataset.country,enabled=f.elements.enabled.checked;
+  if (view?.role!=='Super Admin' || !country || country!==view.methodCountry ||
+      !staffMethodKeys(country).includes(key) || !f.isConnected || !dlg.open)
     throw Error('Open Payment Methods as a Super Admin.');
   const details={};
   for (const [name,label] of staffMethods[key].fields) {
@@ -980,16 +1047,16 @@ pageForms.set('staff-method',async (_type,values,f)=>{
   inputs.disabled=true;
   save.textContent='Saving…';
   try {
-    const updated=await rpc('save_payment_method',{p_key:key,p_details:details,p_enabled:enabled,p_revision:Number(f.dataset.revision)});
+    const updated=await rpc('save_payment_method',{p_country:country,p_key:key,p_details:details,p_enabled:enabled,p_revision:Number(f.dataset.revision)});
     if (adminData!==view) return;
-    if (updated?.key!==key || updated.enabled!==enabled) throw Error();
+    if (updated?.country!==country || updated.key!==key || updated.enabled!==enabled) throw Error();
     if (f.isConnected && dlg.open) dlg.close();
     const button=root.querySelector('[data-staff-method="'+key+'"]');
     button.previousElementSibling.outerHTML=staffMethodState(enabled);
     const count=root.querySelectorAll('.staff-method-state[data-enabled="true"]').length;
-    root.querySelector('.staff-method-count').textContent=count+' of '+Object.keys(staffMethods).length+' enabled';
+    root.querySelector('.staff-method-count').textContent=count+' of '+staffMethodKeys(country).length+' enabled';
     const feedback=root.querySelector('[data-method-feedback="'+key+'"]');
-    feedback.textContent=updated.label+' saved. '+(enabled?'Customers can now see this method.':'This method is disabled.');
+    feedback.textContent=updated.label+' saved. '+(enabled?'Enabled':'Disabled')+' for '+paymentCountryName(country)+'.';
   } catch(error) {
     if (adminData!==view) return;
     if (error.status===403 || error.code==='staff_mfa_required') { await adminPage(); return; }
