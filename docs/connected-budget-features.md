@@ -21,6 +21,16 @@ After activation, add further accounts individually. Each new receipt, payment o
 
 Owners and reviewers can record same-currency transfers and check balances against a statement or cash count. A transfer changes two balances together. Only the fee counts toward spending. Owner contributions, drawings and loan principal affect balances separately from the operating budget. Reviewers can save draft checks. Owners sign off matched balances with an evidence reference, reopen with a reason, correct an unlocked opening and archive cleared accounts. The signed-off date and all earlier dates are locked.
 
+## Business daily checks and reports
+
+Apply migration 047 after 046 before serving the updated account forms. Existing account balances and signed checks are preserved. Older clients can still read their permitted history and must refresh before signing a new check.
+
+- Open Overview to compare recorded cash with unpaid commitments in each currency. Expand a currency to see the accounts and amounts owed. Recurring obligations include past dates and the next 30 days. A missing account leaves cash unknown. This estimate does not reserve funds.
+- Open Accounts, select an account and choose Reconcile. Compare every entry through the selected date with the statement or cash count. Untick entries that have not cleared, record a timing reference and enter the observed balance. An outstanding payment increases the expected statement balance. An outstanding deposit reduces it. The recorded cash balance stays unchanged.
+- A Reviewer can save a draft and explain an unexplained difference. The Owner can sign off only when the difference is zero and the required references are present. Outstanding items return on each subsequent check until cleared. Reopen an affected signed period before correcting an older entry. Clear every item before archiving, even when outstanding amounts offset.
+- In Reports, apply the date and account, department, currency, category or other filters before exporting. Payment dates determine operating cash flow. Budget allocations keep the due date. Ageing uses the current outstanding amounts, grouped by employee or supplier and currency. An account selection excludes unpaid obligations without an account. Statements show actual money in and out, including transfers, and appear only when the filters allow complete balances.
+- Active Owners and Reviewers can print or export the full applied selection. Store exports privately. Members and Viewers keep their limited views. Expired subscriptions keep role-appropriate read-only history.
+
 ## Zoho Mail
 
 Deploy `supabase/functions/bill-reminders` to the Mushavo Budget 2 project. Its scheduled POST uses a private, database-generated token and explicit worker authorization. Set these Edge Function secrets for the Zoho mailbox that may send as **notifications@mushavobudget.com**.

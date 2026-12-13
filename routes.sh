@@ -17,9 +17,10 @@ node tests/account_deletion.cjs
 node tests/signin.cjs
 node tests/staff_overview.cjs
 node tests/financial_views.cjs
-for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links; do
+for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links business_reports; do
   node "tests/$suite.cjs"
 done
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/business_daily_browser.cjs; fi
 node tests/release_config.cjs
 node tests/service_worker.cjs
 node tests/release_update.cjs
