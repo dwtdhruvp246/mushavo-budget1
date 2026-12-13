@@ -91,7 +91,7 @@ begin
     or exists(select from public.workspaces where owner_id=plan_fixture.id(74) and kind<>'Personal')
     then raise exception 'Paid signup selection must never grant paid privileges'; end if;
   insert into auth.users(id,email,raw_app_meta_data)
-    values(plan_fixture.id(75),'staff-only@example.invalid','{"staff_only":true}');
+    values(plan_fixture.id(75),'plans-048-staff-only@example.invalid','{"staff_only":true}');
   if exists(select from public.users where user_id=plan_fixture.id(75))
     then raise exception 'Staff-only exclusion lost'; end if;
 end $$;
