@@ -3,6 +3,13 @@ set -eu
 node scripts/pages-config.cjs
 node scripts/build-routes.cjs
 node scripts/build-worker.cjs
+# The production domain serves checked-in assets. Verify the update signal
+# against the same generated files used in the release tests.
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.js; then
+  echo "The browser update file is stale. Run sh routes.sh locally and commit dist/sw.js."
+  grep '^const cacheName =' dist/sw.js
+  exit 1
+fi
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
