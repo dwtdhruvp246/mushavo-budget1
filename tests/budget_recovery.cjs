@@ -11,6 +11,38 @@ async function one(request,table,fields,filter) {
 }
 const rpc = (request,name,body) => request('/rest/v1/rpc/'+name,{method:'POST',body});
 
+async function seedCompanyAccounts(request,company) {
+  // Start the day after the last pre-account settlement. Both potential
+  // transfers would fit, so only duplicate protection can reject the second.
+  const account=randomUUID(),to=randomUUID();
+  const create=(p_id,name,kind,opening)=>rpc(request,'business_account_action',{
+    p_workspace:company,p_id,p_action:'create',
+    p_values:{name,kind,currency:'USD',opening_date:'2024-04-04',opening,reference:'Opening count'}
+  });
+  await create(account,'Main reserve','Cooperative savings','100.00');
+  await create(to,'Office float','Cash box','10.00');
+  const attempts=[randomUUID(),randomUUID()].map(p_id=>({
+    p_workspace:company,p_id,p_action:'transfer',
+    p_values:{account,to,date:'2024-04-05',amount:'20.00',fee:'1.50',reference:'MOVE-42'}
+  }));
+  const results=await Promise.allSettled(attempts.map(a=>rpc(request,'business_account_action',a)));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1,'Expected one of two simultaneous transfers');
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/returned 4\d\d P0001/);
+  return attempts[results.findIndex(r=>r.status==='fulfilled')];
+}
+
+function checkCompanyAccounts(book,transfer) {
+  const {account,to}=transfer.p_values;
+  const {accounts,entries}=book.cashbook;
+  assert.equal(accounts.length,2);
+  assert.deepEqual(Object.fromEntries(accounts.map(a=>[a.id,Number(a.balance)])),{[account]:78.50,[to]:30});
+  assert.equal(entries.length,3,'Expected one transfer pair and one fee, without earlier settlements');
+  assert.ok(entries.every(e=>e.transfer_id===transfer.p_id && !e.reversed_at));
+  assert.deepEqual(entries.filter(e=>e.kind==='transfer').map(e=>[e.account_id,Number(e.amount)]).sort((a,b)=>a[1]-b[1]),
+    [[account,-20],[to,20]]);
+  assert.deepEqual(entries.filter(e=>e.kind==='fee').map(e=>[e.account_id,Number(e.amount)]),[[account,-1.50]]);
+}
+
 async function seed(request,provision,personal,owner,viewer,personalPayment) {
   const deposit=await require('./cash_retries.cjs')(request,personal,personalPayment);
   const planning=await require('./budget_races.cjs')(request,personal);
@@ -52,8 +84,9 @@ async function seed(request,provision,personal,owner,viewer,personalPayment) {
   await record('reverse_settlement',{record:original.id,reason:'Correct the payment reference'});
   const corrected=randomUUID();
   await record('settle',{...values,reference:'Bank-30-corrected'},corrected);
+  const companyTransfer=await seedCompanyAccounts(request,company);
   return {personal,owner,viewer,company,family,bill,payment,personalPayment,deposit,planning,payday,
-    purchase,original:original.id,corrected};
+    purchase,original:original.id,corrected,companyTransfer};
 }
 
 async function checkFamily(request,f,role) {
@@ -81,6 +114,11 @@ async function checkOwner(request,f) {
   assert.deepEqual(book.payments.map(p=>[p.id,p.bill_id,Number(p.amount)]),[[f.corrected,f.purchase,30]]);
   assert.deepEqual(book.reversed_payments.map(p=>[p.id,p.voided_by,p.void_reason]),
     [[f.original,f.owner,'Correct the payment reference']]);
+  // Run both before and after restore. A retried command must return success
+  // without duplicating either side of the transfer or charging another fee.
+  checkCompanyAccounts(book,f.companyTransfer);
+  await rpc(request,'business_account_action',f.companyTransfer);
+  checkCompanyAccounts(await rpc(request,'business_book',{p_workspace:f.company}),f.companyTransfer);
   const scope='workspace_id=eq.'+f.personal, prefs=await one(request,'workspaces','currency,additional_currencies','id=eq.'+f.personal);
   assert.deepEqual([prefs.currency,[...prefs.additional_currencies].sort()],['USD',['KWD','ZAR']]);
   // Replaying the original write must use the recovered command ledger.
@@ -125,5 +163,7 @@ async function checkViewer(request,f) {
   assert.deepEqual(await rows(request,'accounts','id','workspace_id=eq.'+f.personal),[]);
   assert.deepEqual(await rows(request,'budgets','id','workspace_id=eq.'+f.company),[]);
   assert.equal(await rpc(request,'business_book',{p_workspace:f.company}),null);
+  assert.equal(await rpc(request,'business_account_book',{p_workspace:f.company}),null);
+  await assert.rejects(rpc(request,'business_account_action',f.companyTransfer),/returned 4\d\d P0001/);
 }
 module.exports={seed,checkOwner,checkViewer};

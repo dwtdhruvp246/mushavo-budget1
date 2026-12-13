@@ -80,3 +80,15 @@
 @media(max-width:1050px){.biz-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-overview-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.biz-heading .biz-desktop-actions{display:none}.biz-screen{gap:16px}.biz-screen h1{font-size:2.1rem}.biz-metric{min-height:134px;padding:15px}.biz-metrics,.biz-overview-grid{gap:10px}.biz-panel{padding:14px}.biz-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini{padding:10px}.biz-mini>div{padding:0 6px}.biz-row,.biz-panel-head{gap:8px}.biz-metric strong{font-size:clamp(1.24rem,5.5vw,1.9rem)}}
 @media(max-width:420px){.biz-heading{flex-wrap:wrap}.biz-fields-pair{grid-template-columns:1fr}.biz-panel-head{flex-wrap:wrap}.biz-mini{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini>div:last-child{grid-column:1/-1;border:none;padding-top:10px}.biz-meta{font-size:.76rem}}
+.biz-account-totals,.biz-account-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px;min-width:0}
+.biz-account-totals>div,.biz-account-cards article{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere;border:1px solid #a6bdb9;border-radius:14px;padding:16px;background:#f5faf8}
+.biz-account-totals>div{color:#fff;background:#183a3f;border-color:#143239}
+.biz-account-totals small{color:#ceeae0;font-weight:600}
+.biz-account-totals strong,.biz-account-cards strong{font-size:clamp(1.25rem,2vw,1.65rem);line-height:1.2;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.biz-account-cards article{grid-template-rows:auto 1fr auto auto auto}
+.biz-account-cards article h3,.biz-account-cards article .biz-meta{margin:0}
+.biz-account-cards article .biz-btn{min-height:42px;margin-top:8px}
+.biz-account-preview{display:block;padding:12px 14px;border-radius:10px;color:#153c34;background:#e4f3ee;font-size:.92rem;font-weight:650;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.biz-account-void{text-decoration:line-through;color:#6b6868}
+.biz-screen .biz-heading h1,.biz-dialog [data-form="biz-account"]{overflow-wrap:anywhere;min-width:0}
+@media(max-width:500px){.biz-account-totals,.biz-account-cards{gap:9px}.biz-account-totals>div,.biz-account-cards article{padding:13px}.biz-account-totals>div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap}}

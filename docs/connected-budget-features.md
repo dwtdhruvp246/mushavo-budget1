@@ -8,6 +8,16 @@ Apply migrations 030 through 037 in numerical order before serving the updated w
 
 Build the site with `sh routes.sh`. The isolated backend suite in `bash tests/isolated-backend.sh` verifies migrations, authorization, real financial commands and concurrent requests using fictional accounts. The release workflow also tests the five entry points in Chrome. Use the ordinary authenticated API for new financial writes. Customer clients have read policies and narrowly granted command functions.
 
+## Business accounts
+
+Apply migration 044 after 043 before deploying the Accounts screen. It adds no companies or balances and leaves plan availability unchanged. Keep an account-aware client available for rollback once a company starts tracking balances.
+
+In **Business → Accounts → Add account**, the owner supplies the name, account type, enabled currency, opening date and verified start-of-day balance. Type suggestions come from that company’s own saved accounts. Department and opening reference are optional. Never enter banking credentials. This ledger records transactions that have already happened and cannot move money externally.
+
+Start after the last existing receipt or payment. Include earlier activity in the opening balances and leave those records in history. Set up the other accounts before posting new receipts and payments. From the first opening onward, each new receipt, payment or reimbursement needs an active account in its currency that is open on the transaction date. The payment method describes how the payment was made.
+
+Owners and reviewers can record same-currency transfers and check balances against a statement or cash count. A transfer changes two balances together. Only the fee counts toward spending. Owner contributions, drawings and loan principal affect balances separately from the operating budget. Reviewers can save draft checks. Owners sign off matched balances with an evidence reference, reopen with a reason, correct an unlocked opening and archive cleared accounts. The signed-off date and all earlier dates are locked.
+
 ## Zoho Mail
 
 Deploy `supabase/functions/bill-reminders` to the Mushavo Budget 2 project. Its scheduled POST uses a private, database-generated token and explicit worker authorization. Set these Edge Function secrets for the Zoho mailbox that may send as **notifications@mushavobudget.com**.
