@@ -1,8 +1,8 @@
 'use strict';
 
-const companyTabs = ['Overview','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription & Billing'];
+const companyTabs = ['Overview','Accounts','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription & Billing'];
 const workspaceIcons = {
-  Dashboard:'dashboard', Overview:'dashboard', Payments:'finance', Cashbook:'finance', 'Family & Members':'users',
+  Dashboard:'dashboard', Overview:'dashboard', Accounts:'finance', Payments:'finance', Cashbook:'finance', 'Family & Members':'users',
   Reports:'analytics', Subscription:'plans', Settings:'settings', Support:'support', Team:'users',
   'Activity & Transactions':'finance','Bills & Recurring':'clock','Requests & Approvals':'enquiries',
   Budgets:'plans','Subscription & Billing':'plans'
@@ -101,7 +101,8 @@ function workspaceSidebar(w,current) {
   const tabs = workspaceSections(w.kind,data.role);
   const links = names => names.filter(name=>tabs.includes(name)).map(name=>workspaceNavLink(name,current)).join('');
   const status = workspaceAccessLabel(w);
-  const displayedRole = business && status==='Expired' ? data.businessBook?.read_role || data.billing?.role || data.role : data.role;
+  const displayedRole = business && status==='Expired' ? data.businessBook?.read_role || data.businessReadRole || data.billing?.role || data.role : data.role;
+  const managementStart=companyTabs.indexOf('Team');
   const profile = '<div class="workspace-profile"><span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+
     '</span><div><strong dir="auto">'+displayText(userName)+'</strong><small><bdi>'+displayText(workspaceLabel(w))+'</bdi> · '+safe(w.plan||w.kind)+'</small></div></div>';
   const personalId = spaces.length && data.spaces.find(space=>space.kind==='Personal' && space.owner_id===session.user.id)?.id;
@@ -113,8 +114,8 @@ function workspaceSidebar(w,current) {
     '<button type="button" class="drawer-close" data-workspace-dismiss>Close menu</button>'+workspaceWordmark(w)+branding+
     '<label class="workspace-switcher">'+(business?'Selected business':'Switch workspace')+'<select data-space>'+options+'</select></label>'+
     '<div class="rail-pills">'+(business?'<span>'+safe(displayedRole||'Member')+'</span>':'')+'<span>'+safe(business?status:(w.plan||'Free')+' - '+status)+'</span></div>'+
-    '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,6))+
-    '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(6)):links(tabs))+'</nav>'+
+    '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,managementStart))+
+    '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(managementStart)):links(tabs))+'</nav>'+
     profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+
     '<button type="button" class="rail-action" data-signout>Sign out</button>'+
     '<footer>'+(business?'':'<a href="'+workspaceUrl('Support')+'">Contact support</a>')+appVersionLabel()+'</footer></aside>';
