@@ -77,7 +77,9 @@ const selectedTab=()=>new URLSearchParams(location.search).get('tab');
 function workspaceSections(kind=data.w.kind,role=data?.role,w=data?.w) {
   if(kind!=='Business')return sections.filter(name=>kind==='Personal'||name!=='Cashbook');
   const owner=w?.owner_id===session?.user?.id || role==='Owner' && w===data?.w;
-  if(w && workspaceAccessLabel(w)!=='Active')return owner ? ['Subscription & Billing'] : ['Overview','Subscription & Billing'];
+  if(w?.suspended || w && !w.paid_through)return owner ? ['Subscription & Billing'] : ['Overview','Subscription & Billing'];
+  if(w && workspaceAccessLabel(w)==='Expired')return w.business_setup_complete===false
+    ? ['Overview','Subscription & Billing'] : companyTabs.filter(name=>!['Team','Settings'].includes(name));
   if(w?.business_setup_complete===false && owner)return ['Overview','Subscription & Billing'];
   return companyTabs.filter(name=>owner || !['Team','Settings'].includes(name));
 }

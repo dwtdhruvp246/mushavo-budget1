@@ -36,8 +36,24 @@ async function seed(request,provision,personal,owner,viewer,personalPayment) {
   // The monthly budget input is a Business feature. Seed it through the normal owner endpoint.
   await provision('/rest/v1/workspaces',{id:company,owner_id:owner,kind:'Business',name:'Recovery company',
     plan:'Business',currency:'USD',seats:2,paid_through:'2099-01-01T00:00:00Z'});
+  await rpc(request,'save_business_setup',{p_workspace:company,p_step:4,p_finish:true,
+    p_values:{timezone:'Africa/Harare',period_start:25,year_start:1,currency:'USD'}});
   await request('/rest/v1/budgets',{method:'POST',body:{workspace_id:company,month:'2024-03-01',currency:'USD',amount:500}});
-  return {personal,owner,viewer,company,family,bill,payment,personalPayment,deposit,planning,payday};
+  // A repeat in a new tab has a new command ID. Both amounts would fit the
+  // open balance, so a remaining-balance check alone would not prevent this.
+  const purchase=randomUUID(),date='2024-04-03';
+  const record=(p_action,p_values,p_id=randomUUID())=>rpc(request,'business_record',{p_workspace:company,p_id,p_action,p_values});
+  await record('Supplier bill',{title:'Paper',party:'Stationery supplier',amount:'100',currency:'USD',date},purchase);
+  const values={bill:purchase,date,due:date,amount:'30',source:'Bank transfer',reference:'Bank-30'};
+  const attempts=await Promise.allSettled([record('settle',values),record('settle',{...values,reference:' bank-30 '})]);
+  assert.equal(attempts.filter(r=>r.status==='fulfilled').length,1,'Two tabs recorded the same supplier payment');
+  assert.match(attempts.find(r=>r.status==='rejected').reason.message,/returned 4\d\d P0001/);
+  const original=await one(request,'payments','id','bill_id=eq.'+purchase);
+  await record('reverse_settlement',{record:original.id,reason:'Correct the payment reference'});
+  const corrected=randomUUID();
+  await record('settle',{...values,reference:'Bank-30-corrected'},corrected);
+  return {personal,owner,viewer,company,family,bill,payment,personalPayment,deposit,planning,payday,
+    purchase,original:original.id,corrected};
 }
 
 async function checkFamily(request,f,role) {
@@ -60,6 +76,11 @@ async function checkOwner(request,f) {
   await checkFamily(request,f,'Owner');
   const budget=await one(request,'budgets','month,currency,amount','workspace_id=eq.'+f.company);
   assert.deepEqual(budget,{month:'2024-03-01',currency:'USD',amount:500});
+  const book=await rpc(request,'business_book',{p_workspace:f.company});
+  assert.deepEqual(book.bills.map(b=>[b.id,Number(b.amount)]),[[f.purchase,100]]);
+  assert.deepEqual(book.payments.map(p=>[p.id,p.bill_id,Number(p.amount)]),[[f.corrected,f.purchase,30]]);
+  assert.deepEqual(book.reversed_payments.map(p=>[p.id,p.voided_by,p.void_reason]),
+    [[f.original,f.owner,'Correct the payment reference']]);
   const scope='workspace_id=eq.'+f.personal, prefs=await one(request,'workspaces','currency,additional_currencies','id=eq.'+f.personal);
   assert.deepEqual([prefs.currency,[...prefs.additional_currencies].sort()],['USD',['KWD','ZAR']]);
   // Replaying the original write must use the recovered command ledger.
@@ -103,5 +124,6 @@ async function checkViewer(request,f) {
     p_method:'Cash',p_reference:'Viewer must not pay',p_payer:null,p_notes:null,p_revision:1}),/returned 4\d\d/);
   assert.deepEqual(await rows(request,'accounts','id','workspace_id=eq.'+f.personal),[]);
   assert.deepEqual(await rows(request,'budgets','id','workspace_id=eq.'+f.company),[]);
+  assert.equal(await rpc(request,'business_book',{p_workspace:f.company}),null);
 }
 module.exports={seed,checkOwner,checkViewer};
