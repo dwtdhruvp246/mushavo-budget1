@@ -4,22 +4,29 @@ const businessLedger = (() => {
   const screens = ['Overview','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Settings'];
   const sources = ['Cash','Bank transfer','Mobile money','Card','Other'];
   const financeRole = role => ['Owner','Reviewer'].includes(role);
-  const finance = () => financeRole(data.role) || data.w.owner_id===session.user.id;
+  const finance = () => financeRole(data.businessBook?.read_role || data.role) || data.w.owner_id===session.user.id;
   const owner = () => data.w.owner_id===session.user.id;
   const enabled = () => [...new Set([data.w.currency,...(data.w.additional_currencies || [])])];
   const clean = value => String(value || '').split(',').map(v=>v.trim()).filter(Boolean);
   const settings = () => data.w.business_preferences || {};
+  const budgetDay = () => {
+    const day=Number(data?.w?.business_preferences?.period_start);
+    return Number.isInteger(day)&&day>=1&&day<=28?day:1;
+  };
   const emptyBook = {bills:[],payments:[],requests:[],income:[],budgets:[],setup:null};
   const book = () => data.businessBook || emptyBook;
   const resources = tab => screens.includes(tab) ? ['role','businessBook'] : [];
   const read = (name,scope) => rpc('business_book',{p_workspace:scope.w.id});
   const configuring = (w,role) => w.business_setup_complete===false && (role==='Owner' || w.owner_id===session?.user?.id);
   const unavailable = w => w.suspended || !w.paid_through || Date.parse(w.paid_through)<=Date.now();
+  const readOnly = () => unavailable(data.w) || data.businessBook?.read_only===true || data.businessBook===null;
+  const allowedAction = op => !readOnly() || ['view','prev','next','reset','renew'].includes(op);
+  const requireWritable = () => {if(readOnly())throw Error('This workspace is read-only. Refresh after renewal to make changes.');};
   const operatingDay = () => new Intl.DateTimeFormat('en-CA',{timeZone:settings().timezone || 'UTC'}).format(new Date());
   const labelDate = (d,opts={day:'numeric',month:'short',year:'numeric'}) => d ? new Intl.DateTimeFormat('en-GB',{...opts,timeZone:'UTC'}).format(new Date(d.slice(0,10)+'T12:00:00Z')) : 'Date unavailable';
   const plusDays = (d,n) => new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
   const nextMonth = m => {const d=new Date(m+'-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString().slice(0,7);};
-  const button = (label,op,value='',css='') => `<button type="button" class="biz-btn ${css}" data-biz="${safe(op)}" data-value="${safe(value)}">${safe(label)}</button>`;
+  const button = (label,op,value='',css='') => !allowedAction(op)?'':`<button type="button" class="biz-btn ${css}" data-biz="${safe(op)}" data-value="${safe(value)}">${safe(label)}</button>`;
   const link = (label,screen) => `<a class="biz-link" href="${safe(workspaceUrl(screen))}">${safe(label)}</a>`;
   const badge = s => `<span class="biz-badge" data-tone="${['Paid','Received','Approved'].includes(s)?'green':['Overdue','Declined','Voided'].includes(s)?'red':'neutral'}">${safe(s)}</span>`;
   const eyebrow = text => `<p class="biz-eyebrow">${safe(text)}</p>`;
@@ -58,13 +65,19 @@ const businessLedger = (() => {
     return money(decimalAmount(units,code),code);
   }
 
+  // Claims follow the employee across approval, the unpaid balance and every
+  // instalment. A missing legacy name must never default to the payment recorder.
+  function claimIdentity(request) {
+    if(request?.record_type!=='Employee claim')return {};
+    return {claim:request,party:request.claimant_name || (request.creator?'Employee …'+request.creator.slice(-8):'Employee unavailable')};
+  }
   function model(rows,asOf,reportCode,rates=null) {
     const billsById=new Map(rows.bills.map(b=>[b.id,b]));
     const linked=new Map(rows.requests.filter(r=>r.bill_id).map(r=>[r.bill_id,r]));
     const paymentGroups=new Map();
     const activity=[],settlements=[],liabilities=[],income=[];
     const until=plusDays(asOf,30);
-    for(const p of rows.payments) {
+    for(const p of [...rows.payments,...(rows.reversed_payments||[])]) {
       const key=p.bill_id+'/'+p.due_date;
       if(!paymentGroups.has(key))paymentGroups.set(key,[]);
       paymentGroups.get(key).push(p);
@@ -76,13 +89,14 @@ const businessLedger = (() => {
       const request=linked.get(bill.id);
       let paid=0n;
       for(const p of payments.sort((a,b)=>(a.created_at || '').localeCompare(b.created_at || '')||a.id.localeCompare(b.id))) {
-        const prev=convertedUnits(paid,bill,reportCode,rates); paid+=minorUnits(p.amount,bill.currency);
+        const prev=convertedUnits(paid,bill,reportCode,rates);
+        if(!p.voided_at)paid+=minorUnits(p.amount,bill.currency);
         const now=convertedUnits(paid,bill,reportCode,rates);
         const type=request?.record_type==='Employee claim'?'Company reimbursement':request?.record_type==='Company expense'||bill.purchase?'Company expense payment':'Bill settlement';
-        const row={key:'payment/'+p.id,type,title:bill.name,date:p.paid_date,stamp:p.created_at,status:'Paid',
+        const row={key:'payment/'+p.id,type,title:bill.name,date:p.paid_date,stamp:p.created_at,status:p.voided_at?'Reversed':'Paid',
           amount:p.amount,currency:bill.currency,units:now===null?null:now-prev,source:p.method,party:bill.supplier || p.payer_name || p.recorder_name,
-          reference:p.reference,notes:p.notes,category:bill.category,tag:bill.business_tag,raw:p,bill};
-        activity.push(row);settlements.push(row);
+          reference:p.reference,notes:p.notes,category:bill.category,tag:bill.business_tag,raw:p,bill,...claimIdentity(request)};
+        activity.push(row); if(!p.voided_at)settlements.push(row);
       }
       paidByDate.set(key,paid);
     }
@@ -97,13 +111,13 @@ const businessLedger = (() => {
           liabilities.push({key:'due/'+bill.id+'/'+date,title:bill.name,type:request?.record_type || 'Supplier bill',date,
             status:paid?'Partial':date<asOf?'Overdue':date<=until?'Due soon':'Open',amount:decimalAmount(full-paid,bill.currency),
             currency:bill.currency,units:original===null?null:original-settled,category:bill.category,tag:bill.business_tag,
-            source:'',party:bill.supplier,reference:bill.business_reference,notes:bill.notes,raw:bill,bill});
+            source:'',party:bill.supplier,reference:bill.business_reference,notes:bill.notes,raw:bill,bill,...claimIdentity(request)});
         }
-        if(!request) {
+        if(!request || bill.supplier) {
           const anchorPaid=paidByDate.get(bill.id+'/'+bill.due_date)||0n;
           const status=bill.paused?'Paused':bill.recurrence!=='Once-off'?'Recurring':anchorPaid>=minorUnits(bill.amount,bill.currency)?'Paid':anchorPaid?'Partial':bill.due_date<asOf?'Overdue':'Open';
-          activity.push({key:'bill/'+bill.id,title:bill.name,type:'Supplier bill',date:bill.created_at?.slice(0,10)||bill.due_date,
-            stamp:bill.created_at,status,amount:bill.amount,currency:bill.currency,party:bill.supplier,source:'',
+          activity.push({key:'bill/'+bill.id,title:bill.name,type:'Supplier bill',date:(bill.supplier_matched_at||bill.created_at)?.slice(0,10)||bill.due_date,
+            stamp:bill.supplier_matched_at||bill.created_at,status,amount:bill.amount,currency:bill.currency,party:bill.supplier,source:'',
             reference:bill.business_reference,notes:bill.notes,category:bill.category,tag:bill.business_tag,raw:bill,bill});
         }
       }
@@ -113,7 +127,7 @@ const businessLedger = (() => {
       const settled=bill && (paidByDate.get(bill.id+'/'+bill.due_date)||0n)>=minorUnits(bill.amount,bill.currency);
       const row={key:'request/'+r.id,title:r.title,type:r.record_type||'Spending request',date:r.value_date||r.created_at?.slice(0,10),
         stamp:r.created_at,status:settled?'Paid':r.status,amount:r.amount,currency:r.currency,source:r.source,reference:r.reference,
-        notes:r.notes,category:r.category,tag:r.tag,raw:r,bill};
+        notes:r.notes,category:r.category,tag:r.tag,raw:r,bill,...claimIdentity(r)};
       activity.push(row);
       if(r.status==='Approved' && !r.bill_id)liabilities.push({...row,units:convertedUnits(minorUnits(r.amount,r.currency),r,reportCode,rates)});
     }
@@ -125,22 +139,29 @@ const businessLedger = (() => {
     }
     activity.sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.stamp||'').localeCompare(a.stamp||'')||b.key.localeCompare(a.key));
     liabilities.sort((a,b)=>(a.date||'').localeCompare(b.date||'')||a.key.localeCompare(b.key));
+    // The stored month identifies the start month. Keep settlements in the
+    // same due period as their bills, including payments made in a later period.
+    const day=String(budgetDay()).padStart(2,'0');
     const budgets=rows.budgets.map(b=>{
       const mo=b.month.slice(0,7),cc=b.currency;
+      const periodStart=mo+'-'+day,periodEnd=plusDays(nextMonth(mo)+'-'+day,-1);
+      const months=day==='01'?[mo]:[mo,periodEnd.slice(0,7)];
+      const inPeriod=d=>d>=periodStart&&d<=periodEnd;
       const planned=minorUnits(b.amount,cc);
-      const paid=settlements.filter(r=>r.raw.due_date?.startsWith(mo)&&r.currency===cc).reduce((sum,r)=>sum+minorUnits(r.amount,cc),0n);
+      const paid=settlements.filter(r=>r.currency===cc&&inPeriod(r.raw.due_date)).reduce((sum,r)=>sum+minorUnits(r.amount,cc),0n);
       let committed=0n;
       for(const bill of rows.bills) {
         if(bill.currency!==cc || bill.purchase || bill.paused)continue;
-        for(const date of monthDates(bill,mo)) {
+        for(const month of months)for(const date of monthDates(bill,month)) {
+          if(!inPeriod(date))continue;
           const remaining=minorUnits(bill.amount,cc)-(paidByDate.get(bill.id+'/'+date)||0n);
           if(remaining>0n)committed+=remaining;
         }
       }
       for(const r of rows.requests) {
-        if(r.status==='Approved'&&!r.bill_id&&r.currency===cc&&r.value_date?.startsWith(mo))committed+=minorUnits(r.amount,cc);
+        if(r.status==='Approved'&&!r.bill_id&&r.currency===cc&&inPeriod(r.value_date))committed+=minorUnits(r.amount,cc);
       }
-      return {...b,paid,committed,available:planned-paid-committed,warn:planned===0n?paid+committed>0n:5n*(paid+committed)>=4n*planned};
+      return {...b,periodStart,periodEnd,paid,committed,available:planned-paid-committed,warn:planned===0n?paid+committed>0n:5n*(paid+committed)>=4n*planned};
     });
     return {activity,settlements,liabilities,income,budgets,due:liabilities.filter(r=>r.bill && r.date<=until),asOf};
   }
@@ -165,7 +186,7 @@ const businessLedger = (() => {
     return null;
   }
   function snapshot() {
-    const b=book(),key=operatingDay()+'/'+data.w.currency;
+    const b=book(),key=operatingDay()+'/'+data.w.currency+'/'+budgetDay();
     const prev=viewCache.get(b);
     if(prev?.key===key)return prev.result;
     const result=model(b,key.slice(0,10),data.w.currency,loadLegacyRates(b));
@@ -174,7 +195,7 @@ const businessLedger = (() => {
   function rowMarkup(r) {
     const source=r.source || (['Supplier bill','Spending request','Company expense','Employee claim'].includes(r.type)?'': 'Source unrecorded');
     return `<article class="biz-row"><div><b>${displayText(r.title)}</b><div class="biz-meta">${safe(r.type)} · ${safe(labelDate(r.date))} ${badge(r.status)}</div>
-      <small>${displayText([source,r.party,r.reference].filter(Boolean).join(' · '))}</small></div><div class="biz-value"><strong>${safe(money(r.amount,r.currency))}</strong>${button('View','view',r.key)}</div></article>`;
+      <small>${displayText([source,r.claim?'Claimant · '+r.party:r.party,r.reference].filter(Boolean).join(' · '))}</small></div><div class="biz-value"><strong>${safe(money(r.amount,r.currency))}</strong>${button('View','view',r.key)}</div></article>`;
   }
   const rowList = (rows,message='No financial activity yet.') => rows.length?rows.map(rowMarkup).join(''):empty(message);
   function metrics(m) {
@@ -185,7 +206,7 @@ const businessLedger = (() => {
   function overview(m) {
     const acts=`<div class="biz-desktop-actions"><time>${safe(labelDate(m.asOf,{weekday:'short',day:'numeric',month:'short'}))}</time>${operationOptions().length?button('+ Add','add','','biz-primary'):''}</div>`;
     const attention=(label,value,screen,focus)=>`<a class="biz-attention" href="${safe(workspaceUrl(screen)+'&focus='+focus)}"><span>${safe(label)}</span><strong>${safe(value)}</strong></a>`;
-    const draft=owner()&&book().setup?.draft?.draft_title;
+    const draft=!readOnly()&&owner()&&book().setup?.draft?.draft_title;
     const recent=(draft?`<div class="biz-draft"><div>${badge('Setup draft')} <b>${displayText(draft)}</b></div>${button('Open draft','draft')}</div>`:'')+rowList(m.activity.slice(0,5));
     const count=finance()?book().requests.filter(r=>r.status==='Pending' && r.creator!==session.user.id).length:0;
     return panelHeading('Business overview','Business overview','A clear view of your company’s financial activity.',acts)+metrics(m)+
@@ -198,7 +219,7 @@ const businessLedger = (() => {
   const filters = screen => filtersByScreen.get(filterKey(screen)) || {};
   function filtered(rows,f) {
     const term=(f.search||'').trim().toLowerCase();
-    return rows.filter(r=>(!term||[r.title,r.party,r.reference,r.notes,r.category,r.tag].some(s=>(s||'').toLowerCase().includes(term)))&&
+    return rows.filter(r=>(!term||[r.title,r.party,r.reference,r.notes,r.category,r.tag,r.claim?.reviewer_name,r.raw?.recorder_name].some(s=>(s||'').toLowerCase().includes(term)))&&
       (!f.type||r.type===f.type)&&(!f.status||r.status===f.status)&&(!f.currency||r.currency===f.currency)&&
       (!f.source||r.source===f.source)&&(!f.category||r.category===f.category)&&(!f.tag||r.tag===f.tag)&&
       (!f.from||r.date>=f.from)&&(!f.to||r.date<=f.to));
@@ -217,7 +238,7 @@ const businessLedger = (() => {
   function budgetView(m) {
     if(!finance())return group('Budgets','Monthly budgets',empty('Company budget figures are private.'));
     const warnings=focus()==='warnings';
-    const rows=m.budgets.filter(b=>!warnings||b.warn).map(b=>`<article class="biz-row"><div><b>${safe(labelDate(b.month,{month:'long',year:'numeric'}))}</b>
+    const rows=m.budgets.filter(b=>!warnings||b.warn).map(b=>`<article class="biz-row"><div><b>${safe(labelDate(b.periodStart))} – ${safe(labelDate(b.periodEnd))}</b>
       <div class="biz-meta">Paid ${safe(money(decimalAmount(b.paid,b.currency),b.currency))} · Committed ${safe(money(decimalAmount(b.committed,b.currency),b.currency))}</div></div>
       <div class="biz-value">${badge(b.warn?'Budget warning':'On track')}<b>${safe(money(decimalAmount(b.available,b.currency),b.currency))} available</b><small>Target ${safe(money(b.amount,b.currency))}</small></div></article>`);
     return group('Company planning',warnings?'Budget warnings':'Monthly budgets',rows.join('')||empty(warnings?'No budget warnings.':'No budgets set.'),warnings?link('All budgets','Budgets'):owner()?button('Add budget','budget','','biz-primary'):'');
@@ -241,7 +262,7 @@ const businessLedger = (() => {
   }
   function add() {
     if(!data || data.w.kind!=='Business')return;
-    if(unavailable(data.w) || data.w.business_setup_complete===false) {
+    if(readOnly() || data.w.business_setup_complete===false) {
       switchToWorkspaceScreen(data.w.id,'Overview');return;
     }
     const options=operationOptions();
@@ -250,6 +271,45 @@ const businessLedger = (() => {
     const items=options.map(o=>`<button type="button" data-biz="new" data-value="${safe(o)}"><span aria-hidden="true">${icons[commands.indexOf(o)]}</span><strong>${safe(o)}</strong><i aria-hidden="true">›</i></button>`);
     if(owner()&&book().setup?.draft?.draft_title)items.push('<button type="button" data-biz="draft"><span aria-hidden="true">✎</span><strong>Setup draft</strong><i aria-hidden="true">›</i></button>');
     layoutDialog('New Business record','What would you like to add?',`<div class="biz-options">${items.join('')}</div>`);
+  }
+
+  function approvedPurchases() {
+    const bills=new Map(book().bills.map(b=>[b.id,b]));
+    return book().requests.filter(r=>{
+      const b=bills.get(r.bill_id);
+      return r.record_type==='Spending request' && r.status==='Approved' && b && !b.supplier &&
+        !b.purchase && !b.paused && b.recurrence==='Once-off';
+    });
+  }
+  function purchaseSelector() {
+    const requests=approvedPurchases();
+    if(!requests.length)return '';
+    const options=requests.map(r=>{
+      const label=[r.reference,r.title,money(r.amount,r.currency),r.value_date&&labelDate(r.value_date),r.tag].filter(Boolean).join(' · ');
+      return `<option value="${safe(r.id)}">${safe(label)}</option>`;
+    });
+    return '<label>Match approved spending<select name="approved_request"><option value="">New supplier bill</option>'+
+      options.join('')+'</select></label><small data-match-info aria-live="polite">If this purchase was approved, select its request to avoid counting it twice.</small>';
+  }
+  function choosePurchase(el) {
+    const f=el.form,fields=f.elements,request=approvedPurchases().find(r=>r.id===el.value);
+    const bill=request && book().bills.find(b=>b.id===request.bill_id);
+    for(const key of ['category','tag','recurrence']) {
+      const field=fields.namedItem(key);
+      if(field){field.disabled=!!bill;field.closest('label').hidden=!!bill;}
+    }
+    const info=f.querySelector('[data-match-info]');
+    info.textContent=bill?'The existing bill will keep its approved amount, currency, category and tag.':'Select an approval if this purchase was already recorded.';
+    f.querySelector('[type=submit]').textContent=bill?'Match invoice to request':'Save supplier bill';
+    if(!bill)return;
+    const field=k=>fields.namedItem(k);
+    field('title').value=bill.name;
+    field('amount').value=bill.amount;
+    field('currency').value=bill.currency;
+    field('currency').dispatchEvent(new Event('change',{bubbles:true}));
+    field('date').value=bill.due_date;
+    if(field('reporting_amount') && bill.reporting_currency===data.w.currency)field('reporting_amount').value=bill.reporting_amount;
+    field('reference').placeholder=request.reference||'Invoice reference';
   }
 
   function recordForm(type,draft) {
@@ -261,7 +321,7 @@ const businessLedger = (() => {
     const reportField=`<div data-biz-conversion ${cc===data.w.currency?'hidden':''}>${fieldValue('Reporting amount in '+data.w.currency,'reporting_amount','','number',`step="${currencyStep(data.w.currency)}" min="${currencyStep(data.w.currency)}"`,cc!==data.w.currency)}</div>`;
     const reporting=enabled().length>1?reportField:'';
     const body=hidden('key',crypto.randomUUID())+hidden('kind',type)+(draft?hidden('setup_draft','yes'):'')+
-      fieldValue('Title','title',d.draft_title,'text','maxlength="160"')+
+      (bill?purchaseSelector():'')+fieldValue('Title','title',d.draft_title,'text','maxlength="160"')+
       (cash||bill?fieldValue(cash?'Received from':'Supplier','party','','text','maxlength="160" minlength="2"'):'')+
       `<div class="biz-fields-pair">${choices('Currency','currency',enabled(),cc)}${amountInput('Amount','amount',cc,{value:d.draft_amount||''})}</div>`+
       reporting+fieldValue(bill?'Due or first date':cash?'Date received':claim?'Employee paid date':type==='Spending request'?'Planned date':'Expense date','date',d.draft_date||operatingDay(),'date',!bill&&type!=='Spending request'?`max="${operatingDay()}"`:'')+
@@ -270,9 +330,9 @@ const businessLedger = (() => {
       (bill?choices('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly'])+fieldValue('Remind days before','reminder','3','number','min="0" max="30"'):'')+
       fieldValue('Reference (optional)','reference','','text','maxlength="160"',false)+
       '<label>Details<textarea name="notes" maxlength="1000"></textarea></label>'+
-      (bill?'<label class="biz-check"><input type="checkbox" name="duplicate" value="yes"> Create despite possible duplicate reference</label>':'')+
+      (bill?'<label class="biz-check"><input type="checkbox" name="duplicate" value="yes"> I checked the existing records and this is a separate purchase</label>':'')+
       (type==='Company expense'&&owner()?'<label class="biz-check"><input type="checkbox" name="owner_entry" value="ready" checked> Ready for payment</label>':'');
-    layoutDialog('New Business record',type,form('biz-record',body,cash?'Save income':bill?'Create supplier bill':type==='Company expense'&&owner()?'Save expense':'Submit for review'));
+    layoutDialog('New Business record',type,form('biz-record',body,cash?'Save income':bill?'Save supplier bill':type==='Company expense'&&owner()?'Save expense':'Submit for review'));
   }
   function draftDialog() {
     if(!owner())return;
@@ -283,22 +343,35 @@ const businessLedger = (() => {
   function findRecord(key,m=snapshot()) {
     return m.activity.find(r=>r.key===key)||m.liabilities.find(r=>r.key===key);
   }
+  function claimPeople(r) {
+    if(!r.claim)return [];
+    const claim=r.claim;
+    return [['Claimant',r.party],[claim.status==='Declined'?'Declined by':'Approved by',claim.reviewer_name],
+      ['Reviewed on',claim.reviewed_at&&labelDate(claim.reviewed_at)],
+      ['Recorded by',r.raw.recorder_name]];
+  }
+  const detailList=pairs=>pairs.length?`<dl class="biz-detail">${pairs.filter(([,v])=>v).map(([k,v])=>`<div><dt>${safe(k)}</dt><dd>${displayText(v)}</dd></div>`).join('')}</dl>`:'';
   function detail(key) {
     const m=snapshot(),r=findRecord(key,m);
     if(!r)return;
-    const pairs=[['Status',r.status],['Date',labelDate(r.date)],['Amount',money(r.amount,r.currency)],['Source',r.source],['Party',r.party],
+    const pairs=[['Status',r.status],['Date',labelDate(r.date)],['Amount',money(r.amount,r.currency)],['Source',r.source],...(r.claim?claimPeople(r):[['Party',r.party],['Recorded by',r.raw.recorder_name]]),
       ['Category',r.category],['Organisation tag',r.tag],['Reference',r.reference],['Notes',r.notes],['Review reason',r.raw.review_reason],
-      ['Void reason',r.raw.void_reason],['Voided on',r.raw.voided_at&&labelDate(r.raw.voided_at)]];
-    const details=`<dl class="biz-detail">${pairs.filter(([,v])=>v).map(([k,v])=>`<div><dt>${safe(k)}</dt><dd>${displayText(v)}</dd></div>`).join('')}</dl>`;
+      [key.startsWith('payment/')?'Reversal reason':'Void reason',r.raw.void_reason],
+      ['Reversed by',r.raw.voided_by_name],
+      [key.startsWith('payment/')?'Reversed on':'Voided on',r.raw.voided_at&&new Date(r.raw.voided_at).toLocaleString('en-GB',{timeZone:settings().timezone||'UTC',timeZoneName:'short'})]];
+    if(r.bill?.supplier_matched_at && key.startsWith('request/'))pairs.push(
+      ['Supplier',r.bill.supplier],['Invoice reference',r.bill.business_reference],['Matched on',labelDate(r.bill.supplier_matched_at)]);
+    const details=detailList(pairs);
     const bill=r.bill,billId=bill?.id;
     const open=billId?m.liabilities.filter(other=>other.bill?.id===billId):[];
-    const history=billId?m.settlements.filter(other=>other.bill?.id===billId && (key.startsWith('due/')?other.raw.due_date===r.date:true)):[];
+    const history=billId?m.activity.filter(other=>other.key.startsWith('payment/') && other.bill?.id===billId && (key.startsWith('due/')?other.raw.due_date===r.date:true)):[];
     let actions='';
     if(finance()&&r.key.startsWith('request/')&&r.status==='Pending'&&r.raw.creator!==session.user.id)
       actions+=button('Approve','decision',r.key,'biz-primary')+button('Decline','decline',r.key);
     if(finance()&&key.startsWith('income/')&&r.status==='Received')actions+=button('Void income','void',r.key);
+    if(finance()&&!readOnly()&&key.startsWith('payment/')&&r.status==='Paid')actions+=button('Reverse payment record','reverse_settlement',r.key);
     const dueRows=key.startsWith('due/')?[r]:open;
-    const balances=dueRows.map(v=>`<div class="biz-attention"><span>${safe(labelDate(v.date))} · ${safe(v.status)}</span><div><b>${safe(money(v.amount,v.currency))}</b> ${finance()?button(r.type==='Employee claim'?'Record reimbursement':'Record payment','settle',v.key):''}</div></div>`).join('');
+    const balances=dueRows.map(v=>`<div class="biz-attention"><span>${safe(labelDate(v.date))} · ${safe(v.status)}</span><div><b>${safe(money(v.amount,v.currency))}</b> ${finance()?button(v.claim?'Record reimbursement':'Record payment','settle',v.key):''}</div></div>`).join('');
     layoutDialog(r.type,r.title,details+`<div class="biz-dialog-actions">${actions}</div>`+(balances?`<h3>Outstanding</h3>${balances}`:'')+
       (history.length&&!key.startsWith('payment/')?`<h3>Payment history</h3>${rowList(history)}`:''));
   }
@@ -310,12 +383,21 @@ const businessLedger = (() => {
         amountInput('Amount in '+r.currency,'amount',r.currency,{value:r.amount,max:r.amount})+
         fieldValue('Date paid','date',operatingDay(),'date',`max="${operatingDay()}"`)+choices('Company payment source','source',sources)+
         fieldValue('Reference (optional)','reference','','text','maxlength="160"',false)+'<label>Notes<textarea name="notes" maxlength="1000"></textarea></label>';
-      layoutDialog('Company settlement',r.type==='Employee claim'?'Record reimbursement':'Record payment',`<p>${displayText(r.title)} · Due ${safe(labelDate(r.date))}</p>`+form('biz-command',content,'Save payment'));
+      layoutDialog('Company settlement',r.type==='Employee claim'?'Record reimbursement':'Record payment',`<p>${displayText(r.title)} · Due ${safe(labelDate(r.date))}</p>`+detailList(claimPeople(r))+form('biz-command',content,'Save payment'));
+      return;
+    }
+    if(op==='reverse_settlement') {
+      if(!key.startsWith('payment/')||r.status!=='Paid'||readOnly())return;
+      const content=keyField+target+hidden('operation',op)+fieldValue('Reason for reversal','reason','','text','minlength="2" maxlength="500"');
+      layoutDialog(r.type,'Reverse payment record',
+        `<p>${displayText(r.title)} · ${safe(money(r.amount,r.currency))} · ${safe(labelDate(r.date))}</p>`+
+        detailList(claimPeople(r))+'<p>This corrects your company records and recalculates the balance. No money will move. The original payment and your reason stay in the history.</p>'+
+        form('biz-command',content,'Confirm reversal'));
       return;
     }
     const voiding=op==='void',reject=op==='decline';
     const title=voiding?'Void income':reject?'Decline submission':'Approve submission';
-    layoutDialog(r.type,title,`<p>${displayText(r.title)} · ${safe(money(r.amount,r.currency))}</p>`+
+    layoutDialog(r.type,title,`<p>${displayText(r.title)} · ${safe(money(r.amount,r.currency))}</p>`+detailList(claimPeople(r))+
       form('biz-command',keyField+target+hidden('operation',voiding?'void':'review')+(voiding?'':hidden('decision',reject?'Declined':'Approved'))+
         (voiding||reject?fieldValue('Reason','reason','','text','minlength="2" maxlength="500"'):''),title));
   }
@@ -344,12 +426,19 @@ const businessLedger = (() => {
       nav+group(`Step ${step} of 4`,stageNames[step-1],form('biz-setup',hidden('step',step)+content+picker,step===4?'Finish setup':'Save and continue'));
   }
   function render(tab) {
-    let html='';
-    if(unavailable(data.w)) {
-      html=group('Business workspace',data.w.suspended?'Workspace suspended':'Subscription expired',
-        `<p>${data.w.suspended?'Company operations are suspended. Contact support for assistance.':owner()?'Renew the Business subscription to reopen company operations.':'The workspace owner can renew the Business subscription.'}</p>`+
-        (!data.w.suspended&&owner()?button('Renew Business workspace','renew','','biz-primary'):''));
-    } else if(!data.w.business_setup_complete && data.w.business_setup_complete!==undefined) {
+    let html='',notice='';
+    if(data.w.suspended || data.businessBook===null || !data.w.paid_through) {
+      html=group('Business workspace',data.w.suspended?'Workspace suspended':'Records unavailable',
+        empty(data.w.suspended?'Company operations are suspended. Contact support for assistance.':'Refresh the workspace to check your access.'));
+      return `<div class="biz-screen">${html}</div>`;
+    }
+    if(readOnly()) {
+      notice=group('Subscription expired','Read-only access',
+        `<p>You can still view your permitted records. ${owner()?'Renew to resume editing.':'The workspace owner can renew to resume editing.'}</p>`,
+        owner()?button('Renew Business workspace','renew','','biz-primary'):'');
+      if(data.w.business_setup_complete===false || tab==='Settings')return `<div class="biz-screen">${notice}</div>`;
+    }
+    if(!data.w.business_setup_complete && data.w.business_setup_complete!==undefined) {
       html=owner()?setupView():group('Company setup','Workspace setup in progress',empty('The owner is completing the initial company setup.'));
     } else if(tab==='Settings') {
       html=owner()?setupView():group('Company settings','Company configuration',empty('The workspace owner manages company settings.'));
@@ -364,7 +453,7 @@ const businessLedger = (() => {
         case 'Reports':html=panelHeading('Company finance',tab,'')+reportView(m);break;
       }
     }
-    return `<div class="biz-screen">${html}</div>`;
+    return `<div class="biz-screen">${notice}${html}</div>`;
   }
   async function refresh(message,scope) {
     if(data!==scope)return;
@@ -372,6 +461,7 @@ const businessLedger = (() => {
     await workspace();if(message)notify(message);
   }
   async function saveSetup(currentForm,mode) {
+    requireWritable();
     const scope=data,values=Object.fromEntries(new FormData(currentForm)),step=Number(values.step);delete values.step;
     const next=mode==='back'?Math.max(1,step-1):mode==='save'?step:Math.min(4,step+1);
     const finish=step===4&&mode==='next';
@@ -387,36 +477,46 @@ const businessLedger = (() => {
     filtersByScreen.set(filterKey(screen),v);drawWorkspace();
   });
   pageForms.set('biz-record',async(_,v)=>{
+    requireWritable();
     const scope=data,{key,kind,...values}=v;
     await rpc('business_record',{p_workspace:scope.w.id,p_id:key,p_action:kind,p_values:values});
     await refresh('Company record saved.',scope);
   });
   pageForms.set('biz-command',async(_,v)=>{
+    requireWritable();
     const scope=data,{key,operation,...values}=v;
     await rpc('business_record',{p_workspace:scope.w.id,p_id:key,p_action:operation,p_values:values});
-    await refresh('Company record updated.',scope);
+    await refresh(operation==='reverse_settlement'?'Payment record reversed.':'Company record updated.',scope);
   });
   pageForms.set('biz-budget',async(_,v)=>{
+    requireWritable();
     const scope=data;
     await post(q('budgets'),{workspace_id:scope.w.id,month:v.month+'-01',currency:v.currency,amount:v.amount});
     await refresh('Budget saved.',scope);
   });
   document.addEventListener('change',e=>{
-    const el=e.target;if(el.name!=='currency'||el.form?.dataset.form!=='biz-record')return;
+    const el=e.target;if(el.form?.dataset.form!=='biz-record')return;
+    if(el.name==='approved_request')return choosePurchase(el);
+    if(el.name!=='currency')return;
     const conversion=el.form.querySelector('[data-biz-conversion]');
     if(conversion){conversion.hidden=el.value===data.w.currency;conversion.querySelector('input').required=!conversion.hidden;}
   });
   document.addEventListener('click',async e=>{
     const el=e.target.closest?.('[data-biz]');if(!el || data?.w.kind!=='Business' || el.disabled)return;
     const op=el.dataset.biz,val=el.dataset.value;
+    if(!allowedAction(op))return;
     try {
       if(op==='add')add();
       if(op==='new')recordForm(val);
       if(op==='draft')draftDialog();
       if(op==='view')detail(val);
-      if(['decision','decline','void','settle'].includes(op))changeForm(op,val);
-      if(op==='budget'&&owner())layoutDialog('Company planning','Add a monthly budget',form('biz-budget',
-        fieldValue('Month','month',operatingDay().slice(0,7),'month')+choices('Budget currency','currency',enabled(),data.w.currency)+amountInput('Planned amount','amount',data.w.currency),'Save budget'));
+      if(['decision','decline','void','settle','reverse_settlement'].includes(op))changeForm(op,val);
+      if(op==='budget'&&owner()) {
+        const day=budgetDay(),month=plusDays(operatingDay(),1-day).slice(0,7);
+        const hint=day===1?'':`<p>The budget covers day ${day} of the selected month through day ${day-1} of the next month.</p>`;
+        layoutDialog('Company planning','Add a monthly budget',form('biz-budget',
+          fieldValue('Period start month','month',month,'month')+hint+choices('Budget currency','currency',enabled(),data.w.currency)+amountInput('Planned amount','amount',data.w.currency),'Save budget'));
+      }
       if(['prev','next','reset'].includes(op)) {
         const key=filterKey(val),f=filters(val);
         if(op==='reset')filtersByScreen.delete(key);else filtersByScreen.set(key,{...f,page:Math.max(1,(Number(f.page)||1)+(op==='next'?1:-1))});

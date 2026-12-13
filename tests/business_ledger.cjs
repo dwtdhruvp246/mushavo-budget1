@@ -50,6 +50,45 @@ assert.deepEqual(Array.from(result.due,r=>r.date),['2026-10-31','2026-11-30']);
 assert.equal(result.liabilities.length,3);
 const company={id:'c',kind:'Business',owner_id:'owner',name:'Company',business_setup_complete:true,currency:'ZAR',paid_through:'2035-01-01'};
 ctx.demo={w:company,role:'Owner',businessBook:rows};run('data=demo');
+// A saved month names the month in which the company's reporting period begins.
+{
+  const charge=(id,due_date,amount,recurrence='Once-off')=>({id,name:id,due_date,amount,recurrence,currency:'USD'});
+  const preferences={period_start:'25',timezone:'Africa/Harare'};
+  const ledger={payments:[],income:[],requests:[],
+    budgets:['2026-11-01','2026-12-01'].map(month=>({month,currency:'USD',amount:'120.00'})),
+    bills:[charge('first','2026-11-26','60.00'),charge('second','2026-12-02','40.00')]};
+  ctx.periodFixture={w:{...company,business_preferences:preferences,currency:'USD'},role:'Owner',businessBook:ledger};
+  run('data=periodFixture');
+  const budgets=()=>run("businessLedger.model(data.businessBook,'2026-12-12','USD').budgets");
+  const amounts=()=>Array.from(budgets(),b=>[b.paid,b.committed,b.available,b.warn]);
+  assert.deepEqual(amounts(),[[0n,10000n,2000n,true],[0n,0n,12000n,false]]);
+  assert.match(run("businessLedger.render('Overview')"),/Budget warnings<\/span><strong>1</);
+  ctx.location.search='?focus=warnings';
+  const warnings=run("businessLedger.render('Budgets')");
+  assert.match(warnings,/25 Nov 2026 – 24 Dec 2026/);
+  assert.doesNotMatch(warnings,/25 Dec 2026/);
+  preferences.period_start=1;
+  assert.match(run("businessLedger.render('Budgets')"),/No budget warnings/);
+  assert.deepEqual(amounts(),[[0n,6000n,6000n,false],[0n,4000n,8000n,false]]);
+  ctx.location.search='';
+
+  // Count both endpoints, keep partial payments in the due period and allocate
+  // January instalments across year-end without counting a recurrence twice.
+  preferences.period_start=25;
+  ledger.bills=[charge('rent','2026-11-25','40.00','Monthly'),charge('fees','2026-12-24','50.00','Monthly'),
+    {...charge('foreign','2026-12-24','10.00'),currency:'ZAR'}];
+  ledger.requests=[{id:'approved',record_type:'Spending request',status:'Approved',value_date:'2026-12-01',amount:'6.00',currency:'USD'}];
+  ledger.payments=[{...pay('part','10.00','2026-12-26'),bill_id:'fees',due_date:'2026-12-24'}];
+  assert.deepEqual(amounts(),[[1000n,8600n,2400n,true],[0n,9000n,3000n,false]]);
+  assert.equal(budgets()[1].periodEnd,'2027-01-24');
+  preferences.period_start=28;
+  ledger.budgets=[{month:'2028-02-01',currency:'USD',amount:'100.00'}];
+  ledger.bills=[charge('monthly','2028-01-31','79.99','Monthly'),charge('next','2028-03-28','1.00')];
+  ledger.requests=[];ledger.payments=[];
+  assert.deepEqual(amounts(),[[0n,7999n,2001n,false]]);
+  assert.equal(budgets()[0].periodEnd,'2028-03-27');
+  run('data=demo');
+}
 let html=run("businessLedger.render('Overview')");
 assert.match(html,/Company activity/);
 assert.match(html,/Consultancy/);

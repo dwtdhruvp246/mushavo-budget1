@@ -101,6 +101,7 @@ function workspaceSidebar(w,current) {
   const tabs = workspaceSections(w.kind,data.role);
   const links = names => names.filter(name=>tabs.includes(name)).map(name=>workspaceNavLink(name,current)).join('');
   const status = workspaceAccessLabel(w);
+  const displayedRole = business && status==='Expired' ? data.businessBook?.read_role || data.billing?.role || data.role : data.role;
   const profile = '<div class="workspace-profile"><span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+
     '</span><div><strong dir="auto">'+displayText(userName)+'</strong><small><bdi>'+displayText(workspaceLabel(w))+'</bdi> · '+safe(w.plan||w.kind)+'</small></div></div>';
   const personalId = spaces.length && data.spaces.find(space=>space.kind==='Personal' && space.owner_id===session.user.id)?.id;
@@ -111,7 +112,7 @@ function workspaceSidebar(w,current) {
     '<aside class="workspace-sidebar" id="workspace-navigation" aria-label="Workspace navigation">'+
     '<button type="button" class="drawer-close" data-workspace-dismiss>Close menu</button>'+workspaceWordmark(w)+branding+
     '<label class="workspace-switcher">'+(business?'Selected business':'Switch workspace')+'<select data-space>'+options+'</select></label>'+
-    '<div class="rail-pills">'+(business?'<span>'+safe(data.role||'Member')+'</span>':'')+'<span>'+safe(business?status:(w.plan||'Free')+' - '+status)+'</span></div>'+
+    '<div class="rail-pills">'+(business?'<span>'+safe(displayedRole||'Member')+'</span>':'')+'<span>'+safe(business?status:(w.plan||'Free')+' - '+status)+'</span></div>'+
     '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,6))+
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(6)):links(tabs))+'</nav>'+
     profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+

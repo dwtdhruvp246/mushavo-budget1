@@ -79,3 +79,11 @@ Every five minutes, the existing sender checks for payments awaiting review and 
 3. Activate the new notifications once with `update mushavo_internal.payment_mail_config set enabled_at=now() where singleton and enabled_at is null returning enabled_at;`. Keep the separate subscription mail schedule active. Review queue counts and reconcile uncertain deliveries with the provider before retrying.
 4. To roll back, clear the payment activation timestamp before reverting the sender. Disable methods in the admin panel before reverting the website. Retain the private tables, invoices and audit history. Review pending invoices and intervening decisions before reactivation.
 5. Protect backups of the private payment methods, change history and payment instruction requests together with the billing records. Restore into an isolated environment without sender endpoints, queue rows, review markers or mail activation timestamps. Verify receiving details before accepting payments. Re-enable sending only after the recovery checks.
+
+## Business records
+
+Apply migration 043 before deploying the updated Business screens. To enter an invoice for an approved spending request, choose **Match approved spending** on the supplier bill. The amount and currency must agree. The invoice completes the existing bill. If a payment already exists, keep the original due date.
+
+Use distinct references for separate, equal instalments on the same bill and date. Owners and Reviewers can open a payment in Activity and select **Reverse payment record** with a reason. This corrects the recorded balance and preserves the original entry. It does not move money. Claim details distinguish the employee, reviewer and payment recorder.
+
+A budget is identified by the month in which its company reporting period starts. The warning includes payments and unpaid amounts by due date. After expiry members keep read-only access to the records allowed by their role. Owners can renew through Subscription & Billing. New Business subscriptions remain closed.
