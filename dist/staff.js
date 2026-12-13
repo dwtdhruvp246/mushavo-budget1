@@ -411,6 +411,77 @@ function staffPagination(tab, offset, count, total) {
     '<span role="status">'+range+'</span>'+
     '<button type="button" data-staff-offset="'+next+'"'+(next>=total?' disabled':'')+'>Next</button></nav>';
 }
+
+// These settings apply to whole plans, including plans with no published
+// prices or whose prices are outside the current directory page.
+async function staffPlanSettings() {
+  const [catalog,prices]=await Promise.all([
+    api(q('billing_catalog?select=plan,available')),
+    api(q('prices?select=plan&active=eq.true'))
+  ]);
+  const plans=['Free','Personal','Family','Business'];
+  if (!Array.isArray(catalog) || !Array.isArray(prices) || catalog.length!==plans.length) return null;
+  const priced=new Set(prices.map(row=>row.plan));
+  return plans.map(plan=>({plan,available:catalog.find(row=>row.plan===plan)?.available,priced:priced.has(plan)}));
+}
+function staffPlanStatus({plan,available,priced}) {
+  if (plan==='Free') return available?'Free signup is open.':'Free signup is closed.';
+  if (!priced) return 'Coming soon · No active price';
+  return available?'Available at published prices':'Closed to new purchases';
+}
+function staffPlanSwitches(plans) {
+  const intro=staffPanelHead('Plan availability','Changes apply immediately to new signups and purchases. Existing subscriptions and renewals stay unchanged.');
+  const content=plans?.every(row=>typeof row.available==='boolean')
+    ? '<ul>'+plans.map(row=>{
+        const {plan,available}=row;
+        return '<li><div><h3>'+plan+'</h3><p id="plan-status-'+plan+'" data-plan-status="'+plan+'">'+staffPlanStatus(row)+'</p>'+
+          '<p role="status" data-plan-feedback="'+plan+'"></p></div>'+
+          '<button type="button" role="switch" aria-label="'+plan+' plan" aria-describedby="plan-status-'+plan+'" aria-checked="'+available+
+          '" data-staff-plan="'+plan+'">'+(available?'On':'Off')+'</button></li>';
+      }).join('')+'</ul><p>Customers see “Coming soon” when a paid plan has no price for their currency and billing period.</p>'
+    : '<p role="alert">Could not load plan availability. Refresh to try again.</p>';
+  return '<section class="staff-panel staff-plan-switches">'+intro+content+'</section>';
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-staff-plan]'),view=adminData;
+  if (!button?.isConnected || button.disabled || view?.role!=='Super Admin' || view.userId!==session?.user?.id) return;
+  const row=view.plans?.find(item=>item.plan===button.dataset.staffPlan);
+  if (!row || button.getAttribute('aria-checked')!==String(row.available)) return;
+  // This handler owns the switch until the write completes. The shared
+  // action handler would otherwise re-enable it immediately.
+  event.stopImmediatePropagation();
+  const plan=row.plan,available=!row.available;
+  const feedback=root.querySelector('[data-plan-feedback="'+plan+'"]');
+  const hadFocus=document.activeElement===button;
+  button.disabled=true;
+  feedback.textContent='Saving…';
+  try {
+    // Compare with the value displayed when clicked so stale tabs cannot
+    // silently overwrite a change made by another administrator.
+    const rows=await api(q('billing_catalog?plan=eq.'+plan+'&available=eq.'+row.available+'&select=plan,available'),{
+      method:'PATCH',body:{available},headers:{Prefer:'return=representation'}
+    });
+    if (adminData!==view || !button.isConnected) return;
+    if (!Array.isArray(rows) || rows.length!==1 || rows[0]?.plan!==plan || rows[0].available!==available) {
+      feedback.textContent='Could not confirm the setting. Refresh to check the current value.';
+      return;
+    }
+    row.available=available;
+    button.setAttribute('aria-checked',String(available));
+    button.textContent=available?'On':'Off';
+    root.querySelector('[data-plan-status="'+plan+'"]').textContent=staffPlanStatus(row);
+    feedback.textContent=plan+' setting saved.';
+  } catch(error) {
+    if (adminData!==view || !button.isConnected) return;
+    if (redirectSessionError(error)) { clearStaffView(); return; }
+    if (error.status===403 || error.code==='staff_mfa_required') { await adminPage(); return; }
+    feedback.textContent='Could not confirm the change. Refresh before trying again.';
+  } finally {
+    button.disabled=false;
+    if (hadFocus && button.isConnected && document.activeElement===document.body) button.focus({preventScroll:true});
+  }
+});
+
 function renderStaffPage(tab, role, payload, offset=0) {
   const tabs=permittedStaffTabs(role);
   if (!tabs.includes(tab)) throw Error('Your staff role does not have access to this section.');
@@ -440,7 +511,7 @@ function renderStaffPage(tab, role, payload, offset=0) {
         user.confirmed?'Email confirmed':'Email confirmation pending',offset,action('Family ownership allowance','family-allowance',user.user_id)),
         'No customer accounts yet.')};
     case 'Plans':
-      return {prices:rows,body:list('Published prices',p=>staffRecordRow(tab,p.id,staffPriceTitle(p),money(p.amount,p.currency),offset,action('Edit price','price',p.id)),
+      return {prices:rows,plans:payload.plans,body:staffPlanSwitches(payload.plans)+list('Published prices',p=>staffRecordRow(tab,p.id,staffPriceTitle(p),money(p.amount,p.currency),offset,action('Edit price','price',p.id)),
         'No paid prices have been published.',action('Add price','price'))};
     case 'Payment Methods':
       return {methodCountry:payload.country,body:staffMethodsPage(payload.country,payload.methods)};
@@ -562,10 +633,14 @@ async function adminPage(mode = 'reload') {
     } else if (record) {
       result=renderStaffRecord(tab,role,payload,record,offset,paymentsOffset);
     } else if (!result) {
+      if (tab==='Plans') {
+        payload.plans=await staffPlanSettings();
+        if (!current()) return;
+      }
       result = renderStaffPage(tab,role,payload,offset);
       // Discard expired pages as the operator moves through long directories.
       for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
-      pages.set(key,{result,fetchedAt:now});
+      if (tab!=='Plans') pages.set(key,{result,fetchedAt:now});
     }
     adminData = {...result,userId,role,pages};
     const body = result.overview ? renderStaffOverview(result.overview) : result.body;

@@ -27,7 +27,10 @@ node tests/financial_views.cjs
 for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links business_reports; do
   node "tests/$suite.cjs"
 done
-if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/business_daily_browser.cjs; fi
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  node tests/business_daily_browser.cjs
+  node tests/plan_availability_ui.cjs
+fi
 node tests/release_config.cjs
 node tests/service_worker.cjs
 node tests/release_update.cjs

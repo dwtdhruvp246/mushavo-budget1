@@ -27,11 +27,11 @@ begin
   end if;
   if exists (select from jsonb_array_elements(snapshot->'plans') t(p)
        where (select array_agg(key order by key) from jsonb_object_keys(p) keys(key))
-           is distinct from array['features','included_seats','item_limit','plan']) then
+           is distinct from array['available','features','included_seats','item_limit','plan']) then
     raise exception 'Unexpected public plan fields';
   end if;
   family:=snapshot#>'{plans,2}';
-  if family <> '{"plan":"Family","features":["Member invitations"],"item_limit":null,"included_seats":3}'::jsonb then
+  if family <> '{"plan":"Family","available":true,"features":["Member invitations"],"item_limit":null,"included_seats":3}'::jsonb then
     raise exception 'Public plan comparison did not reflect the current subscription catalogue';
   end if;
   if jsonb_array_length(snapshot->'prices') is distinct from 1 then raise exception 'Expected only the published offer'; end if;

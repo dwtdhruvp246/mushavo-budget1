@@ -87,6 +87,7 @@ async function verify() {
     assert.ok(result.ok, 'A visitor must be able to compare plans before signup');
     const catalogue = await result.json();
     assert.deepEqual(catalogue.plans.map(plan=>plan.plan), ['Free','Personal','Family','Business']);
+    assert.ok(catalogue.plans.every(p=>typeof p.available==='boolean'),'Public catalogue must report every plan switch');
   }
   assert.match(await get('/app.html'), /id="app"/);
   const fx = await fetch(origin+'/api/exchange-rates?currencies=USD', {redirect:'error'});

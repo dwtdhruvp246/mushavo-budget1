@@ -3,7 +3,7 @@
 const features = ['Finance analytics','Recurring payment schedules','Receipt and proof uploads','Advanced reports',
   'CSV export','Print and PDF reports','Member invitations','Approval controls','Full audit history'];
 const publishedPlans = ['Free','Personal','Family','Business'].map((plan, i) => ({
-  plan, features:features.slice(0,[3,6,7,9][i]), included_seats:i<2?1:5, item_limit:i===0?5:null
+  plan, available:plan!=='Business', features:features.slice(0,[3,6,7,9][i]), included_seats:i<2?1:5, item_limit:i===0?5:null
 }));
 // A changed entitlement distinguishes a real catalogue refresh from the pre-rendered defaults.
 const livePlans = publishedPlans.map(row => row.plan==='Family'
@@ -46,15 +46,18 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
     expect(card.querySelector('[data-plan-seats]')?.textContent.match(/\d+/)?.[0]===String(seats), 'Wrong included people on '+plan.plan);
     const limit=card.querySelector('[data-plan-limit]')?.textContent || '';
     expect(plan.item_limit===null?/unlimited/i.test(limit):limit.includes(String(plan.item_limit)), 'Wrong payment limit on '+plan.plan);
-    if (['Personal','Family'].includes(plan.plan)) {
-      const instructionId = card.querySelector('[data-plan-cta]').getAttribute('aria-describedby');
+    const choice=card.querySelector('[data-plan-cta]');
+    expect(choice, 'Missing public plan action on '+plan.plan);
+    if (!choice.hasAttribute('href')) {
+      expect(choice.getAttribute('aria-disabled')==='true' && !card.querySelector('.plan-activation:not([hidden])'),
+        'Inactive '+plan.plan+' must disable its action and hide payment instructions');
+    } else if (plan.plan!=='Free') {
+      expect(plan.available && choice.getAttribute('aria-disabled')!=='true','Unexpected purchase link on '+plan.plan);
+      const instructionId = choice.getAttribute('aria-describedby');
       const copy = page.getElementById(instructionId);
       expect(copy && card.contains(copy) && !copy.closest('[hidden]') && /invoice summary.*outside Mushavo.*payment reference.*approves the payment/i.test(copy.textContent),
         'Missing paid activation steps beside the '+plan.plan+' choice');
     }
   }
-  const business=page.querySelector('#business');
-  expect(/coming soon/i.test(business.textContent) && business.querySelector('[data-plan-cta]')?.getAttribute('href').startsWith('/contact?'),
-    'Business should show its features and use the availability enquiry');
 }
 module.exports = {publishedPlans,livePlans,checkPublicPlans};

@@ -6,7 +6,7 @@ const publicSite = (() => {
     '/': {
       label: 'Home',
       title: 'Mushavo Budget | Track bills and record payments',
-      description: 'Try a bill in US dollars, record a partial payment and see the balance change. Track your own bills in a free Personal workspace.',
+      description: 'Try a bill in US dollars, record a partial payment and see the balance change. Compare plans for your own bills, household or company.',
       content: home
     },
     '/about': {
@@ -84,7 +84,7 @@ const publicSite = (() => {
     return `<header class="top pub-header"${Object.hasOwn(pages, path) ? ' data-public-nav' : ''}><div class="wrap nav">${logo}
       <nav class="links" aria-label="Main navigation">${links}</nav>
       <div class="actions">${staff ? '<a class="btn dark" href="/admin">Staff console</a><button data-signout>Sign out</button>' : signedIn ? '<a class="btn dark" href="/workspace">My workspace</a>' :
-        '<a class="btn" href="/app.html">Sign in</a><a class="btn dark" href="/signup.html">Create account</a>'}</div>
+        '<a class="btn" href="/app.html">Sign in</a><a class="btn dark" data-create-account href="/pricing">Choose a plan</a>'}</div>
     </div></header>`;
   }
 
@@ -95,11 +95,12 @@ const publicSite = (() => {
     </footer>`;
   }
 
-  function freeButton(signedIn, style = 'dark') {
-    const href = signedIn ? '/workspace' : '/signup.html?plan=Free';
-    const label = signedIn ? 'Open my workspace' : 'Start tracking for free';
-    const magnetic = style === 'mint' ? ' data-pointer-effect="magnetic"' : '';
-    return `<a class="btn ${style}" href="${href}"${magnetic}><span>${label}</span></a>`;
+  function startButton(signedIn, style = 'dark') {
+    const demo = style === 'mint';
+    const href = signedIn ? '/workspace' : demo ? '#bill-example' : '/pricing?currency=USD';
+    const label = signedIn ? 'Open my workspace' : demo ? 'Try a sample bill' : 'Choose a plan';
+    const magnetic = demo ? ' data-pointer-effect="magnetic"' : '';
+    return `<a class="btn ${style}" href="${href}"${magnetic}${signedIn ? '' : ' data-home-start'}><span>${label}</span></a>`;
   }
 
   function demoCard() {
@@ -124,8 +125,8 @@ const publicSite = (() => {
       <div class="home-copy">
         <h1>Track your bills.<br><em>See what’s left.</em></h1>
         <p>A bank receipt tells you what you paid. Mushavo shows which bill it covered, what’s still due and when the next one comes around.</p>
-        <div class="pub-actions">${freeButton(signedIn, 'mint')}<a class="btn on-dark" href="/pricing?currency=USD">Compare plans</a></div>
-        <p class="hero-note">Personal Free includes up to five active bill schedules. No card needed to sign up.</p>
+        <div class="pub-actions">${startButton(signedIn, 'mint')}<a class="btn on-dark" href="/pricing?currency=USD">Compare plans</a></div>
+        <p class="hero-note" data-free-note hidden>Personal Free includes up to five active bill schedules. No card needed to sign up.</p>
       </div>
       ${demoCard()}
     </section>
@@ -147,15 +148,15 @@ const publicSite = (() => {
     <section class="pub-section" aria-labelledby="workspace-heading" data-reveal>
       <h2 id="workspace-heading">Who looks after the bills?</h2>
       <div class="workspace-cards">
-        <article>${icon('user')}<h3>Just you</h3><p>Schedule rent once, record a cash purchase when it happens and keep your receipts in your Personal workspace.</p><a class="pub-link" href="/pricing?currency=USD#free">See the Free plan</a></article>
+        <article>${icon('user')}<h3>Just you</h3><p>Schedule rent once, record a cash purchase when it happens and keep your receipts in your Personal workspace.</p><a class="pub-link" href="/pricing?currency=USD#personal">Explore Personal</a></article>
         <article>${icon('family')}<h3>Your household</h3><p>Give a shared bill a person responsible. If someone else pays it, credit the right family member on that payment.</p><a class="pub-link" href="/pricing?currency=USD#family">Explore Family</a></article>
-        <article>${icon('business')}<h3>Your business</h3><p>Follow a team spending request through approval, a supplier bill and the amounts settled. Public Business signup is coming soon.</p><a class="pub-link" href="/pricing?currency=USD#business">Check Business availability</a></article>
+        <article>${icon('business')}<h3>Your business</h3><p>Follow a team spending request through approval, a supplier bill and the amounts settled.</p><a class="pub-link" href="/pricing?currency=USD#business">Check Business availability</a></article>
       </div>
     </section>
     <section class="pub-section start-panel" aria-labelledby="start-heading" data-reveal>
-      <div><h2 id="start-heading">Start with the next bill on your desk.</h2><p>Enter its name, due date and amount. A Personal Free workspace costs <strong>$0 USD</strong>.</p>
+      <div><h2 id="start-heading">Start with the next bill on your desk.</h2><p>Enter its name, due date and amount.</p>
       <p class="home-prices" data-home-prices></p></div>
-      ${freeButton(signedIn)}
+      ${startButton(signedIn)}
     </section>`;
   }
 
@@ -179,7 +180,7 @@ const publicSite = (() => {
       <dl class="detail-list">
         <div><dt>Your Personal workspace</dt><dd>Keep your rent and purchases here. Joining a Family keeps your Personal bills separate. Your Cashbook can link an installment to money leaving a cash or bank account you track.</dd></div>
         <div><dt>A shared Family bill</dt><dd>For example, Lebo looks after the school fee, Amina pays it and Joel enters the receipt. The bill has a responsible member. The payment records both the payer and the person who entered it.</dd></div>
-        <div><dt>A Business workspace</dt><dd>A team member can request spending and an eligible colleague can review it. An approved request becomes a bill, so the company can follow the outstanding amount as it records settlements. Public purchase is coming soon.</dd></div>
+        <div><dt>A Business workspace</dt><dd>A team member can request spending and an eligible colleague can review it. An approved request becomes a bill, so the company can follow the outstanding amount as it records settlements.</dd></div>
       </dl>
     </section>
     <section class="pub-section faq-layout" aria-labelledby="about-questions" data-reveal><div><h2 id="about-questions">Using Mushavo day to day</h2>
@@ -210,18 +211,14 @@ const publicSite = (() => {
     return limit === null ? 'Unlimited' : String(limit);
   }
 
-  function planCard(name, description, signedIn) {
+  function planCard(name, description) {
     const plan = comparisonData().plans[name];
-    const free = name === 'Free', business = name === 'Business';
-    const price = free ? 'Free' : business ? 'Coming soon' : 'Ask for a price';
-    const term = free ? 'No subscription payment' : business ? 'Enquire about access for your company.' : 'Monthly and annual billing';
-    const href = free ? (signedIn ? '/workspace' : '/signup.html?plan=Free') : '/contact?topic=Sales&amp;plan=' + name;
-    const cta = free ? (signedIn ? 'Open my workspace' : 'Start tracking for free') : 'Ask about ' + name;
+    const free = name === 'Free';
     return `<article class="plan-card${free ? ' plan-free' : ''}" id="${name.toLowerCase()}" data-plan="${name}" aria-labelledby="plan-title-${name}">
       <header><h2 id="plan-title-${name}">${name}</h2><p class="plan-description">${description}</p></header>
-      <div class="plan-quote"><div class="plan-amount" data-price>${price}</div><p class="plan-term" data-term>${term}</p></div>
-      <div class="plan-choice">${!free && !business ? `<p id="activation-${name}" class="plan-activation">${comparisonData().paidActivation}</p>` : ''}
-        <a class="btn ${free ? 'dark' : ''}" data-plan-cta href="${href}"${!free && !business ? ` aria-describedby="activation-${name}"` : ''}>${cta}</a></div>
+      <div class="plan-quote"><div class="plan-amount" data-price>Check availability</div><p class="plan-term" data-term></p></div>
+      <div class="plan-choice">${!free ? `<p id="activation-${name}" class="plan-activation" hidden>${comparisonData().paidActivation}</p>` : ''}
+        <a class="btn ${free ? 'dark' : ''}" data-plan-cta hidden aria-disabled="true"${!free ? ` aria-describedby="activation-${name}"` : ''}></a></div>
       <dl class="plan-limits">
         <div><dt>Active schedules</dt><dd data-plan-limit>${planLimit(plan.item_limit)}</dd></div>
         <div><dt>Included people</dt><dd data-plan-seats>${plan.included_seats}</dd></div>
@@ -230,7 +227,7 @@ const publicSite = (() => {
     </article>`;
   }
 
-  function pricing(signedIn) {
+  function pricing() {
     return `<header class="public-heading"><h1>Plans and pricing</h1>
       <p class="pub-lede">Choose a workspace for your own bills, a shared household budget or company spending.</p>
     </header>
@@ -244,17 +241,18 @@ const publicSite = (() => {
         <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
         <div class="feature-key" aria-label="Feature symbols"><span><i class="feature-symbol" aria-hidden="true">✓</i> Included</span><span><i class="feature-symbol" data-excluded aria-hidden="true">×</i> Not included</span></div>
       </div>
-      <div class="plan-grid">
-        ${planCard('Free', 'Track rent and utilities, record payments and keep the receipts together in your Personal workspace.', signedIn)}
-        ${planCard('Personal', 'Track a longer list of bills, review spending in your Cashbook and prepare reports for your records.', signedIn)}
-        ${planCard('Family', 'Assign household bills to family members and record who paid. Each person keeps a separate Personal Cashbook.', signedIn)}
-        ${planCard('Business', 'Manage supplier bills, review team spending requests and follow each approval through to payment.', signedIn)}
+      <noscript>Enable JavaScript to check current plans and prices, or <a href="/contact?topic=Sales">ask the team</a>.</noscript>
+      <div class="plan-grid" id="plans">
+        ${planCard('Free', 'Track rent and utilities, record payments and keep the receipts together in your Personal workspace.')}
+        ${planCard('Personal', 'Track a longer list of bills, review spending in your Cashbook and prepare reports for your records.')}
+        ${planCard('Family', 'Assign household bills to family members and record who paid. Each person keeps a separate Personal Cashbook.')}
+        ${planCard('Business', 'Manage supplier bills, review team spending requests and follow each approval through to payment.')}
       </div>
     </section>
     <section class="pub-section faq-layout" data-reveal><div><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
-        <details><summary>When does a paid plan start?</summary><p>Your account starts with a Free Personal workspace. In <strong>Subscription</strong>, open your quote to see the amount due. Follow the payment instructions or use the link on the quote to request them. Paid access starts when the team approves your payment. Your receipt appears in invoice history.</p></details>
+        <details><summary>When does a paid plan start?</summary><p>In <strong>Subscription</strong>, open your quote to see the amount due. Follow the payment instructions or use the link on the quote to request them. Paid access starts when the team approves your payment. Your receipt appears in invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
       </div>
     </section>`;

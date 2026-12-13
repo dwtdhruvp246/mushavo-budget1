@@ -18,12 +18,22 @@ const workspaceBilling = (() => {
   const purchaseName = type => ({new:'New workspace',seats:'Additional places',renew:'Subscription term'})[type] || type || 'Plan payment';
   const owned = w => w && w.owner_id === session.user.id;
   const personal = d => d.spaces.find(w=>w.kind==='Personal' && owned(w));
-  const rowsFor = (b,plan,cycle,currency) => b.prices.filter(p=>(!plan || p.plan===plan) && (!cycle || p.cycle===cycle) && (!currency || p.currency===currency));
+  function published(p) {
+    if(!p.id || p.active===false || p.amount==null)return false;
+    try {return minorUnits(p.amount,p.currency)>0n;} catch {return false;}
+  }
+  const rowsFor = (b,plan,cycle,currency) => b.prices.filter(p=>(!plan || p.plan===plan) &&
+    (!cycle || p.cycle===cycle) && (!currency || p.currency===currency) && published(p));
+  // Free upgrades use the same API action as renewals. Only an existing
+  // paid plan, including an expired term, can renew while sales are off.
+  const canSubscribe = (w,p) => p.plan!=='Free' && (p.available===true || w?.kind===p.plan && w.plan===p.plan);
+  const purchasePlans = (b,w) => (b.catalog || []).filter(p=>(w?.kind==='Personal' || w?.kind===p.plan) &&
+    canSubscribe(w,p) && rowsFor(b,p.plan).length).map(p=>p.plan);
   const uniq = values => [...new Set(values)];
   function optionsFor(d) {
     const key=session.user.id+'/'+d.w.id;
     if(!prefs.has(key)) {
-      const codes=uniq(d.billing.prices.map(p=>p.currency));
+      const codes=uniq(rowsFor(d.billing).map(p=>p.currency));
       const preferred=d.billing.currency || d.w.currency;
       prefs.set(key,{cycle:d.billing.cycle || 'Monthly',currency:codes.includes(preferred) || !codes.length ? preferred : codes[0]});
     }
@@ -92,12 +102,13 @@ const workspaceBilling = (() => {
   function ownPlans(d) {
     const home=personal(d),families=d.spaces.filter(w=>w.kind==='Family' && owned(w));
     const text=w=>[w.plan,activeStatus(w),w.billing_cycle,w.paid_through?'Paid through '+date(w.paid_through):'No expiry'].filter(Boolean).join(' · ');
-    const hasFamily=d.billing.catalog?.some(p=>p.plan==='Family' && p.available) && rowsFor(d.billing,'Family').length;
+    const hasFamily=home && purchasePlans(d.billing,home).includes('Family');
     return '<section class="bl-section"><h2>Your plans and family access</h2><p>Choose a workspace from the workspace selector to view its subscription.</p>'+
       (home?'<article class="bl-ownership"><div><h3>Personal workspace</h3><p>'+safe(text(home))+'</p></div></article>':'')+
       '<article class="bl-ownership"><div><h3>Family workspaces you own</h3><p>'+safe(families.length>1?families.length+' Family workspaces':families[0]?.plan || 'None')+'</p>'+
       families.map(w=>'<div class="bl-inset"><strong>'+displayText(w.name)+'</strong><small>'+safe(text(w))+'</small></div>').join('')+'</div>'+
-      button(d.billing.pending_new_family?'Payment review history':families.length?'Start another Family plan':'Start your own Family plan','new-family','',!home || !hasFamily && !d.billing.pending_new_family)+'</article>'+
+      (hasFamily || home && d.billing.pending_new_family ?
+        button(d.billing.pending_new_family?'Payment review history':families.length?'Start another Family plan':'Start your own Family plan','new-family'):'')+'</article>'+
       (d.w.kind==='Family' && !owned(d.w)?'<article class="bl-ownership"><div><h3>Family access through membership</h3><strong>'+displayText(d.w.name)+'</strong><p>The family owner manages and pays for this plan. Your Personal subscription continues separately.</p></div></article>':'')+'</section>';
   }
   function freePanel(d) {
@@ -110,28 +121,31 @@ const workspaceBilling = (() => {
   function activeBusinesses(d) {return d.spaces.filter(w=>w.kind==='Business' && owned(w) && activeStatus(w)==='Active');}
   const firstPersonalUpgrade=(workspace,plan)=>workspace?.plan==='Free' && plan==='Personal';
   function planCard(d,plan,choice) {
-    const b=d.billing,target=comparisonTarget(d),price=rowsFor(b,plan.plan,choice.cycle,choice.currency)[0];
-    const free=plan.plan==='Free',business=plan.plan==='Business',isCurrent=target && (target.plan===plan.plan && activeStatus(target)==='Active' || free && target.kind==='Personal' && activeStatus(target)==='Expired') &&
+    const b=d.billing,selected=comparisonTarget(d),target=plan.plan==='Personal' && selected?.kind!=='Personal'?personal(d):selected;
+    const price=rowsFor(b,plan.plan,choice.cycle,choice.currency)[0];
+    const free=plan.plan==='Free',business=plan.plan==='Business',isCurrent=target && target===selected && (target.plan===plan.plan && activeStatus(target)==='Active' || free && target.kind==='Personal' && activeStatus(target)==='Expired') &&
       (free || (target.id===d.w.id?b.cycle:target.next_seats_at && Date.parse(target.next_seats_at)<=Date.now()?target.next_cycle:target.billing_cycle)===choice.cycle);
     const awaiting=target?.id===d.w.id && (b.pending_plans || []).includes(plan.plan) || (target?.kind==='Personal' && plan.plan==='Family' && b.pending_new_family);
-    const closed=business && !plan.available,unavailable=!free && !price;
-    const tag=awaiting?'Awaiting approval':isCurrent?'Current plan':closed?'Coming soon':'';
-    const canBuy=!free && plan.available && !unavailable && target && !target.suspended && !awaiting;
+    const closed=free?!isCurrent && !plan.available:!canSubscribe(target,plan);
+    const notice=closed && (free || rowsFor(b,plan.plan).length)?'Unavailable':!free && !price?'Coming soon':'';
+    const tag=awaiting?'Awaiting approval':isCurrent?'Current plan':'';
+    const canBuy=!free && !notice && target && !target.suspended && !awaiting;
     const purchaseLabel=firstPersonalUpgrade(target,plan.plan)?'Upgrade to Personal':target?.kind===plan.plan?'Renew plan':plan.plan==='Family'?'Start Family plan':'Choose plan';
-    const label=awaiting?'Awaiting approval':free?isCurrent?'Current plan':'Included on Personal':closed?'Coming soon':unavailable?'Price unavailable':purchaseLabel;
-    const included=price?.included_seats ?? plan.included_seats;
-    const extraPrice=business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
+    const label=awaiting?'Awaiting approval':notice || (free?isCurrent?'Current plan':'Included on Personal':purchaseLabel);
+    const included=(!closed?price?.included_seats:null) ?? plan.included_seats;
+    const extraPrice=closed?null:business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
     const features=planComparison.featureRows(plan.plan,plan.features).map(({label,available,scope})=>
       '<li><span class="'+(available?'yes':'no')+'" role="img" aria-label="'+(available?'Included':'Not included')+'">'+
       (available?'✓':'×')+'</span> '+safe(label)+(scope?'<small class="bl-feature-scope">'+safe(scope)+'</small>':'')+'</li>').join('');
     const instructions=canBuy?'<p class="bl-plan-activation" id="billing-activation-'+safe(plan.plan)+'">'+safe(planComparison.paidActivation)+'</p>':'';
-    const choiceAttrs='data-plan="'+safe(plan.plan)+'"'+(canBuy?' aria-describedby="billing-activation-'+safe(plan.plan)+'"':'');
-    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':closed?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+(free || price?'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>':'<strong>Price unavailable</strong>')+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+features+'</ul><footer>'+instructions+button(label,'choose',choiceAttrs,!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
+    const choiceAttrs='data-plan="'+safe(plan.plan)+'"'+(notice && !awaiting?' hidden':'')+(canBuy?' aria-describedby="billing-activation-'+safe(plan.plan)+'"':'');
+    const rate=notice?'<strong>'+notice+'</strong>':'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>';
+    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':notice?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+rate+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+features+'</ul><footer>'+instructions+button(label,'choose',choiceAttrs,!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
   }
   function catalogue(d) {
     const options=optionsFor(d),b=d.billing,target=comparisonTarget(d);
-    const codes=uniq([options.currency,...b.prices.map(p=>p.currency)]).sort();
-    return '<section class="bl-section bl-catalog">'+heading('Compare plans','All available plans','Viewing your '+(target?.kind || d.w.kind).toLowerCase()+' workspace. Each workspace has its own subscription.')+
+    const codes=uniq([options.currency,...rowsFor(b).map(p=>p.currency)]).sort();
+    return '<section class="bl-section bl-catalog">'+heading('Compare plans','Subscription plans','Viewing your '+(target?.kind || d.w.kind).toLowerCase()+' workspace. Each workspace has its own subscription.')+
       '<div class="bl-controls"><div class="bl-toggle" role="group" aria-label="Billing period">'+['Monthly','Annual'].map(c=>button(c,'cycle','data-cycle="'+c+'" aria-pressed="'+(options.cycle===c)+'"')).join('')+'</div><label>Currency<select data-billing-currency>'+codes.map(c=>opt(c,options.currency)).join('')+'</select></label><p>Showing '+safe(options.cycle)+' prices in '+safe(options.currency)+'.</p></div><div class="bl-plan-grid">'+(b.catalog||[]).map(p=>planCard(d,p,options)).join('')+'</div></section>';
   }
   function ownerHistory(d) {
@@ -145,6 +159,12 @@ const workspaceBilling = (() => {
       ['Name on payment',i.payer_name],['Reference',i.reference],['Term (UTC)',i.term_end && (date(i.term_start)+' – '+date(i.term_end))],['Review reason',i.review_reason],['Receipt',i.receipt]
     ].filter(([,v])=>v!=null && v!=='').map(([k,v])=>fact(k,v)).join('');
   }
+  function canSubmitDraft(b,i) {
+    if (i.status!=='Awaiting payment') return false;
+    if (i.purchase_type!=='new' && !(i.plan==='Personal' && b.plan==='Free')) return true;
+    return b.catalog?.some(p=>p.plan===i.plan && p.available===true) &&
+      rowsFor(b,i.plan,i.cycle,i.currency).some(p=>p.id===i.price_id);
+  }
   function invoiceList(b) {
     if(b.invoiceError)return '<p role="alert">'+safe(b.invoiceError)+'</p>'+button('Retry','page','data-page="'+b.invoicePage+'"');
     if(!b.invoices)return '<p role="status">Loading payment requests…</p>';
@@ -152,7 +172,7 @@ const workspaceBilling = (() => {
     const start=b.invoicePage*invoicePageSize+1;
     return b.invoices.map(i=>'<article class="bl-invoice"><header class="bl-split"><strong>'+safe(i.plan)+' · '+safe(money(i.amount,i.currency))+'</strong>'+badge(i.status,i.status==='Approved')+'</header><dl class="bl-invoice-facts">'+invoiceFacts(i)+'</dl><div class="bl-actions">'+
       (i.receipt && i.status==='Approved'?button('Print / Save receipt PDF','receipt','data-id="'+safe(i.id)+'"'):'')+
-      (i.status==='Awaiting payment' ? i.currency==='USD' && minorUnits(i.amount,i.currency)>0n
+      (canSubmitDraft(b,i) ? i.currency==='USD' && minorUnits(i.amount,i.currency)>0n
         ? button('Get a current quote','requote','data-id="'+safe(i.id)+'"')
         : '<button type="button" data-invoice="'+safe(i.id)+'" data-payment-required="'+(minorUnits(i.amount,i.currency)>0n)+'">Submit payment reference</button>' : '')+
       (i.proof_path?button('View proof','proof','data-id="'+safe(i.id)+'"'):'')+'</div></article>').join('')+
@@ -208,7 +228,7 @@ const workspaceBilling = (() => {
     if(!d?.billing || !d.w)return '';
     const owner=owned(d.w),b=d.billing;
     const selectedPrice=new URLSearchParams(location.search).get('price');
-    const external=b.prices.find(p=>p.id===selectedPrice);
+    const external=rowsFor(b).find(p=>p.id===selectedPrice);
     const key=session.user.id+'/'+d.w.id+'/'+selectedPrice;
     if(owner && external && publicIntentKey!==key) {
       publicIntentKey=key;
@@ -216,7 +236,7 @@ const workspaceBilling = (() => {
     }
     const contents=d.w.kind==='Business'?business(d):
       '<header class="bl-split bl-heading">'+heading('Subscription','Plan and billing','Your selected workspace, billing dates and other plans.','h1')+
-      (owner?button('Submit payment','pay','',b.status==='Suspended' || !b.prices.length,true):'')+'</header>'+
+      (owner?button('Submit payment','pay','',b.status==='Suspended' || !purchasePlans(b,d.w).length,true):'')+'</header>'+
       selected(d)+accessNotice(d)+paymentSummary(d)+ownPlans(d)+freePanel(d)+catalogue(d)+(owner?ownerHistory(d):'');
     return '<div class="bl-workspace" data-billing-root="'+safe(d.w.id)+'">'+contents+'</div>';
   }
@@ -247,7 +267,7 @@ const workspaceBilling = (() => {
         button('Print / Save receipt PDF','receipt','data-id="'+safe(row.id)+'"',false,true)+'</div>');
     }
     const current=Date.parse(b.paid_through)===Date.parse(params.get('expires')) && b.plan===w.kind;
-    const price=b.prices.find(p=>p.plan===w.kind && p.cycle===b.cycle && p.currency===b.currency);
+    const price=rowsFor(b,w.kind,b.cycle,b.currency)[0];
     const reason=!current ? 'The subscription has changed since this reminder was sent. Check the current paid-through date before paying.'
       : availability(d,'renew') || (!price && 'The previous billing period or currency is unavailable. Check the current plans before paying.');
     if (reason) return showDialog('Subscription update','<p>'+safe(reason)+'</p><button data-close>View subscription</button>');
@@ -273,7 +293,7 @@ const workspaceBilling = (() => {
   const includedSeats = i => i.price?.included_seats ?? i.billing.catalog.find(p=>p.plan===i.plan)?.included_seats ?? 1;
   function intentControls(i) {
     const b=i.billing, shared=i.plan!=='Personal',business=i.workspace.kind==='Business',extra=i.mode==='seats';
-    const plans=i.workspace.kind==='Personal' ? b.catalog.filter(p=>p.plan!=='Free' && p.available && rowsFor(b,p.plan).length).map(p=>p.plan) : [i.workspace.kind];
+    const plans=purchasePlans(b,i.workspace);
     const cycles=uniq(rowsFor(b,i.plan).map(p=>p.cycle)),codes=uniq(rowsFor(b,i.plan,i.cycle).map(p=>p.currency));
     const next=effectivePlan(i,i.workspace)==='new';
     return (!business && !extra?'<label>Plan<select name="plan">'+plans.map(p=>opt(p,i.plan)).join('')+'</select></label>':'')+
@@ -386,6 +406,8 @@ const workspaceBilling = (() => {
     owned(data.w) && dlg.open && f.isConnected;
   const quoteArgs=i=>({...draftArgs(i),p_country:i.country || null});
   async function quoteFor(i) {
+    if(!purchasePlans(i.billing,i.workspace).includes(i.plan) || !rowsFor(i.billing,i.plan,i.cycle,i.currency).includes(i.price))
+      throw Error('This plan or price is unavailable. Refresh your subscription details.');
     const args=quoteArgs(i);
     try {
       return await rpc('billing_quote',args);
@@ -524,7 +546,7 @@ const workspaceBilling = (() => {
       if(error.status && error.status<500) {
         i.payload=null;
         // An administrator may disable a destination while proof is being uploaded.
-        if(current(i,f) && /payment instructions changed|currently available payment method/i.test(error.message)) {
+        if(current(i,f) && /payment instructions changed|currently available payment method|purchase is unavailable|plan or price is unavailable/i.test(error.message)) {
           invalidate(i,f);
         }
       }
@@ -553,10 +575,12 @@ const workspaceBilling = (() => {
       const history=document.querySelector('[data-billing-history]');
       if(history){history.open=true;history.scrollIntoView({block:'nearest'});history.querySelector('summary').focus();}return;
     }
-    const choice=optionsFor(d), selectedPrice=b.prices.find(p=>p.id===priceId);
+    const choice=optionsFor(d), selectedPrice=rowsFor(b,requestedPlan).find(p=>p.id===priceId);
+    if(priceId && !selectedPrice)throw Error('This price is unavailable. Refresh your subscription details.');
+    const plans=purchasePlans(b,target);
     let plan=selectedPrice?.plan || requestedPlan || (action==='new-family'?'Family':target.kind);
-    if(action==='pay' && !rowsFor(b,plan).length)plan=b.catalog.find(p=>p.available && rowsFor(b,p.plan).length)?.plan;
-    if(!plan || !b.catalog.some(p=>p.plan===plan && (p.available || p.plan===target.kind)) || !rowsFor(b,plan).length)throw Error('No configured price is available for this plan.');
+    if(action==='pay' && !plans.includes(plan))plan=plans[0];
+    if(!plans.includes(plan))throw Error('This plan is unavailable for the selected workspace.');
     if(b.status==='Suspended')throw Error('An administrator must restore this workspace before billing changes.');
     if(action==='seats' || target.kind==='Business' || target.kind==='Family' && plan==='Family') {
       const reason=availability(d,action);

@@ -205,7 +205,7 @@ body:has(.pub-header) { background: #eef3f5; }
   font-size: min(clamp(1.55rem,2.7vw,2.35rem), max(1rem, calc(146cqi / var(--price-characters, 1))));
   overflow-wrap: anywhere;
 }
-.plan-card[data-plan="Business"] .plan-amount { color: var(--navy); }
+.plan-card:has([data-plan-cta][aria-disabled]) .plan-amount { color: var(--muted); font-size: clamp(1.25rem, 8cqi, 1.6rem); }
 .plan-term { margin-top: .3rem !important; font-size: .89rem; color: var(--muted); }
 .plan-choice { display: flex; flex-direction: column; justify-content: end; align-items: stretch; gap: .65rem; }
 .plan-activation { font-size: .9rem; color: var(--muted); }

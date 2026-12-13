@@ -7,11 +7,20 @@ let publicPriceState = 'idle';
 let preferredBillingCurrency = 'USD';
 let demoStep = 0;
 
+function publicPlanOpen(name) {
+  return publicPlanDetails.get(name)?.available === true;
+}
+
+function hasPublishedPrice(row) {
+  if (!row.id || !row.plan || row.plan==='Free' || row.active===false || !currencies.has(row.currency)) return false;
+  try { return minorUnits(row.amount,row.currency)>0n; }
+  catch { return false; }
+}
+
 function selectedPricing(rows) {
   const cycle = document.querySelector('input[name="cycle"]:checked').value;
   const select = document.querySelector('.price-controls select[name="currency"]');
-  const codes = [...new Set(rows.filter(p=>p.active!==false && ['Personal','Family'].includes(p.plan)
-    && p.cycle===cycle && currencies.has(p.currency)).map(p=>p.currency))].sort();
+  const codes = [...new Set(rows.filter(p=>publicPlanOpen(p.plan) && p.cycle===cycle && hasPublishedPrice(p)).map(p=>p.currency))].sort();
   const chosen = codes.includes(preferredBillingCurrency) ? preferredBillingCurrency : codes.includes('USD') ? 'USD' : codes[0];
   const options = codes.map(code=>`<option value="${code}"${code===chosen?' selected':''}>${safe(currencyLabel(code))}</option>`).join('');
   if (select.dataset.codes !== codes.join(' ')) {
@@ -28,10 +37,17 @@ function priceText(amount, currency) {
 }
 
 function planOffer(plan, selection, catalogue, signedIn) {
-  const params = new URLSearchParams({plan, cycle: selection.cycle, currency: selection.currency});
-  if (selection.available===false) params.delete('currency');
-  const signupParams = new URLSearchParams(params);
-  if (selection.billingFallback) signupParams.delete('currency');
+  const unavailable = (price,term='') => ({price,term,label:price,href:null});
+  if (!publicPlanDetails.has(plan)) {
+    return unavailable(publicPriceState === 'loading' ? 'Checking…' : 'Unavailable');
+  }
+  const prices = catalogue.filter(row=>row.plan===plan && hasPublishedPrice(row));
+  if (!publicPlanOpen(plan)) {
+    return plan !== 'Free' && !prices.length ? unavailable('Coming soon')
+      : unavailable('Unavailable','Closed to new signups.');
+  }
+  const signupParams = new URLSearchParams({plan, cycle:selection.cycle});
+  if (selection.available!==false && !selection.billingFallback) signupParams.set('currency',selection.currency);
   if (plan === 'Free') {
     return {
       price: priceText(0, selection.currency),
@@ -40,15 +56,9 @@ function planOffer(plan, selection, catalogue, signedIn) {
       href: signedIn ? '/workspace' : '/signup.html?' + signupParams
     };
   }
-  const listed = catalogue.find(row => row.plan === plan && row.cycle === selection.cycle && row.currency === selection.currency);
-  if (plan === 'Business' || !listed) {
-    params.set('topic', 'Sales');
-    return {
-      price: 'Price on request',
-      term: selection.available===false ? 'Contact the team for a quote' : `${selection.currency} · ${selection.cycle} billing`,
-      label: 'Ask about ' + plan,
-      href: '/contact?' + params
-    };
+  const listed = prices.find(row=>row.cycle===selection.cycle && row.currency===selection.currency);
+  if (!listed) {
+    return unavailable('Coming soon', prices.length ? 'Try a different billing period or currency.' : '');
   }
   signupParams.set('price', listed.id);
   const term = selection.cycle === 'Annual' ? 'total for one year' : 'for one month';
@@ -71,15 +81,22 @@ function updatePricingView() {
       card.querySelector('[data-plan-seats]').textContent = String(price?.included_seats ?? detail.included_seats);
     }
     const offer = planOffer(name, selection, rows, Boolean(session));
-    if (name !== 'Business') {
-      const price = card.querySelector('[data-price]');
-      price.textContent = offer.price;
-      price.style.setProperty('--price-characters', /\d/.test(offer.price) ? String(offer.price.length) : '1');
-      card.querySelector('[data-term]').textContent = offer.term;
-    }
+    const price = card.querySelector('[data-price]');
+    price.textContent = offer.price;
+    price.style.setProperty('--price-characters', String(offer.price.length));
+    card.querySelector('[data-term]').textContent = offer.term;
     const link = card.querySelector('[data-plan-cta]');
-    link.href = offer.href;
+    if (offer.href) {
+      link.href = offer.href;
+      link.removeAttribute('aria-disabled');
+    } else {
+      link.removeAttribute('href');
+      link.setAttribute('aria-disabled','true');
+    }
+    link.hidden = !offer.href;
     link.textContent = offer.label;
+    const activation = card.querySelector('.plan-activation');
+    if (activation) activation.hidden = !offer.href;
   });
   const feedback = document.querySelector('[data-price-status]');
   document.querySelector('[data-retry-prices]').hidden = publicPriceState !== 'error';
@@ -88,53 +105,74 @@ function updatePricingView() {
   } else if (publicPriceState === 'error') {
     feedback.textContent = 'Showing standard plan features. Live prices and limits couldn’t load.';
   } else {
-    const published = rows.some(row => row.plan !== 'Business' && row.currency === selection.currency && row.cycle === selection.cycle);
-    feedback.textContent = published
+    feedback.textContent = selection.available
       ? `Showing ${selection.cycle.toLowerCase()} prices in ${selection.currency}.`
-      : `Contact the team for ${selection.cycle.toLowerCase()} pricing.`;
+      : `No ${selection.cycle.toLowerCase()} prices are available.`;
   }
 }
 
 function updateHomePrices(rows) {
   const quotes = [];
-  for (const plan of ['Personal', 'Family']) {
-    const offered = rows.filter(row => row.currency === 'USD' && row.plan === plan);
-    const price = offered.find(row => row.cycle === 'Monthly') || offered[0];
+  for (const plan of publicPlans) {
+    if (plan==='Free' || !publicPlanOpen(plan)) continue;
+    const offered = rows.filter(row=>row.currency==='USD' && row.plan===plan && hasPublishedPrice(row));
+    const price = offered.find(row=>row.cycle==='Monthly') || offered[0];
     if (price) {
       const unit = price.cycle === 'Annual' ? 'year' : 'month';
       quotes.push(`${plan} ${priceText(price.amount, 'USD')} USD per ${unit}`);
     }
   }
-  const preview = document.querySelector('[data-home-prices]');
-  if (preview && quotes.length) preview.textContent = quotes.join(' · ');
+  document.querySelector('[data-home-prices]').textContent = quotes.join(' · ');
+  const free = publicPlanOpen('Free');
+  document.querySelector('[data-free-note]').hidden = !free;
+  for (const link of document.querySelectorAll('[data-home-start]')) {
+    const demo = link.hasAttribute('data-pointer-effect');
+    link.href = free ? '/signup.html?plan=Free' : demo ? '#bill-example' : '/pricing?currency=USD';
+    link.querySelector('span').textContent = free ? 'Start tracking for free' : demo ? 'Try a sample bill' : 'Choose a plan';
+  }
+}
+
+function renderPublicOffers() {
+  const header = document.querySelector('[data-create-account]');
+  if (header) {
+    const free = publicPlanOpen('Free');
+    header.href = free ? '/signup.html' : loc()==='/pricing' ? '#plans' : '/pricing';
+    header.textContent = free ? 'Create account' : 'Choose a plan';
+  }
+  if (loc()==='/pricing') updatePricingView();
+  if (loc()==='/') updateHomePrices(publicCatalogue || []);
 }
 
 async function loadPublicCatalogue() {
   if (publicPriceState === 'loading') return;
   publicPriceState = 'loading';
-  if (loc() === '/pricing') updatePricingView();
+  publicCatalogue = null;
+  publicPlanDetails.clear();
+  renderPublicOffers();
   try {
-    if (loc() === '/pricing') {
-      const catalogue = await api(q('rpc/public_plan_comparison'), {method:'POST', token:null, body:{}});
-      publicCatalogue = catalogue.prices.map(price=>({...price, amount:price.decimal_value ?? price.amount}));
-      publicPlanDetails = new Map(catalogue.plans.map(plan=>[plan.plan,plan]));
-      for (const card of document.querySelectorAll('[data-plan]')) {
-        const plan = publicPlanDetails.get(card.dataset.plan);
-        if (!plan) continue;
-        card.querySelector('[data-plan-features]').innerHTML = publicSite.planFeatures(plan.plan, plan.features);
-        card.querySelector('[data-plan-limit]').textContent = publicSite.planLimit(plan.item_limit);
-      }
-    } else {
-      publicCatalogue = await read('prices', '&active=eq.true');
+    const catalogue = await api(q('rpc/public_plan_comparison'), {method:'POST', token:null, body:{}});
+    const details = new Map(catalogue.plans.map(plan=>[plan.plan,plan]));
+    if (!publicPlans.every(name=>typeof details.get(name)?.available==='boolean')) throw Error('Incomplete catalogue');
+    const rows = catalogue.prices.map(price=>({...price,amount:price.decimal_value ?? price.amount})).filter(hasPublishedPrice);
+    for (const card of document.querySelectorAll('[data-plan]')) {
+      const plan = details.get(card.dataset.plan);
+      card.querySelector('[data-plan-features]').innerHTML = publicSite.planFeatures(plan.plan, plan.features);
+      card.querySelector('[data-plan-limit]').textContent = publicSite.planLimit(plan.item_limit);
     }
+    publicPlanDetails = details;
+    publicCatalogue = rows;
     publicPriceState = 'ready';
   } catch {
     publicPriceState = 'error';
   }
-  // Read the controls after the request in case the visitor has changed currency.
-  if (loc() === '/pricing') updatePricingView();
-  if (loc() === '/' && publicCatalogue) updateHomePrices(publicCatalogue);
+  // Read the controls again in case the visitor changed the period while waiting.
+  renderPublicOffers();
 }
+
+// A restored history page can contain links from before the admin switched a plan off.
+globalThis.addEventListener?.('pageshow', event=>{
+  if (event.persisted && ['/', '/pricing'].includes(loc())) loadPublicCatalogue();
+});
 
 function setDemoStep(nextStep) {
   demoStep = nextStep;
