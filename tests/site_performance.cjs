@@ -81,17 +81,28 @@ module.exports = async function checkSitePerformance(compareOnly) {
       'Expected one '+path+' request, observed '+sample.paths.join(', '));
   }
 
+  function planRequests(sample) {
+    if (compareOnly) return;
+    const [navigation,...lookups]=sample.paths;
+    check(navigation===navigationPath && lookups.sort().join(',')==='/rest/v1/billing_catalog,/rest/v1/prices',
+      'Plans must validate staff access before checking switches and active prices once each. Observed '+sample.paths.join(', '));
+    check(doc().querySelectorAll('[data-staff-plan]').length===4,'Staff must see all plan switches');
+  }
+
   const staff = {user:{id:'fixture-staff',email:'staff@example.invalid'},access_token:'fixture-access',refresh_token:'fixture-refresh'};
   const customer = {user:{id:'currency-owner',email:'owner@example.invalid'},access_token:'currency-customer',refresh_token:'fixture-refresh'};
   localStorage.clear();
-  await measure('Public home, cold', () => open('/'), () => find('[data-demo-next]'));
+  document.cookie = 'pricing_fixture=on; path=/';
+  const home=await measure('Public home, cold', () => open('/'), () => find('[data-demo-next]') &&
+    (compareOnly || find('[data-home-prices]')?.textContent.includes('Personal')));
+  oneRequest(home,'/rest/v1/rpc/public_plan_comparison');
+  if (!compareOnly) check(!find('[data-home-prices]').textContent.includes('Business'),'Disabled price visible on home page');
   find('[data-demo-next]').click();
   await wait(() => find('[data-demo-status]')?.textContent === 'Scheduled', 'Public demo did not become interactive');
   if (!compareOnly) {
     const unnecessary = ['/staff.js','/cashbook.js','/exchange.js','/workspace-content.css','/workspace-nav.css'];
     check(!assetPaths().some(path => unnecessary.includes(path)), 'Public home loaded private workspace assets');
   }
-  document.cookie = 'pricing_fixture=on; path=/';
   const pricing=await measure('Pricing, published offers', () => open('/pricing/'), () =>
     find('[data-price-status]')?.textContent.includes('monthly prices'));
   oneRequest(pricing,'/rest/v1/rpc/public_plan_comparison');
@@ -167,7 +178,8 @@ module.exports = async function checkSitePerformance(compareOnly) {
 
   for(const name of ['Users','Plans','Analytics','Workspaces','Finance','Enquiries','Support','Settings']) {
     const sample=await measure('First staff '+name, () => staffNav(name), readyFor(name), true);
-    oneRequest(sample,navigationPath);
+    if(name==='Plans') planRequests(sample);
+    else oneRequest(sample,navigationPath);
     if(name==='Users') {
       const rows=staffBodyRows();
       results.push({label:'Staff Users, initial visible rows in a 551-account directory',rows:rows.length});
@@ -186,7 +198,8 @@ module.exports = async function checkSitePerformance(compareOnly) {
   const staffSamples=[];
   for(const name of ['Dashboard','Analytics','Workspaces','Users','Plans','Finance','Enquiries','Support','Settings']) {
     const sample=await measure('Warm staff '+name,()=>staffNav(name),readyFor(name),true);
-    oneRequest(sample,accessPath);
+    if(name==='Plans') planRequests(sample);
+    else oneRequest(sample,accessPath);
     staffSamples.push(sample);
   }
   results.push({label:'Warm staff tab, median across nine sections',ms:median(staffSamples.map(s=>s.ms)),

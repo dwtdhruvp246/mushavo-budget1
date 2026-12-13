@@ -69,7 +69,10 @@ assert.match(renewal, /Pay outside Mushavo Budget[\s\S]*submit your payment refe
 assert.match(renewal, /Finance team or a Super Admin must verify and approve your payment/);
 assert.match(renewal, /After approval[\s\S]*generates a receipt[\s\S]*automatically extends your subscription/);
 
+evaluate("publicPlanDetails=new Map(publicPlans.map(plan=>[plan,{plan,available:plan!=='Business'}]))");
 ctx.prices = [
+  {plan:'Business', cycle:'Monthly', currency:'USD', amount:30, id:'business-fixture'},
+  {plan:'Personal', cycle:'Monthly', currency:'USD', amount:4, id:'personal-fixture'},
   {plan:'Family', cycle:'Monthly', currency:'USD', amount:9, id:'monthly-fixture'},
   {plan:'Family', cycle:'Annual', currency:'USD', amount:96, id:'annual-fixture'}
 ];
@@ -79,10 +82,43 @@ assert.match(usdAnnual.term, /one year/);
 assert.equal(new URL(usdAnnual.href, ctx.location.origin).searchParams.get('price'), 'annual-fixture');
 assert.equal(new URL(usdAnnual.href, ctx.location.origin).searchParams.get('currency'), 'USD');
 const unpublished = evaluate("planOffer('Family',{cycle:'Annual',currency:'ZAR'},prices,false)");
-assert.equal(unpublished.price, 'Price on request');
-assert.equal(new URL(unpublished.href, ctx.location.origin).pathname, '/contact');
-assert.equal(new URL(unpublished.href, ctx.location.origin).searchParams.get('cycle'), 'Annual');
-assert.match(evaluate("planOffer('Business',{cycle:'Monthly',currency:'USD'},prices,false).href"), /^\/contact/);
+assert.equal(unpublished.price, 'Coming soon');
+assert.equal(unpublished.href, null);
+for (const name of ['Free','Personal','Family','Business']) {
+  ctx.offerName = name;
+  const offer = signedIn => evaluate(`planOffer(offerName,{cycle:'Monthly',currency:'USD'},prices,${signedIn})`);
+  evaluate('publicPlanDetails.get(offerName).available=false');
+  for (const signedIn of [false,true]) {
+    assert.equal(offer(signedIn).price,'Unavailable',name+' is disabled');
+    assert.equal(offer(signedIn).href,null,'Disabled '+name+' should have no purchase link');
+  }
+  evaluate('publicPlanDetails.get(offerName).available=true');
+  const registration = new URL(offer(false).href,ctx.location.origin);
+  assert.equal(registration.pathname,'/signup.html');
+  assert.equal(registration.searchParams.get('plan'),name);
+  const account = new URL(offer(true).href,ctx.location.origin);
+  assert.equal(account.pathname,'/workspace');
+  if (name==='Free') {
+    assert.equal(offer(false).price,'$0');
+  } else {
+    const id = ctx.prices.find(p=>p.plan===name).id;
+    assert.equal(registration.searchParams.get('price'),id);
+    assert.equal(account.searchParams.get('price'),id);
+    assert.equal(account.searchParams.get('tab'),'Subscription');
+    const noPrice = evaluate("planOffer(offerName,{cycle:'Monthly',currency:'USD'},[],false)");
+    assert.equal(noPrice.price,'Coming soon');
+    assert.equal(noPrice.href,null);
+  }
+}
+for (const row of [{active:false},{amount:null},{amount:0},{amount:''}]) {
+  ctx.unpriced = [{...ctx.prices[0],...row}];
+  const offer=evaluate("planOffer('Business',{cycle:'Monthly',currency:'USD'},unpriced,false)");
+  assert.equal(offer.price,'Coming soon');
+  assert.equal(offer.href,null);
+}
+evaluate("publicPlanDetails.delete('Business')");
+assert.equal(evaluate("planOffer('Business',{cycle:'Monthly',currency:'USD'},prices,false).href"),null,
+  'A price alone cannot open Business without its catalogue setting');
 
 assert.equal(evaluate("datesFor({due_date:'2024-01-31',recurrence:'Monthly'},'2024-02')"), '2024-02-29');
 assert.equal(evaluate("datesFor({due_date:'2024-01-31',recurrence:'Monthly'},'2024-03')"), '2024-03-31');

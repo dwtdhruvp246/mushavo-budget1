@@ -84,8 +84,85 @@ async function examples() {
     const invoices=Array.from({length:21},(_,idx)=>({id:'invoice-'+idx,status:'Approved',amount:'2.00',currency:'USD',receipt:'receipt-'+idx,plan:'Family',cycle:'Annual'}));
     return {rows:invoices.slice(page,page+20),total:21};
   };
+  const [freePlan,personalPlan,familyPlan,businessPlan]=catalog;
+  const payButton=()=>select('[data-billing-action=pay]');
+  const blocked=async (...args)=>{
+    let refused=false;
+    const count=calls.length;
+    try {await openWorkspaceBilling(...args);} catch {refused=true;}
+    check(refused && !dlg.open && calls.length===count,'Unavailable purchase reached a payment form or quote via '+args.join(' / '));
+  };
+  for(const p of catalog)p.available=false;
   paint(home);
-  check(select('[data-billing-root=personal]') && select('[data-billing-action=pay]'),'Owner should have billing controls.');
+  check(choose('Free').textContent==='Current plan' && select('[data-billing-free]'),'An existing Free account must retain its allowance.');
+  check(choose('Personal').disabled && !choose('Personal').getClientRects().length && choose('Personal').closest('article').querySelector('.bl-price').textContent==='Unavailable' && payButton().disabled,
+    'A priced but disabled Personal upgrade must not be purchasable through Submit payment.');
+  check(choose('Business').closest('article').querySelector('.bl-price').textContent==='Unavailable',
+    'A paused Business offer with only an annual rate must remain unavailable on the monthly view.');
+  check(!select('[data-billing-action=new-family]'),'A closed plan still offered a second Family purchase.');
+  await blocked('choose',home.id,'Personal','p');
+  await blocked('renew',home.id);
+  await blocked('new-family',home.id);
+  await blocked('choose',home.id,'Business','b');
+  await blocked('pay',home.id);
+  Object.assign(data.billing,{invoicePage:0,invoiceTotal:2,invoices:[
+    {id:'old-usd',price_id:'p',status:'Awaiting payment',plan:'Personal',purchase_type:'renew',currency:'USD',cycle:'Monthly',amount:'11.21'},
+    {id:'old-jpy',price_id:'fy',status:'Awaiting payment',plan:'Family',purchase_type:'new',currency:'JPY',cycle:'Annual',amount:'15000'}
+  ]});
+  select('main').innerHTML=renderWorkspaceBilling(data);
+  check(select('[data-invoice-list]').textContent.includes('old-usd') && !select('[data-invoice]') && !select('[data-billing-action=requote]'),
+    'Closed offers should keep draft history without sales actions.');
+  data.billing.pending_new_family=true;
+  select('main').innerHTML=renderWorkspaceBilling(data);
+  check(select('[data-billing-action=new-family]')?.textContent==='Payment review history','A pending Family review must remain visible.');
+  paint(family);
+  check(!choose('Family').disabled && choose('Family').textContent==='Renew plan','An existing Family must still be renewable.');
+  await openWorkspaceBilling('renew',family.id);
+  check(dlg.open && calls.at(-1).args.p_price==='f','A closed Family offer prevented renewal.');
+  dlg.close();
+  for(const through of ['2099-01-01','2020-01-01']) {
+    const paid={...home,plan:'Personal',paid_through:through,billing_cycle:'Monthly'};
+    paint(paid);
+    check(!choose('Personal').disabled && !payButton().disabled,'Paid Personal access lost its renewal option.');
+    await openWorkspaceBilling('pay',paid.id);
+    check(dlg.open && select('dialog [name=plan]')?.value==='Personal' && calls.at(-1).args.p_price==='p',
+      'An existing Personal subscription must still renew at the correct price.');
+    dlg.close();
+  }
+  businessPlan.available=true;
+  paint(home);
+  check(choose('Business').disabled && !choose('Business').getClientRects().length && choose('Business').closest('article').querySelector('.bl-price').textContent==='Coming soon',
+    'A missing monthly price must say Coming soon.');
+  await blocked('choose',home.id,'Business','retired-price');
+  select('[data-billing-action=cycle][data-cycle=Annual]').click();
+  check(!choose('Business').disabled && !payButton().disabled,'An enabled Business price must be purchasable.');
+  choose('Business').click();await flush();
+  check(select('dialog [name=plan]')?.value==='Business' && select('dialog [name=plan]').options.length===1,
+    'The plan menu included disabled sales.');
+  change(select('dialog [name=workspaceName]'),'Business fixture');await flush();
+  check(calls.at(-1).args.p_purchase==='new' && calls.at(-1).args.p_price==='b','The new Business purchase quoted the wrong offer.');
+  dlg.close();
+  await openWorkspaceBilling('pay',home.id);
+  check(select('dialog [name=plan]')?.value==='Business','Submit payment opened a disabled Personal upgrade.');
+  dlg.close();
+  prices[3].active=false;
+  paint(home);
+  check(choose('Business').disabled && choose('Business').textContent==='Coming soon' && payButton().disabled,
+    'An inactive price was treated as a live offer.');
+  await blocked('choose',home.id,'Business','b');
+  delete prices[3].active;
+  for(const amount of [null,'','0.00']) {
+    prices[3].amount=amount;
+    paint(home);
+    check(choose('Business').disabled && choose('Business').textContent==='Coming soon' && payButton().disabled,
+      'A missing price must not be treated as a free purchase.');
+  }
+  prices[3].amount='1000.00';
+  freePlan.available=personalPlan.available=familyPlan.available=true;
+  businessPlan.available=false;
+  select('[data-billing-action=cycle][data-cycle=Monthly]').click();
+  paint(home);
+  check(select('[data-billing-root=personal]') && payButton(),'Owner should have billing controls.');
   const freeRows=[...choose('Free').closest('article').querySelectorAll('.bl-features li')];
   for (const feature of ['CSV export','Print and PDF reports']) {
     const row=freeRows.find(li=>li.textContent.includes(feature));

@@ -706,6 +706,46 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
   .staff-facts dd { margin: 0; }
 }
 
+/* Plan availability */
+.staff-plan-switches li {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:.85rem;
+  padding:.86rem 0;
+  border-bottom:1px solid var(--admin-soft-line);
+}
+.staff-plan-switches h3 { font-size:1.06rem; letter-spacing:-.015em; }
+.staff-plan-switches p { color:var(--admin-muted); font-size:.9rem; }
+.staff-plan-switches > p { margin-top:.8rem; }
+.staff-plan-switches [data-plan-feedback] { font-weight:600; color:var(--admin-ink); }
+.staff-plan-switches [data-staff-plan] {
+  flex-direction:row-reverse;
+  justify-content:space-between;
+  width:5.6rem;
+  min-height:2.75rem;
+  padding:.4rem .75rem .4rem .45rem;
+  color:#fff;
+  background:var(--admin-muted);
+  border:1px solid transparent;
+  transform:none;
+}
+.staff-plan-switches [data-staff-plan]::after {
+  content:'';
+  width:1.75rem;
+  height:1.75rem;
+  border-radius:50%;
+  background:currentColor;
+  border:1px solid currentColor;
+}
+.staff-plan-switches [aria-checked="true"] {
+  flex-direction:row;
+  padding-inline:.75rem .45rem;
+  background:var(--admin-mint);
+}
+.staff-plan-switches [data-staff-plan]:hover { filter:brightness(.88); }
+.staff-plan-switches [data-staff-plan]:disabled { cursor:wait; opacity:.75; }
+
 /* Subscription payment methods */
 .staff-symbol[data-icon="payment methods"]::before {
   inset:.14em .02em .13em; border:1.55px solid; border-radius:.16em;

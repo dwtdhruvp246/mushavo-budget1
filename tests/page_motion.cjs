@@ -57,6 +57,7 @@ module.exports = async function checkPageMotion(tab, origin) {
   await navigate(origin + '/');
   await wait("document.querySelector('.back-to-top[data-past-intro]')", 'initial home layout');
   const cta = '[data-pointer-effect=magnetic]';
+  await wait(`document.querySelector('${cta}')?.getAttribute('href')==='/signup.html?plan=Free'`, 'enabled Free signup on the home page');
   const input = await evaluate(`Object.fromEntries(['(hover: hover)', '(pointer: fine)', '(prefers-reduced-motion: no-preference)']
     .map(query => [query, matchMedia(query).matches]))`);
   assert.ok(Object.values(input).every(Boolean), 'Desktop input emulation: ' + JSON.stringify(input));

@@ -8,6 +8,17 @@ Apply migrations 030 through 037 in numerical order before serving the updated w
 
 Build the site with `sh routes.sh`. The isolated backend suite in `bash tests/isolated-backend.sh` verifies migrations, authorization, real financial commands and concurrent requests using fictional accounts. The release workflow also tests the five entry points in Chrome. Use the ordinary authenticated API for new financial writes. Customer clients have read policies and narrowly granted command functions.
 
+## Plan availability
+
+Apply migration 048 after 047 before serving the new signup and pricing pages. It preserves all four switches and every price.
+
+In **Admin → Management → Plans**, a Super Admin can turn Free, Personal, Family or Business on or off independently. Each switch saves immediately. Keep a paid plan off while preparing its prices. If it is already on, adding a matching active price makes that offer available to customers.
+
+- A paid plan with no active price displays **Coming soon**. An enabled plan without a matching billing period or currency also displays **Coming soon**. A disabled plan with configured prices displays **Unavailable**.
+- Turning Free off closes standalone Free signup. Customers choosing an available paid offer still receive the initial Free Personal workspace used for manual payment. A price selection grants no paid access. Finance approval is still required.
+- Turning a plan off stops first purchases, including a Free customer's first upgrade to Personal. Existing customers retain access, renewals and eligible extra places. Staff can finish reviewing payments already submitted. Draft invoices remain visible.
+- A stale switch is rejected if another operator already changed it. Refresh Plans to confirm any interrupted save.
+
 ## Business accounts
 
 Apply migrations 044, 045 and 046 in order after 043, before deploying the updated workspace assets. Existing active accounts keep their balances and history. New companies start from a draft. Older screens cannot activate a company with a single account save. Keep an opening-aware client available for rollback. Business signup and prices are unchanged.

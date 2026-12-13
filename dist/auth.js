@@ -5,7 +5,41 @@ const invitationEntry = '/sign-in/?next=invitations';
 const invitationDomain = 'https://mushavobudget.com';
 const invitationCallbackHost = 'https://mushavo-budget1.pages.dev';
 
-function authPage(mode) {
+// Both public sign-up routes, including old bookmarks, must use current
+// availability. Check again at submit so a stale tab cannot start a sale.
+async function signupSelection() {
+  const params = new URLSearchParams(location.search);
+  let catalog;
+  try {
+    catalog = await api(q('rpc/public_plan_comparison'), {method:'POST',token:null,body:{}});
+    if (!Array.isArray(catalog?.plans) || !Array.isArray(catalog?.prices)) throw Error();
+  } catch {
+    throw Error('We could not check plan availability. Please try again.');
+  }
+  const id = params.get('price');
+  const offer = id && catalog.prices.find(p=>p.id===id && p.active!==false && Number(p.decimal_value ?? p.amount)>0);
+  const plan = params.get('plan') || offer?.plan || 'Free';
+  const allowed = catalog.plans.some(p=>p.plan===plan && p.available===true);
+  if (!allowed || (plan==='Free' ? params.has('price') : !offer || offer.plan!==plan ||
+      params.has('cycle') && offer.cycle!==params.get('cycle') ||
+      params.has('currency') && offer.currency!==params.get('currency'))) {
+    throw Error('This plan is unavailable for new signups. Choose an available plan on the pricing page.');
+  }
+  return {plan,price:offer?.id};
+}
+
+async function signupPage() {
+  try {
+    const {plan} = await signupSelection();
+    return authPage('signup',plan);
+  } catch (error) {
+    document.title='Choose a plan | Mushavo Budget';
+    return '<section class="auth">'+pagehead('Choose a plan')+'<div class="panel"><p role="status">'+safe(error.message)+
+      '</p>'+btn('Compare plans','/pricing')+' <a href="/app.html">Sign in</a></div></section>';
+  }
+}
+
+function authPage(mode,signupPlan='Free') {
   const titles = {
     signup: 'Create account', login: 'Sign in', forgot: 'Reset your password',
     resend: 'Resend confirmation', reset: 'Choose a new password'
@@ -19,7 +53,9 @@ function authPage(mode) {
   if (mode === 'signup') {
     const currency = new URLSearchParams(location.search).get('currency');
     const name = field('Full name', 'name', 'text', 'maxlength="120" autocomplete="name"');
-    fields = `<div class="auth-pair">${name}${email}</div><div class="auth-pair">${newPassword}${confirm}</div>`
+    const selection = signupPlan==='Free' ? '' : '<p>You chose <strong>'+safe(signupPlan)+
+      '</strong>. Your account starts with a Free Personal workspace. Complete your purchase under Subscription.</p>';
+    fields = selection + `<div class="auth-pair">${name}${email}</div><div class="auth-pair">${newPassword}${confirm}</div>`
       + currencyPreferencesFields(currency, [])
       + '<p>Before you create an account, read our <a class="pub-link" href="/privacy" target="_blank" rel="noopener">Privacy policy<span class="pub-sr-only"> (opens in a new tab)</span></a> and <a class="pub-link" href="/terms" target="_blank" rel="noopener">Terms of use<span class="pub-sr-only"> (opens in a new tab)</span></a>.</p>';
     action = title;
@@ -34,7 +70,7 @@ function authPage(mode) {
     ? '<p role="status">' + accountUnavailable + '</p>' : '';
   const entry = mode === 'login'
     ? '<div class="auth-help"><a href="/forgot-password">Forgot password?</a><a href="/resend">Resend confirmation</a></div>'
-      + '<p>New here? <a href="/signup.html">Create account</a></p>'
+      + '<p>New here? <a href="/pricing">Choose a plan</a></p>'
     : '<a href="/app.html">Back to sign in</a>';
   document.title = title + ' | Mushavo Budget';
   return `<section class="auth" data-auth-mode="${mode}">${pagehead(title)}<div class="panel">${accessMessage}
@@ -175,9 +211,13 @@ async function accountLinkPage(path,query,fragment) {
 
 async function saveAuthForm(type,v,f) {
 if (type === 'signup') {
-  const price = new URLSearchParams(location.search).get('price');
+  const {price} = await signupSelection();
+  const signup = await submitSignup({email:v.email,password:v.password,data:{
+    full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies),
+    ...(price ? {signup_price:price} : {})
+  }});
   if (price) sessionStorage.setItem('mb.intent', price);
-  const signup = await submitSignup({email:v.email,password:v.password,data:{full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies)}});
+  else sessionStorage.removeItem('mb.intent');
   if (signup?.access_token) {
     const access = await checkAccess(signup);
     return {redirectTo:landingPath(access)};

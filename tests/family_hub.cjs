@@ -16,7 +16,7 @@ const c=vm.createContext({
 });
 c.displayText=c.safe;
 vm.runInContext(file,c);
-const base={owner:true,editable:true,owned:1,limit:1,subscribed:true,can_create:false,paid:2,active:1,pending:1,available:0,
+const base={owner:true,editable:true,owned:1,limit:1,subscribed:true,can_create:false,family_offer:'available',paid:2,active:1,pending:1,available:0,
   payments:1,started:'2026-10-01',paid_through:'2027-01-01',pending_seats:true,pending_new:false,people:[
     {id:'owner',name:'Alicia Brown',role:'Owner',status:'Active',assigned:1,colour:'url(http://example.invalid)'},
     {id:'old',name:'<Retired>',role:'Teen',status:'Removed',assigned:0,colour:'#007866'}],
@@ -36,7 +36,13 @@ assert.match(personal,/Family workspace/);
 assert.match(personal,/No family members yet/);
 assert.match(personal,/Purchase Family subscription/);
 assert.doesNotMatch(personal,/Selected family|Edit family name/);
-const granted=render({kind:'Family',name:'Green family',currency:'USD'},{...base,can_create:true,available:1,pending:0});
+for(const family_offer of ['unavailable','coming_soon',undefined]) {
+  const closed=render({kind:'Personal'},{...base,family_offer});
+  assert.doesNotMatch(closed,/data-family-action="new-family"|Purchase another Family/);
+  assert.match(closed,family_offer==='coming_soon'?/Coming soon/:/unavailable/i);
+  assert.match(render({kind:'Personal'},{...base,family_offer,pending_new:true}),/Payment review history/);
+}
+const granted=render({kind:'Family',name:'Green family',currency:'USD'},{...base,family_offer:'unavailable',can_create:true,available:1,pending:0});
 assert.match(granted,/Create another family/); assert.match(granted,/US dollar/);
 const member=render({kind:'Family',name:'Green family'},{...base,owner:false,editable:false,owned:0});
 assert.match(member,/Only a family owner can manage members/);

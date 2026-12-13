@@ -7,12 +7,14 @@ const { createHash, webcrypto } = require('node:crypto');
 const token = {user:{id:'fixture',email:'test@example.invalid',email_confirmed_at:'2026-01-02T00:00:00Z'},access_token:'fixture-bearer',refresh_token:'fixture-refresh'};
 
 function harness(role, customer, saved = null, emailResponse = null, autoConfirm = false) {
+  const catalogue={plans:[{plan:'Free',available:true},{plan:'Personal',available:true},{plan:'Family',available:true},{plan:'Business',available:false}],
+    prices:[{id:'test-plan',plan:'Family',cycle:'Monthly',currency:'USD',amount:'10'}]};
   const app = {innerHTML:'',replaceChildren(){this.innerHTML='';}};
   const storage = new Map(saved ? [['mb.session',JSON.stringify(saved)]] : []);
   const store = {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const events = {}, redirects = [], calls = [], requests = [], replaced = [];
   const go = path => redirects.push(path);
-  const location = {origin:'https://example.invalid',pathname:'/signup.html',search:'',hash:'',replace:go,assign:go};
+  const location = {origin:'https://example.invalid',pathname:'/forgot-password',search:'',hash:'',replace:go,assign:go};
   const context = vm.createContext({
     URLSearchParams, URL, Intl, Date, console, crypto:webcrypto, TextEncoder, btoa, location,
     history:{replaceState(_state,_title,url){ replaced.push(url); }}, navigator:{}, localStorage:store,sessionStorage:store,
@@ -24,7 +26,11 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
       calls.push(path);
       requests.push({url:parsed,body:opts.body ? JSON.parse(opts.body) : null});
       let payload, status=200;
-      if (path==='/auth/v1/settings') {
+      if (path==='/rest/v1/rpc/public_plan_comparison') {
+        assert.equal(opts.method,'POST');
+        assert.ok(!opts.headers.Authorization);
+        payload=catalogue;
+      } else if (path==='/auth/v1/settings') {
         assert.equal(opts.method,'GET');
         assert.ok(!opts.headers.Authorization);
         payload={mailer_autoconfirm:autoConfirm};
@@ -63,7 +69,8 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
     for(const handler of events.submit) await handler({target:form,preventDefault(){}});
     return form.querySelector('.error');
   }
-  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app};
+  location.pathname='/signup.html';
+  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app,catalogue};
 }
 async function test() {
   const countries=harness(null,true);
@@ -278,7 +285,32 @@ async function test() {
   assert.deepEqual(registration.body.data.currencies,['KWD','EUR','JPY']);
   assert.ok(!('code_challenge' in registration.body));
   assert.ok(!('code_challenge_method' in registration.body));
-  assert.deepEqual(immediate.calls,['/auth/v1/settings','/auth/v1/signup','/rest/v1/rpc/app_access']);
+  assert.deepEqual(immediate.calls,['/rest/v1/rpc/public_plan_comparison','/rest/v1/rpc/public_plan_comparison','/auth/v1/settings','/auth/v1/signup','/rest/v1/rpc/app_access']);
+
+  for(const query of ['', '?plan=Free', '?plan=Business', '?plan=Family&price=bad',
+      '?plan=Personal&price=test-plan', '?plan=Family&price=test-plan&cycle=Annual']) {
+    const closed=harness(null,true);
+    closed.catalogue.plans[0].available=false;
+    closed.location.search=query;
+    await closed.run('start()');
+    assert.doesNotMatch(closed.app.innerHTML,/<form/);
+    assert.match(closed.app.innerHTML,/Compare plans/);
+    await closed.submit('signup');
+    assert.ok(!closed.calls.includes('/auth/v1/signup'));
+  }
+  const paid=harness(null,true);
+  paid.location.pathname='/create-account';
+  paid.location.search='?plan=Family&price=test-plan&cycle=Monthly&currency=USD';
+  paid.catalogue.plans[0].available=false;
+  await paid.run('start()');
+  assert.match(paid.app.innerHTML,/You chose <strong>Family/);
+  paid.catalogue.plans[2].available=false;
+  assert.match((await paid.submit('signup')).textContent,/unavailable/);
+  assert.ok(!paid.calls.includes('/auth/v1/signup'),'A stale signup form must recheck availability');
+  paid.catalogue.plans[2].available=true;
+  await paid.submit('signup');
+  assert.equal(paid.requests.find(r=>r.url.pathname==='/auth/v1/signup').body.data.signup_price,'test-plan');
+  assert.equal(paid.storage.get('mb.intent'),'test-plan');
 
   const oldBookmark=harness(null,true);
   oldBookmark.location.pathname='/app.html';
