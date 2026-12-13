@@ -86,7 +86,7 @@ budget_tables=(
   public.bill_funding_rules public.expected_inflows public.payment_cash_treatments
   public.business_setup public.business_income mushavo_internal.business_commands
   mushavo_internal.business_accounts mushavo_internal.business_entries
-  mushavo_internal.business_checks mushavo_internal.business_opening_history
+  mushavo_internal.business_checks mushavo_internal.business_opening_history mushavo_internal.business_opening_drafts
 )
 budget_fingerprints() {
   db -At -v tables="${budget_tables[*]}" -v phase="$1" <<'SQL'
@@ -157,7 +157,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_openings business_reimbursement_controls staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else

@@ -40,6 +40,14 @@ begin
   end;
   raise exception 'Unexpected success for %',test_case;
 end$$;
+create function pg_temp.start_accounts(w uuid,acct uuid,details jsonb) returns void language plpgsql as $$
+declare version_id uuid:=gen_random_uuid();
+begin
+  perform public.business_opening_action(w,version_id,'save',jsonb_build_object(
+    'version',null,'date',details->>'opening_date','assignments','[]'::jsonb,
+    'accounts',jsonb_build_array((details-'opening_date')||jsonb_build_object('id',acct,'verified',true))));
+  perform public.business_opening_action(w,gen_random_uuid(),'activate',jsonb_build_object('version',version_id,'confirmed',true));
+end$$;
 set local role authenticated;
 do $$
 declare
@@ -58,12 +66,11 @@ begin
   income:='{"title":"Customer receipt","party":"Customer","amount":"80.20","currency":"USD","date":"2020-01-02","source":"Bank transfer"}';
   perform public.business_record(w,gen_random_uuid(),'Income received',income||'{"date":"2019-12-31","amount":"12.00"}');
   account_data:='{"name":"Trade account","kind":"Cooperative savings","currency":"USD","department":"Trading","opening":"350","opening_date":"2020-01-01","reference":"Fixture statement"}';
-  perform pg_temp.reject_action(w,'create',account_data||'{"opening_date":"2019-12-31"}','overlap with existing receipt');
-  perform pg_temp.reject_action(w,'create',account_data||'{"kind":"  "}','empty account type');
-  perform pg_temp.reject_action(w,'create',account_data||'{"opening":"1.001"}','invalid USD precision');
-  perform public.business_account_action(w,bank,'create',account_data);
-  perform public.business_account_action(w,bank,'create',account_data);
-  perform pg_temp.reject_action(w,'create',account_data||'{"opening":"100"}','changed retry',bank);
+  perform pg_temp.reject_action(w,'create',account_data,'old form starting account tracking without review');
+  perform pg_temp.start_accounts(w,bank,account_data);
+  perform pg_temp.reject_action(w,'create',account_data||'{"opening_date":"2019-12-31","name":"Earlier"}','overlap with existing receipt');
+  perform pg_temp.reject_action(w,'create',account_data||'{"name":"Empty type","kind":"  "}','empty account type');
+  perform pg_temp.reject_action(w,'create',account_data||'{"name":"Overprecision","opening":"1.001"}','invalid USD precision');
   perform pg_temp.reject_action(w,'create',account_data||'{"name":" trade account "}','duplicate active name');
   -- A corrected payment from an older form already owns its ID even though
   -- there was no Business command and no company account at the time.
@@ -72,11 +79,13 @@ begin
   perform public.record_payment(old_payment,bill,'2020-02-01','2020-02-01',30,'Cash','original');
   perform public.business_record(other,gen_random_uuid(),'reverse_settlement',
     jsonb_build_object('record',old_payment,'reason','Corrected before activation'));
-  perform public.business_account_action(other,outside,'create',account_data);
+  perform pg_temp.start_accounts(other,outside,account_data);
   perform pg_temp.reject_action(other,'settle',jsonb_build_object('account',outside,'bill',bill,'date','2020-02-01',
     'due','2020-02-01','source','Cash','amount','30','reference','original'),'reusing a corrected payment ID',old_payment);
   assert pg_temp.book_balance(other,outside)=350 and jsonb_array_length(public.business_book(other)->'payments')=0;
   perform public.business_account_action(w,till,'create',account_data||'{"name":"Petty cash","kind":"Cash box","opening":"100"}');
+  perform public.business_account_action(w,till,'create',account_data||'{"name":"Petty cash","kind":"Cash box","opening":"100"}');
+  perform pg_temp.reject_action(w,'create',account_data||'{"name":"Another","opening":"100"}','changed retry',till);
   perform public.business_account_action(w,wallet,'create',account_data||'{"name":"Wallet","kind":"Local wallet","opening":"50"}');
   perform public.business_account_action(w,zwg,'create',account_data||'{"name":"Local","kind":"Local wallet","currency":"ZWG","opening":"10"}');
   bk:=public.business_book(w)->'cashbook';

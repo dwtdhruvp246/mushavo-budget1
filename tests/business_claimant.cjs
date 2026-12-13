@@ -50,6 +50,36 @@ async function test(){
   const settle=await open('settle','due/bill/'+bill.due_date);
   assert.match(settle,/Record reimbursement.*Fictional &lt;Employee>/);
   assert.match(settle,/Approved by.*Company Manager/);
+  // Claim ownership follows the creator ID, even in older history without a saved name.
+  const due='due/bill/'+bill.due_date;
+  for(const role of ['Owner','Reviewer']) {
+    ctx.demo.role=role;
+    const creator=role==='Owner'?'owner':'employee';
+    ctx.current=creator;
+    run('session.user.id=current');
+    ctx.demo.businessBook={...rows,requests:[{...claim,creator,claimant_name:null},{...pending,creator}]};
+    for(const key of ['request/claim',due,'payment/first']) {
+      const detail=await open('view',key);
+      assert.doesNotMatch(detail,/data-biz="(settle|reverse_settlement)"/);
+      assert.match(detail,/Owner or Reviewer.*your reimbursement/);
+    }
+    assert.match(await open('view','request/claim'),/Payment history/);
+    assert.equal(await open('settle',due),'');
+    assert.equal(await open('reverse_settlement','payment/first'),'');
+    assert.equal(await open('decision','request/other'),'');
+    assert.equal(await open('decline','request/other'),'');
+  }
+  // Colleagues can approve and record. An Owner can also pay a company expense they entered.
+  run("session.user.id='reviewer'");
+  ctx.demo.businessBook=rows;
+  assert.match(await open('settle',due),/Record reimbursement/);
+  assert.match(await open('reverse_settlement','payment/first'),/Reason for reversal/);
+  run("session.user.id='owner'");
+  ctx.demo.role='Owner';
+  ctx.demo.businessBook={...rows,requests:[{...claim,creator:'owner',record_type:'Company expense'}]};
+  assert.match(await open('view','request/claim'),/data-biz="settle"/);
+  assert.match(await open('view','payment/first'),/data-biz="reverse_settlement"/);
+  assert.match(await open('settle',due),/Record payment/);
   ctx.demo.businessBook={...rows,payments:[payment,{...payment,id:'second',amount:'9.00'}]};
   assert.equal(model().liabilities.length,0);
   await forms.get('biz-filter')(null,{screen:'Reports',search:'fictional'});
