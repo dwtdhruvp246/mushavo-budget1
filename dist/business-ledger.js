@@ -20,7 +20,7 @@ const businessLedger = (() => {
   const configuring = (w,role) => w.business_setup_complete===false && (role==='Owner' || w.owner_id===session?.user?.id);
   const unavailable = w => w.suspended || !w.paid_through || Date.parse(w.paid_through)<=Date.now();
   const readOnly = () => unavailable(data.w) || data.businessBook?.read_only===true || data.businessBook===null;
-  const allowedAction = op => !readOnly() || ['view','prev','next','reset','renew','acct-view','acct-list','acct-prev','acct-next'].includes(op);
+  const allowedAction = op => !readOnly() || ['view','prev','next','reset','renew','acct-open','acct-view','acct-list','acct-prev','acct-next'].includes(op);
   const requireWritable = () => {if(readOnly())throw Error('This workspace is read-only. Refresh after renewal to make changes.');};
   const operatingDay = () => new Intl.DateTimeFormat('en-CA',{timeZone:settings().timezone || 'UTC'}).format(new Date());
   const labelDate = (d,opts={day:'numeric',month:'short',year:'numeric'}) => d ? new Intl.DateTimeFormat('en-GB',{...opts,timeZone:'UTC'}).format(new Date(d.slice(0,10)+'T12:00:00Z')) : 'Date unavailable';
@@ -77,13 +77,14 @@ const businessLedger = (() => {
     const linked=new Map(rows.requests.filter(r=>r.bill_id).map(r=>[r.bill_id,r]));
     const paymentGroups=new Map();
     const activity=[],settlements=[],liabilities=[],income=[];
-    const accountNames=new Map();
+    const links=new Map();
+    const accountFields=a=>({account:a.name,account_id:a.id,department:a.department});
     if(rows.cashbook) {
       const accounts=new Map(rows.cashbook.accounts.map(a=>[a.id,a]));
       for(const e of rows.cashbook.entries) {
         const a=accounts.get(e.account_id);
         if(!a)continue;
-        if(e.kind==='payment'||e.kind==='income')accountNames.set(e.kind+'/'+e.source_id,a.name);
+        if(e.kind==='payment'||e.kind==='income')links.set(e.kind+'/'+e.source_id,accountFields(a));
         // A transfer's principal only moves balances. Its fee is one expense
         // on the actual transfer date and has no separate bill or liability.
         if(e.kind!=='fee')continue;
@@ -93,7 +94,7 @@ const businessLedger = (() => {
         const fee={currency,amount,reporting_currency:e.reporting_currency,
           reporting_amount:e.reporting_amount==null?null:String(e.reporting_amount).replace(/^-/,'')};
         const row={key:'fee/'+e.id,type:'Transfer fee',title:e.label||'Transfer fee',date:e.value_date,stamp:e.created_at,
-          status:e.reversed_at?'Reversed':'Paid',currency,amount,account:a.name,source:'Transfer',category:'Transfer fee',
+          status:e.reversed_at?'Reversed':'Paid',currency,amount,...accountFields(a),source:'Transfer',category:'Transfer fee',
           reference:e.reference,units:convertedUnits(paid,fee,reportCode,rates),raw:e};
         activity.push(row);
         if(!e.reversed_at)settlements.push(row);
@@ -118,7 +119,7 @@ const businessLedger = (() => {
         const type=request?.record_type==='Employee claim'?'Company reimbursement':request?.record_type==='Company expense'||bill.purchase?'Company expense payment':'Bill settlement';
         const row={key:'payment/'+p.id,type,title:bill.name,date:p.paid_date,stamp:p.created_at,status:p.voided_at?'Reversed':'Paid',
           amount:p.amount,currency:bill.currency,units:now===null?null:now-prev,source:p.method,party:bill.supplier || p.payer_name || p.recorder_name,
-          reference:p.reference,notes:p.notes,category:bill.category,tag:bill.business_tag,account:accountNames.get('payment/'+p.id),raw:p,bill,...claimIdentity(request)};
+          reference:p.reference,notes:p.notes,category:bill.category,tag:bill.business_tag,...links.get('payment/'+p.id),raw:p,bill,...claimIdentity(request)};
         activity.push(row); if(!p.voided_at)settlements.push(row);
       }
       paidByDate.set(key,paid);
@@ -157,7 +158,7 @@ const businessLedger = (() => {
     for(const i of rows.income) {
       const row={key:'income/'+i.id,title:i.title,type:'Income received',date:i.value_date,stamp:i.created_at,status:i.voided_at?'Voided':'Received',
         amount:i.amount,currency:i.currency,units:convertedUnits(minorUnits(i.amount,i.currency),i,reportCode,rates),source:i.source,party:i.party,
-        reference:i.reference,notes:i.notes,category:i.category,tag:i.tag,account:accountNames.get('income/'+i.id),raw:i};
+        reference:i.reference,notes:i.notes,category:i.category,tag:i.tag,...links.get('income/'+i.id),raw:i};
       activity.push(row); if(!i.voided_at)income.push(row);
     }
     activity.sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.stamp||'').localeCompare(a.stamp||'')||b.key.localeCompare(a.key));
@@ -239,30 +240,42 @@ const businessLedger = (() => {
     const recent=(draft?`<div class="biz-draft"><div>${badge('Setup draft')} <b>${displayText(draft)}</b></div>${button('Open draft','draft')}</div>`:'')+rowList(m.activity.slice(0,5));
     const count=finance()?book().requests.filter(r=>r.status==='Pending' && r.creator!==session.user.id).length:0;
     return panelHeading('Business overview','Business overview','A clear view of your company’s financial activity.',acts)+metrics(m)+
-      (finance() && book().cashbook && typeof accountOverview==='function'?accountOverview():'')+
+      (finance() && book().cashbook && typeof accountOverview==='function'?accountOverview(m):'')+
       `<div class="biz-overview-grid">${group('Company activity','Recent transactions',recent,link('View activity','Activity & Transactions'))}${group('Attention','Needs action',
         attention('Approvals waiting',count,'Requests & Approvals','waiting')+attention('Bills due soon or overdue',m.due.length,'Bills & Recurring','due')+
         attention('Budget warnings',finance()?m.budgets.filter(b=>b.warn).length:'Private','Budgets','warnings')+link('Open requests & approvals →','Requests & Approvals'))}</div>`;
   }
   const filtersByScreen=new Map();
-  const filterKey = screen => [session.user.id,data.w.id,screen].join('/');
+  const filterKey = screen => [session.user.id,data.w.id,screen,finance()?'finance':'limited'].join('/');
   const filters = screen => filtersByScreen.get(filterKey(screen)) || {};
   function filtered(rows,f) {
     const term=(f.search||'').trim().toLowerCase();
-    return rows.filter(r=>(!term||[r.title,r.party,r.account,r.reference,r.notes,r.category,r.tag,r.claim?.reviewer_name,r.raw?.recorder_name].some(s=>(s||'').toLowerCase().includes(term)))&&
+    return rows.filter(r=>(!term||[r.title,r.party,r.account,r.department,r.reference,r.notes,r.category,r.tag,r.claim?.reviewer_name,r.raw?.recorder_name].some(s=>(s||'').toLowerCase().includes(term)))&&
       (!f.type||r.type===f.type)&&(!f.status||r.status===f.status)&&(!f.currency||r.currency===f.currency)&&
       (!f.source||r.source===f.source)&&(!f.category||r.category===f.category)&&(!f.tag||r.tag===f.tag)&&
+      (!f.account||r.account_id===f.account)&&(!f.department||r.department===f.department)&&
       (!f.from||r.date>=f.from)&&(!f.to||r.date<=f.to));
   }
-  function listScreen(screen,rows) {
-    const f=filters(screen),all=filtered(rows,f),pages=Math.max(1,Math.ceil(all.length/50)),page=Math.min(pages,Math.max(1,Number(f.page)||1));
-    const vals=k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort();
-    const filtersHtml=fieldValue('Search','search',f.search,'search','',false)+
-      ['type','status','currency','category','tag','source'].map((k,i)=>choices(['Type','Status','Currency','Category','Organisation tag','Payment source'][i],k,vals(k),f[k],'All')).join('')+
-      fieldValue('From','from',f.from,'date','',false)+fieldValue('To','to',f.to,'date','',false);
-    const controls=`<details class="biz-filters" ${Object.keys(f).some(k=>k!=='page'&&f[k])?'open':''}><summary>Search and filter</summary><form data-form="biz-filter" data-filter-form class="biz-filter-form">${hidden('screen',screen)}${filtersHtml}<p class="error" hidden></p><div><button type="submit">Apply</button> ${button('Reset','reset',screen)}</div></form></details>`;
+  const accountLabel=a=>a.name+' · '+a.currency+(a.archived?' · Archived · '+labelDate(a.opening_date):'');
+  function filterControls(screen,rows) {
+    const f=filters(screen),report=screen==='Reports'&&finance(),accounts=report?book().cashbook?.accounts||[]:[];
+    const vals=k=>[...new Set([...rows.map(r=>r[k]),...(k==='currency'?accounts.map(a=>a.currency):[])].filter(Boolean))].sort();
+    const accountOptions=accounts.map(a=>`<option value="${safe(a.id)}"${a.id===f.account?' selected':''}>${safe(accountLabel(a))}</option>`);
+    const departments=[...new Set(accounts.map(a=>a.department).filter(Boolean))].sort();
+    const fields=fieldValue('From','from',f.from,'date','',false)+fieldValue('To','to',f.to,'date','',false)+
+      (accounts.length?`<label>Account<select name="account"><option value="">All accounts</option>${accountOptions.join('')}</select></label>`:'')+
+      (departments.length?choices('Account department','department',departments,f.department,'All'):'')+
+      ['currency','category','tag','type','status','source'].map((k,i)=>choices(['Currency','Category',report?'Project or department tag':'Organisation tag','Type','Status','Payment source'][i],k,vals(k),f[k],'All')).join('')+
+      fieldValue('Search','search',f.search,'search','',false);
+    return `<details class="biz-filters" ${Object.keys(f).some(k=>k!=='page'&&f[k])?'open':''}><summary>Search and filter</summary><form data-form="biz-filter" data-filter-form class="biz-filter-form">${hidden('screen',screen)}${fields}<p class="error" hidden></p><div><button type="submit">Apply</button> ${button('Reset','reset',screen)}</div></form></details>`;
+  }
+  function pagedRows(screen,all) {
+    const f=filters(screen),pages=Math.max(1,Math.ceil(all.length/50)),page=Math.min(pages,Math.max(1,Number(f.page)||1));
     const paging=pages>1?`<div class="biz-page">${page>1?button('Previous','prev',screen):''} Page ${page} of ${pages} ${page<pages?button('Next','next',screen):''}</div>`:'';
-    return controls+`<p class="biz-count">${all.length} ${all.length===1?'record':'records'}</p>`+rowList(all.slice((page-1)*50,page*50),'No matching records.')+paging;
+    return `<p class="biz-count">${all.length} ${all.length===1?'record':'records'}</p>`+rowList(all.slice((page-1)*50,page*50),'No matching records.')+paging;
+  }
+  function listScreen(screen,rows) {
+    return filterControls(screen,rows)+pagedRows(screen,filtered(rows,filters(screen)));
   }
   const focus = () => new URLSearchParams(location.search).get('focus');
   function budgetView(m) {
@@ -281,10 +294,164 @@ const businessLedger = (() => {
     return summary+group('Upcoming and overdue',onlyDue?'Bills due soon or overdue':'Outstanding bills',rowList(openBills,'No outstanding bills.'),onlyDue?link('All bills','Bills & Recurring'):finance()?button('Add supplier bill','new','Supplier bill','biz-primary'):'')+
       group('Company records','Supplier bills and recurring schedules',listScreen('Bills & Recurring',m.activity.filter(r=>r.type==='Supplier bill')));
   }
+  // Screen, print and CSV share all matching rows, independent of pagination.
+  // Actual cash dates determine income and payments. The date range on unpaid
+  // amounts refers to due dates, with the amount still outstanding today.
+  function reportRows(m) {
+    return [...m.income,...m.settlements,...m.liabilities];
+  }
+  function reportData(m,f={}) {
+    const accounts=finance()?book().cashbook?.accounts||[]:[];
+    const rows=filtered(reportRows(m),f).sort((a,b)=>b.date.localeCompare(a.date)||a.key.localeCompare(b.key));
+    const totals=new Map(),groups=new Map(),cc=data.w.currency;
+    const summary=currency=>({currency,income:0n,paid:0n,net:0n,unpaid:0n,count:0});
+    const combined=summary(cc);
+    let canConvert=true;
+    for(const r of rows) {
+      const units=minorUnits(r.amount,r.currency),key=r.key.split('/')[0];
+      const field=key==='income'?'income':key==='payment'||key==='fee'?'paid':'unpaid';
+      if(!totals.has(r.currency))totals.set(r.currency,summary(r.currency));
+      const t=totals.get(r.currency);
+      t[field]+=units;
+      if(r.units==null)canConvert=false;else combined[field]+=r.units;
+      if(field==='paid'){t.count++;combined.count++;}
+      if(field!=='unpaid')continue;
+      const kind=r.claim?'Employee':r.party?'Supplier':'Other';
+      const party=r.party||r.type,identifier=r.claim?r.claim.creator||r.claim.id:party.trim().toLowerCase();
+      const id=JSON.stringify([r.currency,kind,identifier]);
+      if(!groups.has(id))groups.set(id,{kind,party,currency:r.currency,current:0n,days1_30:0n,days31_60:0n,days61_90:0n,days91:0n,total:0n});
+      const g=groups.get(id),days=(Date.parse(m.asOf)-Date.parse(r.date))/86400000;
+      g[days<=0?'current':days<=30?'days1_30':days<=60?'days31_60':days<=90?'days61_90':'days91']+=units;
+      g.total+=units;
+    }
+    for(const t of [...totals.values(),combined])t.net=t.income-t.paid;
+    const converted=[...totals.keys()].some(k=>k!==cc);
+    const restricted=!!(f.search?.trim()||f.type||f.status||f.source||f.category||f.tag);
+    const balances=new Map();
+    // Never imply a partial statement is an account's actual closing balance.
+    if(!restricted) {
+      for(const a of accounts) {
+        if(a.opening==null||(f.to&&a.opening_date>f.to)||(f.account&&a.id!==f.account)||
+          (f.department&&a.department!==f.department)||(f.currency&&a.currency!==f.currency))continue;
+        balances.set(a.id,{id:a.id,name:a.name,archived:a.archived,department:a.department,currency:a.currency,
+          from:f.from&&f.from>a.opening_date?f.from:a.opening_date,opening:minorUnits(a.opening,a.currency),incoming:0n,outgoing:0n});
+      }
+      if(balances.size)for(const e of book().cashbook.entries) {
+        const s=balances.get(e.account_id);
+        if(!s||e.reversed_at||(f.to&&e.value_date>f.to))continue;
+        const amount=minorUnits(e.amount,s.currency);
+        if(f.from&&e.value_date<f.from)s.opening+=amount;
+        else if(amount>=0n)s.incoming+=amount;
+        else s.outgoing-=amount;
+      }
+      for(const s of balances.values())s.closing=s.opening+s.incoming-s.outgoing;
+    }
+    const account=accounts.find(a=>a.id===f.account);
+    const selection=[f.from&&'From '+f.from,f.to&&'To '+f.to,f.account&&('Account · '+(account?accountLabel(account):'Unavailable')),
+      f.department&&'Account department · '+f.department,f.currency,f.category&&'Category · '+f.category,
+      f.tag&&'Tag · '+f.tag,f.type,f.status,f.source,f.search&&'Search · '+f.search].filter(Boolean).join('  /  ')||'All records';
+    return {asOf:m.asOf,company:data.w.name||'Business',filters:f,selection,rows,
+      totals:[...totals.values()].sort((x,y)=>x.currency.localeCompare(y.currency)),converted,
+      reporting:converted&&canConvert?combined:null,aging:[...groups.values()].sort((a,b)=>a.currency.localeCompare(b.currency)||a.party.localeCompare(b.party)),
+      statements:[...balances.values()],restricted:restricted&&accounts.length>0};
+  }
+  const reportMeasures={
+    totals:[['income','Income received'],['paid','Paid expenses'],['net','Net operating cash flow'],['unpaid','Committed, unpaid']],
+    aging:[['current','Not overdue'],['days1_30','1–30 days'],['days31_60','31–60 days'],['days61_90','61–90 days'],['days91','91+ days'],['total','Total due']],
+    statements:[['opening','Opening balance'],['incoming','Money in'],['outgoing','Money out'],['closing','Closing balance']]
+  };
+  function reportFigures(type,rows) {
+    if(!rows.length)return '';
+    const columns=reportMeasures[type];
+    return `<div class="biz-report-grid" data-report-section="${type}">`+rows.map(r=>{
+      const title=type==='totals'?r.currency:type==='aging'?r.party:r.name;
+      const hint=type==='totals'?(r.count===1?'1 payment':r.count+' payments'):type==='aging'?r.kind+' · '+r.currency:
+        [r.currency,r.department,'From '+labelDate(r.from),r.archived?'Archived':''].filter(Boolean).join(' · ');
+      return `<article><div><b>${displayText(title)}</b><small>${displayText(hint)}</small></div>${columns.map(([field,label])=>
+        `<div><small>${safe(label)}</small><strong>${safe(money(decimalAmount(r[field],r.currency),r.currency))}</strong></div>`).join('')}</article>`;
+    }).join('')+'</div>';
+  }
+  function reportSummary(d) {
+    const conversion=d.reporting?'<h3>Reporting currency equivalent</h3>'+reportFigures('totals',[d.reporting]):
+      d.converted?empty('Reporting currency total unavailable. An exchange rate is missing.'):'';
+    const scope=d.filters.account||d.filters.department?'Unpaid items have no payment account and are excluded here.':
+      'Unpaid items use their due date and current balance. Recurring bills extend 30 days ahead.';
+    const summary=group('Finance reports','Company totals',
+      `<p class="biz-meta">${displayText(d.selection)} · ${safe(labelDate(d.asOf))}</p>`+
+      (reportFigures('totals',d.totals)||empty('No matching income, payments or commitments.'))+conversion+
+      `<p class="biz-meta">Operating cash flow uses actual receipts less payments and transfer fees. ${scope}</p>`);
+    const aging=d.aging.length?group('Today’s outstanding balances','Days past due',reportFigures('aging',d.aging)):'';
+    const balances=d.restricted?empty('Clear search, category, tag, type, status and payment source to see complete account statements.'):
+      d.statements.length?group('Account statements','Balances for the period',reportFigures('statements',d.statements)+
+        '<p class="biz-meta">Money in and out include transfers, owner funds and loan principal. These movements stay outside operating cash flow.</p>'):'';
+    return summary+aging+balances;
+  }
+  // Only generated monetary columns can contain unguarded signed decimals.
+  function reportCSV(d) {
+    const headings=['Section','Date','Type','Status','Description','Party','Account','Department','Category','Tag','Payment source','Reference','Currency','Amount','Payments recorded'];
+    const measures=Object.values(reportMeasures).flat();
+    const lines=[];
+    const write=values=>lines.push(values.map((v,i)=>{
+      const s=String(v??'');
+      const value=i<13&&/^[\t\r\n]|^[\s\u0000-\u001f]*[=+@＝＋－＠-]/u.test(s)?"'"+s:s;
+      return '"'+value.replaceAll('"','""')+'"';
+    }).join(','));
+    write([...headings,...measures.map(([,label])=>label)]);
+    const add=(section,date,r,description='')=>{
+      write([section,date,r.type||r.kind,r.status,description,r.party,r.account,r.department,r.category,r.tag,r.source,r.reference,
+        r.currency,r.amount==null?'':decimalAmount(minorUnits(r.amount,r.currency),r.currency),r.count,
+        ...measures.map(([field])=>typeof r[field]==='bigint'?decimalAmount(r[field],r.currency):'')]);
+    };
+    add('Selection',d.asOf,{},d.company+' · '+d.selection);
+    for(const t of d.totals)add('Company totals',d.asOf,t);
+    if(d.reporting)add('Reporting currency equivalent',d.asOf,d.reporting);
+    for(const g of d.aging)add('Days past due',d.asOf,g);
+    for(const s of d.statements)add('Account statement',s.from,{...s,account:s.name,status:s.archived?'Archived':'Active'});
+    for(const r of d.rows)add('Record',r.date,r,r.title);
+    return lines.join('\r\n');
+  }
+  function reportPrint(d) {
+    const records=d.rows.map(r=>`<article class="biz-row"><div><b>${displayText(r.title)}</b>
+      <div class="biz-meta">${safe(labelDate(r.date))} · ${safe(r.type)} · ${safe(r.status)}</div>
+      <small>${displayText([r.party,r.account,r.department,r.category,r.tag,r.source,r.reference].filter(Boolean).join(' · '))}</small></div>
+      <strong>${safe(money(r.amount,r.currency))}</strong></article>`).join('');
+    return `<h1>${displayText(d.company)} · Financial report</h1>`+reportSummary(d)+
+      group('Report detail','Underlying records',`<p>${d.rows.length} ${d.rows.length===1?'record':'records'}</p>`+records);
+  }
+  async function exportReport(op) {
+    const scope=data,source=book(),user=session.user.id,id=scope.w.id,f=filtersByScreen.get(filterKey('Reports'));
+    if(!finance()||readOnly()||scope.w.suspended||!scope.businessBook)return;
+    const finish=globalThis.unsavedWork?.begin();
+    try {
+      // The effective role also becomes Viewer on suspension or expiry.
+      const role=await rpc('member_role',{w:id});
+      if(data!==scope||session?.user?.id!==user||data.w.id!==id||book()!==source)return;
+      if(!financeRole(role)||!finance()||readOnly()||data.w.suspended)throw Error('Refresh and check your company finance access.');
+      if(filtersByScreen.get(filterKey('Reports'))!==f)throw Error('Apply your filters again before exporting.');
+      const d=reportData(snapshot(),f);
+      if(op==='report-print') {
+        const sheet=document.createElement('section');
+        sheet.className='biz-report-print';
+        sheet.innerHTML=reportPrint(d);
+        document.body.appendChild(sheet);
+        try {window.print();} finally {sheet.remove();}
+      } else if(op==='report-csv') {
+        const url=URL.createObjectURL(new Blob([reportCSV(d)],{type:'text/csv;charset=utf-8'}));
+        const link=document.createElement('a');
+        link.href=url;
+        link.download='mushavo-business-'+d.asOf+'.csv';
+        try {link.click();} finally {setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      }
+    } finally {finish?.();}
+  }
   function reportView(m) {
-    const rows=[...m.income,...m.settlements,...m.liabilities];
-    return group('Finance reports',finance()?'Company totals':'Your visible records',finance()?metrics(m):empty('Company-wide reporting figures are private.'))+
+    const rows=reportRows(m);
+    if(!finance())return group('Finance reports','Your visible records',empty('Company-wide reporting figures are private.'))+
       group('Report detail','Underlying records',listScreen('Reports',rows));
+    const d=reportData(m,filters('Reports'));
+    const actions=button('Export CSV','report-csv')+button('Print / Save PDF','report-print');
+    return `<div class="biz-report"><div class="biz-report-toolbar">${filterControls('Reports',rows)}${actions?`<div class="biz-dialog-actions">${actions}</div>`:''}</div>`+
+      reportSummary(d)+group('Report detail','Underlying records',pagedRows('Reports',d.rows))+'</div>';
   }
   function layoutDialog(ey,title,body) {
     if(dlg.open)dlg.close();
@@ -734,15 +901,72 @@ const businessLedger = (() => {
     await rpc('business_opening_action',{p_workspace:v.workspace,p_id:v.key,p_action:action,p_values:values});
     await refresh(action==='activate'?'Account tracking started.':action==='discard'?'Opening draft discarded.':'Opening draft saved.',scope);
   }
-  function accountOverview() {
+  const carriedItems=check=>(check?.items||[]).filter(item=>!item.cleared);
+  const checkDifference=(c,cc)=>minorUnits(c.actual,cc)-minorUnits(c.expected,cc);
+  const checkVersion=checks=>[...checks].sort((x,y)=>(y.created_at||'').localeCompare(x.created_at||'')||
+    y.id.localeCompare(x.id))[0]?.id||null;
+  function checkState(cash,a) {
+    const checks=accountStatus(cash.checks,a.id),closed=checks.find(c=>c.status==='closed');
+    const active=new Map();
+    for(const c of checks)if(c.as_of>(closed?.as_of||'')&&!active.has(c.as_of))active.set(c.as_of,c);
+    const changes=[...active.values()],outstanding=carriedItems(closed);
+    const issues=changes.filter(c=>c.status==='draft'&&checkDifference(c,a.currency)!==0n);
+    const texts=issues.map(c=>{
+      const diff=checkDifference(c,a.currency);
+      return (diff<0n?'Short by ':'Over by ')+accountTotal(diff<0n?-diff:diff,a.currency)+' · '+labelDate(c.as_of);
+    });
+    if(changes.some(c=>c.status==='reopened'))texts.push('Reopened for review');
+    if(outstanding.length)texts.push(outstanding.length+' carried forward');
+    if(!texts.length)texts.push(changes.length?'Awaiting sign-off':closed?'Reconciled':'Unchecked');
+    return {checks,closed,outstanding,changes,issues,texts};
+  }
+  function accountOverview(m) {
     const cash=book().cashbook;
     if(!finance()||!cash)return '';
-    const first=!cash.accounts.length;
-    if(first&&owner()&&cash.opening_draft)return group('Company accounts','Opening draft',
-      empty('Review your opening balances and match existing transactions before starting tracking.'),link('Resume setup','Accounts'));
-    return group('Company accounts',first?'Set up account balances':'Recorded balances',
-      first?empty(owner()?'Prepare and review opening balances before starting account tracking.':'The owner can add the company’s first account.'):accountTotals(cash.accounts),
-      link(first?'Set up accounts':'View accounts','Accounts'));
+    const draft=owner()&&cash.opening_draft;
+    const accounts=cash.accounts.filter(a=>!a.archived);
+    const balances=new Map();
+    function currency(cc) {
+      if(!balances.has(cc))balances.set(cc,{cc,cash:0n,owed:0n,accounts:[],rows:[]});
+      return balances.get(cc);
+    }
+    for(const a of accounts) {
+      const line=currency(a.currency);
+      line.cash+=minorUnits(a.balance,a.currency);line.accounts.push(a);
+    }
+    for(const row of m.liabilities) {
+      const line=currency(row.currency);
+      line.owed+=minorUnits(row.amount,row.currency);line.rows.push(row);
+    }
+    const amounts=[...balances.values()].map(line=>{
+      const {cc,accounts,rows}=line,remaining=line.cash-line.owed;
+      const entries=accounts.map(a=>`<div class="biz-row"><div><b>${displayText(a.name)}</b>
+        <div class="biz-meta">${safe(money(a.balance,cc))}</div></div>${button('View account','acct-open',a.id)}</div>`).join('');
+      return `<details class="biz-cash-line" data-biz-cash="${safe(cc)}"><summary>
+        <span><small>Recorded balance</small><b>${accounts.length?accountMarkup(line.cash,cc):'No '+safe(cc)+' account'}</b></span>
+        <span><small>Committed, unpaid</small><b>${accountMarkup(line.owed,cc)}</b></span>
+        <span><small>Cash after commitments</small><b class="${remaining<0n?'biz-short':''}">${accounts.length?accountMarkup(remaining,cc):'Unknown'}</b></span>
+        <span class="biz-cash-toggle">Breakdown</span></summary>
+        ${entries||empty('Set up an account in '+cc+' to calculate remaining cash.')}
+        ${rows.length?'<h3>Outstanding commitments</h3>'+rowList(rows):empty('No unpaid commitments in '+cc+'.')}</details>`;
+    }).join('');
+    const setup=!accounts.length?empty(draft?'Review your saved opening draft before starting tracking.':
+      cash.accounts.length?'All accounts are archived. Add an account to resume tracking.':
+      owner()?'Prepare and review opening balances before starting account tracking.':'The owner can add the company’s first account.'):'';
+    const coverage=group('Company accounts',draft?'Opening draft':!accounts.length?'Set up account balances':'Cash after commitments',
+      setup+amounts+(amounts?'<p class="biz-meta">Recorded cash less unpaid commitments in the same currency. Includes recurring bills through '+
+        safe(labelDate(plusDays(m.asOf,30)))+'. Expand a currency to see the accounts and amounts owed.</p>':''),
+      link(draft?'Resume setup':accounts.length?'View accounts':'Set up accounts','Accounts'));
+    if(!accounts.length)return coverage;
+    const checks=accounts.map(a=>({a,state:checkState(cash,a)})).sort((x,y)=>y.state.issues.length-x.state.issues.length);
+    const alerts=checks.map(({a,state:s})=>{
+      const recent=s.checks[0];
+      return `<article class="biz-row"><div><b>${displayText(a.name)}</b>
+        <div class="biz-meta">${recent?'Last check · '+safe(labelDate(recent.as_of)):'No checks yet'}${s.closed?' · Signed through '+safe(labelDate(s.closed.as_of)):''}</div>
+        <div class="biz-check-tags">${s.texts.map(t=>accountPill(t,s.issues.length?'red':t==='Reconciled'?'green':'neutral')).join('')}</div></div>
+        ${button('View account','acct-open',a.id)}</article>`;
+    }).join('');
+    return coverage+group('Reconciliation','Account checks','<div data-biz-alerts>'+alerts+'</div>');
   }
   const fundLabels={contribution:'Owner contribution',drawing:'Owner drawing',loan_in:'Loan received',loan_out:'Loan principal repaid'};
   function accountsView() {
@@ -758,10 +982,8 @@ const businessLedger = (() => {
       ?'Enter a name and account type that your team recognises. Use a statement or cash count to confirm the opening balance. Save each account as a draft, then review all opening balances and existing transactions before starting tracking.'
       :'The company owner sets up accounts and confirms the starting balances.'));
     const cards=archived=>`<div class="biz-account-cards">${accounts.filter(a=>!!a.archived===archived).map(a=>{
-      const latest=accountStatus(checks,a.id)[0];
-      const difference=latest&&minorUnits(latest.actual,a.currency)-minorUnits(latest.expected,a.currency);
-      const status=!latest?accountPill('Unchecked'):latest.status==='closed'?accountPill('Reconciled','green'):
-        latest.status==='reopened'?accountPill('Reopened'):difference?accountPill('Difference','red'):accountPill('Awaiting sign-off');
+      const state=checkState(cash,a),latest=state.checks[0];
+      const status=state.texts.map(t=>accountPill(t,state.issues.length?'red':t==='Reconciled'?'green':'neutral')).join(' ');
       return `<article><div class="biz-meta">${displayText([a.kind,a.department].filter(Boolean).join(' · '))}</div>
         <h3>${displayText(a.name)}</h3><strong>${safe(money(a.balance,a.currency))}</strong>
         <div class="biz-meta">${status} ${latest?safe(labelDate(latest.as_of)):''}</div>
@@ -773,6 +995,90 @@ const businessLedger = (() => {
   }
   function datedBalance(a,entries,date) {
     return entries.reduce((sum,e)=>e.account_id===a.id&&!e.reversed_at&&e.value_date<=date?sum+minorUnits(e.amount,a.currency):sum,minorUnits(a.opening,a.currency));
+  }
+  function reviewItems(cash,a,date) {
+    const {closed,changes}=checkState(cash,a);
+    const carry=new Map(carriedItems(closed).map(item=>[item.entry,item]));
+    const draft=changes.find(c=>c.as_of===date&&c.status==='draft'&&(c.prior||null)===(closed?.id||null));
+    const saved=new Map((draft?.items||[]).map(item=>[item.entry,item]));
+    const entries=cash.entries.filter(e=>e.account_id===a.id&&!e.reversed_at&&e.value_date<=date&&
+      (!closed||e.value_date>closed.as_of||carry.has(e.id)));
+    return {draft,entries,carry,saved};
+  }
+  function reviewFields(cash,a,date) {
+    const {entries,carry,saved}=reviewItems(cash,a,date);
+    const lines=entries.map(e=>{
+      const prior=carry.get(e.id),item=saved.get(e.id)||prior,checked=item?.cleared!==false;
+      const ref=item?.reference||prior?.reference||'';
+      return `<div class="biz-clear-item">${hidden('review/'+e.id,'yes')}
+        <label class="biz-check"><input type="checkbox" name="cleared/${safe(e.id)}" value="yes" ${checked?'checked':''}>
+        <span>Cleared · ${safe(money(e.amount,a.currency))} · ${safe(labelDate(e.value_date))}</span></label>
+        <small>${displayText([e.label,e.reference,prior?'Carried forward · '+prior.reference:''].filter(Boolean).join(' · '))}</small>
+        <label data-timing ${checked?'hidden':''}>Timing reference
+          <input name="timing/${safe(e.id)}" value="${safe(ref)}" maxlength="160" placeholder="Why is this still outstanding?"></label></div>`;
+    }).join('');
+    return hidden('review_date',date)+hidden('basis',decimalAmount(datedBalance(a,cash.entries,date),a.currency))+
+      (lines?'<p class="biz-meta">Check each entry against the statement. Untick items that have not cleared. Give each one a reference to carry it forward.</p>'+lines:
+        '<p class="biz-meta">No entries need clearing through this date.</p>');
+  }
+  function reviewedCheck(cash,a,v) {
+    const {entries}=reviewItems(cash,a,v.date);
+    const items=entries.map(e=>{
+      if(!v['review/'+e.id])throw Error('Review the updated transaction list.');
+      const cleared=v['cleared/'+e.id]==='yes';
+      return {entry:e.id,cleared,reference:cleared?'':(v['timing/'+e.id]||'').trim()};
+    });
+    const carry=entries.reduce((sum,e,i)=>items[i].cleared?sum:sum+minorUnits(e.amount,a.currency),0n);
+    const recorded=minorUnits(v.basis,a.currency);
+    const expected=recorded-carry;
+    const diff=v.actual!==''?minorUnits(v.actual,a.currency)-expected:null;
+    return {items,recorded,expected,carry,diff};
+  }
+  function previewCheck(f,out,cash,a,v) {
+    if(!v.date){out.textContent='Choose a statement date.';return;}
+    if(v.review_date!==v.date) {
+      const block=f.querySelector('[data-check-items]');
+      const {draft}=reviewItems(cash,a,v.date);
+      block.innerHTML=reviewFields(cash,a,v.date);
+      f.elements.actual.value=draft?.actual??'';
+      f.elements.notes.value=draft?.notes||'';
+      if(f.elements.close)f.elements.close.checked=false;
+      v=Object.fromEntries(new FormData(f));
+    }
+    const {items,recorded,expected,carry,diff}=reviewedCheck(cash,a,v);
+    const count=items.filter(i=>!i.cleared).length;
+    for(const item of items) {
+      const input=f.elements.namedItem('timing/'+item.entry);
+      input.closest('[data-timing]').hidden=item.cleared;
+      input.required=!item.cleared&&!!v.close;
+    }
+    const amount=units=>accountTotal(units,a.currency);
+    out.textContent='Recorded '+amount(recorded)+(count?' · '+count+' outstanding ('+amount(carry)+')':'')+
+      ' · Expected on statement '+amount(expected)+(diff===null?'':diff===0n?' · Matched':
+      (diff<0n?' · Short by ':' · Over by ')+amount(diff<0n?-diff:diff));
+    f.elements.notes.required=!!v.close||!!diff;
+  }
+  function checkedValues(cash,v) {
+    const a=cash.accounts.find(a=>a.id===v.account);
+    if(!a||v.date!==v.review_date)throw Error('Review the account and date again.');
+    const {items,diff}=reviewedCheck(cash,a,v);
+    if(v.close&&diff!==0n)throw Error('Resolve the unexplained difference before signing off.');
+    if(v.close&&items.some(i=>!i.cleared&&!i.reference))throw Error('Give every outstanding item a timing reference.');
+    return {account:a.id,date:v.date,basis:v.basis,actual:v.actual,notes:v.notes,close:v.close||'',
+      prior:v.prior||null,version:v.version||null,items};
+  }
+  function checkHistory(c,cc,byId) {
+    const carried=minorUnits(c.carried||'0',cc);
+    const recorded=minorUnits(c.expected,cc)+carried;
+    const summary=`<div class="biz-meta">Recorded ${accountMarkup(recorded,cc)} · Expected ${safe(money(c.expected,cc))} · Observed ${safe(money(c.actual,cc))}</div>`;
+    if(!c.items?.length)return summary;
+    const pending=carriedItems(c);
+    const rows=c.items.map(item=>{
+      const e=byId.get(item.entry);
+      const label=e?[labelDate(e.value_date),e.label,e.reference,money(e.amount,cc)].filter(Boolean).join(' · '):'Original entry';
+      return `<li>${displayText(label)} · ${item.cleared?'Cleared':displayText('Outstanding · '+(item.reference||'Reference needed'))}</li>`;
+    }).join('');
+    return summary+`<details class="biz-check-history"><summary>${c.items.length-pending.length} cleared · ${pending.length} outstanding</summary><ul>${rows}</ul></details>`;
   }
   function accountStatement(a,cash) {
     const cc=a.currency,entries=cash.entries.filter(e=>e.account_id===a.id)
@@ -787,11 +1093,12 @@ const businessLedger = (() => {
     const summary=`<div class="biz-account-totals"><div><small>Recorded balance</small><strong>${safe(money(a.balance,cc))}</strong></div>
       <div><small>Opened ${safe(labelDate(a.opening_date))}</small><strong>${safe(money(a.opening,cc))}</strong></div>
       <div><small>Reconciled through</small><strong>${closed?safe(labelDate(closed.as_of)):'Unchecked'}</strong></div></div>`;
+    const byId=new Map(entries.map(e=>[e.id,e]));
     const checkRows=checks.map(c=>{
       const diff=minorUnits(c.actual,cc)-minorUnits(c.expected,cc);
       const status=c.status==='closed'?'Closed':c.status==='reopened'?'Reopened':'Draft';
       return `<article class="biz-row"><div><b>${safe(labelDate(c.as_of))}</b> ${accountPill(status,c.status==='closed'?'green':'neutral')}
-        <div class="biz-meta">Recorded ${safe(money(c.expected,cc))} · Observed ${safe(money(c.actual,cc))}</div>
+        ${checkHistory(c,cc,byId)}
         <small>${displayText([c.actor_name,c.notes].filter(Boolean).join(' · '))}</small>
         ${c.status==='reopened'?'<div class="biz-meta">Reopened '+safe(labelDate(c.reopened_at))+' · '+displayText(c.reason)+'</div>':''}</div>
         <div class="biz-value">${diff?accountPill('Difference '+accountTotal(diff,cc),'red'):accountPill('Matched','green')}
@@ -819,7 +1126,7 @@ const businessLedger = (() => {
     }).join('');
     const navigation=pages>1?`<div class="biz-page">${page>1?button('Previous','acct-prev'):''} Page ${page} of ${pages} ${page<pages?button('Next','acct-next'):''}</div>`:'';
     const management=edit&&owner()?group('Owner controls','Account settings',`<div class="biz-dialog-actions">
-      ${!closed?button('Correct opening balance','acct-correct',a.id):''}${minorUnits(a.balance,cc)===0n?button('Archive account','acct-archive',a.id):''}</div>
+      ${!closed?button('Correct opening balance','acct-correct',a.id):''}${minorUnits(a.balance,cc)===0n&&!carriedItems(closed).length?button('Archive account','acct-archive',a.id):''}</div>
       <p class="biz-meta">${closed?'Reopen the signed-off period to correct the opening. ':''}Archive only after clearing all funds and outstanding checks.</p>`):'';
     return head+summary+actions+(edit&&!locked&&!compatible?empty('A transfer requires another open account in '+cc+'.'):'')+
       group('Account activity','Transactions',history+navigation+`<div class="biz-meta">Opening reference · ${displayText(a.reference||'None')}</div>`)+
@@ -834,6 +1141,10 @@ const businessLedger = (() => {
   function accountAction(op,val) {
     const cash=book().cashbook;
     if(!finance()||!cash)return;
+    if(op==='acct-open'&&cash.accounts.some(a=>a.id===val)) {
+      pickedAccount={key:accountKey(),id:val,page:1};
+      return switchToWorkspaceScreen(data.w.id,'Accounts');
+    }
     if(op==='acct-view'||op==='acct-list') {
       pickedAccount={key:accountKey(),id:op==='acct-view'?val:null,page:1};
       drawWorkspace();return;
@@ -887,13 +1198,16 @@ const businessLedger = (() => {
       <small>These movements change the account balance and stay outside trading income and budgets.</small>`+
       amount+date+reference(true)+note('Reason',true)+preview,'Record movement');
     if(op==='acct-check') {
-      const last=accountStatus(checks,a.id).find(c=>c.status==='draft'&&c.as_of>(closed?.as_of||''));
+      const state=checkState(cash,a);
+      const last=state.changes.find(c=>c.status==='draft'&&(c.prior||null)===(closed?.id||null));
       const until=last?.as_of||today;
       open('check','Reconcile account',
+        hidden('prior',closed?.id||'')+hidden('version',checkVersion(state.checks)||'')+
         fieldValue('Check through','date',until,'date',`min="${closed?plusDays(closed.as_of,1):a.opening_date}" max="${today}"`)+
-        amountInput('Statement or counted balance in '+cc,'actual',cc,{value:last?.actual||'',positive:false})+preview+
-        `<label>Evidence reference or explanation<textarea name="notes" maxlength="500">${safe(last?.notes)}</textarea></label>`+
-        '<small>Explain any difference. Closing requires a match and a reference. Saving a check never changes the balance.</small>'+
+        amountInput('Statement or counted balance in '+cc,'actual',cc,{value:last?.actual||'',positive:false})+
+        '<div class="biz-clear-list" data-check-items>'+reviewFields(cash,a,until)+'</div>'+preview+
+        `<label>Evidence reference or explanation<textarea name="notes" maxlength="500">${safe(last?.notes||'')}</textarea></label>`+
+        '<small>Explain any difference. Sign-off requires a matching statement and a reference. Checking an entry never moves money.</small>'+
         (owner()?'<label class="biz-check"><input type="checkbox" name="close" value="yes">Sign off and lock entries through this date</label>':''),'Save check');
     }
     if(op==='acct-reopen'&&check&&owner())open('reopen','Reopen reconciliation',
@@ -922,15 +1236,7 @@ const businessLedger = (() => {
     if(!a)return;
     const cc=a.currency;
     try {
-      if(v.operation==='check') {
-        if(!v.date){out.textContent='Choose a statement date.';return;}
-        const expected=datedBalance(a,cash.entries,v.date);
-        const diff=v.actual!==''?minorUnits(v.actual,cc)-expected:null;
-        out.textContent='Recorded through '+labelDate(v.date)+' · '+accountTotal(expected,cc)+
-          (diff===null?'':diff===0n?' · Matched':(diff<0n?' · Short by ':' · Over by ')+accountTotal(diff<0n?-diff:diff,cc));
-        f.elements.notes.required=!!v.close||!!diff;
-        return;
-      }
+      if(v.operation==='check')return previewCheck(f,out,cash,a,v);
       const fee=minorUnits(v.fee||'0',cc),converted=f.querySelector('[data-fee-conversion]');
       if(converted) {
         converted.hidden=fee<=0n;
@@ -970,7 +1276,8 @@ const businessLedger = (() => {
     requireWritable();
     const scope=data,{key,operation,workspace:workspaceId,...args}=values;
     if(!finance()||scope.w.id!==workspaceId)throw Error('Reopen the account in the correct workspace.');
-    await rpc('business_account_action',{p_workspace:workspaceId,p_id:key,p_action:operation,p_values:args});
+    const payload=operation==='check'?checkedValues(book().cashbook,args):args;
+    await rpc('business_account_action',{p_workspace:workspaceId,p_id:key,p_action:operation,p_values:payload});
     await refresh(operation==='transfer'?'Transfer recorded.':'Account record saved.',scope);
   });
 
@@ -1000,6 +1307,7 @@ const businessLedger = (() => {
   });
   document.addEventListener('change',e=>{
     const el=e.target,form=el.form,formName=form?.dataset.form;
+    if(formName==='biz-account'&&form.elements.operation?.value==='check')return updateAccountPreview(form);
     if(formName==='biz-account'&&el.name==='date'&&form.elements.to&&data?.w.id===form.elements.workspace.value&&finance()) {
       const cash=book().cashbook,a=cash.accounts.find(row=>row.id===form.elements.account.value);
       if(a)form.elements.to.innerHTML=destinationOptions(cash,a,el.value,form.elements.to.value);
@@ -1025,6 +1333,7 @@ const businessLedger = (() => {
     const op=el.dataset.biz,val=el.dataset.value;
     if(!allowedAction(op))return;
     try {
+      if(['report-csv','report-print'].includes(op))return await exportReport(op);
       if(op.startsWith('acct-') && finance() && book().cashbook && typeof accountAction==='function')return await accountAction(op,val);
       if(op==='add')add();
       if(op==='new')recordForm(val);

@@ -58,7 +58,7 @@ declare
   zwg uuid:=gen_random_uuid(); outside uuid:=gen_random_uuid(); unused uuid:=gen_random_uuid();
   receipt uuid:=gen_random_uuid(); request_id uuid:=gen_random_uuid(); claim uuid:=gen_random_uuid();
   bill uuid:=gen_random_uuid(); payment uuid:=gen_random_uuid(); transfer uuid:=gen_random_uuid(); funds_id uuid;
-  old_payment uuid:=gen_random_uuid();
+  old_payment uuid:=gen_random_uuid(); draft_id uuid:=gen_random_uuid();
   account_data jsonb; income jsonb; payment_data jsonb; transfer_data jsonb; bk jsonb; closing jsonb; n int;
 begin
   perform set_config('request.jwt.claim.sub',boss::text,true);
@@ -183,12 +183,17 @@ begin
   end loop;
 
   perform set_config('request.jwt.claim.sub',reviewer::text,true);
-  closing:=jsonb_build_object('account',bank,'date','2020-01-06','actual','378.70','notes','Statement checked');
-  perform public.business_account_action(w,gen_random_uuid(),'check',closing||'{"actual":"375.70"}');
+  closing:=jsonb_build_object('account',bank,'date','2020-01-06','actual','378.70','notes','Statement checked',
+    'basis','378.70','prior',null,'version',null,'items',(
+      select jsonb_agg(jsonb_build_object('entry',e->>'id','cleared',true))
+      from jsonb_array_elements(public.business_account_book(w)->'entries') e
+      where e->>'account_id'=bank::text and e->>'reversed_at' is null and e->>'value_date'<='2020-01-06'));
+  assert jsonb_array_length(closing->'items')=4;
+  perform public.business_account_action(w,draft_id,'check',closing||'{"actual":"375.70"}');
   assert pg_temp.book_balance(w,bank)=378.70;
   assert exists(select from jsonb_array_elements(public.business_book(w)#>'{cashbook,checks}') c where c->>'status'='draft'
     and (c->>'expected')::numeric=378.70 and (c->>'actual')::numeric=375.70);
-  closing:=closing||'{"close":"yes"}';
+  closing:=closing||jsonb_build_object('close','yes','version',draft_id);
   perform pg_temp.reject_action(w,'check',closing,'reviewer closing period');
   perform set_config('request.jwt.claim.sub',boss::text,true);
   perform pg_temp.reject_action(w,'check',closing||'{"actual":"375.70"}','closing with unexplained difference');
