@@ -11,16 +11,34 @@ async function one(request,table,fields,filter) {
 }
 const rpc = (request,name,body) => request('/rest/v1/rpc/'+name,{method:'POST',body});
 
+const openingAccount=(id,name,kind,opening)=>({
+  id,name,kind,currency:'USD',opening,verified:true,reference:'Opening count'
+});
+async function saveOpening(request,company,accounts,assignments=[]) {
+  const draft={p_workspace:company,p_id:randomUUID(),p_action:'save',
+    p_values:{version:null,date:'2024-04-04',accounts,assignments}};
+  await rpc(request,'business_opening_action',draft);
+  return draft;
+}
+
 async function seedCompanyAccounts(request,company) {
-  // Start the day after the last pre-account settlement. Both potential
-  // transfers would fit, so only duplicate protection can reject the second.
+  // Start the day after the last pre-account settlement. Two tabs confirm
+  // the same reviewed opening, but only one may switch on tracking.
   const account=randomUUID(),to=randomUUID();
-  const create=(p_id,name,kind,opening)=>rpc(request,'business_account_action',{
-    p_workspace:company,p_id,p_action:'create',
-    p_values:{name,kind,currency:'USD',opening_date:'2024-04-04',opening,reference:'Opening count'}
-  });
-  await create(account,'Main reserve','Cooperative savings','100.00');
-  await create(to,'Office float','Cash box','10.00');
+  const draft=await saveOpening(request,company,[
+    openingAccount(account,'Main reserve','Cooperative savings','99.00'),
+    openingAccount(to,'Office float','Cash box','10.00')
+  ]);
+  const confirmations=[randomUUID(),randomUUID()].map(p_id=>({
+    p_workspace:company,p_id,p_action:'activate',p_values:{version:draft.p_id,confirmed:true}
+  }));
+  const opens=await Promise.allSettled(confirmations.map(a=>rpc(request,'business_opening_action',a)));
+  assert.equal(opens.filter(r=>r.status==='fulfilled').length,1,'Expected one successful activation');
+  assert.match(opens.find(r=>r.status==='rejected').reason.message,/returned 4\d\d P0001/);
+  const activation=confirmations[opens.findIndex(r=>r.status==='fulfilled')];
+  await rpc(request,'business_account_action',{p_workspace:company,p_id:randomUUID(),p_action:'correct_opening',
+    p_values:{account,opening:'100.00',reason:'Checked statement'}});
+  // Both potential transfers would fit, so only duplicate protection can reject the second.
   const attempts=[randomUUID(),randomUUID()].map(p_id=>({
     p_workspace:company,p_id,p_action:'transfer',
     p_values:{account,to,date:'2024-04-05',amount:'20.00',fee:'1.50',reference:'MOVE-42'}
@@ -28,12 +46,20 @@ async function seedCompanyAccounts(request,company) {
   const results=await Promise.allSettled(attempts.map(a=>rpc(request,'business_account_action',a)));
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1,'Expected one of two simultaneous transfers');
   assert.match(results.find(r=>r.status==='rejected').reason.message,/returned 4\d\d P0001/);
-  return attempts[results.findIndex(r=>r.status==='fulfilled')];
+  const companyTransfer=attempts[results.findIndex(r=>r.status==='fulfilled')];
+  await rpc(request,'business_account_action',{p_workspace:company,p_id:randomUUID(),p_action:'check',
+    p_values:{account,date:'2024-04-05',actual:'78.50',close:'yes',notes:'Statement end'}});
+  return {activation,companyTransfer};
 }
 
 function checkCompanyAccounts(book,transfer) {
   const {account,to}=transfer.p_values;
-  const {accounts,entries}=book.cashbook;
+  const {accounts,entries,corrections,checks,opening_draft}=book.cashbook;
+  assert.ok(opening_draft==null);
+  assert.deepEqual(corrections.map(h=>[h.account_id,Number(h.previous),Number(h.corrected),h.reason]),
+    [[account,99,100,'Checked statement']]);
+  assert.deepEqual(checks.map(c=>[c.account_id,c.as_of,Number(c.actual),c.status]),
+    [[account,'2024-04-05',78.50,'closed']]);
   assert.equal(accounts.length,2);
   assert.deepEqual(Object.fromEntries(accounts.map(a=>[a.id,Number(a.balance)])),{[account]:78.50,[to]:30});
   assert.equal(entries.length,3,'Expected one transfer pair and one fee, without earlier settlements');
@@ -66,10 +92,13 @@ async function seed(request,provision,personal,owner,viewer,personalPayment) {
     p_reference:'Fixture shared bill',p_payer:viewer,p_notes:null,p_revision:1});
 
   // The monthly budget input is a Business feature. Seed it through the normal owner endpoint.
-  await provision('/rest/v1/workspaces',{id:company,owner_id:owner,kind:'Business',name:'Recovery company',
-    plan:'Business',currency:'USD',seats:2,paid_through:'2099-01-01T00:00:00Z'});
-  await rpc(request,'save_business_setup',{p_workspace:company,p_step:4,p_finish:true,
-    p_values:{timezone:'Africa/Harare',period_start:25,year_start:1,currency:'USD'}});
+  async function setupCompany(id,name) {
+    await provision('/rest/v1/workspaces',{id,owner_id:owner,kind:'Business',name,
+      plan:'Business',currency:'USD',seats:2,paid_through:'2099-01-01T00:00:00Z'});
+    await rpc(request,'save_business_setup',{p_workspace:id,p_step:4,p_finish:true,
+      p_values:{timezone:'Africa/Harare',period_start:25,year_start:1,currency:'USD'}});
+  }
+  await setupCompany(company,'Recovery company');
   await request('/rest/v1/budgets',{method:'POST',body:{workspace_id:company,month:'2024-03-01',currency:'USD',amount:500}});
   // A repeat in a new tab has a new command ID. Both amounts would fit the
   // open balance, so a remaining-balance check alone would not prevent this.
@@ -84,9 +113,16 @@ async function seed(request,provision,personal,owner,viewer,personalPayment) {
   await record('reverse_settlement',{record:original.id,reason:'Correct the payment reference'});
   const corrected=randomUUID();
   await record('settle',{...values,reference:'Bank-30-corrected'},corrected);
-  const companyTransfer=await seedCompanyAccounts(request,company);
+  const {activation,companyTransfer}=await seedCompanyAccounts(request,company);
+  // A second owner draft must survive backup without starting tracking.
+  const pending=randomUUID(),income=randomUUID(),till=randomUUID();
+  await setupCompany(pending,'Opening in progress');
+  await rpc(request,'business_record',{p_workspace:pending,p_id:income,p_action:'Income received',
+    p_values:{date:'2024-04-04',currency:'USD',amount:'5.50',party:'Customer',source:'Cash',title:'Counter sale'}});
+  const draft=await saveOpening(request,pending,[openingAccount(till,'Front desk','Counter','0.00')],
+    [{kind:'income',source_id:income,account:till,date:'2024-04-04',amount:'5.50',currency:'USD'}]);
   return {personal,owner,viewer,company,family,bill,payment,personalPayment,deposit,planning,payday,
-    purchase,original:original.id,corrected,companyTransfer};
+    purchase,original:original.id,corrected,activation,companyTransfer,draft};
 }
 
 async function checkFamily(request,f,role) {
@@ -117,8 +153,22 @@ async function checkOwner(request,f) {
   // Run both before and after restore. A retried command must return success
   // without duplicating either side of the transfer or charging another fee.
   checkCompanyAccounts(book,f.companyTransfer);
+  await rpc(request,'business_opening_action',f.activation);
   await rpc(request,'business_account_action',f.companyTransfer);
+  await assert.rejects(rpc(request,'business_account_action',{p_workspace:f.company,p_id:randomUUID(),
+    p_action:'correct_opening',p_values:{account:f.companyTransfer.p_values.account,opening:'101.00',reason:'Locked period'}}),
+    /returned 4\d\d P0001/);
   checkCompanyAccounts(await rpc(request,'business_book',{p_workspace:f.company}),f.companyTransfer);
+  const pending=await rpc(request,'business_book',{p_workspace:f.draft.p_workspace});
+  assert.deepEqual(pending.cashbook.accounts,[]);
+  assert.deepEqual(pending.cashbook.entries,[]);
+  const draft=pending.cashbook.opening_draft;
+  assert.equal(draft.version,f.draft.p_id);
+  assert.equal(draft.date,f.draft.p_values.date);
+  assert.deepEqual(draft.accounts.map(a=>[a.id,a.name,a.kind,Number(a.opening),a.verified,a.reference]),
+    [[f.draft.p_values.accounts[0].id,'Front desk','Counter',0,true,'Opening count']]);
+  assert.deepEqual(draft.assignments,f.draft.p_values.assignments);
+  assert.deepEqual(pending.income.map(i=>i.id),[draft.assignments[0].source_id]);
   const scope='workspace_id=eq.'+f.personal, prefs=await one(request,'workspaces','currency,additional_currencies','id=eq.'+f.personal);
   assert.deepEqual([prefs.currency,[...prefs.additional_currencies].sort()],['USD',['KWD','ZAR']]);
   // Replaying the original write must use the recovered command ledger.
@@ -165,5 +215,7 @@ async function checkViewer(request,f) {
   assert.equal(await rpc(request,'business_book',{p_workspace:f.company}),null);
   assert.equal(await rpc(request,'business_account_book',{p_workspace:f.company}),null);
   await assert.rejects(rpc(request,'business_account_action',f.companyTransfer),/returned 4\d\d P0001/);
+  assert.equal(await rpc(request,'business_book',{p_workspace:f.draft.p_workspace}),null);
+  await assert.rejects(rpc(request,'business_opening_action',f.draft),/returned 4\d\d/);
 }
 module.exports={seed,checkOwner,checkViewer};

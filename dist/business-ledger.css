@@ -92,3 +92,13 @@
 .biz-account-void{text-decoration:line-through;color:#6b6868}
 .biz-screen .biz-heading h1,.biz-dialog [data-form="biz-account"]{overflow-wrap:anywhere;min-width:0}
 @media(max-width:500px){.biz-account-totals,.biz-account-cards{gap:9px}.biz-account-totals>div,.biz-account-cards article{padding:13px}.biz-account-totals>div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap}}
+.biz-opening-totals{display:grid;gap:10px;min-width:0;margin-bottom:16px}
+.biz-opening-totals article{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:14px;padding:16px;background:#eaf5f1;border-radius:12px;border:1px solid #bdd9cf;overflow-wrap:anywhere}
+.biz-opening-totals article>div,.biz-opening-link{display:grid;gap:5px;min-width:0}
+.biz-opening-totals small,.biz-opening-link small{font-weight:500;color:#3e5d58}
+.biz-opening-totals strong{color:#133a35;font-variant-numeric:tabular-nums}
+.biz-opening-link{overflow-wrap:anywhere;padding:10px 0;border-bottom:1px solid #d2dedb}
+.biz-opening-link select,.biz-dialog [data-form="biz-opening"]{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.biz-opening-issues{margin:14px 0;padding:12px 16px 12px 32px;border-radius:10px;background:#fff5df;color:#6a3c07;font-size:.93rem;overflow-wrap:anywhere}
+.biz-opening-cards article .biz-dialog-actions{flex-wrap:wrap;gap:6px}
+.biz-opening-cards article p{margin:8px 0 4px}

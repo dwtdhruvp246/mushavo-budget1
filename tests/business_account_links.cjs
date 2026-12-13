@@ -24,7 +24,7 @@ const scope={role:'Owner',w,businessBook:rows};
 let dialog;
 const ctx=vm.createContext({navigator:{},window:{},drawWorkspace:()=>{},document:{addEventListener:(k,h)=>listeners.set(k,h)},
   pageForms:forms,Intl,URLSearchParams,Date,location:{},data:scope,session:{user:{id:'owner'}},notify:message=>{
-    if(!message.startsWith('Company record'))assert.fail(message);
+    if(!/^(Company record|Opening draft|Account tracking)/.test(message))assert.fail(message);
   },
   hidden:()=>'',safe:esc,displayText:esc,crypto:{randomUUID:()=> 'test-id'},dlg:{open:false},workspaceUrl:String,
   form:(_,body)=>body,amountInput:()=>'',modal:(_,body)=>dialog=body,workspace:async()=>{},rpc:async(_,args)=>ops.push(args)});
@@ -122,6 +122,43 @@ async function test(){
   }
   scope.w=w;scope.role='Owner';scope.businessBook={...rows,cashbook:{accounts:[],entries:[],checks:[]}};
   assert.match(await open('new','Income received'),/Accounts/);
+  const first=await open('acct-create');
+  assert.match(first,/Company start date/);assert.match(first,/unknown/);
+  const submit=values=>forms.get('biz-opening')('',{workspace:'a',key:'command',version:'',...values});
+  await submit({operation:'acct-create',item:'main',date:testDate,name:'Main',kind:'Trading pool',currency:'USD',
+    opening:'0',reference:'Count',department:'',verified:'yes'});
+  const draft=ops.at(-1).p_values;
+  assert.equal(ops.at(-1).p_action,'save');
+  assert.equal(draft.accounts[0].verified,true);assert.equal(draft.accounts[0].opening,'0.00');
+  assert.equal(draft.assignments.length,0);
+  draft.version='v1';
+  scope.businessBook.cashbook.opening_draft=draft;
+  const screen=()=>run("businessLedger.render('Accounts')");
+  assert.match(screen(),/0 of 2 assigned/);
+  assert.doesNotMatch(screen(),/acct-activate/);
+  const assign=await open('acct-assign');
+  assert.match(assign,/Claimant · Employee/);assert.doesNotMatch(assign,/ selected/);
+  assert.match(assign,/name="income\/sale"/);assert.match(assign,/name="payment\/payment"/);
+  await submit({operation:'acct-assign',version:'v1','income/sale':'main','payment/payment':'main'});
+  const ready=ops.at(-1).p_values;
+  ready.version='v2';
+  scope.businessBook.cashbook.opening_draft=ready;
+  assert.match(screen(),/2 of 2 assigned/);
+  assert.match(screen(),/acct-activate/);
+  assert.match(await open('acct-activate'),/50[.,]20/);
+  await assert.rejects(submit({operation:'acct-activate',version:'v1',confirmed:'yes'}),/latest draft/);
+  await submit({operation:'acct-activate',version:'v2',confirmed:'yes'});
+  assert.equal(ops.at(-1).p_action,'activate');
+  assert.deepEqual({...ops.at(-1).p_values},{version:'v2',confirmed:true});
+  await submit({operation:'acct-date',version:'v2',date:'2026-11-01'});
+  assert.equal(ops.at(-1).p_values.assignments.length,0);
+  assert.equal(ops.at(-1).p_values.accounts[0].verified,false);
+  ready.accounts[0].opening='';ready.accounts[0].verified=false;
+  assert.match(screen(),/Unknown/);assert.doesNotMatch(screen(),/acct-activate/);
+  scope.role='Reviewer';scope.w={...w,owner_id:'other'};
+  assert.doesNotMatch(screen(),/Trading pool|acct-edit|acct-activate/);
+  assert.equal(await open('acct-create'),'');
+  scope.w=w;scope.role='Owner';
   scope.businessBook={...rows,cashbook:undefined};
   assert.doesNotMatch(await open('new','Income received'),/name="account"/);
   console.log('Business income, account selections, fee budgets, privacy and expiry passed.');
