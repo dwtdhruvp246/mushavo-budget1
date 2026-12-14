@@ -56,7 +56,21 @@ jobs:
           path: mobile/previews/*.png
           retention-days: 3
       - name: Package and verify signed pilot
-        run: npm run android
+        run: |
+          # Shared runner addresses can exhaust Maven Central's request allowance.
+          # Keep Google's Android repository first and use the Google-hosted
+          # Central mirror ahead of the generated project's usual Central URL.
+          export GRADLE_USER_HOME="$RUNNER_TEMP/pilot-gradle"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/central.gradle" <<'GRADLE'
+          gradle.beforeProject { project ->
+              [project.buildscript.repositories, project.repositories].each { repos ->
+                  repos.google()
+                  repos.maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+              }
+          }
+          GRADLE
+          npm run android
       - name: Confirm installation and offline launch on Android 15
         timeout-minutes: 9
         run: bash launch-check.sh
