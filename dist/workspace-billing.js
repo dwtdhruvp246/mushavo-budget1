@@ -12,7 +12,7 @@ const workspaceBilling = (() => {
   const button = (label,action,extra='',disabled=false,primary=false) => '<button type="button" data-billing-action="'+safe(action)+'" '+extra+(disabled?' disabled':'')+' class="'+(primary?'primary':'')+'">'+displayText(label)+'</button>';
   const eyebrow = text => '<span class="bl-eyebrow">'+safe(text)+'</span>';
   const badge = (label,good) => '<span class="bl-badge '+(good?'good':'attention')+'">'+safe(label)+'</span>';
-  const fact = (label,value,hint='') => '<div class="bl-fact"><dt>'+safe(label)+'</dt><dd>'+displayText(value)+'</dd>'+(hint?'<small>'+safe(hint)+'</small>':'')+'</div>';
+  const fact = (label,value,hint='') => '<div class="bl-fact"><dt>'+safe(label)+'</dt><dd>'+displayText(value)+(hint?'<small>'+safe(hint)+'</small>':'')+'</dd></div>';
   const activeStatus = w => w.suspended?'Suspended':w.paid_through && Date.parse(w.paid_through)<=Date.now()?'Expired':'Active';
   const heading = (tag,title,sub,level='h2') => '<div>'+eyebrow(tag)+'<'+level+'>'+safe(title)+'</'+level+'><p>'+safe(sub)+'</p></div>';
   const purchaseName = type => ({new:'New workspace',seats:'Additional places',renew:'Subscription term'})[type] || type || 'Plan payment';

@@ -115,6 +115,12 @@ function commandCanWrite(space) {
 const commandMeter = (percent,label) => `<progress max="100" value="${percent}" aria-label="${safe(label)}">${percent}%</progress>`;
 const commandTag = (name,style='') => `<span class="cc-tag ${safe(style)}">${displayText(name)}</span>`;
 const commandAction = (label,op,key='') => `<button type="button" data-cc-${op}="${safe(key)}">${safe(label)}</button>`;
+const commandMetricPaths = [
+  'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM8 3v4m8-4v4M3 10h18M8 15h3',
+  'M4 8l12-5 2 5M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM21 12h-5a2 2 0 0 0 0 4h5',
+  'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
+  'M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1'
+];
 function commandMetrics(view) {
   const selected=[...view.groups[0],...view.inactiveHistory], totals=commandTotals(selected), all=commandTotals(view.attention);
   const open = view.attention.filter(item => item.status !== 'Paid');
@@ -127,13 +133,14 @@ function commandMetrics(view) {
     ['Outstanding',all.display('remaining'),helper,''],['Overdue',late,late?'Due date has passed':'No overdue bills',''],
     view.scope.w.kind==='Family' ? ['Assigned to me',assigned,'Including earlier bills',''] : ['Bills left',open.length,'Including earlier bills','']
   ];
-  return cards.map(([label,value,caption,meter]) => {
+  return cards.map(([label,value,caption,meter],index) => {
     // Currency codes may wrap apart from their numbers. Keep locale-specific thousands separators intact.
     const full=safe(value);
     const amount=typeof value==='string'
       ? `<strong class="cc-metric-money" title="${full}">${full.replace(/([A-Z]{3})[\u00a0\u202f]|[\u00a0\u202f]([A-Z]{3})/gu,(_,prefix,suffix)=>prefix?prefix+' ':' '+suffix)}</strong>`
       : `<strong>${full}</strong>`;
-    return `<article class="cc-metric${label==='Overdue' && late ? ' cc-metric-alert' : ''}"><span>${label}</span>${amount}<footer>${meter}${safe(caption)}</footer></article>`;
+    const icon = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${commandMetricPaths[index]}"/></svg>`;
+    return `<article class="cc-metric${label==='Overdue' && late ? ' cc-metric-alert' : ''}"><span>${icon}${label}</span>${amount}<footer>${meter}${safe(caption)}</footer></article>`;
   }).join('');
 }
 
@@ -144,7 +151,7 @@ function commandFacts(pairs) {
 function commandDueRow(item) {
   const {b,d,space,rows}=item, key=b.id+'/'+d;
   const payers = [...new Set(rows.map(row => row.payer_name).filter(Boolean))].join(', ');
-  const paid = item.status === 'Paid', statusStyle = paid ? 'cc-paid' : item.reminder ? 'cc-attention' : '';
+  const paid = item.status === 'Paid', statusStyle = paid ? 'cc-paid' : item.overdue ? 'cc-late' : item.reminder ? 'cc-attention' : '';
   const date = new Date(d+'T00:00:00Z'), formatted = commandDateFormat.format(date);
   return `<details class="cc-item ${statusStyle}"><summary>
     <span class="cc-date"><b>${date.getUTCDate()}</b><small>${commandMonthChip.format(date)}</small></span>
@@ -195,7 +202,7 @@ function commandWorkload(view) {
     const tint=/^#[a-f0-9]{6}$/i.test(member.colour) ? member.colour : '';
     const avatarStyle=tint ? ' style="background:color-mix(in srgb,'+tint+' 25%,white);border:2px solid '+tint+';color:#152a2a"' : '';
     return `<article class="cc-member"><header><span class="cc-avatar cc-avatar-${color}"${avatarStyle}>${safe(accountInitials(member.name))}</span>
-      <span><strong>${displayText(member.name)}</strong><small>${safe(member.relationship || member.role)}</small></span>${commandTag(['Overdue','Partial','Due soon','On track','Paid'][rank])}</header>
+      <span><strong>${displayText(member.name)}</strong><small>${safe(member.relationship || member.role)}</small></span>${commandTag(['Overdue','Partial','Due soon','On track','Paid'][rank],['cc-late','cc-attention','cc-attention','cc-paid','cc-paid'][rank])}</header>
       ${commandFacts([['Assigned',items.length],['Total due',totals.display('due')],['Paid',totals.display('paid')],['Outstanding',totals.display('remaining')]])}
       ${commandMeter(totals.percent,'Assigned payments paid')}<small>${totals.percent}% paid${overdue?' · '+overdue+' overdue':''}</small>
       <p>${next?'<b>Next</b> · '+displayText(next.b.name)+' · '+commandDateFormat.format(new Date(next.d)):'All assigned payments are paid'}</p>
@@ -228,11 +235,14 @@ function commandCenter() {
   const view = commandView = commandData(data,session.user.id,month,filter,day);
   const family = data.w.kind === 'Family';
   const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
-  const header = `<header class="cc-head"><div><p class="cc-eyebrow">${month===day.slice(0,7)?'This month':'Selected month'}</p>
-    <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${add}</header>`;
-  const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}${'<div class="cc-panel">'+(!family?'<strong>Will I have enough until payday?</strong> '+installmentButton('Check forecast','forecast')+' ':'')+installmentButton('Set-aside targets','targets')+'</div>'}`;
+  const header = `<header class="cc-head"><div><p class="cc-eyebrow">${family?'Family':'Personal'} dashboard</p>
+    <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1>
+    <p>${family?'Track shared bills and your own payments.':'Track upcoming bills and see what’s left to pay.'}</p></div>${add}</header>`;
+  const tools = `<div class="cc-panel cc-tools">${family?'':'<strong>Will I have enough until payday?</strong>'+installmentButton('Check forecast','forecast')}
+    ${installmentButton('Set-aside targets','targets')}</div>`;
+  const start = `<section class="cc-screen" id="command-center">${header}<div class="cc-overview">${commandSpotlight(view)}${tools}</div>`;
   if (view.firstBill) return start + '</section>';
-  return start + `<div class="cc-controls"><label><span>Month</span>
+  return start + `<div class="cc-controls"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
     <div class="cc-metrics">${commandMetrics(view)}</div><div class="cc-columns${family?'':' cc-personal-bills'}">
     <section class="cc-panel"><h2>Bill schedule</h2>${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>

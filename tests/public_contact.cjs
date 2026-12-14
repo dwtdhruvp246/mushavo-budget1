@@ -62,6 +62,9 @@ async function run() {
   assert.ok(initial.body.p_request_id);
   assert.equal(retried.body.p_request_id,initial.body.p_request_id);
   assert.match(card.innerHTML,/person@example.invalid/);
+  assert.match(markup, /aria-labelledby="enquiry-title"/);
+  assert.match(card.innerHTML, /<h2[^>]*id="enquiry-title"[^>]*>Enquiry received<\/h2>/,
+    'The enquiry region still has a name after the form is replaced with a success message');
   failure=Object.assign(Error('Please retry in 3 minutes.'),{status:429});
   await assert.rejects(send('contact',{...basic,message:'A different follow-up question.'},form),/3 minutes/);
   assert.notEqual(requests[2].options.body.p_request_id,initial.body.p_request_id);

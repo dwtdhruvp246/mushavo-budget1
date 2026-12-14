@@ -245,7 +245,7 @@ function billrow(o) {
       safe(actionLabel+' for '+o.b.name+' due '+o.d)+'">'+actionLabel+'</button>';
   }
   const date = new Date(o.d + 'T12:00:00Z');
-  return `<div class="entry bill-row"><time datetime="${safe(o.d)}" aria-label="${safe(o.d)}" title="${safe(o.d)}">
+  return `<div class="entry bill-row"><time datetime="${safe(o.d)}" title="${safe(o.d)}">
     <span>${safe(billDateFormat.format(date))}</span><strong>${safe(o.d.slice(-2))}</strong></time>
     <div class="bill-description"><h3>${name}</h3><small>${safe(o.b.category)} · ${safe(o.d.slice(0,4))}</small></div>
     <div class="bill-balance"><b>${money(o.left,o.b.currency)}</b><span class="chip ${o.overdue?'alert':o.status==='Partial'?'caution':''}">${occurrenceStatusLabel(o)}</span></div>

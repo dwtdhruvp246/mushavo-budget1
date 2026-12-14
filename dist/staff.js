@@ -11,7 +11,19 @@ const serviceSources = [
   {key:'tickets',tab:'Support',label:'Tickets',queue:'Open tickets',tone:'blue'},
   {key:'invoices',tab:'Finance',label:'Invoices',queue:'Invoices in review',tone:'amber'}
 ];
-const workspaceTones = {Personal:'#0fa974', Family:'#00338d', Business:'#e2a23e'};
+const staffDescriptions = {
+  Dashboard: 'Review recent activity and items awaiting a response.',
+  Analytics: 'Compare workspace types and service activity.',
+  Workspaces: 'Review workspace details, plans and members.',
+  Users: 'Check account access and workspace memberships.',
+  Plans: 'Manage plan availability and published prices.',
+  Finance: 'Review subscription invoices and payment requests.',
+  Enquiries: 'Review messages from the contact form.',
+  Support: 'Read and respond to customer tickets.',
+  'Payment Methods': 'Manage payment instructions by country.',
+  Settings: 'Check your access and the current platform version.'
+};
+const workspaceTones = {Personal:'var(--kind-personal)', Family:'var(--kind-family)', Business:'var(--kind-business)'};
 const utcDay = 86400000;
 const staffNumber = new Intl.NumberFormat(undefined,{maximumFractionDigits:0});
 const staffUtcDate = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',timeZone:'UTC'});
@@ -31,12 +43,12 @@ function staffHref(tab, record='', offset=0, paymentsOffset=0) {
   if (paymentsOffset) params.set('payments',String(paymentsOffset));
   return '/admin?'+params;
 }
-function staffHeader(now=new Date()) {
+function staffHeader(now=new Date(), role='') {
   const date = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',year:'numeric'}).format(now);
   return `<a class="pub-skip" href="#staff-content">Skip to content</a>
     <header class="staff-header"><div class="staff-header-inner">
       <span class="staff-identity"><img src="/assets/mushavo-budget-wb2.png" width="180" height="180" alt="Mushavo Budget">
-        <strong>Platform Admin</strong></span>
+        <span><strong>Platform Admin</strong>${role?`<small class="staff-header-role">${safe(role)}</small>`:''}</span></span>
       <div class="staff-header-actions"><time class="staff-today" datetime="${now.toISOString()}">${safe(date)}</time>
         <button type="button" data-signout>Sign out</button></div>
     </div></header>`;
@@ -49,10 +61,10 @@ function staffLayout(role, allowed, tab, body, now) {
     return `<div class="staff-nav-group"><span class="staff-nav-caption">${group.label}</span>${tabs.map(item=>
       `<a href="${staffHref(item)}"${item===tab?' aria-current="page"':''}>${staffIcon(item)}<span>${item}</span></a>`).join('')}</div>`;
   }).join('');
-  return `<div class="staff-app">${staffHeader(now)}
+  return `<div class="staff-app">${staffHeader(now, role)}
     <div class="staff-layout"><aside class="staff-sidebar" aria-label="Platform administration">
       <div class="staff-sidebar-title"><h2>Navigation</h2>
-        <button class="staff-menu-toggle" type="button" aria-label="Staff menu" aria-expanded="false" aria-controls="staff-sections">
+        <button class="staff-menu-toggle" type="button" aria-expanded="false" aria-controls="staff-sections">
           ${staffIcon('menu')}Menu<span class="staff-menu-section">${safe(tab)}</span></button></div>
       <nav id="staff-sections" aria-label="Admin sections">${nav}
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
@@ -61,7 +73,8 @@ function staffLayout(role, allowed, tab, body, now) {
         <button type="button" data-staff-authenticator>Sign-in security</button>
       </nav></aside>
       <main class="staff-content" id="staff-content" tabindex="-1">
-        <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1></div>
+        <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1>
+          <p class="staff-description">${allowed.includes(tab) ? safe(staffDescriptions[tab] || '') : ''}</p></div>
           <button class="staff-refresh" type="button" data-staff-refresh>${staffIcon('refresh')}Refresh</button></div>
         <div class="staff-dashboard-body">${body}</div>
       </main></div></div>`;
@@ -102,7 +115,7 @@ function workspaceMix(w) {
     end+=count*100/w.total;
     return `${workspaceTones[kind]} ${start}% ${end}%`;
   });
-  const ring=bands.length?'conic-gradient('+bands.join(',')+')':'conic-gradient(#dfe9e5 0% 100%)';
+  const ring=bands.length?'conic-gradient('+bands.join(',')+')':'var(--admin-soft-line)';
   const rows=w.mix.map(({kind,count})=>{
     const pct=w.total?new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(count/w.total):'—';
     return `<li data-kind="${kind.toLowerCase()}"><i data-kind="${kind.toLowerCase()}" aria-hidden="true"></i>
@@ -543,6 +556,7 @@ function cachedStaffSection(pages, tab, now) {
 function beginStaffNavigation(tab, refreshing) {
   const main = document.getElementById('staff-content');
   main.querySelector('h1').textContent = tab;
+  main.querySelector('.staff-description').textContent = permittedStaffTabs(adminData.role).includes(tab) ? staffDescriptions[tab] || '' : '';
   main.querySelector('.staff-dashboard-body').innerHTML = '<p class="staff-loading" role="status">Loading '+safe(tab)+'…</p>';
   main.setAttribute('aria-busy', 'true');
   for (const link of root.querySelectorAll('#staff-sections a')) {

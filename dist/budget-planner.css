@@ -1,17 +1,59 @@
-dialog:has(.bp){width:min(42rem,calc(100vw - 2rem));max-height:88dvh;overflow:auto}
-.bp{display:grid;gap:1rem;color:var(--ink, #153348)}
-.bp label{display:grid;gap:.35rem}
-.bp select,.bp input{width:100%;min-width:0}
-.bp-block{border-top:1px solid #cddbd8;padding-top:.9rem}
-.bp-block h3{margin:.2rem 0 .6rem}
-.bp button{margin:.2rem .35rem .2rem 0}
-.bp .bp-check{display:flex;align-items:center;gap:.5rem}
-.bp-check input{width:auto}
-.bp-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;margin:0}
-.bp-facts div{padding:.7rem;border-radius:.6rem;background:#ecf4f0}
-.bp-facts dt{font-size:.83rem}
-.bp-facts dd{font-weight:700;margin:.15rem 0 0}
-.bp details{padding:.45rem 0}
-.bp summary{cursor:pointer}
-.bp-preview{margin:0}
-@media(max-width:480px){.bp-facts{grid-template-columns:1fr 1fr}.bp button{white-space:normal}}
+/* Installment planning, reminders, statement imports and payday forecast. */
+#dialog:has(.bp) {
+  width: min(42rem, calc(100% - 1.25rem));
+  overflow: auto;
+}
+.bp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  color: var(--mb-ink);
+  overflow-wrap: anywhere;
+}
+.bp label { display: grid; gap: .35rem; min-width: 0; }
+.bp select, .bp input { width: 100%; min-width: 0; }
+.bp-block { min-width: 0; border-top: 1px solid var(--mb-border); padding-top: 1rem; }
+.bp-block h3 { margin: .1rem 0 .65rem; font-size: 1.08rem; font-weight: 700; letter-spacing: -.025em; }
+.bp-block p { margin: .5rem 0; }
+.bp-block .fields + .fields { margin-top: .8rem; }
+.bp-block[data-statement-row] {
+  padding: 1rem;
+  border: 1px solid var(--mb-border);
+  border-radius: 16px;
+  background: var(--mb-glass, rgba(255,255,255,.74));
+}
+.bp button { min-height: var(--mb-target,44px); white-space: normal; max-width: 100%; }
+.bp-block button[type=button] { margin: .25rem .35rem .25rem 0; max-width: calc(100% - .35rem); }
+.bp .bp-check { display: flex; align-items: center; min-height: var(--mb-target,44px); gap: .65rem; }
+.bp .bp-check input { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--mb-green); }
+.bp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin: 0; }
+.bp-facts div {
+  padding: .85rem;
+  border: 1px solid var(--mb-border);
+  border-radius: 14px;
+  background: var(--mb-canvas);
+}
+.bp-facts dt { font-size: .84rem; color: var(--mb-muted); }
+.bp-facts dd { margin: .2rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bp details { border-bottom: 1px solid var(--mb-border); }
+.bp details[open] { padding-bottom: .75rem; }
+.bp details label + label { margin-top: .75rem; }
+.bp summary { padding-block: .65rem; cursor: pointer; color: var(--mb-dark); font-weight: 650; min-height: var(--mb-target,44px); }
+.bp-preview { margin: 0; }
+.bp-preview:not(:empty) { padding: .8rem 1rem; color: var(--mb-dark); background: var(--mb-mint); border-radius: 12px; }
+#dialog .bp :is([data-plan-action="skip"], [data-plan-action="close-target"]) {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+#dialog .bp .fields:is([data-form="bp-cancel"],[data-form="bp-skip"],[data-form="bp-close-target"],[data-form="bp-reminder-off"]) button[type=submit] {
+  background: var(--mb-danger);
+  color: white;
+  border-color: transparent;
+}
+@media (max-width: 480px) {
+  .bp-facts { gap: .5rem; }
+  .bp-facts div { padding: .65rem; }
+  .bp-block button[type=button] { margin-inline: 0; width: 100%; max-width: 100%; }
+}
+@media (max-width: 350px) { .bp-facts { grid-template-columns: minmax(0, 1fr); } }

@@ -39,6 +39,7 @@ async function start() {
   else content = pagehead('Page unavailable') + btn('Return home','/');
 
   root.innerHTML = nav() + '<main class="wrap">' + content + '</main>' + foot();
+  if (typeof initialisePublicMotion === 'function') initialisePublicMotion();
   if (location.hash && !location.hash.includes('=')) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
 

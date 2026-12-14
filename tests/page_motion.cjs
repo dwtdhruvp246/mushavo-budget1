@@ -66,25 +66,28 @@ module.exports = async function checkPageMotion(tab, origin) {
   await hover(cta);
   try {
     await wait(`document.querySelector('${cta}[data-tracking]') &&
-      new DOMMatrix(getComputedStyle(document.querySelector('${cta}'), '::before').transform).m41 > 1 &&
-      Number(getComputedStyle(document.querySelector('.home-intro'), '::after').opacity) > .8`, 'magnetic face and background spotlight');
+      new DOMMatrix(getComputedStyle(document.querySelector('${cta}'), '::before').transform).m41 > 1`, 'magnetic face');
   } catch (error) {
     const state = await evaluate(`(() => {
-      const button = document.querySelector('${cta}'), hero = button.closest('section');
+      const button = document.querySelector('${cta}');
       return [button.matches(':hover'), button.matches(':focus-visible'), button.style.cssText,
-        getComputedStyle(button, '::before').transform, getComputedStyle(hero, '::after').opacity];
+        getComputedStyle(button, '::before').transform];
     })()`);
     throw Error(error.message + ' ' + JSON.stringify(state));
   }
   assert.equal(await evaluate(`document.querySelector('${cta}').getBoundingClientRect().left`), originalLeft, 'CTA hit target moved');
   assert.equal(await evaluate(`document.querySelector('${cta}').getAttribute('href')`), '/signup.html?plan=Free');
+  await hover('.receipt-balance');
+  await wait(`document.querySelector('.receipt-balance[data-tracking]') &&
+    Number(getComputedStyle(document.querySelector('.receipt-balance'), '::after').opacity) > .8 &&
+    getComputedStyle(document.querySelector('.pub-preview')).transform !== 'none'`, 'lighting and tilt on the interactive bill');
   await tab.click('[data-demo-next]');
   assert.equal(await evaluate("document.querySelector('[data-demo-status]').textContent"), 'Scheduled');
 
   await evaluate(`window.testReveals = 0; document.querySelector('.start-panel').addEventListener('animationstart', event => {
     if (event.animationName === 'public-section-in') window.testReveals++;
   })`);
-  const tilt = '[data-pointer-effect=tilt]';
+  const tilt = '.month-feature [data-pointer-effect=tilt]';
   await evaluate(`document.querySelector('${tilt}').scrollIntoView({block:'center', behavior:'instant'})`);
   await hover(tilt);
   await wait(`document.querySelector('${tilt}[data-tracking]') && getComputedStyle(document.querySelector('.month-list')).transform !== 'none'`, 'tilt on the static bill example');
@@ -112,8 +115,15 @@ module.exports = async function checkPageMotion(tab, origin) {
     document.querySelector('#family').getBoundingClientRect().top >= document.querySelector('[data-public-nav]').getBoundingClientRect().bottom - 1 &&
     document.querySelector('#family').getBoundingClientRect().top < innerHeight`, 'mobile plan deep link clears the sticky navigation');
   await scrollEnd();
-  assert.ok(await evaluate(`Math.abs(document.querySelector('[data-public-nav] nav').getBoundingClientRect().top) < 2 &&
-    document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.back-to-top')).position !== 'fixed'`));
+  await wait(`parseFloat(document.querySelector('.back-to-top').style.getPropertyValue('--scroll-progress')) >= 359`, 'scroll progress reaches the end');
+  assert.ok(await evaluate(`Math.abs(document.querySelector('[data-public-nav][data-compact]').getBoundingClientRect().top) < 2 &&
+    document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.back-to-top')).position === 'fixed'`));
+  await evaluate("document.querySelector('.pub-menu-toggle').click()");
+  await wait(`document.querySelector('.pub-menu-toggle[aria-expanded=true]') &&
+    document.querySelector('.pub-menu').getBoundingClientRect().height > 0 &&
+    getComputedStyle(document.querySelector('.back-to-top')).visibility === 'hidden'`, 'dropdown hides the return button');
+  await evaluate("document.querySelector('.pub-menu-toggle').click()");
+  await wait(`getComputedStyle(document.querySelector('.back-to-top')).visibility === 'visible'`, 'menu dismissal restores the return button');
   await returnWithKeyboard('public-content', 'smooth');
   console.log('Motion checks passed for desktop pointer, keyboard, reduced motion, mobile touch, sticky links and workspace history.');
 };
