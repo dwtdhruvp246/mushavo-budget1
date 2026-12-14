@@ -161,6 +161,7 @@ async function run(browser,device,width,height) {
         await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
         const width=document.documentElement.clientWidth;
         return {width,overflow:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-width,
+          inter:[...document.fonts].some(face=>face.family==='Inter' && face.status==='loaded'),
           font:getComputedStyle(document.body).fontFamily,title:document.title,
           clipped:[...document.querySelectorAll('h1,h2,button,a.btn,input,select')].filter(node=>{
             const r=node.getBoundingClientRect();
@@ -169,6 +170,8 @@ async function run(browser,device,width,height) {
       });
       results.push({device,name,...metrics});
       if(metrics.width!==width || metrics.overflow>1)issue('Viewport mismatch or overflow '+JSON.stringify(metrics));
+      if(revision==='after' && (!metrics.inter || !metrics.font.startsWith('Inter') || metrics.clipped.length))
+        issue('Font or clipping error '+JSON.stringify(metrics));
       if(save){
         await capture();
         await audit(page,device,name);
@@ -284,5 +287,5 @@ async function run(browser,device,width,height) {
     fs.writeFileSync(path.join(directory,revision+'-checks.json'),JSON.stringify({revision,results,failures},null,2));
   }
   console.log(revision+': '+results.length+' screens measured, '+failures.length+' issues');
-  if(revision==='after' && failures.length)process.exitCode=1;
+  if(revision==='after' && (failures.length || scans.some(scan=>scan.violations.length)))process.exitCode=1;
 })().catch(error=>{console.error(error);process.exitCode=1;});

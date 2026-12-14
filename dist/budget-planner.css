@@ -1,7 +1,6 @@
 /* Installment planning, reminders, statement imports and payday forecast. */
 #dialog:has(.bp) {
   width: min(42rem, calc(100% - 1.25rem));
-  max-height: 89dvh;
   overflow: auto;
 }
 .bp {
@@ -23,32 +22,32 @@
   border-radius: 16px;
   background: var(--mb-glass, rgba(255,255,255,.74));
 }
-.bp button { min-height: 44px; white-space: normal; max-width: 100%; }
+.bp button { min-height: var(--mb-target,44px); white-space: normal; max-width: 100%; }
 .bp-block button[type=button] { margin: .25rem .35rem .25rem 0; max-width: calc(100% - .35rem); }
-.bp .bp-check { display: flex; align-items: center; min-height: 44px; gap: .65rem; }
+.bp .bp-check { display: flex; align-items: center; min-height: var(--mb-target,44px); gap: .65rem; }
 .bp .bp-check input { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--mb-green); }
 .bp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin: 0; }
 .bp-facts div {
   padding: .85rem;
   border: 1px solid var(--mb-border);
   border-radius: 14px;
-  background: #F8FAFC;
+  background: var(--mb-canvas);
 }
 .bp-facts dt { font-size: .84rem; color: var(--mb-muted); }
 .bp-facts dd { margin: .2rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .bp details { border-bottom: 1px solid var(--mb-border); }
 .bp details[open] { padding-bottom: .75rem; }
 .bp details label + label { margin-top: .75rem; }
-.bp summary { padding-block: .65rem; cursor: pointer; color: var(--mb-dark); font-weight: 650; min-height: 44px; }
+.bp summary { padding-block: .65rem; cursor: pointer; color: var(--mb-dark); font-weight: 650; min-height: var(--mb-target,44px); }
 .bp-preview { margin: 0; }
-.bp-preview:not(:empty) { padding: .8rem 1rem; color: var(--mb-dark); background: #ECFDF5; border-radius: 12px; }
+.bp-preview:not(:empty) { padding: .8rem 1rem; color: var(--mb-dark); background: var(--mb-mint); border-radius: 12px; }
 #dialog .bp :is([data-plan-action="skip"], [data-plan-action="close-target"]) {
   border-color: #fecaca;
   background: #fef2f2;
   color: #991b1b;
 }
 #dialog .bp .fields:is([data-form="bp-cancel"],[data-form="bp-skip"],[data-form="bp-close-target"],[data-form="bp-reminder-off"]) button[type=submit] {
-  background: #b91c1c;
+  background: var(--mb-danger);
   color: white;
   border-color: transparent;
 }

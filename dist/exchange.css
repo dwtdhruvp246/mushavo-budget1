@@ -1,4 +1,4 @@
-.exchange-panel { container: exchange / inline-size; min-width: 0; overflow-wrap: anywhere; }
+.exchange-panel { container: exchange / inline-size; min-width: 0; -webkit-backdrop-filter: var(--mb-frost); backdrop-filter: var(--mb-frost); overflow-wrap: anywhere; }
 .exchange-panel h2 { margin-bottom: .45rem; font-size: 1.2rem; font-weight: 700; }
 .exchange-panel > p { margin: .25rem 0; }
 .exchange-rate-note, .exchange-breakdown small { color: var(--mb-muted); }
@@ -13,11 +13,11 @@
   border-radius: 16px;
   background: var(--mb-border);
 }
-.exchange-totals > div { padding: .8rem 1rem; background: #F8FAFC; }
+.exchange-totals > div { padding: .8rem 1rem; background: var(--mb-canvas); }
 .exchange-totals dt { color: var(--mb-muted); font-size: .875rem; }
 .exchange-totals dd { margin: .2rem 0 0; font-size: 1.25rem; color: var(--mb-ink); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
-.exchange-panel .exchange-missing { padding: .75rem 1rem; border-radius: 12px; color: #854d0e; background: #fffbeb; }
-.exchange-breakdown summary { width: fit-content; min-height: 44px; padding-block: .55rem; color: var(--mb-dark); cursor: pointer; font-weight: 650; }
+.exchange-panel .exchange-missing { padding: .75rem 1rem; border-radius: 12px; color: var(--mb-warning); background: #fffbeb; }
+.exchange-breakdown summary { width: fit-content; min-height: var(--mb-target,44px); padding-block: .55rem; color: var(--mb-dark); cursor: pointer; font-weight: 650; }
 .exchange-calculator + .exchange-breakdown { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--mb-border); }
 .exchange-breakdown table { width: 100%; margin-top: .65rem; table-layout: fixed; border-collapse: collapse; }
 .exchange-breakdown th, .exchange-breakdown td {
@@ -41,15 +41,15 @@
 .exchange-output span { font-size: .95rem; font-weight: 630; }
 .exchange-output output {
   padding: .65rem .85rem;
-  min-height: 44px;
+  min-height: var(--mb-target,44px);
   border-radius: 10px;
-  background: #ECFDF5;
+  background: var(--mb-mint);
   color: var(--mb-dark);
   font-size: 1.05rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.exchange-inputs [aria-invalid="true"] { border-color: #b91c1c; }
+.exchange-inputs [aria-invalid="true"] { border-color: var(--mb-danger); }
 
 @container exchange (max-width: 40rem) {
   .exchange-totals, .exchange-inputs { grid-template-columns: minmax(0, 1fr); }

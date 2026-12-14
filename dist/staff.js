@@ -64,7 +64,7 @@ function staffLayout(role, allowed, tab, body, now) {
   return `<div class="staff-app">${staffHeader(now, role)}
     <div class="staff-layout"><aside class="staff-sidebar" aria-label="Platform administration">
       <div class="staff-sidebar-title"><h2>Navigation</h2>
-        <button class="staff-menu-toggle" type="button" aria-label="Staff menu" aria-expanded="false" aria-controls="staff-sections">
+        <button class="staff-menu-toggle" type="button" aria-expanded="false" aria-controls="staff-sections">
           ${staffIcon('menu')}Menu<span class="staff-menu-section">${safe(tab)}</span></button></div>
       <nav id="staff-sections" aria-label="Admin sections">${nav}
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>

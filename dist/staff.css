@@ -290,6 +290,7 @@
   text-decoration: none;
   transition: transform 200ms ease, border-color 180ms, box-shadow 200ms;
 }
+.staff-content .card.staff-metric:only-child { flex-direction: row; align-items: center; }
 .staff-content .staff-metric[data-tone="blue"] { --metric-wash: var(--mb-mint); --metric-ink: var(--mb-dark); }
 .staff-content .staff-metric[data-tone="amber"] { --metric-wash: #FEF3C7; --metric-ink: var(--mb-warning); }
 .staff-content .staff-metric[data-tone="navy"] { --metric-wash: var(--mb-dark); --metric-ink: white; }
@@ -542,6 +543,7 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
   line-height: 1.4;
 }
 .staff-empty { margin-top: 1rem; padding: 1.25rem; text-align: center; background: rgb(248 250 252 / .7); border: 1px dashed var(--admin-line); border-radius: 13px; color: var(--admin-muted); font-size: .86rem; }
+.staff-insights .staff-panel > .staff-empty { flex: 1; display: grid; place-items: center; min-height: 6.5rem; }
 .staff-content .section { margin: 0; }
 .staff-content .panel > .between:first-child, .staff-panel-head {
   padding-bottom: .8rem;
@@ -881,7 +883,7 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
   height:1.6rem;
   background:var(--mb-slate);
 }
-#dialog .staff-method-publish input { border:1px solid transparent; border-radius:2rem; }
+#dialog .staff-method-publish input { display:flex; align-items:center; border:1px solid transparent; border-radius:2rem; }
 .staff-method-publish input::before {
   content:"";
   display:block;
