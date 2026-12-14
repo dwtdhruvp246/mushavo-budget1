@@ -26,12 +26,12 @@ function validateReceipt(file) {
     throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');
   }
 }
-async function uploadReceipt(form,bucket,prefix,file) {
+async function uploadReceipt(form,bucket,prefix,file,suffix='') {
   validateReceipt(file);
   const user=session.user.id;
   let upload=receiptUploads.get(form);
   if (!upload || upload.file!==file || upload.prefix!==prefix || upload.bucket!==bucket || upload.user!==user) {
-    upload={file,prefix,bucket,user,path:prefix+'/'+crypto.randomUUID()};
+    upload={file,prefix,bucket,user,path:prefix+'/'+crypto.randomUUID()+suffix};
     receiptUploads.set(form,upload);
   }
   if (upload.ready) return upload.path;

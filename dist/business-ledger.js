@@ -20,7 +20,8 @@ const businessLedger = (() => {
   const configuring = (w,role) => w.business_setup_complete===false && (role==='Owner' || w.owner_id===session?.user?.id);
   const unavailable = w => w.suspended || !w.paid_through || Date.parse(w.paid_through)<=Date.now();
   const readOnly = () => unavailable(data.w) || data.businessBook?.read_only===true || data.businessBook===null;
-  const allowedAction = op => !readOnly() || ['view','prev','next','reset','renew','acct-open','acct-view','acct-list','acct-prev','acct-next'].includes(op);
+  const allowedAction = op => !readOnly() || ['view','view-proof','prev','next','reset','renew','acct-open','acct-view','acct-list','acct-prev','acct-next'].includes(op);
+  const receiptOption = () => typeof businessReceipts==='undefined'?'':businessReceipts.option;
   const requireWritable = () => {if(readOnly())throw Error('This workspace is read-only. Refresh after renewal to make changes.');};
   const operatingDay = () => new Intl.DateTimeFormat('en-CA',{timeZone:settings().timezone || 'UTC'}).format(new Date());
   const labelDate = (d,opts={day:'numeric',month:'short',year:'numeric'}) => d ? new Intl.DateTimeFormat('en-GB',{...opts,timeZone:'UTC'}).format(new Date(d.slice(0,10)+'T12:00:00Z')) : 'Date unavailable';
@@ -65,8 +66,16 @@ const businessLedger = (() => {
     return money(decimalAmount(units,code),code);
   }
 
-  // Claims follow the employee across approval, the unpaid balance and every
-  // instalment. A missing legacy name must never default to the payment recorder.
+  // Keep the submitter separate from the supplier, claimant and payment recorder.
+  function submissionLabels(requests) {
+    // A short request number separates repeated titles even if staff share a display name.
+    const counts=new Map(),title=r=>(r.title||'').trim().toLowerCase();
+    for(const r of requests)counts.set(title(r),(counts.get(title(r))||0)+1);
+    return r=>{
+      const name=r.submitter_name || (r.creator?'Employee …'+r.creator.slice(-8):'Name unavailable');
+      return counts.get(title(r))>1&&r.id?name+' · Request #'+r.id.slice(-8):name;
+    };
+  }
   function claimIdentity(request) {
     if(request?.record_type!=='Employee claim')return {};
     return {claim:request,party:request.claimant_name || (request.creator?'Employee …'+request.creator.slice(-8):'Employee unavailable')};
@@ -75,6 +84,8 @@ const businessLedger = (() => {
   function model(rows,asOf,reportCode,rates=null) {
     const billsById=new Map(rows.bills.map(b=>[b.id,b]));
     const linked=new Map(rows.requests.filter(r=>r.bill_id).map(r=>[r.bill_id,r]));
+    const label=submissionLabels(rows.requests);
+    const requestIdentity=r=>r&&r.record_type!=='Employee claim'?{submission:r,submissionLabel:label(r)}:claimIdentity(r);
     const paymentGroups=new Map();
     const activity=[],settlements=[],liabilities=[],income=[];
     const links=new Map();
@@ -119,31 +130,40 @@ const businessLedger = (() => {
         const type=request?.record_type==='Employee claim'?'Company reimbursement':request?.record_type==='Company expense'||bill.purchase?'Company expense payment':'Bill settlement';
         const row={key:'payment/'+p.id,type,title:bill.name,date:p.paid_date,stamp:p.created_at,status:p.voided_at?'Reversed':'Paid',
           amount:p.amount,currency:bill.currency,units:now===null?null:now-prev,source:p.method,party:bill.supplier || p.payer_name || p.recorder_name,
-          reference:p.reference,notes:p.notes,category:bill.category,tag:bill.business_tag,...links.get('payment/'+p.id),raw:p,bill,...claimIdentity(request)};
+          reference:p.reference,invoiceReference:bill.supplier?bill.business_reference:null,
+          notes:p.notes,category:bill.category,tag:bill.business_tag,...links.get('payment/'+p.id),raw:p,bill,...requestIdentity(request)};
         activity.push(row); if(!p.voided_at)settlements.push(row);
       }
       paidByDate.set(key,paid);
     }
+    const requestBalances=new Map();
     for(const bill of rows.bills) {
       const request=linked.get(bill.id);
       // A linked request and its auto-created payable describe one liability.
       if(!bill.purchase) {
+        // Age belongs to the unpaid occurrence, not the payment or invoice entry date.
+        // Keep a single register row even if several occurrences need attention.
+        const flags={overdue:false,partial:false};
         for(const date of occurrenceDates(bill,until)) {
           const full=minorUnits(bill.amount,bill.currency),paid=paidByDate.get(bill.id+'/'+date)||0n;
           if(paid>=full)continue;
           const original=convertedUnits(full,bill,reportCode,rates),settled=convertedUnits(paid,bill,reportCode,rates);
-          liabilities.push({key:'due/'+bill.id+'/'+date,title:bill.name,type:request?.record_type || 'Supplier bill',date,
-            status:paid?'Partial':date<asOf?'Overdue':date<=until?'Due soon':'Open',amount:decimalAmount(full-paid,bill.currency),
+          const overdue=date<asOf;
+          if(overdue)flags.overdue=true;
+          if(paid)flags.partial=true;
+          liabilities.push({key:'due/'+bill.id+'/'+date,title:bill.name,type:request?.record_type || 'Supplier bill',date,overdue,
+            status:paid?'Partial':overdue?'Overdue':date<=until?'Due soon':'Open',amount:decimalAmount(full-paid,bill.currency),
             currency:bill.currency,units:original===null?null:original-settled,category:bill.category,tag:bill.business_tag,
-            source:'',party:bill.supplier,reference:bill.business_reference,notes:bill.notes,raw:bill,bill,...claimIdentity(request)});
+            source:'',party:bill.supplier,reference:bill.business_reference,notes:bill.notes,raw:bill,bill,...requestIdentity(request)});
         }
         if(!request || bill.supplier) {
           const anchorPaid=paidByDate.get(bill.id+'/'+bill.due_date)||0n;
           const status=bill.paused?'Paused':bill.recurrence!=='Once-off'?'Recurring':anchorPaid>=minorUnits(bill.amount,bill.currency)?'Paid':anchorPaid?'Partial':bill.due_date<asOf?'Overdue':'Open';
           activity.push({key:'bill/'+bill.id,title:bill.name,type:'Supplier bill',date:(bill.supplier_matched_at||bill.created_at)?.slice(0,10)||bill.due_date,
-            stamp:bill.supplier_matched_at||bill.created_at,status,amount:bill.amount,currency:bill.currency,party:bill.supplier,source:'',
+            stamp:bill.supplier_matched_at||bill.created_at,status,...flags,
+            amount:bill.amount,currency:bill.currency,party:bill.supplier,source:'',
             reference:bill.business_reference,notes:bill.notes,category:bill.category,tag:bill.business_tag,raw:bill,bill});
-        }
+        } else requestBalances.set(request.id,flags); // Only the request appears in Activity.
       }
     }
     for(const r of rows.requests) {
@@ -151,7 +171,7 @@ const businessLedger = (() => {
       const settled=bill && (paidByDate.get(bill.id+'/'+bill.due_date)||0n)>=minorUnits(bill.amount,bill.currency);
       const row={key:'request/'+r.id,title:r.title,type:r.record_type||'Spending request',date:r.value_date||r.created_at?.slice(0,10),
         stamp:r.created_at,status:settled?'Paid':r.status,amount:r.amount,currency:r.currency,source:r.source,reference:r.reference,
-        notes:r.notes,category:r.category,tag:r.tag,raw:r,bill,...claimIdentity(r)};
+        notes:r.notes,category:r.category,tag:r.tag,raw:r,bill,...requestIdentity(r),...requestBalances.get(r.id)};
       activity.push(row);
       if(r.status==='Approved' && !r.bill_id)liabilities.push({...row,units:convertedUnits(minorUnits(r.amount,r.currency),r,reportCode,rates)});
     }
@@ -222,10 +242,21 @@ const businessLedger = (() => {
     const result=model(visible,key.slice(0,10),data.w.currency,loadLegacyRates(visible));
     viewCache.set(b,{key,result});return result;
   }
+  // A balance can be both partially paid and overdue. Use the same labels for
+  // filtering, screen and exports without counting its value a second time.
+  function rowStatuses(r) {
+    const values=[r.status];
+    if(r.partial&&r.status!=='Partial')values.push('Partial');
+    if(r.overdue&&r.status!=='Overdue')values.push('Overdue');
+    return values;
+  }
+  const statusText=r=>rowStatuses(r).join(' · ');
+  const invoiceLabel=r=>r.invoiceReference&&'Invoice '+r.invoiceReference;
   function rowMarkup(r) {
+    const submitted=r.submission&&r.key.startsWith('request/')?'Submitted by '+r.submissionLabel:'';
     const source=r.source || (['Supplier bill','Spending request','Company expense','Employee claim'].includes(r.type)?'': 'Source unrecorded');
-    return `<article class="biz-row"><div><b>${displayText(r.title)}</b><div class="biz-meta">${safe(r.type)} · ${safe(labelDate(r.date))} ${badge(r.status)}</div>
-      <small>${displayText([source,r.account,r.claim?'Claimant · '+r.party:r.party,r.reference].filter(Boolean).join(' · '))}</small></div><div class="biz-value"><strong>${safe(money(r.amount,r.currency))}</strong>${button('View','view',r.key)}</div></article>`;
+    return `<article class="biz-row"><div><b>${displayText(r.title)}</b><div class="biz-meta">${safe(r.type)} · ${safe(labelDate(r.date))} ${rowStatuses(r).map(badge).join(' ')}</div>
+      <small>${displayText([submitted,source,r.account,r.claim?'Claimant · '+r.party:r.party,r.reference,invoiceLabel(r)].filter(Boolean).join(' · '))}</small></div><div class="biz-value"><strong>${safe(money(r.amount,r.currency))}</strong>${button('View','view',r.key)}</div></article>`;
   }
   const rowList = (rows,message='No financial activity yet.') => rows.length?rows.map(rowMarkup).join(''):empty(message);
   function metrics(m) {
@@ -250,8 +281,9 @@ const businessLedger = (() => {
   const filters = screen => filtersByScreen.get(filterKey(screen)) || {};
   function filtered(rows,f) {
     const term=(f.search||'').trim().toLowerCase();
-    return rows.filter(r=>(!term||[r.title,r.party,r.account,r.department,r.reference,r.notes,r.category,r.tag,r.claim?.reviewer_name,r.raw?.recorder_name].some(s=>(s||'').toLowerCase().includes(term)))&&
-      (!f.type||r.type===f.type)&&(!f.status||r.status===f.status)&&(!f.currency||r.currency===f.currency)&&
+    return rows.filter(r=>(!term||[r.title,r.party,r.account,r.department,r.reference,r.invoiceReference,r.notes,r.category,r.tag,
+      r.claim?.reviewer_name,r.submissionLabel,r.submission?.reviewer_name,r.raw?.recorder_name].some(s=>(s||'').toLowerCase().includes(term)))&&
+      (!f.type||r.type===f.type)&&(!f.status||rowStatuses(r).includes(f.status))&&(!f.currency||r.currency===f.currency)&&
       (!f.source||r.source===f.source)&&(!f.category||r.category===f.category)&&(!f.tag||r.tag===f.tag)&&
       (!f.account||r.account_id===f.account)&&(!f.department||r.department===f.department)&&
       (!f.from||r.date>=f.from)&&(!f.to||r.date<=f.to));
@@ -259,13 +291,18 @@ const businessLedger = (() => {
   const accountLabel=a=>a.name+' · '+a.currency+(a.archived?' · Archived · '+labelDate(a.opening_date):'');
   function filterControls(screen,rows) {
     const f=filters(screen),report=screen==='Reports'&&finance(),accounts=report?book().cashbook?.accounts||[]:[];
-    const vals=k=>[...new Set([...rows.map(r=>r[k]),...(k==='currency'?accounts.map(a=>a.currency):[])].filter(Boolean))].sort();
+    const vals=k=>{
+      const values=k==='status'?rows.flatMap(rowStatuses):rows.map(r=>r[k]);
+      if(k==='currency')for(const account of accounts)values.push(account.currency);
+      return [...new Set(values.filter(Boolean))].sort();
+    };
     const accountOptions=accounts.map(a=>`<option value="${safe(a.id)}"${a.id===f.account?' selected':''}>${safe(accountLabel(a))}</option>`);
     const departments=[...new Set(accounts.map(a=>a.department).filter(Boolean))].sort();
     const fields=fieldValue('From','from',f.from,'date','',false)+fieldValue('To','to',f.to,'date','',false)+
       (accounts.length?`<label>Account<select name="account"><option value="">All accounts</option>${accountOptions.join('')}</select></label>`:'')+
       (departments.length?choices('Account department','department',departments,f.department,'All'):'')+
-      ['currency','category','tag','type','status','source'].map((k,i)=>choices(['Currency','Category',report?'Project or department tag':'Organisation tag','Type','Status','Payment source'][i],k,vals(k),f[k],'All')).join('')+
+      // The command centre listens for changes to "status" before Apply.
+      ['currency','category','tag','type','status','source'].map((k,i)=>choices(['Currency','Category',report?'Project or department tag':'Organisation tag','Type','Status','Payment source'][i],k==='status'?'businessStatus':k,vals(k),f[k],'All')).join('')+
       fieldValue('Search','search',f.search,'search','',false);
     return `<details class="biz-filters" ${Object.keys(f).some(k=>k!=='page'&&f[k])?'open':''}><summary>Search and filter</summary><form data-form="biz-filter" data-filter-form class="biz-filter-form">${hidden('screen',screen)}${fields}<p class="error" hidden></p><div><button type="submit">Apply</button> ${button('Reset','reset',screen)}</div></form></details>`;
   }
@@ -390,17 +427,20 @@ const businessLedger = (() => {
   function reportCSV(d) {
     const headings=['Section','Date','Type','Status','Description','Party','Account','Department','Category','Tag','Payment source','Reference','Currency','Amount','Payments recorded'];
     const measures=Object.values(reportMeasures).flat();
+    // Preserve all existing column positions and keep both references searchable.
+    const columns=[...headings,...measures.map(([,label])=>label),'Invoice reference'];
+    const firstNumber=columns.indexOf('Amount'),lastNumber=columns.length-2;
     const lines=[];
     const write=values=>lines.push(values.map((v,i)=>{
       const s=String(v??'');
-      const value=i<13&&/^[\t\r\n]|^[\s\u0000-\u001f]*[=+@＝＋－＠-]/u.test(s)?"'"+s:s;
+      const value=(i<firstNumber||i>lastNumber)&&/^[\t\r\n]|^[\s\u0000-\u001f]*[=+@＝＋－＠-]/u.test(s)?"'"+s:s;
       return '"'+value.replaceAll('"','""')+'"';
     }).join(','));
-    write([...headings,...measures.map(([,label])=>label)]);
+    write(columns);
     const add=(section,date,r,description='')=>{
-      write([section,date,r.type||r.kind,r.status,description,r.party,r.account,r.department,r.category,r.tag,r.source,r.reference,
+      write([section,date,r.type||r.kind,statusText(r),description,r.party,r.account,r.department,r.category,r.tag,r.source,r.reference,
         r.currency,r.amount==null?'':decimalAmount(minorUnits(r.amount,r.currency),r.currency),r.count,
-        ...measures.map(([field])=>typeof r[field]==='bigint'?decimalAmount(r[field],r.currency):'')]);
+        ...measures.map(([field])=>typeof r[field]==='bigint'?decimalAmount(r[field],r.currency):''),r.invoiceReference]);
     };
     add('Selection',d.asOf,{},d.company+' · '+d.selection);
     for(const t of d.totals)add('Company totals',d.asOf,t);
@@ -412,8 +452,8 @@ const businessLedger = (() => {
   }
   function reportPrint(d) {
     const records=d.rows.map(r=>`<article class="biz-row"><div><b>${displayText(r.title)}</b>
-      <div class="biz-meta">${safe(labelDate(r.date))} · ${safe(r.type)} · ${safe(r.status)}</div>
-      <small>${displayText([r.party,r.account,r.department,r.category,r.tag,r.source,r.reference].filter(Boolean).join(' · '))}</small></div>
+      <div class="biz-meta">${safe(labelDate(r.date))} · ${safe(r.type)} · ${safe(statusText(r))}</div>
+      <small>${displayText([r.party,r.account,r.department,r.category,r.tag,r.source,r.reference,invoiceLabel(r)].filter(Boolean).join(' · '))}</small></div>
       <strong>${safe(money(r.amount,r.currency))}</strong></article>`).join('');
     return `<h1>${displayText(d.company)} · Financial report</h1>`+reportSummary(d)+
       group('Report detail','Underlying records',`<p>${d.rows.length} ${d.rows.length===1?'record':'records'}</p>`+records);
@@ -481,8 +521,9 @@ const businessLedger = (() => {
   function purchaseSelector() {
     const requests=approvedPurchases();
     if(!requests.length)return '';
+    const submitter=submissionLabels(book().requests);
     const options=requests.map(r=>{
-      const label=[r.reference,r.title,money(r.amount,r.currency),r.value_date&&labelDate(r.value_date),r.tag].filter(Boolean).join(' · ');
+      const label=[r.reference,r.title,money(r.amount,r.currency),r.value_date&&labelDate(r.value_date),r.tag,submitter(r)].filter(Boolean).join(' · ');
       return `<option value="${safe(r.id)}">${safe(label)}</option>`;
     });
     return '<label>Match approved spending<select name="approved_request"><option value="">New supplier bill</option>'+
@@ -534,7 +575,10 @@ const businessLedger = (() => {
     const category=categoryChoices.length?choices('Category','category',categoryChoices):fieldValue('Category','category',cash?'Income':'Operating expense','text','maxlength="80"');
     const reportField=`<div data-biz-conversion ${cc===data.w.currency?'hidden':''}>${fieldValue('Reporting amount in '+data.w.currency,'reporting_amount','','number',`step="${currencyStep(data.w.currency)}" min="${currencyStep(data.w.currency)}"`,cc!==data.w.currency)}</div>`;
     const reporting=enabled().length>1?reportField:'';
-    const body=hidden('key',crypto.randomUUID())+hidden('kind',type)+(draft?hidden('setup_draft','yes'):'')+
+    // Reopening a saved setup record must reuse the original request across tabs.
+    const key=draft?book().setup?.draft_version:crypto.randomUUID();
+    if(draft&&!key)throw Error('Refresh the workspace before opening this setup draft.');
+    const body=hidden('key',key)+hidden('kind',type)+(draft?hidden('setup_draft','yes'):'')+
       (bill?purchaseSelector():'')+fieldValue('Title','title',d.draft_title,'text','maxlength="160"')+
       (cash||bill?fieldValue(cash?'Received from':'Supplier','party','','text','maxlength="160" minlength="2"'):'')+
       `<div class="biz-fields-pair">${choices('Currency','currency',enabled(),cc)}${amountInput('Amount','amount',cc,{value:d.draft_amount||''})}</div>`+
@@ -547,7 +591,7 @@ const businessLedger = (() => {
       '<label>Details<textarea name="notes" maxlength="1000"></textarea></label>'+
       (bill?'<label class="biz-check"><input type="checkbox" name="duplicate" value="yes"> I checked the existing records and this is a separate purchase</label>':'')+
       (type==='Company expense'&&owner()?'<label class="biz-check"><input type="checkbox" name="owner_entry" value="ready" checked> Ready for payment</label>':'');
-    layoutDialog('New Business record',type,form('biz-record',body,cash?'Save income':bill?'Save supplier bill':type==='Company expense'&&owner()?'Save expense':'Submit for review'));
+    layoutDialog('New Business record',type,form('biz-record',body+receiptOption(),cash?'Save income':bill?'Save supplier bill':type==='Company expense'&&owner()?'Save expense':'Submit for review'));
   }
   function draftDialog() {
     if(!owner())return;
@@ -558,19 +602,27 @@ const businessLedger = (() => {
   function findRecord(key,m=snapshot()) {
     return m.activity.find(r=>r.key===key)||m.liabilities.find(r=>r.key===key);
   }
-  function claimPeople(r) {
-    if(!r.claim)return [];
-    const claim=r.claim;
-    return [['Claimant',r.party],[claim.status==='Declined'?'Declined by':'Approved by',claim.reviewer_name],
-      ['Reviewed on',claim.reviewed_at&&labelDate(claim.reviewed_at)],
-      ['Recorded by',r.raw.recorder_name]];
+  function reviewPeople(r) {
+    const request=r.claim||r.submission;
+    if(!request)return [];
+    const people=[r.claim?['Claimant',r.party]:['Submitted by',r.submissionLabel]];
+    if(request.status==='Approved'||request.status==='Declined'){
+      const reviewer=request.reviewer_name || (request.reviewed_by?'Reviewer …'+request.reviewed_by.slice(-8):'Not recorded');
+      const date=request.reviewed_at?new Date(request.reviewed_at).toLocaleDateString('en-GB',{
+        day:'numeric',month:'short',year:'numeric',timeZone:settings().timezone||'UTC'
+      }):'Not recorded';
+      people.push([request.status==='Declined'?'Declined by':'Approved by',reviewer],['Reviewed on',date]);
+    }
+    if(r.raw.recorder_name)people.push(['Recorded by',r.raw.recorder_name]);
+    return people;
   }
   const detailList=pairs=>pairs.length?`<dl class="biz-detail">${pairs.filter(([,v])=>v).map(([k,v])=>`<div><dt>${safe(k)}</dt><dd>${displayText(v)}</dd></div>`).join('')}</dl>`:'';
   function detail(key) {
     const m=snapshot(),r=findRecord(key,m);
     if(!r)return;
-    const pairs=[['Status',r.status],['Date',labelDate(r.date)],['Amount',money(r.amount,r.currency)],['Source',r.source],...(r.claim?claimPeople(r):[['Party',r.party],['Recorded by',r.raw.recorder_name]]),
-      ['Category',r.category],['Organisation tag',r.tag],['Reference',r.reference],['Notes',r.notes],['Review reason',r.raw.review_reason],
+    const pairs=[['Status',statusText(r)],['Date',labelDate(r.date)],['Amount',money(r.amount,r.currency)],['Source',r.source],
+      ['Party',!r.claim&&r.party],...(r.claim||r.submission?reviewPeople(r):[['Recorded by',r.raw.recorder_name]]),
+      ['Category',r.category],['Organisation tag',r.tag],['Reference',r.reference],['Invoice reference',r.invoiceReference],['Notes',r.notes],['Review reason',r.raw.review_reason],
       [key.startsWith('payment/')?'Reversal reason':'Void reason',r.raw.void_reason],
       ['Reversed by',r.raw.voided_by_name],
       [key.startsWith('payment/')?'Reversed on':'Voided on',r.raw.voided_at&&new Date(r.raw.voided_at).toLocaleString('en-GB',{timeZone:settings().timezone||'UTC',timeZoneName:'short'})]];
@@ -592,8 +644,9 @@ const businessLedger = (() => {
     const notice=canPost&&ownClaim(r)&&r.claim.status==='Approved'
       ?'<p>A different person with Owner or Reviewer access must record or reverse your reimbursement.</p>':'';
     const dueRows=key.startsWith('due/')?[r]:open;
-    const balances=dueRows.map(v=>`<div class="biz-attention"><span>${safe(labelDate(v.date))} · ${safe(v.status)}</span><div><b>${safe(money(v.amount,v.currency))}</b> ${canPost&&!ownClaim(v)?button(v.claim?'Record reimbursement':'Record payment','settle',v.key):''}</div></div>`).join('');
-    layoutDialog(r.type,r.title,details+notice+`<div class="biz-dialog-actions">${actions}</div>`+(balances?`<h3>Outstanding</h3>${balances}`:'')+
+    const balances=dueRows.map(v=>`<div class="biz-attention"><span>${safe(labelDate(v.date))} · ${safe(statusText(v))}</span><div><b>${safe(money(v.amount,v.currency))}</b> ${canPost&&!ownClaim(v)?button(v.claim?'Record reimbursement':'Record payment','settle',v.key):''}</div></div>`).join('');
+    const receipts=typeof businessReceipts==='undefined'?'':businessReceipts.controls(r,button);
+    layoutDialog(r.type,r.title,details+notice+`<div class="biz-dialog-actions">${actions}</div>`+receipts+(balances?`<h3>Outstanding</h3>${balances}`:'')+
       (history.length&&!key.startsWith('payment/')?`<h3>Payment history</h3>${rowList(history)}`:''));
   }
   function changeForm(op,key) {
@@ -608,7 +661,7 @@ const businessLedger = (() => {
         fieldValue('Date paid','date',operatingDay(),'date',`max="${operatingDay()}"`)+accountContext(false,r.currency,operatingDay())+
         choices('Company payment source','source',sources)+
         fieldValue('Reference (optional)','reference','','text','maxlength="160"',false)+'<label>Notes<textarea name="notes" maxlength="1000"></textarea></label>';
-      layoutDialog('Company settlement',r.type==='Employee claim'?'Record reimbursement':'Record payment',`<p>${displayText(r.title)} · Due ${safe(labelDate(r.date))}</p>`+detailList(claimPeople(r))+form('biz-command',content,'Save payment'));
+      layoutDialog('Company settlement',r.type==='Employee claim'?'Record reimbursement':'Record payment',`<p>${displayText(r.title)} · Due ${safe(labelDate(r.date))}</p>`+detailList(reviewPeople(r))+form('biz-command',content+receiptOption(),'Save payment'));
       return;
     }
     if(op==='reverse_settlement') {
@@ -616,26 +669,57 @@ const businessLedger = (() => {
       const content=keyField+target+hidden('operation',op)+fieldValue('Reason for reversal','reason','','text','minlength="2" maxlength="500"');
       layoutDialog(r.type,'Reverse payment record',
         `<p>${displayText(r.title)} · ${safe(money(r.amount,r.currency))} · ${safe(labelDate(r.date))}</p>`+
-        detailList(claimPeople(r))+'<p>This corrects your company records and recalculates the balance. No money will move. The original payment and your reason stay in the history.</p>'+
+        detailList(reviewPeople(r))+'<p>This corrects your company records and recalculates the balance. No money will move. The original payment and your reason stay in the history.</p>'+
         form('biz-command',content,'Confirm reversal'));
       return;
     }
     const voiding=op==='void',reject=op==='decline';
     const title=voiding?'Void income':reject?'Decline submission':'Approve submission';
-    layoutDialog(r.type,title,`<p>${displayText(r.title)} · ${safe(money(r.amount,r.currency))}</p>`+detailList(claimPeople(r))+
+    layoutDialog(r.type,title,`<p>${displayText(r.title)} · ${safe(money(r.amount,r.currency))}</p>`+detailList(reviewPeople(r))+
       form('biz-command',keyField+target+hidden('operation',voiding?'void':'review')+(voiding?'':hidden('decision',reject?'Declined':'Approved'))+
         (voiding||reject?fieldValue('Reason','reason','','text','minlength="2" maxlength="500"'):''),title));
   }
+  function validSetupZone(zone) {
+    // Intl also accepts bare offsets in some browsers. Setup needs a named zone.
+    if(typeof zone!=='string'||!/^[A-Za-z]/.test(zone))return false;
+    try {new Intl.DateTimeFormat('en',{timeZone:zone});return true;}
+    catch {return false;}
+  }
+  function setupZonePicker(selected) {
+    const option=(zone,label)=>'<option value="'+safe(zone)+'"'+(zone===selected?' selected':'')+'>'+safe(label)+'</option>';
+    const zones=new Set(Intl.supportedValuesOf?.('timeZone')||[]);
+    const deviceZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if(validSetupZone(deviceZone))zones.add(deviceZone);
+    zones.add('Africa/Harare');
+    if(selected)zones.add(selected); // Preserve valid aliases omitted from the browser's list.
+    const regions=new Map();
+    let options=option('','Choose a time zone')+option('UTC','UTC');
+    for(const zone of [...zones].sort()) {
+      if(zone==='UTC')continue;
+      const [region,...places]=zone.replaceAll('_',' ').split('/');
+      if(!places.length){options+=option(zone,zone);continue;}
+      const city=places.pop(),label=places.length?city+' ('+places.join(' / ')+')':city;
+      if(!regions.has(region))regions.set(region,[]);
+      regions.get(region).push([zone,label]);
+    }
+    for(const [region,entries] of regions) {
+      entries.sort((a,b)=>a[1].localeCompare(b[1]));
+      options+='<optgroup label="'+safe(region)+'">'+entries.map(([zone,label])=>option(zone,label)).join('')+'</optgroup>';
+    }
+    return '<label>Time zone<select name="timezone" required>'+options+'</select></label>'+
+      (selected?'':'<p>Choose a time zone to replace the previous entry.</p>');
+  }
   function setupView(edit=false) {
     const b=book(),draft=b.setup?.draft||{},w=data.w;
-    const step=edit?1:Math.min(4,Math.max(1,Number(b.setup?.step || 1)));
+    const preferred=draft.timezone??settings().timezone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
+    const zone=validSetupZone(preferred)?preferred:'';
+    const step=edit||!zone?1:Math.min(4,Math.max(1,Number(b.setup?.step || 1)));
     const stageNames=['Company details','Categories','Organisation tags','First record'];
-    const date=operatingDay();
     let content='';
     if(step===1)content=fieldValue('Company name','name',draft.name||w.name,'text','minlength="2" maxlength="120"')+
       currencyPicker('Reporting currency','currency',draft.currency||w.currency)+
       fieldValue('Other enabled currencies (comma-separated codes)','enabled',draft.enabled||(w.additional_currencies||[]).join(', '),'text','maxlength="650"',false)+
-      fieldValue('Timezone','timezone',draft.timezone||settings().timezone||Intl.DateTimeFormat().resolvedOptions().timeZone,'text','maxlength="80"')+
+      setupZonePicker(zone)+
       `<div class="biz-fields-pair">${fieldValue('Financial year starting month','year_start',draft.year_start||settings().year_start||1,'number','min="1" max="12"')}${fieldValue('Reporting period start day','period_start',draft.period_start||settings().period_start||1,'number','min="1" max="28"')}</div>`;
     if(step===2)content=fieldValue('Income and expense categories','categories',draft.categories??'Sales, Services, Operating expense, Travel, Supplies','text','maxlength="1000"',false)+'<p>Separate category names with commas.</p>';
     if(step===3)content=fieldValue('Projects or departments','tags',draft.tags||'','text','maxlength="1000"',false)+'<p>Separate tag names with commas. You can leave this step empty.</p>';
@@ -644,11 +728,12 @@ const businessLedger = (() => {
       fieldValue('Description','draft_title',draft.draft_title,'text','maxlength="160"',false)+
       fieldValue('Amount','draft_amount',draft.draft_amount,'number','min="0.0001" step="any"',false)+
       choices('Currency','draft_currency',[...new Set([draft.currency||w.currency,...clean(draft.enabled).map(x=>x.toUpperCase())])],draft.draft_currency)+
-      fieldValue('Record or due date','draft_date',draft.draft_date||date,'date','',false);
+      fieldValue('Record or due date','draft_date',draft.draft_date||new Intl.DateTimeFormat('en-CA',{timeZone:zone}).format(new Date()),'date','',false);
     const nav=`<ol class="biz-steps">${stageNames.map((s,i)=>`<li ${i+1===step?'aria-current="step"':''}><span>${i+1}</span> ${safe(s)}</li>`).join('')}</ol>`;
     const picker=`<div class="biz-step-actions">${step>1?button('Back','setup-back'):''}${step>1&&step<4?button('Skip','setup-skip'):''}${button('Save draft','setup-save')}</div>`;
     return panelHeading('Company setup',w.business_setup_complete?'Company settings':'Make this workspace yours','')+
-      nav+group(`Step ${step} of 4`,stageNames[step-1],form('biz-setup',hidden('step',step)+content+picker,step===4?'Finish setup':'Save and continue'));
+      nav+group(`Step ${step} of 4`,stageNames[step-1],form('biz-setup',hidden('step',step)+
+        (step===4?hidden('draft_version',b.setup?.draft_version||''):'')+content+picker,step===4?'Finish setup':'Save and continue'));
   }
   function render(tab) {
     let html='',notice='';
@@ -690,6 +775,7 @@ const businessLedger = (() => {
   async function saveSetup(currentForm,mode) {
     requireWritable();
     const scope=data,values=Object.fromEntries(new FormData(currentForm)),step=Number(values.step);delete values.step;
+    if(step===1&&!validSetupZone(values.timezone))throw Error('Choose a time zone from the list.');
     const next=mode==='back'?Math.max(1,step-1):mode==='save'?step:Math.min(4,step+1);
     const finish=step===4&&mode==='next';
     if(finish && values.draft_title?.trim() && (!Number(values.draft_amount)||!values.draft_date))throw Error('Enter the draft amount and date, or clear its description.');
@@ -1258,13 +1344,13 @@ const businessLedger = (() => {
   function registerDialogSave(type,save) {
     pageForms.set(type,async(name,values,f)=>{
       const dialog=f?.closest?.('dialog');
-      if(!dialog)return save(name,values);
+      if(!dialog)return save(name,values,f);
       // The submitted snapshot stays visible until the server accepts or rejects it.
       const controls=dialog.querySelectorAll('input:enabled,select:enabled,textarea:enabled,button:enabled');
       const preventClose=event=>event.preventDefault();
       dialog.addEventListener('cancel',preventClose);
       for(const control of controls)control.disabled=true;
-      try {return await save(name,values);}
+      try {return await save(name,values,f);}
       finally {
         dialog.removeEventListener('cancel',preventClose);
         for(const control of controls)control.disabled=false;
@@ -1284,21 +1370,25 @@ const businessLedger = (() => {
   pageForms.set('biz-setup',(_,v,f)=>saveSetup(f,'next'));
   pageForms.set('biz-filter',async(_,v)=>{
     const screen=v.screen;delete v.screen;
+    if('businessStatus' in v){v.status=v.businessStatus;delete v.businessStatus;}
     if(v.from&&v.to&&v.to<v.from)throw Error('Select an end date on or after the start date.');
     filtersByScreen.set(filterKey(screen),v);drawWorkspace();
   });
   registerDialogSave('biz-record',async(_,v)=>{
     requireWritable();
-    const scope=data,{key,kind,...values}=v;
+    const scope=data,{key,kind,attach_receipt,...values}=v;
     await rpc('business_record',{p_workspace:scope.w.id,p_id:key,p_action:kind,p_values:values});
+    if(attach_receipt)return businessReceipts.afterSave(scope,key,kind,values,refresh);
     await refresh('Company record saved.',scope);
   });
   registerDialogSave('biz-command',async(_,v)=>{
     requireWritable();
-    const scope=data,{key,operation,...values}=v;
+    const scope=data,{key,operation,attach_receipt,...values}=v;
     await rpc('business_record',{p_workspace:scope.w.id,p_id:key,p_action:operation,p_values:values});
+    if(attach_receipt&&operation==='settle')return businessReceipts.afterSave(scope,key,operation,values,refresh);
     await refresh(operation==='reverse_settlement'?'Payment record reversed.':'Company record updated.',scope);
   });
+  registerDialogSave('biz-proof',(_,v,f)=>businessReceipts.attach(f,refresh));
   registerDialogSave('biz-budget',async(_,v)=>{
     requireWritable();
     const scope=data;
@@ -1334,6 +1424,7 @@ const businessLedger = (() => {
     if(!allowedAction(op))return;
     try {
       if(['report-csv','report-print'].includes(op))return await exportReport(op);
+      if(op==='attach-proof'||op==='view-proof')return await businessReceipts.open(op,val,el);
       if(op.startsWith('acct-') && finance() && book().cashbook && typeof accountAction==='function')return await accountAction(op,val);
       if(op==='add')add();
       if(op==='new')recordForm(val);

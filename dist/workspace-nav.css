@@ -65,6 +65,8 @@
 }
 @media(max-width:760px) {
   .business-frame {padding:12px 12px calc(82px + env(safe-area-inset-bottom))}
+  #app:has(.business-bottom) ~ #toast:not(:empty) {bottom:calc(82px + env(safe-area-inset-bottom))}
+  #app:has(.business-bottom) ~ #toast:not(:has(*)) {pointer-events:none}
   .business-frame .workspace-topbar {display:flex}
   .business-frame .workspace-sidebar {display:none}
   .business-frame.drawer-open .workspace-sidebar {display:flex}

@@ -89,6 +89,43 @@ async function test(){
   assert.doesNotMatch(reports,/Another Employee/);
   ctx.demo.businessBook={...rows,requests:[{...claim,claimant_name:null}]};
   assert.notEqual(model().settlements[0].party,payment.recorder_name);
+  // Two otherwise identical submissions must be distinguishable before selecting Approve.
+  ctx.demo.w.business_preferences={timezone:'Africa/Harare'};
+  for(const kind of ['Company expense','Spending request']) {
+    const request={...pending,record_type:kind,claimant_name:null,submitter_name:'Staff <One>'};
+    const another={...request,id:'second',creator:'staff-two',submitter_name:'Staff Two'};
+    ctx.demo.businessBook={...rows,requests:[request,another]};
+    const queue=run("businessLedger.render('Requests & Approvals')");
+    assert.match(queue,/Submitted by Staff &lt;One>/);
+    assert.match(queue,/Submitted by Staff Two/);
+    assert.doesNotMatch(queue,/<One>|Approved by|Declined by|Claimant/);
+    for(const op of ['view','decision','decline']){
+      const detail=await open(op,'request/other');
+      assert.match(detail,/Submitted by.*Staff &lt;One>/);
+      assert.doesNotMatch(detail,/Staff Two|Claimant|<One>/);
+    }
+    ctx.demo.businessBook={...rows,requests:[{...request,id:'request-01234567'},
+      {...another,id:'request-76543210',submitter_name:request.submitter_name}]};
+    const matching=run("businessLedger.render('Requests & Approvals')");
+    assert.match(matching,/Request #01234567/);
+    assert.match(matching,/Request #76543210/);
+    for(const op of ['view','decision','decline']){
+      const detail=await open(op,'request/request-01234567');
+      assert.match(detail,/Request #01234567/);
+      assert.doesNotMatch(detail,/Request #76543210/);
+    }
+    const decision={reviewed_at:'2026-11-21T23:00:00Z',reviewer_name:'Reviewer <A>',reviewed_by:'reviewer'};
+    ctx.demo.businessBook={...rows,requests:[{...request,...decision,status:'Approved',bill_id:bill.id},
+      {...another,...decision,status:'Declined',review_reason:'Use existing stock'}]};
+    for(const key of ['request/other','payment/first',due]){
+      const detail=await open('view',key);
+      assert.match(detail,/Submitted by.*Staff &lt;One>.*Approved by.*Reviewer &lt;A>.*Reviewed on.*22 Nov 2026/);
+      assert.doesNotMatch(detail,/Claimant|<A>/);
+    }
+    assert.match(await open('view','request/second'),/Staff Two.*Declined by.*Reviewer &lt;A>.*22 Nov 2026.*Use existing stock/);
+    ctx.demo.businessBook={...rows,requests:[{...request,submitter_name:null,creator:'staff-12345678'}]};
+    assert.match(await open('decision','request/other'),/Submitted by.*12345678/);
+  }
   console.log('Business claimants, reviews, payment entry and report search passed.');
 }
 test().catch(error=>{console.error(error);process.exitCode=1;});

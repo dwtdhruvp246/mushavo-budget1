@@ -7,8 +7,10 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {spawnSync}=require('node:child_process');
 const reports=require('./business_reports_browser.cjs');
+const receipts=require('./business_receipts_browser.cjs');
+const layout=require('./business_layout_browser.cjs');
 
-async function exercise(width,reportTests) {
+async function exercise(width,reportTests,receiptTests,layoutTests) {
   const check=(condition,message)=>{if(!condition)throw Error(message);};
   const select=selector=>document.querySelector(selector);
   const flush=()=>new Promise(done=>setTimeout(done,20));
@@ -159,7 +161,10 @@ async function exercise(width,reportTests) {
   }
   role('Owner');
   dlg.replaceChildren();
-  await reportTests({width,paint,check,select,change,flush});
+  const page={width,paint,check,select,change,flush};
+  await reportTests(page);
+  await receiptTests(page);
+  await layoutTests(page);
 }
 
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
@@ -167,13 +172,13 @@ const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-c
 assert.ok(chrome,'Set CHROME_BIN to a locally installed Chrome executable.');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'business-checks-'));
 try {
-  const widths=[320,375,1366];
+  const widths=[320,375,390,420,768,1241,1366];
   const file=name=>pathToFileURL(path.join(tmp,name)).href;
   const asset=name=>pathToFileURL(path.join(__dirname,'../dist',name)).href;
   const css=['style','exchange','workspace-content','workspace-nav','business-ledger']
     .map(name=>'<link rel="stylesheet" href="'+asset(name+'.css')+'">').join('');
   const js=['unsaved-work','runtime','currency-data','currency-core','currencies','workspace-frame',
-    'app','exchange','shared','business-ledger'].map(name=>'<script src="'+asset(name+'.js')+'"></script>').join('');
+    'app','exchange','shared','business-receipts','business-ledger'].map(name=>'<script src="'+asset(name+'.js')+'"></script>').join('');
   const frame='<!doctype html><html lang="en"><head><meta charset="utf-8">'+css+
     '<script>window.MUSHAVO_CONFIG={url:"https://fixture.invalid",key:"fictional"}</script></head>'+
     '<body><div id="app"><main class="workspace-content" id="workspace-content"></main></div>'+
@@ -184,7 +189,8 @@ try {
   for(const width of widths) {
     const name='test-'+width+'.html';
     const script='const done=result=>parent.postMessage({width:'+width+',result},"*");'+
-      '('+exercise.toString()+')('+width+',('+reports.toString()+')).then(()=>done("passed")).catch(e=>done(e.stack||String(e)));';
+      '('+exercise.toString()+')('+width+','+[reports,receipts,layout].map(fn=>'('+fn.toString()+')').join(',')+
+      ').then(()=>done("passed")).catch(e=>done(e.stack||String(e)));';
     fs.writeFileSync(path.join(tmp,name),frame+'<script>'+script.replace(/<\/script/gi,'<\\/script')+'</script></body></html>');
     parent+='<output id="result-'+width+'">pending</output><iframe width="'+width+'" height="820" src="'+file(name)+'"></iframe>';
   }
@@ -198,7 +204,7 @@ try {
     const output=new RegExp('<output id="result-'+width+'">([^<]*)</output>').exec(result.stdout)?.[1];
     assert.equal(output,'passed','Business checks at '+width+'px: '+output);
   }
-  console.log('Business daily balances, check alerts, timing differences, role privacy and financial reports passed at 320, 375 and 1366 px in Chrome.');
+  console.log('Business daily balances, check alerts, timing differences, role privacy, reports, receipts, setup and layout passed at '+widths.join(', ')+' px in Chrome.');
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

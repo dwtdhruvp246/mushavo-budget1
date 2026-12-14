@@ -10,11 +10,12 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
   const original={businessBook:data.businessBook,w:data.w,role:data.role};
   const NativeBlob=window.Blob,click=HTMLAnchorElement.prototype.click,print=window.print;
   const records={
-    bills:[bill('invoice','Materials','100.00',{supplier:'East Supplier'}),bill('claim','Travel','17.50',{category:'Transport'})],
+    bills:[bill('invoice','Materials','100.00',{supplier:'East Supplier',business_reference:'INV-103',category:'Supplies',business_tag:'Factory'}),
+      bill('claim','Travel','17.50',{category:'Transport'})],
     income:[{id:'sale',value_date:sale,title:'Studio services',currency:'USD',amount:'80.20'}],
     requests:[{id:'expense',title:'Travel',creator:'other',claimant_name:'Zara Employee',status:'Approved',
       bill_id:'claim',record_type:'Employee claim',amount:'17.50',currency:'USD',value_date:due}],
-    payments:[payment('first','claim','8.50',due),payment('second','claim','9.00',due),payment('partial','invoice','30.00',paid)],
+    payments:[payment('first','claim','8.50',due),payment('second','claim','9.00',due),{...payment('partial','invoice','30.00',paid),reference:'TX-103'}],
     budgets:[],cashbook:{accounts:[account('bank','Office bank','350.00','378.70','Trading'),
       account('till','Front till','100.00','82.50','Retail'),account('wallet','Wallet','50.00','70.00','Trading')],
       checks:[],entries:[entry('sale','bank','80.20','income',sale),entry('partial','bank','-30.00','payment',paid),
@@ -33,8 +34,11 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
     const form=select('form[data-form="biz-filter"]');
     form.closest('details').open=true;
     for(const [name,value] of Object.entries(fields))change(form.elements.namedItem(name),value);
+    check(form.isConnected,'A change discarded Business filters before Apply');
     form.requestSubmit();
     await flush();
+    const applied=new FormData(select('form[data-form="biz-filter"]'));
+    for(const [name,value] of Object.entries(fields))check(applied.get(name)===value,'Business filter lost '+name);
   }
   const action=name=>select('[data-biz="'+name+'"]');
   const fits=()=>check(document.documentElement.scrollWidth<=width+1,'Business Reports overflows '+width);
@@ -48,6 +52,17 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
     figures('aging',['70.00']);
     check(region('aging').textContent.includes('East Supplier'),'Supplier ageing');
     fits();
+    // The only overdue item is also partially settled. Both choices must exist.
+    for(const status of ['Overdue','Partial']) {
+      check(Array.from(select('select[name="businessStatus"]').options).some(o=>o.value===status),'Missing status option '+status);
+      await filter({businessStatus:status});
+      figures('totals',['0.00','70.00']);
+      const row=select('article.biz-row');
+      check(row.textContent.includes('Partial')&&row.textContent.includes('Overdue'),'Late partial needs both badges');
+      fits();
+    }
+    action('reset').click();
+    await flush();
     // The December payment reduced a November bill. Its cash movement belongs in December.
     await filter({from:paid,to:paid,account:'bank'});
     figures('totals',['0.00','30.00','-30.00']);
@@ -68,11 +83,29 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
     check(!select('section.biz-report-print'),'Temporary print sheet left behind');
     action('reset').click();
     await flush();
+    await filter({from:paid,to:paid,account:'bank',department:'Trading',currency:'USD',category:'Supplies',tag:'Factory',
+      type:'Bill settlement',businessStatus:'Paid',source:'Cash',search:'inv-103'});
+    figures('totals',['30.00','-30.00']);
+    csv='';sheet='';
+    action('report-csv').click();await flush();
+    action('report-print').click();await flush();
+    for(const output of [select('article.biz-row').textContent,csv,sheet]) {
+      check(output.includes('INV-103')&&output.includes('TX-103'),'Missing supplier invoice or payment reference');
+    }
+    fits();
+    action('reset').click();await flush();
     await filter({department:'Retail',category:'Transport'});
     figures('totals',['17.50','-17.50']);
     check(!region('statements')&&!region('aging'),'Category slice displayed partial account balances');
     action('reset').click();
     await flush();
+    // Each register uses this filter and must keep the selection until Apply.
+    for(const [screen,status] of [['Activity & Transactions','Overdue'],['Bills & Recurring','Partial'],['Requests & Approvals','Paid']]) {
+      paint(screen);
+      await filter({businessStatus:status});
+      check(select('.biz-count').textContent==='1 record',screen+' status filter');
+      action('reset').click();await flush();
+    }
     data.businessBook={...records,read_only:true,read_role:'Owner'};
     paint('Reports');
     check(region('totals')&&!action('report-csv')&&!action('report-print'),'Expired report controls');

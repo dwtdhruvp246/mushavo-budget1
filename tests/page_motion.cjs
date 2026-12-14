@@ -51,7 +51,8 @@ module.exports = async function checkPageMotion(tab, origin) {
 
   await evaluate("localStorage.removeItem('mb.session')");
   await command('Emulation.clearDeviceMetricsOverride');
-  await command('Emulation.setTouchEmulationEnabled', {enabled:false});
+  // Touch is first enabled in the mobile test below. Resetting it here can
+  // clear the fine pointer supplied by headless Chrome at launch.
   await viewport(1440, 720);
   await motion('no-preference');
   await navigate(origin + '/');

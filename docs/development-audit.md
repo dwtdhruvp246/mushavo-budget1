@@ -89,3 +89,23 @@ Controls 10–24, 36, 38–40, 51–52, 58–63, 79–80, 83–84, 90–92, 97, 
 - The pricing regression first reproduced an unpriced plan offering a quote. The UI tests check the four plan states, real signup links, a closed offer, missing prices and retry after failed reads.
 - The staff browser fixture first caught a repeated switch click during a pending save. It verifies one conditional write, explicit failure and stale-edit handling, keyboard-accessible switch state, refresh and role loss across phone and desktop sizes.
 - The isolated SQL suite verifies Super Admin authority, signup eligibility, the initial Free workspace, first purchases, older invoices, history, renewals and pending reviews. The isolated browser billing suite checks the matching customer actions. Verify production pricing with a read-only request and leave live switches unchanged during release checks.
+
+## Business workspace retest for 049–051
+
+Engineering and QA tested the candidate based on `d36db7f` on 14 December 2026. The generated client identifier is `7f7acf49dfd1aec68d42`. All scenarios below use isolated fictional records. The release workflow should record the final commit and rerun the checks when the client, permission rules or database changes.
+
+| Controls | Scope and priority | Result in isolated PostgreSQL and Chromium | Repeatable evidence |
+| --- | --- | --- | --- |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | First record, critical | A second posting after a lost reply was reproduced on the earlier version. Concurrent submissions and reopened drafts now save once. A deliberate second sale still posts. Upgrade preserves pending drafts. | `business_first_record.sql`, `business_purchases.cjs`, `budget_recovery.cjs` |
+| 36, 38–40, 51–52, 83–84, 90–92, 97, 113 | Reporting, high | A partial overdue amount was missing and invoice search dropped settlements. Both references and outstanding amounts now agree across filtered views, CSV and print. | `business_reports.cjs`, `business_reports_browser.cjs` |
+| 10–24, 58–59, 79–80 | Review history, high | Similar submissions previously lacked names. Names and decision dates now persist across membership changes. No reviewer or decision date is inferred for missing history. | `business_review_history.sql`, `business_claimant.cjs` |
+| 10–24, 29–32, 42–43, 75, 99–100, 104, 112, 120–121 | Receipts and recovery, high | The missing attachment and existing proof controls now work with simulated Storage. Database permissions, interrupted saves, conflicting uploads, account selection on direct Team visits, restored rows and a separately backed-up PDF matched expectations. | `business_receipts.sql`, `business_receipts_browser.cjs`, `receipt_recovery.cjs` |
+| 41–47, 65–73 | Forms and mobile layout, medium | Navigation overlap, invalid time zone entry and broken text were reproduced before correction. The combined browser checks passed at 320, 375, 390, 768 and 1366 pixels. | `business_layout_browser.cjs`, `business_daily_browser.cjs` |
+
+Release verification remains open for controls 1–5, 29–32, 41–47, 55–57, 65–73, 99–105, 112 and 120–123. The release owner should run the full disposable Supabase stack including Auth and the four-file Storage recovery drill, and run the desktop pointer check in Chrome before deployment. Local worker updates and draft preservation passed. The available headless browser lacked desktop hover input. Apply migrations in order, retain a compatible client, verify ordinary navigation and check the unchanged plan switches after an authorised release.
+
+### Step 3 independent tests
+
+On 14 December 2026, the disposable backend job for `824173b` passed all 36 SQL suites, the account admission and isolated inbox checks, and the four-file restore across 46 tables and the billing history sequence. Independent runs of Supabase Auth, Storage and PostgREST confirmed reviewer removal, token refresh and receipt checksums with fictional accounts. Controls 10–24, 29–32, 42–43, 58–59, 75, 79–80, 99–100, 104, 112 and 120–121 should be rechecked whenever access rules or recovery paths change.
+
+For controls 41–47 and 65–73, the desktop runner exposed wrapping at 1366 pixels with a wider system font. Client `fd3e34aa94efc1bfb0a2` sizes the amount to the space inside the card. The local regression passed seven widths, including 420 and 1241 pixels, with both the preferred and wider font. Desktop mouse, touch, keyboard, reduced motion and two-tab draft preservation passed locally. Keep the independent workflow result with the final commit. Production release and plan availability are separate decisions.
