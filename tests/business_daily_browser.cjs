@@ -172,7 +172,7 @@ const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-c
 assert.ok(chrome,'Set CHROME_BIN to a locally installed Chrome executable.');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'business-checks-'));
 try {
-  const widths=[320,375,390,768,1366];
+  const widths=[320,375,390,420,768,1241,1366];
   const file=name=>pathToFileURL(path.join(tmp,name)).href;
   const asset=name=>pathToFileURL(path.join(__dirname,'../dist',name)).href;
   const css=['style','exchange','workspace-content','workspace-nav','business-ledger']

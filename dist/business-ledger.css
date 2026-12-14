@@ -19,7 +19,7 @@
 .biz-metric{display:flex;flex-direction:column;gap:10px;align-items:flex-start;min-height:142px;padding:20px;border:1px solid var(--biz-border);border-radius:17px;background:white;box-shadow:0 2px 0 #14252c0e;overflow-wrap:anywhere}
 .biz-metric:first-child{color:#fff;background:linear-gradient(124deg,#12272c,#1d4447)}
 .biz-metric>span{font-size:.89rem;font-weight:650}
-.biz-metric>strong{font-size:clamp(1.4rem,2.25vw,2.22rem);font-variant-numeric:tabular-nums;line-height:1.06;letter-spacing:-.045em}
+.biz-metric>strong{--metric-size:clamp(1.4rem,2.25vw,2.22rem);font-size:var(--metric-size);font-variant-numeric:tabular-nums;line-height:1.06;letter-spacing:-.045em}
 .biz-metric>small{margin-top:auto;font-size:.78rem;line-height:1.4;color:var(--biz-muted)}
 .biz-metric:first-child small{color:#daece8}
 .biz-overview-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(285px,.8fr);align-items:start;gap:18px}
@@ -79,8 +79,13 @@
   .biz-row>.biz-value { display:flex; flex:1 1 100%; flex-wrap:wrap; align-items:baseline; justify-content:space-between; text-align:start; }
 }
 @media(max-width:1050px){.biz-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-overview-grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:760px){.biz-heading .biz-desktop-actions{display:none}.biz-screen{gap:16px}.biz-screen h1{font-size:2.1rem}.biz-metric{min-height:134px;padding:15px}.biz-metrics,.biz-overview-grid{gap:10px}.biz-panel{padding:14px}.biz-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini{padding:10px}.biz-mini>div{padding:0 6px}.biz-row,.biz-panel-head{gap:8px}.biz-metric strong{font-size:clamp(1.24rem,5.5vw,1.9rem)}}
+@media(max-width:760px){.biz-heading .biz-desktop-actions{display:none}.biz-screen{gap:16px}.biz-screen h1{font-size:2.1rem}.biz-metric{min-height:134px;padding:15px}.biz-metrics,.biz-overview-grid{gap:10px}.biz-panel{padding:14px}.biz-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini{padding:10px}.biz-mini>div{padding:0 6px}.biz-row,.biz-panel-head{gap:8px}.biz-metric>strong{--metric-size:clamp(1.24rem,5.5vw,1.9rem)}}
 @media(max-width:420px){.biz-heading{flex-wrap:wrap}.biz-fields-pair{grid-template-columns:1fr}.biz-panel-head{flex-wrap:wrap}.biz-mini{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini>div:last-child{grid-column:1/-1;border:none;padding-top:10px}.biz-meta{font-size:.76rem}}
+/* Allow for wide system fonts. Measure the space inside the card after padding. */
+@supports (font-size:1cqi) {
+  .biz-metric{container-type:inline-size}
+  .biz-metric>strong{font-size:min(var(--metric-size),max(1.125rem,13cqi))}
+}
 /* The persistent company sidebar reduces the available width on tablets. */
 @container (max-width:58rem){
   .biz-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -103,3 +103,9 @@ Engineering and QA tested the candidate based on `d36db7f` on 14 December 2026. 
 | 41–47, 65–73 | Forms and mobile layout, medium | Navigation overlap, invalid time zone entry and broken text were reproduced before correction. The combined browser checks passed at 320, 375, 390, 768 and 1366 pixels. | `business_layout_browser.cjs`, `business_daily_browser.cjs` |
 
 Release verification remains open for controls 1–5, 29–32, 41–47, 55–57, 65–73, 99–105, 112 and 120–123. The release owner should run the full disposable Supabase stack including Auth and the four-file Storage recovery drill, and run the desktop pointer check in Chrome before deployment. Local worker updates and draft preservation passed. The available headless browser lacked desktop hover input. Apply migrations in order, retain a compatible client, verify ordinary navigation and check the unchanged plan switches after an authorised release.
+
+### Step 3 independent tests
+
+On 14 December 2026, the disposable backend job for `824173b` passed all 36 SQL suites, the account admission and isolated inbox checks, and the four-file restore across 46 tables and the billing history sequence. Independent runs of Supabase Auth, Storage and PostgREST confirmed reviewer removal, token refresh and receipt checksums with fictional accounts. Controls 10–24, 29–32, 42–43, 58–59, 75, 79–80, 99–100, 104, 112 and 120–121 should be rechecked whenever access rules or recovery paths change.
+
+For controls 41–47 and 65–73, the desktop runner exposed wrapping at 1366 pixels with a wider system font. Client `fd3e34aa94efc1bfb0a2` sizes the amount to the space inside the card. The local regression passed seven widths, including 420 and 1241 pixels, with both the preferred and wider font. Desktop mouse, touch, keyboard, reduced motion and two-tab draft preservation passed locally. Keep the independent workflow result with the final commit. Production release and plan availability are separate decisions.

@@ -23,9 +23,14 @@ module.exports=async function layout({width,paint,check,select,change,flush}) {
     paint('Overview');
     await document.fonts.ready;
     const amount=select('.biz-metric:nth-child(2) strong'),range=document.createRange();
-    range.selectNodeContents(amount);
-    check(amount.textContent===money('1200.00','USD')&&range.getClientRects().length===1&&
-      amount.scrollWidth<=amount.clientWidth+1,'Income of USD 1,200.00 split or clipped');
+    for(const font of ['', '"DejaVu Sans", monospace']) {
+      amount.style.fontFamily=font;
+      await document.fonts.ready;
+      range.selectNodeContents(amount);
+      check(amount.textContent===money('1200.00','USD')&&range.getClientRects().length===1&&
+        amount.scrollWidth<=amount.clientWidth+1,'Income of USD 1,200.00 split or clipped with '+(font||'default font'));
+    }
+    amount.style.removeProperty('font-family');
     fits();
     paint('Settings');
     const steps=document.querySelectorAll('.biz-steps li');
