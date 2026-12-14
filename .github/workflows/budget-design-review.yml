@@ -21,6 +21,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/qa/node_modules"
           "$NODE_PATH/.bin/playwright" install --with-deps webkit
           sed -e 's/const {chromium}/const {webkit:chromium}/' -e 's/args:\[.*\]});/args:[]});/' tests/brand-preview.cjs > tests/webkit.cjs
+          unset CHROME_BIN
           node tests/webkit.cjs dist apple after
       - uses: actions/upload-artifact@v6
         if: always()
