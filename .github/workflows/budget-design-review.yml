@@ -1,0 +1,44 @@
+name: Budget design preview
+on:
+  push:
+    branches: [design/mushavo-identity-20261214]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Collect original UI and the Inter Latin variable font
+        run: |
+          mkdir kit
+          git ls-files dist/ .github/workflows/ tests/ > kit/manifest.txt
+          git archive HEAD dist tests .github/workflows scripts | tar -x -C kit
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/font" @fontsource-variable/inter@5
+          font="$RUNNER_TEMP/font/node_modules/@fontsource-variable/inter"
+          cp "$font/files/inter-latin-wght-normal.woff2" kit/inter-latin.woff2
+          cp "$font/LICENSE" kit/inter-OFL.txt
+          grep '"version"' "$font/package.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: original-ui
+          path: kit
+          include-hidden-files: true
+          retention-days: 2
+      - name: Capture original Budget screens using synthetic accounts
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/qa" playwright@1.58.2
+          export NODE_PATH="$RUNNER_TEMP/qa/node_modules" CHROME_BIN="$(command -v google-chrome)"
+          node tests/brand-preview.cjs dist captures before
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: original-captures
+          path: captures
+          retention-days: 3
