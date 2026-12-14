@@ -56,6 +56,7 @@
 .biz-filter-form label,.biz-dialog label,.biz-screen .fields label{font-size:.88rem;color:#243d3e;min-width:0}
 .biz-fields-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .biz-filter-form input,.biz-filter-form select,.biz-screen .fields input,.biz-screen .fields select,.biz-dialog input,.biz-dialog select,.biz-dialog textarea{max-width:100%;min-width:0;border:1px solid #718781;color:#14252c;border-radius:9px;background:white}
+.biz-screen .fields select[name=timezone]{appearance:auto;padding-inline-end:.7rem}
 .biz-count{margin:10px 0 5px}
 .biz-page{justify-content:flex-end}
 .biz-options{display:grid;gap:9px}
@@ -80,6 +81,22 @@
 @media(max-width:1050px){.biz-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-overview-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.biz-heading .biz-desktop-actions{display:none}.biz-screen{gap:16px}.biz-screen h1{font-size:2.1rem}.biz-metric{min-height:134px;padding:15px}.biz-metrics,.biz-overview-grid{gap:10px}.biz-panel{padding:14px}.biz-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini{padding:10px}.biz-mini>div{padding:0 6px}.biz-row,.biz-panel-head{gap:8px}.biz-metric strong{font-size:clamp(1.24rem,5.5vw,1.9rem)}}
 @media(max-width:420px){.biz-heading{flex-wrap:wrap}.biz-fields-pair{grid-template-columns:1fr}.biz-panel-head{flex-wrap:wrap}.biz-mini{grid-template-columns:repeat(2,minmax(0,1fr))}.biz-mini>div:last-child{grid-column:1/-1;border:none;padding-top:10px}.biz-meta{font-size:.76rem}}
+/* The persistent company sidebar reduces the available width on tablets. */
+@container (max-width:58rem){
+  .biz-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:38rem){
+  .biz-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:24rem){
+  .biz-metrics{grid-template-columns:minmax(0,1fr)}
+  .biz-metric{flex-flow:row wrap;align-items:center;justify-content:space-between;min-height:0;gap:5px 8px;padding:12px 14px}
+  .biz-metric>strong{max-width:100%}
+  .biz-metric>small{flex-basis:100%}
+}
+@container (max-width:19rem){
+  .biz-steps{grid-template-columns:minmax(0,1fr)}
+}
 .biz-account-totals,.biz-account-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px;min-width:0}
 .biz-account-totals>div,.biz-account-cards article{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere;border:1px solid #a6bdb9;border-radius:14px;padding:16px;background:#f5faf8}
 .biz-account-totals>div{color:#fff;background:#183a3f;border-color:#143239}

@@ -19,6 +19,17 @@ In **Admin → Management → Plans**, a Super Admin can turn Free, Personal, Fa
 - Turning a plan off stops first purchases, including a Free customer's first upgrade to Personal. Existing customers retain access, renewals and eligible extra places. Staff can finish reviewing payments already submitted. Draft invoices remain visible.
 - A stale switch is rejected if another operator already changed it. Refresh Plans to confirm any interrupted save.
 
+## Business setup, approvals and receipts
+
+For the update after 048, apply 049, 050 and 051 in order before serving the new assets. The plan switches, prices and existing balances stay unchanged. Keep the receipt-aware client available for rollback. Older open setup forms may ask the owner to refresh. Check Activity before re-entering an interrupted transaction.
+
+- In Company details, choose a time zone by region and city or choose UTC. Correct an invalid saved zone here to continue with the existing draft.
+- Open a saved first record from Overview. All open copies share one posting ID. A changed or replaced draft must be reviewed again. Separate purchases can still have the same amount.
+- Check the submitter before approving or declining an expense or spending request. Repeated titles include a short request number. New records keep the names shown at submission and review. For older records the upgrade uses available names in that company and preserves existing history. Missing historical information stays marked as unavailable.
+- Select **Attach a receipt after saving** or open an existing record and choose **Attach receipt**. Save one JPG, PNG, WebP or PDF up to 10 MiB. Cover unrelated details first. Owners and Reviewers can attach supporting files to eligible records. A Member can attach proof to their own eligible request, expense or claim. People who can open the record can view its linked proof. Links last one minute. Linked files cannot be replaced through the app.
+- If an upload fails, retry the receipt or check the original record. The transaction has already been saved. A request, its matched supplier invoice and each payment can have separate evidence. Preserve private file contents alongside the database backup. Restore missing linked Business files through the authorised backup operator and verify the checksums and access with customer roles.
+- In Reports, **Overdue** includes the remaining amount on a partially paid obligation. Search a supplier invoice number to find its payments. Each payment retains its own reference. CSV adds **Invoice reference** after the existing columns.
+
 ## Business accounts
 
 Apply migrations 044, 045 and 046 in order after 043, before deploying the updated workspace assets. Existing active accounts keep their balances and history. New companies start from a draft. Older screens cannot activate a company with a single account save. Keep an opening-aware client available for rollback. Business signup and prices are unchanged.

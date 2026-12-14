@@ -109,6 +109,59 @@ async function test(){
   };
   assert.deepEqual(buckets('Stationery'),[407n,9000n,0n,603n,809n,10819n]);
   assert.deepEqual(buckets('Mercy'),[0n,0n,7000n,0n,0n,7000n]);
+  // Age and settlement are separate facts. The payment date and the timestamp
+  // of the invoice entry must not decide whether its remaining amount is late.
+  const due='2026-12-20';
+  const payment=(reference,bill_id,amount,paid_date=due,due_date=due)=>
+    ({id:reference,reference,bill_id,amount,paid_date,due_date,method:'Cash'});
+  const example={
+    bills:[bill('Toner',due,'400.00',{supplier:'Ink Shop',created_at:today}),
+      bill('Fare','2026-12-24','60.00'),bill('Printer paper',due,'1200.00',{supplier:'Paper Shop',business_reference:'INV-921'}),
+      bill('Not late',today,'100.00',{supplier:'Other supplier',business_reference:'=FORMULA()'})],
+    payments:[payment('Ink-1','Toner','125.00',today),payment('P1','Printer paper','500.00'),
+      payment('P2','Printer paper','700.00',today),payment('Other','Not late','15.00',today,today)],
+    requests:[{id:'travel',title:'Travel',record_type:'Employee claim',creator:'employee',claimant_name:'Mercy',status:'Approved',bill_id:'Fare',value_date:'2026-12-24',amount:'60.00',currency:'USD'}],
+    income:[],budgets:[]
+  };
+  scope.businessBook=example;
+  const current=ledger.model(example,today,w.currency);
+  const selection=f=>ledger.reportData(current,f);
+  const overdue=selection({status:'Overdue'});
+  assert.deepEqual(totals(overdue),[0n,0n,0n,33500n,0]);
+  assert.deepEqual(Object.fromEntries(overdue.aging.map(g=>[g.party,g.days1_30])),{'Ink Shop':27500n,Mercy:6000n});
+  assert.deepEqual(totals(selection({status:'Partial'})),[0n,0n,0n,36000n,0]);
+  assert.deepEqual(totals(selection({})),[0n,134000n,-134000n,42000n,4]);
+  for(const output of [await render({status:'Overdue'}),ledger.reportPrint(overdue),ledger.reportCSV(overdue)]) {
+    assert.match(output,/335\.00/);assert.match(output,/275\.00/);assert.match(output,/60\.00/);
+    assert.doesNotMatch(output,/Not late/);
+  }
+  for(const screen of ['Bills & Recurring','Activity & Transactions','Requests & Approvals']) {
+    await forms.get('biz-filter')('',{screen,businessStatus:'Overdue'});
+    const result=ledger.render(screen);
+    assert.match(result,/<option selected>Overdue<\/option>/);
+    assert.match(result,screen==='Activity & Transactions'?/2 records<\/p>/:/1 record<\/p>/);
+    if(screen!=='Requests & Approvals')assert.match(result,/Toner/);
+    if(screen!=='Bills & Recurring')assert.match(result,/Travel[\s\S]*Approved[\s\S]*Overdue/);
+  }
+  const byInvoice=selection({search:' inv-921 '});
+  assert.deepEqual(totals(byInvoice),[0n,120000n,-120000n,0n,2]);
+  assert.deepEqual(totals(selection({search:'P2'})),[0n,70000n,-70000n,0n,1]);
+  assert.deepEqual(totals(selection({search:'INV-921',from:today})),[0n,70000n,-70000n,0n,1]);
+  for(const output of [await render({search:'inv-921'}),ledger.reportPrint(byInvoice),ledger.reportCSV(byInvoice)]) {
+    for(const ref of ['INV-921','P1','P2'])assert.ok(output.includes(ref));
+    assert.doesNotMatch(output,/Toner|Not late/);
+  }
+  assert.match(ledger.reportCSV(selection({})),/"'=FORMULA\(\)"/,'Invoice references are user-entered CSV fields');
+  const rent={income:[],requests:[],budgets:[],bills:[bill('Rent','2026-11-20','40.00',{recurrence:'Monthly'})],
+    payments:[payment('Rent-1','Rent','25.00')]};
+  scope.businessBook=rent;
+  const recurring=ledger.model(rent,today,w.currency);
+  assert.deepEqual(totals(ledger.reportData(recurring,{status:'Overdue'})),[0n,0n,0n,5500n,0]);
+  assert.deepEqual(totals(ledger.reportData(recurring,{status:'Partial'})),[0n,0n,0n,1500n,0]);
+  assert.match(ledger.render('Activity & Transactions'),/1 record<\/p>[\s\S]*Rent[\s\S]*Recurring[\s\S]*Partial[\s\S]*Overdue/);
+  scope.businessBook=rows;
+  await forms.get('biz-filter')('',{screen:'Requests & Approvals',businessStatus:'Partial'});
+  assert.match(ledger.render('Requests & Approvals'),/1 record<\/p>[\s\S]*Fare[\s\S]*Approved[\s\S]*Partial[\s\S]*Overdue/);
   const selected={...period,currency:'USD',account:'bank'};
   const view=report(selected),csv=ledger.reportCSV(view),print=ledger.reportPrint(view);
   for(const out of [csv,print]){

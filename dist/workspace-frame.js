@@ -39,6 +39,9 @@ function ensureWorkspaceFeature(feature) {
   if (feature==='workspace-billing' && typeof planComparison==='undefined') {
     assets.push(asset('script','/plan-comparison.js',{src:'/plan-comparison.js'}));
   }
+  if (feature==='business-ledger' && typeof businessReceipts==='undefined') {
+    assets.push(asset('script','/business-receipts.js',{src:'/business-receipts.js'}));
+  }
   if (!workspaceFeatures[feature]()) assets.push(asset('script',script,{src:script}));
   return Promise.all(assets).then(()=>loadedWorkspaceFeatures.add(feature));
 }
@@ -187,8 +190,11 @@ document.addEventListener('click',async event=>{
     }
     if(b.hasAttribute('data-business-quick-add')){
       const scope=data;
+      if(scope?.w.kind!=='Business')return;
       await ensureWorkspaceFeature('business-ledger');
-      if(scope===data)businessLedger.add();
+      // A direct visit to Team or Billing has no account or approved purchase list yet.
+      if(scope===data&&scope.businessBook===undefined)await loadWorkspaceResource('businessBook',scope);
+      if(scope===data&&!dlg.open)businessLedger.add();
     }
   }catch(error){notify(error.message);}
 });

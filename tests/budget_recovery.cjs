@@ -145,14 +145,19 @@ async function seed(request,provision,personal,owner,viewer,personalPayment) {
   await record('settle',{...values,reference:'Bank-30-corrected'},corrected);
   const {activation,companyTransfer,dailyChecks}=await seedCompanyAccounts(request,company);
   // A second owner draft must survive backup without starting tracking.
-  const pending=randomUUID(),income=randomUUID(),till=randomUUID();
+  const pending=randomUUID(),till=randomUUID();
   await setupCompany(pending,'Opening in progress');
-  await rpc(request,'business_record',{p_workspace:pending,p_id:income,p_action:'Income received',
-    p_values:{date:'2024-04-04',currency:'USD',amount:'5.50',party:'Customer',source:'Cash',title:'Counter sale'}});
+  await rpc(request,'save_business_setup',{p_workspace:pending,p_step:4,p_finish:true,
+    p_values:{draft_type:'Income received',draft_title:'Counter sale',draft_date:'2024-04-04',draft_amount:'5.50',draft_currency:'USD'}});
+  const income=(await rpc(request,'business_book',{p_workspace:pending})).setup.draft_version;
+  assert.ok(income);
+  const firstSale={p_workspace:pending,p_id:income,p_action:'Income received',
+    p_values:{date:'2024-04-04',currency:'USD',amount:'5.50',party:'Customer',source:'Cash',title:'Counter sale',setup_draft:'yes'}};
+  await Promise.all([rpc(request,'business_record',firstSale),rpc(request,'business_record',firstSale)]);
   const draft=await saveOpening(request,pending,[openingAccount(till,'Front desk','Counter','0.00')],
     [{kind:'income',source_id:income,account:till,date:'2024-04-04',amount:'5.50',currency:'USD'}]);
   return {personal,owner,viewer,company,family,bill,payment,personalPayment,deposit,planning,payday,
-    purchase,original:original.id,corrected,activation,companyTransfer,dailyChecks,draft};
+    purchase,original:original.id,corrected,activation,companyTransfer,dailyChecks,draft,firstSale};
 }
 
 async function checkFamily(request,f,role) {
@@ -190,7 +195,10 @@ async function checkOwner(request,f) {
     p_action:'correct_opening',p_values:{account:f.companyTransfer.p_values.account,opening:'101.00',reason:'Locked period'}}),
     /returned 4\d\d P0001/);
   checkCompanyAccounts(await rpc(request,'business_book',{p_workspace:f.company}),f.companyTransfer,f.dailyChecks);
+  await rpc(request,'business_record',f.firstSale);
   const pending=await rpc(request,'business_book',{p_workspace:f.draft.p_workspace});
+  assert.equal(pending.setup.draft.draft_title,undefined);
+  assert.notEqual(pending.setup.draft_version,f.firstSale.p_id);
   assert.deepEqual(pending.cashbook.accounts,[]);
   assert.deepEqual(pending.cashbook.entries,[]);
   const draft=pending.cashbook.opening_draft;
