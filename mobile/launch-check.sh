@@ -41,10 +41,22 @@ adb install --no-incremental "out/Mushavo-Budget-${version}-Pilot.apk"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n com.mushavobudget.pilot/.MainActivity
-for i in {1..12}; do
+for i in {1..16}; do
+  if [ "$i" -eq 5 ]; then
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    adb shell am start -W -n com.mushavobudget.pilot/.MainActivity
+  fi
   sleep 2
-  adb shell uiautomator dump /sdcard/launch.xml > /dev/null || continue
-  adb pull /sdcard/launch.xml "$RUNNER_TEMP/launch.xml" >/dev/null
+  # During startup uiautomator can exit successfully with a null root and no
+  # output file. Use a fresh path and retry until we have a complete hierarchy.
+  snapshot="/sdcard/budget-launch-$i.xml"
+  if ! adb shell uiautomator dump "$snapshot" >/dev/null ||
+     ! adb pull "$snapshot" "$RUNNER_TEMP/launch.xml" >/dev/null ||
+     ! grep -q '</hierarchy>' "$RUNNER_TEMP/launch.xml"; then
+    echo "Screen hierarchy is not ready on attempt $i."
+    continue
+  fi
   # The runner is a fresh offline AVD with no accounts. Inspect just the visible
   # package and labels to distinguish system startup dialogs from the app.
   python3 - "$RUNNER_TEMP/launch.xml" <<'PYTHON'
@@ -66,11 +78,6 @@ PYTHON
     sleep 3
     adb exec-out screencap -p > "$RUNNER_TEMP/budget-app-info.png"
     exit 0
-  fi
-  if [ "$i" -eq 5 ]; then
-    adb shell input keyevent KEYCODE_WAKEUP
-    adb shell wm dismiss-keyguard
-    adb shell am start -W -n com.mushavobudget.pilot/.MainActivity
   fi
 done
 adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
