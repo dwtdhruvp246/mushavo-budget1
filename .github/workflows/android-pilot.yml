@@ -60,6 +60,12 @@ jobs:
       - name: Confirm installation and offline launch on Android 15
         timeout-minutes: 9
         run: bash launch-check.sh
+      - name: Review the app icon on the clean Android emulator
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-icon-preview
+          path: ${{ runner.temp }}/budget-app-info.png
+          retention-days: 3
       - name: Downloadable Android app
         uses: actions/upload-artifact@v6
         with:

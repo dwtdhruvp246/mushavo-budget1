@@ -1,4 +1,4 @@
-# Mushavo Budget • Android pilot 1.3.3
+# Mushavo Budget • Android pilot 1.3.4
 
 This is a signed test application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
 
@@ -24,6 +24,12 @@ Use the same email address, password and authenticator as on the website. The se
 Staff screens reuse the website role checks, authenticator setup and verification, server requests and action handlers. Finance and Super Admin can open a signed proof only from the matching invoice. Closing or changing an invoice during a request cancels the handoff. Staff screens revalidate on return unless an authenticator challenge, dialog or unsaved change needs to be preserved.
 
 The previous pilot used a one-time signing key. Save open work and uninstall earlier Android pilots before installing this build. No changes to server data are required.
+
+## Android icon
+
+Pilot 1.3.4 uses the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
+
+The earlier pilot used the full image as an adaptive foreground, which could crop the lettering. For release controls 41–47, 65–73 and 101–105, the release owner checks the original artwork, insets, generated resources, signed APK and Android 15 launch in the pilot run for each icon change. The previous release is `91b0740`.
 
 ## Build and checks
 

@@ -30,9 +30,11 @@ const staffScripts = ['unsaved-work','runtime','currency-data','currency-core','
 const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'];
 for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])].map(s=>s+'.css')
   .concat([...new Set([...scripts,...staffScripts,...features,'business-receipts'])].map(s=>s+'.js'),
-    ['inter-latin.woff2','inter-OFL.txt','mushavo-budget-wb2.png','mushavo-app-512.png','mushavo-m-budget.png','mushavo-budget.png'].map(s=>'assets/'+s))) {
+    ['inter-latin.woff2','inter-OFL.txt','mushavo-budget-wb2.png','mushavo-m-budget.png','mushavo-budget.png'].map(s=>'assets/'+s))) {
   fs.copyFileSync(path.join(source,file),path.join(dir,file));
 }
+const icon = 'assets/pwa-icon-maskable-512.png';
+fs.copyFileSync(path.join(__dirname,icon),path.join(dir,icon));
 for (const file of ['mobile.css','mobile.js','staff-proof.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);

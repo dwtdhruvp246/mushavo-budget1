@@ -61,6 +61,10 @@ if any(s.startswith(('System UI ', 'Pixel Launcher ', 'Android System ', 'Google
 PYTHON
   if grep -q 'package="com.mushavobudget.pilot"' "$RUNNER_TEMP/launch.xml" && grep -qi 'Welcome back'  "$RUNNER_TEMP/launch.xml" && grep -qi 'Sign in' "$RUNNER_TEMP/launch.xml" && grep -qi 'Email address' "$RUNNER_TEMP/launch.xml"; then
     echo "Confirmed the installed Android 15 app launches offline and displays its sign-in form."
+    # Only the clean emulator's system App info view is used to inspect the installed icon.
+    adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.mushavobudget.pilot
+    sleep 3
+    adb exec-out screencap -p > "$RUNNER_TEMP/budget-app-info.png"
     exit 0
   fi
   if [ "$i" -eq 5 ]; then

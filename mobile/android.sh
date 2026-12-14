@@ -8,6 +8,7 @@ if [ -e android ]; then echo "Android directory already exists. Use a fresh chec
 npx --no-install cap add android
 python3 android-config.py
 npx --no-install cap sync android
+python3 check-icon.py
 (
   cd android
   # On a busy hosted runner a dependency mirror can return a transient 429.
@@ -53,6 +54,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     for path in pathlib.Path('www').rglob('*'):
         if path.is_file():
             assert apk.read('assets/public/'+str(path.relative_to('www')))==path.read_bytes(), path
+    assert apk.read('assets/public/assets/pwa-icon-maskable-512.png') == pathlib.Path('assets/pwa-icon-maskable-512.png').read_bytes()
     installed={p['pkg'] for p in json.loads(apk.read('assets/capacitor.plugins.json'))}
     assert {'@capacitor/app','@capacitor/browser','@capacitor/share','@capacitor/filesystem'}<=installed
     print('The APK contains the tested pages and all required native plugins.')
