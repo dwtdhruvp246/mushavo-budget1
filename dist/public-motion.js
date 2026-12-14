@@ -48,23 +48,81 @@ function followPublicPointer(surface, signal) {
   signal.addEventListener('abort', reset, {once:true});
 }
 
+// Enhance the same links on every route, leaving them visible if scripts cannot load.
+function initialisePublicMenu(header) {
+  const button = header.querySelector('.pub-menu-toggle');
+  const menu = header.querySelector('.pub-menu');
+  const narrow = matchMedia('(max-width: 1023px)');
+  const open = () => button.getAttribute('aria-expanded') === 'true';
+  const setOpen = expanded => button.setAttribute('aria-expanded', String(expanded));
+  const dismiss = event => {
+    if (open() && !menu.contains(event.target) && !button.contains(event.target)) setOpen(false);
+  };
+
+  button.addEventListener('click', () => setOpen(!open()));
+  menu.addEventListener('click', event => {
+    if (open() && event.target.closest('a, button')) setOpen(false);
+  });
+  header.addEventListener('keydown', event => {
+    if (!narrow.matches || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape' && open()) {
+      event.preventDefault();
+      setOpen(false);
+      button.focus();
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    if (event.target !== button && !menu.contains(event.target)) return;
+    const links = [...menu.querySelectorAll('a[href], button:not(:disabled)')];
+    if (!links.length) return;
+    event.preventDefault();
+    setOpen(true);
+    const index = links.indexOf(event.target);
+    const next = event.key === 'ArrowDown' ? index + 1 : (index > 0 ? index : links.length) - 1;
+    links[next % links.length].focus();
+  });
+  document.addEventListener('pointerdown', dismiss, {passive: true});
+  document.addEventListener('focusin', dismiss);
+  narrow.addEventListener('change', () => {
+    setOpen(false);
+    if (narrow.matches && menu.contains(document.activeElement)) button.focus();
+  });
+  window.addEventListener('pagehide', () => setOpen(false));
+  header.setAttribute('data-menu-ready', '');
+}
+
+function initialisePublicScroll(header, main) {
+  const returnLink = document.querySelector('.pub-footer .back-to-top');
+  let frame = 0;
+  function update() {
+    frame = 0;
+    const y = Math.max(0, window.scrollY);
+    const range = document.documentElement.scrollHeight - window.innerHeight;
+    header.toggleAttribute('data-compact', y > 80);
+    if (!returnLink) return;
+    // Clamp the ring for iOS overscroll, and only float it after the first screen.
+    const progress = range > 0 ? Math.min(1, y / range) : 0;
+    returnLink.style.setProperty('--scroll-progress', (progress * 360).toFixed(1) + 'deg');
+    const visible = String(y > Math.min(480, window.innerHeight * .65));
+    if (returnLink.dataset.pastIntro !== visible) returnLink.dataset.pastIntro = visible;
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update);
+  }
+  update();
+  window.addEventListener('scroll', schedule, {passive:true});
+  window.addEventListener('resize', schedule);
+  window.addEventListener('pageshow', schedule);
+  if (main && 'ResizeObserver' in window) new ResizeObserver(schedule).observe(main);
+}
+
 function initialisePublicMotion() {
   const main = document.getElementById('public-content');
   const header = document.querySelector('[data-public-nav]');
-  if (!main || !header) return;
-  const nav = header.querySelector('nav');
-  const narrow = matchMedia('(max-width: 820px)');
-
-  function measureNav() {
-    const bounds = header.getBoundingClientRect();
-    // On a phone the brand and account actions scroll away with the first row.
-    const offset = narrow.matches ? nav.getBoundingClientRect().top - bounds.top : 0;
-    header.style.setProperty('--nav-offset', offset + 'px');
-    document.documentElement.style.setProperty('--public-nav-height', (bounds.height - offset) + 'px');
-  }
-  measureNav();
-  if ('ResizeObserver' in window) new ResizeObserver(measureNav).observe(header);
-  else window.addEventListener('resize', measureNav);
+  if (!header || header.hasAttribute('data-menu-ready')) return;
+  initialisePublicMenu(header);
+  initialisePublicScroll(header, main);
+  if (!main) return;
 
   const surfaces = main.querySelectorAll('[data-pointer-effect]');
   if (surfaces.length) {
@@ -81,14 +139,10 @@ function initialisePublicMotion() {
   }
 
   if (!('IntersectionObserver' in window)) return;
-  const intro = main.firstElementChild;
-  const returnLink = document.querySelector('.pub-footer .back-to-top');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
-      if (entry.target === intro) {
-        returnLink.dataset.pastIntro = String(entry.boundingClientRect.bottom <= 0);
-      } else if (entry.isIntersecting) {
+      if (entry.isIntersecting) {
         observer.unobserve(entry.target);
         if (!reduce.matches && !entry.target.matches(':focus-within, :target, :has(:target)')) {
           entry.target.classList.add('reveal-in');
@@ -96,7 +150,6 @@ function initialisePublicMotion() {
       }
     }
   });
-  if (intro && returnLink) observer.observe(intro);
   // Content is visible from first paint, including direct links and script-free visits.
   for (const section of main.querySelectorAll('[data-reveal]')) {
     if (section.getBoundingClientRect().top >= window.innerHeight) observer.observe(section);

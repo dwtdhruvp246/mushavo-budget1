@@ -1,0 +1,233 @@
+/* Mushavo Budget shared theme. The route shell and Capacitor load this on every surface.
+   Defaults use low specificity so feature styles can retain their own layout and state cues. */
+@font-face {
+  font-family: Inter;
+  src: url("/assets/inter-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --mb-font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mb-brand: #00806B;
+  --mb-teal: var(--mb-brand);
+  --mb-dark: #075E56;
+  --mb-green: #047857;
+  --mb-emerald: #10B981;
+  --mb-accent: #059669;
+  --mb-mint: #ECFDF5;
+  --mb-soft: #DCFCE7;
+  --mb-site: #EEFBF7;
+  --mb-canvas: #F8FAFC;
+  --mb-ink: #0F172A;
+  --mb-title: #020617;
+  --mb-muted: #475569;
+  --mb-slate: #64748B;
+  --mb-white: #FFFFFF;
+  --mb-focus: var(--mb-green);
+  --mb-danger: #B91C1C;
+  --mb-warning: #92400E;
+  --mb-border: #CBD5E1;
+  --mb-line: rgb(100 116 139 / 20%);
+  --mb-glass: rgb(255 255 255 / 74%);
+  --mb-glass-edge: rgb(255 255 255 / 62%);
+  --mb-frost: blur(18px) saturate(145%);
+  --mb-shadow: 0 18px 48px rgb(15 23 42 / 8%);
+  --mb-elevated: 0 24px 80px rgb(15 23 42 / 12%);
+  --mb-action-shadow: 0 5px 14px rgb(4 120 87 / 14%);
+  --mb-control: 12px;
+  --mb-radius: 20px;
+  --mb-large: 28px;
+  --mb-gap: 1rem;
+  --mb-pad: clamp(1rem, 2.4vw, 2rem);
+  --mb-target: 2.75rem;
+  --mb-time: 180ms;
+  --mb-safe-top: env(safe-area-inset-top, 0px);
+  --mb-safe-bottom: env(safe-area-inset-bottom, 0px);
+  accent-color: var(--mb-green);
+}
+body {
+  font-family: var(--mb-font);
+  color: var(--mb-ink);
+  min-height: 100vh;
+  min-height: 100svh;
+  -webkit-text-size-adjust: 100%;
+}
+body:is([data-surface=workspace],[data-surface=staff]) {
+  background:
+    radial-gradient(ellipse 62rem 40rem at -10% -8%,rgb(16 185 129 / 13%),transparent 70%),
+    radial-gradient(ellipse 60rem 38rem at 106% -4%,rgb(13 148 136 / 11%),transparent 70%),
+    linear-gradient(135deg,var(--mb-canvas),var(--mb-mint) 50%,var(--mb-canvas));
+}
+body:is([data-surface=workspace],[data-surface=staff])::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background-image: linear-gradient(to right,rgb(15 23 42 / 3%) 1px,transparent 1px),
+    linear-gradient(to bottom,rgb(15 23 42 / 3%) 1px,transparent 1px);
+  background-size: 72px 72px;
+  mask-image: linear-gradient(black,transparent 90%);
+}
+::selection { background: var(--mb-soft); color: var(--mb-title); }
+:focus-visible { outline: 3px solid var(--mb-focus); outline-offset: 3px; }
+:where(button,.btn,input,select,textarea,summary,a) { touch-action: manipulation; }
+:where(input,select,textarea,button,.btn) { scroll-margin-block: 6rem 5rem; }
+button,.btn {
+  background-color: var(--mb-white); border-color: var(--mb-border);
+  border-radius: var(--mb-control); color: var(--mb-ink);
+  transition: background-color var(--mb-time), color var(--mb-time), border-color var(--mb-time),
+    box-shadow var(--mb-time), transform var(--mb-time);
+}
+button:hover,.btn:hover { background-color: var(--mb-mint); }
+:is(button,.btn):is(.primary,.dark),#dialog .fields > button[type=submit] {
+  color: white; background: var(--mb-green); border-color: transparent;
+  box-shadow: var(--mb-action-shadow); font-weight: 700;
+}
+:is(button,.btn):is(.primary,.dark):hover,#dialog .fields > button[type=submit]:hover { background: var(--mb-dark); }
+:is(button,.btn):is(.danger,.destructive,[data-danger]) {
+  background: #FEF2F2; color: var(--mb-danger); border-color: #FCA5A5;
+}
+:is(button,.btn):is(.danger,.destructive,[data-danger]):hover { background: var(--mb-danger); color: white; }
+:is(button,.btn):active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+:is(button,.btn):is(:disabled,[aria-disabled=true]) { opacity: .63; cursor: not-allowed; box-shadow: none; transform: none; }
+button[aria-busy=true], form[aria-busy=true] button[type=submit] { cursor: progress; }
+:where(main,.panel,dialog) :where(h1,h2,h3) { text-wrap: balance; }
+:where(body) h1,:where(body) h2,:where(body) h3 { color: var(--mb-title); }
+.muted { color: var(--mb-muted); }
+.eyebrow { color: var(--mb-green); font-weight: 800; letter-spacing: .14em; }
+.panel, .card, .mb-glass {
+  background: var(--mb-glass); border: 1px solid var(--mb-glass-edge);
+  border-radius: var(--mb-radius); box-shadow: var(--mb-shadow);
+}
+.mb-glass, .mb-nav, .auth, #release-update-notice {
+  -webkit-backdrop-filter: var(--mb-frost); backdrop-filter: var(--mb-frost);
+}
+.mb-nav { background: var(--mb-glass); border-bottom: 1px solid var(--mb-glass-edge); }
+.mb-nav [aria-current=page] {
+  background: var(--mb-mint); color: var(--mb-dark); border-inline-start: 4px solid var(--mb-emerald);
+}
+:where(main,dialog) :where(table) { width: 100%; border-spacing: 0; font-size: .9rem; }
+:where(main,dialog) :where(th,td) { padding: .8rem; border-bottom: 1px solid var(--mb-line); text-align: start; }
+:where(main,dialog) :where(th) { background: var(--mb-canvas); color: var(--mb-muted); font-weight: 700; }
+:where(.mb-table,.table-wrap) { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
+.chip,.mb-status { background: var(--mb-mint); color: var(--mb-dark); border-radius: 999px; font-weight: 700; }
+:where(.chip,.mb-status)[data-state=warning] { background: #FFFBEB; color: var(--mb-warning); }
+:where(.chip,.mb-status)[data-state=inactive] { background: #F1F5F9; color: var(--mb-muted); }
+:where(.chip,.mb-status)[data-state=error] { background: #FEF2F2; color: var(--mb-danger); }
+:where(.panel[role=status],.mb-empty) { padding: var(--mb-pad); color: var(--mb-muted); }
+body[data-surface] #app:empty::before {
+  content: "Loading Mushavo Budget…"; display: block; margin: 18svh auto 0; width: fit-content;
+  max-width: 90%; padding: 1rem 1.5rem; border-radius: var(--mb-radius);
+  background: var(--mb-glass); color: var(--mb-dark); box-shadow: var(--mb-shadow); font-weight: 650;
+}
+.fields { gap: var(--mb-gap); }
+:where(.fields) :where(label,legend) { color: var(--mb-ink); font-size: .9rem; font-weight: 650; }
+:where(input,select,textarea):not([type=checkbox],[type=radio],[type=hidden],[type=range]),
+#dialog :where(input,select,textarea):not([type=checkbox],[type=radio],[type=hidden],[type=range]),
+.auth .fields :is(input:not([type=checkbox],[type=radio]),textarea,select) {
+  border-radius: var(--mb-control); border: 1px solid #8291A5; background-color: rgb(248 250 252 / 92%);
+  color: var(--mb-ink); min-height: var(--mb-target); max-width: 100%;
+  transition: border-color var(--mb-time),box-shadow var(--mb-time),background-color var(--mb-time);
+}
+:where(input,textarea)::placeholder { color: var(--mb-slate); opacity: 1; }
+body[data-surface] :is(input,textarea,select):focus-visible,
+#dialog :is(input,textarea,select):focus-visible, body[data-surface] .auth .fields input:focus-visible {
+  outline: 2px solid var(--mb-green); outline-offset: 1px; border-color: var(--mb-green);
+  box-shadow: 0 0 0 5px rgb(16 185 129 / 15%); background-color: white;
+}
+:where(input,select,textarea)[aria-invalid=true] { border-color: var(--mb-danger); }
+.currency-options { border-color: var(--mb-border); border-radius: var(--mb-control); }
+.currency-options [role=option] b { color: var(--mb-dark); }
+.currency-options [role=option]:hover,.currency-options [aria-selected=true] { background: var(--mb-mint); }
+.currency-feedback { color: var(--mb-muted); }
+.error,.fields .error { color: var(--mb-danger); }
+.fields .error:not([hidden]):not(:empty),#dialog .error:not([hidden]):not(:empty) {
+  padding: .75rem 1rem; margin: 0; background: #FEF2F2; color: #991B1B; border-radius: var(--mb-control);
+  border: 1px solid #FECACA; border-left: 4px solid var(--mb-danger);
+}
+#dialog {
+  border: 1px solid var(--mb-glass-edge); box-shadow: var(--mb-elevated); border-radius: var(--mb-radius);
+  background: rgb(255 255 255 / 98%); overflow-y: auto;
+  max-height: min(54rem,calc(100dvh - 2rem - var(--mb-safe-top) - var(--mb-safe-bottom)));
+}
+#dialog::backdrop { background: rgb(15 23 42 / 44%); backdrop-filter: blur(4px); }
+.dialog-heading { background: var(--mb-mint); color: var(--mb-title); border-bottom: 1px solid var(--mb-line); }
+.dialog-heading h2 { font-size: 1.25rem; }
+.dialog-heading [data-close] { background: white; color: var(--mb-dark); border-color: var(--mb-border); }
+.dialog-heading [data-close]:hover { background: var(--mb-soft); }
+.dialog-heading [data-close]:focus-visible { outline-color: var(--mb-green); }
+#toast:not(:empty) {
+  z-index: 100; border: 1px solid var(--mb-glass-edge); border-radius: var(--mb-control);
+  box-shadow: var(--mb-shadow); background: var(--mb-dark); pointer-events: none;
+  right: max(1rem,env(safe-area-inset-right)); bottom: calc(1rem + var(--mb-safe-bottom) + var(--release-notice-room,0px));
+  max-width: min(28rem,calc(100vw - 2rem));
+}
+#release-update-notice {
+  color: var(--mb-ink); background: rgb(255 255 255 / 95%); border: 1px solid var(--mb-line);
+  border-radius: var(--mb-radius); box-shadow: var(--mb-elevated); font-family: var(--mb-font);
+}
+#release-update-notice button { background: var(--mb-green); font-family: var(--mb-font); border-radius: var(--mb-control); }
+#release-update-notice button:hover { background: var(--mb-dark); }
+#release-update-notice button:focus-visible { outline-color: var(--mb-dark); }
+
+/* The account entry, confirmation and recovery routes all share one card. */
+body[data-surface=auth] main.wrap {
+  width: 100%; padding-inline: max(1rem,env(safe-area-inset-left)) max(1rem,env(safe-area-inset-right));
+  min-height: 63svh; display: grid; align-content: center; justify-items: center;
+}
+body[data-surface=auth] main.wrap > :where(.pagehead,.panel) { max-width: 34rem; text-align: center; }
+.auth {
+  width: 100%; max-width: 31rem; margin: clamp(1.5rem, 4vw, 4rem) auto;
+  padding: clamp(1.25rem, 3.5vw, 2.25rem); color: var(--mb-ink);
+  background: var(--mb-glass); border: 1px solid var(--mb-glass-edge); border-radius: var(--mb-large);
+  box-shadow: var(--mb-elevated);
+}
+.auth[data-auth-mode=signup] { max-width: 46rem; }
+.auth .pagehead { text-align: center; margin: 0 0 1.5rem; }
+.auth .pagehead::before {
+  content: ""; display: block; width: 4.75rem; height: 4.75rem; margin: 0 auto 1rem;
+  background: white url("/assets/mushavo-budget-wb2.png") center / contain no-repeat;
+  border-radius: 1rem; box-shadow: 0 4px 20px rgb(15 23 42 / 7%);
+}
+.auth .pagehead h1 { margin: 0; color: var(--mb-title); font-weight: 900; letter-spacing: -.045em; font-size: clamp(1.8rem,4vw,2.25rem); }
+.auth .pagehead p { color: var(--mb-muted); margin: .65rem 0 0; font-size: .94rem; }
+.auth .panel { padding: 0; border: 0; box-shadow: none; background: transparent; }
+.auth .panel p { font-size: .9rem; }
+.auth .fields > p { margin: 0; }
+.auth .fields > button[type=submit] { width: 100%; min-height: 3rem; border-radius: 1rem; }
+.auth .fields :is(input:not([type=checkbox],[type=radio]),textarea,select) { font-size: 1rem; font-weight: 450; }
+.auth .entry { margin-top: 1.25rem; padding: .75rem 0 0; border: 0; border-top: 1px solid var(--mb-line); text-align: center; font-size: .89rem; }
+.auth .entry p { margin: 0; }
+.auth a:not(.btn) { font-weight: 650; color: var(--mb-green); text-decoration: underline; text-underline-offset: .18em; }
+.auth .auth-help { justify-content: space-between; gap: 0 .75rem; }
+.auth .currency-preferences { padding: 1rem; border: 1px solid var(--mb-border); background: var(--mb-mint); border-radius: 1rem; }
+.auth .currency-options { background: white; border-color: var(--mb-border); }
+.auth .panel > [role=status] { padding: .8rem 1rem; color: var(--mb-dark); border-radius: var(--mb-control); background: var(--mb-mint); }
+@media (max-width: 40rem) {
+  body[data-surface=auth] main.wrap { min-height: auto; }
+  .auth { border-radius: var(--mb-radius); }
+  .auth .auth-help { justify-content: center; }
+  .auth .currency-preferences { padding: .8rem; }
+  :where(.fields) :where(input,select,textarea),#dialog :where(input,select,textarea) { font-size: 1rem; }
+  #dialog { width: calc(100% - 1.25rem - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+  body:has(.business-bottom) #toast:not(:empty) { bottom: calc(5rem + var(--mb-safe-bottom) + var(--release-notice-room,0px)); }
+}
+@media (hover: none), (pointer: coarse) {
+  button:hover,.btn:hover { transform: none; }
+  .fields > button, #dialog button:not([role=option]) { min-height: var(--mb-target); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html,html *,html *::before,html *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: .01ms !important;
+  }
+  button:hover,.btn:hover,button:active,.btn:active { transform: none !important; }
+}
+@media print {
+  body[data-surface] { background: white; }
+  body[data-surface]::before { content: none; }
+  .panel,.card,.mb-glass { background: white; box-shadow: none; }
+  #toast { display: none; }
+}

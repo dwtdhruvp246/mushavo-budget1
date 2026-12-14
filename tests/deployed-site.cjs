@@ -108,7 +108,7 @@ async function verify() {
     'Analytics must load the staff console from a direct link');
   const plans = await get('/admin?tab=Plans');
   assert.ok(plans.includes('<script src="/plan-comparison.js"></script>'), 'Plans must load the shared feature comparison');
-  for (const asset of ['mushavo-budget-wb2.png', 'mushavo-m-budget.png', 'dm-sans-latin.woff2']) {
+  for (const asset of ['mushavo-budget-wb2.png', 'mushavo-m-budget.png', 'inter-latin.woff2']) {
     const response = await fetch(origin + '/assets/' + asset, {cache:'no-store', signal:AbortSignal.timeout(12000)});
     assert.ok(response.ok, 'Missing ' + asset);
     assert.ok(Buffer.from(await response.arrayBuffer()).equals(fs.readFileSync('dist/assets/' + asset)),

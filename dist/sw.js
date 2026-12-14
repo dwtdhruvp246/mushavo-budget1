@@ -1,16 +1,16 @@
 'use strict';
 
 // scripts/build-worker.cjs stamps this line from the built frontend.
-const cacheName = 'mushavo-shell-fd3e34aa94efc1bfb0a2';
+const cacheName = 'mushavo-shell-9704dd5816fc11301fb1';
 const publicPages = ['/', '/about/', '/pricing/', '/contact/', '/privacy/', '/terms/'];
 const shellPages = new Set([...publicPages, '/app.html', '/signup.html',
   ...['sign-in','create-account','forgot-password','resend','workspace','v1','admin'].map(path => '/' + path + '/')]);
-const publicAssets = ['/style.css','/public.css','/config.js','/runtime.js','/plan-comparison.js','/public-content.js','/policy-content.js','/public-ui.js','/public-motion.js',
-  '/currency-data.js','/currency-core.js','/boot.js','/release-update.js','/unsaved-work.js','/assets/dm-sans-latin.woff2','/assets/mushavo-budget.png'];
+const publicAssets = ['/style.css','/mushavo.css','/public.css','/config.js','/runtime.js','/plan-comparison.js','/public-content.js','/policy-content.js','/public-ui.js','/public-motion.js',
+  '/currency-data.js','/currency-core.js','/boot.js','/release-update.js','/unsaved-work.js','/assets/inter-latin.woff2','/assets/mushavo-budget.png'];
 const staticAssets = new Set([...publicAssets, '/privacy-requests.js','/currencies.js','/auth.js','/app.js','/cashbook.js','/staff.js',
   '/workspace-frame.js', ...['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'].flatMap(name=>['/'+name+'.js','/'+name+'.css']),
   '/exchange.js','/shared.js','/business-receipts.js','/staff.css','/exchange.css','/workspace-nav.css','/workspace-content.css',
-  '/assets/mushavo-m-budget.png','/assets/mushavo-budget-wb2.png','/assets/dm-sans-variable.woff2','/assets/mushavo-app-192.png',
+  '/assets/mushavo-m-budget.png','/assets/mushavo-budget-wb2.png','/assets/mushavo-app-192.png',
   '/assets/mushavo-app-512.png','/manifest.webmanifest','/mark.svg']);
 
 function pageKey(path) {
