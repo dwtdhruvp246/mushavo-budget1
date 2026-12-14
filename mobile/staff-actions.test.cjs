@@ -57,7 +57,16 @@ async function panel(t,role,tab) {
     const endpoint=url.pathname.slice('/rest/v1/'.length);
     if(!url.pathname.startsWith('/rest/v1/'))return fail();
     if(endpoint==='rpc/app_access')return send(appAccess);
+    if (role==='Super Admin' && req.method()==='GET') {
+      if(endpoint==='billing_catalog')return send(['Free','Personal','Family','Business'].map(plan=>({plan,available:true})));
+      if(endpoint==='prices')return send([{plan:'Personal'}]);
+    }
     const body=req.postDataJSON();
+    if (role==='Super Admin' && endpoint==='rpc/staff_payment_methods') {
+      const country=body.p_country;
+      return send((country==='ZW'?['bank_transfer','ecocash','innbucks','cash','other']:['bank_transfer','cash','other'])
+        .map(key=>({key,country,enabled:false,revision:1,details:{},label:key})));
+    }
     if(endpoint==='rpc/staff_navigation' && body?.p_tab===tab) {
       return send({role,customer:false,rows:rows[tab],total:rows[tab].length});
     }
@@ -67,12 +76,15 @@ async function panel(t,role,tab) {
     if(endpoint==='ticket_messages' && req.method()==='GET' && url.searchParams.get('ticket_id')==='eq.case-1')return send([]);
     const op=req.method()+' '+endpoint+url.search;
     const allowed={
-      'Super Admin':['POST rpc/staff_grant','PATCH prices?id=eq.rate-1&select=id'],
+      'Super Admin':['POST rpc/staff_grant','PATCH prices?id=eq.rate-1&select=id','POST rpc/save_payment_method',
+        'PATCH billing_catalog?plan=eq.Personal&available=eq.true&select=plan,available'],
       Finance:['POST rpc/billing_review'],
       Support:['POST ticket_messages','PATCH tickets?id=eq.case-1','PATCH enquiries?id=eq.query-1']
     };
     if(!allowed[role].includes(op))return fail();
     writes.push([op,body]);
+    if(endpoint==='rpc/save_payment_method')return send({country:body.p_country,key:body.p_key,label:'Cash',enabled:body.p_enabled});
+    if(endpoint==='billing_catalog')return send([{plan:'Personal',available:body.available}]);
     if(endpoint==='rpc/billing_review')invoice.status=body.p_approve?'Approved':'Declined';
     if(endpoint==='enquiries')rows.Enquiries[0].status=body.status;
     if(endpoint==='tickets')rows.Support[0].status=body.status;
@@ -112,10 +124,34 @@ test('Super Admin edits an existing price without changing its billing currency'
   const {button,form,save,writes,errors}=await panel(t,'Super Admin','Plans');
   await button('price').filter({hasText:'Edit price'}).click();
   await form.locator('[name=amount]').fill('34.55');
-  await form.locator('[name=payment_instructions]').fill('Fixture instructions');
+  assert.equal(await form.locator('[name=payment_instructions]').count(),0);
   await save();
   assert.deepEqual(writes,[['PATCH prices?id=eq.rate-1&select=id',{amount:'34.55',included_seats:1,
-    monthly_seat_price:null,term_seat_price:null,payment_instructions:'Fixture instructions'}]]);
+    monthly_seat_price:null,term_seat_price:null}]]);
+  assert.deepEqual(errors,[]);
+});
+
+test('Super Admin can change plan availability for the selected plan only',async t=>{
+  const {page,writes,errors}=await panel(t,'Super Admin','Plans');
+  await page.locator('[data-staff-plan=Personal]').click();
+  await page.locator('[data-staff-plan=Personal][aria-checked=false]').waitFor();
+  assert.deepEqual(writes,[['PATCH billing_catalog?plan=eq.Personal&available=eq.true&select=plan,available',{available:false}]]);
+  assert.deepEqual(errors,[]);
+});
+
+test('Super Admin edits a country payment method after the website rechecks permissions',async t=>{
+  const {page,form,save,writes,errors}=await panel(t,'Super Admin','Payment Methods');
+  await page.locator('[data-staff-method=ecocash]').waitFor();
+  await page.locator('[data-staff-method-country]').selectOption('ZA');
+  await page.locator('.staff-method-count').filter({hasText:'0 of 3'}).waitFor();
+  assert.equal(await page.locator('[data-staff-method=ecocash]').count(),0);
+  await page.locator('[data-staff-method=cash]').click();
+  await form.locator('[name=instructions]').fill('Example instructions');
+  await form.locator('[name=enabled]').check();
+  await save();
+  await page.locator('.staff-method-count').filter({hasText:'1 of 3'}).waitFor();
+  assert.deepEqual(writes,[['POST rpc/save_payment_method',{p_country:'ZA',p_key:'cash',
+    p_details:{instructions:'Example instructions'},p_enabled:true,p_revision:1}]]);
   assert.deepEqual(errors,[]);
 });
 

@@ -25,20 +25,22 @@ async function mobileSignOut() {
 }
 
 function showPhoneLogin() {
+  document.body.dataset.surface='auth';
   const access = new URLSearchParams(location.search).get('access');
   const message = access==='unavailable' ? accountUnavailable : '';
-  root.innerHTML = '<main class="mobile-login">'+
-    '<div class="mobile-brand"><img src="/assets/mushavo-budget-wb2.png" width="124" height="124" alt="Mushavo Budget"></div>'+
-    '<section aria-labelledby="welcome"><h1 id="welcome">Welcome back</h1>'+
-    '<p>Sign in with your Mushavo Budget account.</p>'+
+  root.innerHTML = '<main class="mobile-login"><section aria-labelledby="welcome">'+
+    '<div class="mobile-brand"><img src="/assets/mushavo-budget-wb2.png" width="112" height="112" alt="Mushavo Budget"></div>'+
+    '<h1 id="welcome">Welcome back</h1>'+
+    '<p>Sign in with your customer, staff or admin account.</p>'+
     '<form id="mobile-login" data-form="login" method="post">'+
-    '<label for="email">Email address</label><input id="email" type="email" inputmode="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="you@example.com">'+
+    '<label for="email">Email address</label><input id="email" type="email" inputmode="email" enterkeyhint="next" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="you@example.com">'+
     '<label for="password">Password</label><div class="phone-password">'+
-    '<input type="password" name="password" id="password" autocomplete="current-password" required placeholder="Enter your password">'+
+    '<input type="password" name="password" id="password" enterkeyhint="go" autocomplete="current-password" required placeholder="Enter your password">'+
     '<button type="button" id="reveal" aria-controls="password" aria-label="Show password">Show</button></div>'+
     '<a class="phone-forgot" href="/forgot-password">Forgot password?</a>'+
     '<p role="alert" class="error" '+(message?'':'hidden')+'>'+safe(message)+'</p>'+
-    '<button class="phone-continue" type="submit">Sign in <span aria-hidden="true">→</span></button></form>'+
+    '<button class="phone-continue" type="submit"><span aria-live="polite">Sign in</span>'+
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></form>'+
     '<a class="phone-confirm" href="/resend">Resend confirmation email</a></section>'+
     '<footer><a href="/privacy">Privacy</a><i aria-hidden="true"></i><a href="/terms">Terms of use</a>'+
     '<small>Android pilot · '+safe(appVersion())+' · Live accounts</small></footer></main>';
@@ -54,7 +56,7 @@ function showPhoneLogin() {
 pageForms.set('login',async (_type,values,form) => {
   if (!navigator.onLine) throw Error('You’re offline. Reconnect and try again.');
   form.setAttribute('aria-busy','true');
-  const submit = form.querySelector('[type="submit"]');
+  const submit = form.querySelector('[type="submit"] span');
   submit.textContent='Signing in…';
   try {
     const signedIn = await api('/auth/v1/token?grant_type=password',{
@@ -103,6 +105,10 @@ document.addEventListener('click',async event=>{
   if(!link) return;
   const href=link.getAttribute('href');
   if(href.startsWith('#') || /^\/(workspace|admin)\/?(?:\?|$)/.test(href)) return;
+  // Let Android offer the operator's mail app for website payment enquiries.
+  if(staffDocument && link.closest('[data-staff-requests]') &&
+     ['Super Admin','Finance'].includes(adminData?.role) && link.textContent.includes('@') &&
+     !/[\r\n]/.test(link.textContent) && href==='mailto:'+encodeURIComponent(link.textContent).replaceAll('%40','@')) return;
   event.preventDefault();
   if (!mobileLinks.has(href)) return;
   const url='https://mushavobudget.com'+href;
@@ -155,6 +161,7 @@ window.addEventListener('pageshow',event=>{
 // The web console expects /admin in history. Capacitor serves its own local
 // HTML entry for that page so staff and workspace handlers never run together.
 if (staffDocument) {
+  document.body.dataset.surface='staff';
   history.replaceState(null,'','/admin'+location.search+location.hash);
   if (!session?.user) location.replace('/app.html');
   else void adminPage();
@@ -166,6 +173,7 @@ if (staffDocument) {
 } else if (!onCustomerPage() && landingPath(session.appAccess || {})==='/admin') {
   location.replace('/admin.html');
 } else {
+  document.body.dataset.surface='workspace';
   if(!onCustomerPage()) history.replaceState(null,'','/workspace');
   void workspace();
 }

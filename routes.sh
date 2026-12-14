@@ -3,12 +3,20 @@ set -eu
 node scripts/pages-config.cjs
 node scripts/build-routes.cjs
 node scripts/build-worker.cjs
+# The production domain serves checked-in assets. Verify the update signal
+# against the same generated files used in the release tests.
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.js; then
+  echo "The browser update file is stale. Run sh routes.sh locally and commit dist/sw.js."
+  grep '^const cacheName =' dist/sw.js
+  exit 1
+fi
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
 node tests/site-worker.mjs
 node tests/budget_planning.mjs
 node tests/subscription_mail.mjs
+node tests/payment_notifications.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
 node tests/public_contact.cjs
@@ -16,9 +24,13 @@ node tests/account_deletion.cjs
 node tests/signin.cjs
 node tests/staff_overview.cjs
 node tests/financial_views.cjs
-for suite in command_center cashbook_ledger family_hub business_ledger; do
+for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links business_reports; do
   node "tests/$suite.cjs"
 done
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  node tests/business_daily_browser.cjs
+  node tests/plan_availability_ui.cjs
+fi
 node tests/release_config.cjs
 node tests/service_worker.cjs
 node tests/release_update.cjs

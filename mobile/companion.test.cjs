@@ -57,7 +57,7 @@ test('the bundle removes sales while retaining expense entry, payment proofs, in
   companion(dir);
   const output=assets.map(name=>fs.readFileSync(path.join(dir,name+'.js'),'utf8')).join('\n');
   assert.doesNotMatch(output,/billing_quote|billing_submit|submit_invoice|data-invoice|billing-proofs|openWorkspaceBilling|planComparison|p_price:|payment instructions|Purchase Family subscription|Renew Business workspace/i);
-  for (const text of ['record_purchase','record_payment','pay_installment','payment-proofs','review_request','accept_invite','free_payment_states','data-purchase']) {
+  for (const text of ['record_purchase','record_payment','pay_installment','payment-proofs','review_request','accept_invite','free_payment_states','data-purchase','/business-receipts.js']) {
     assert.ok(output.includes(text),'missing '+text);
   }
 });
@@ -106,7 +106,16 @@ test('expired Business owners still see plan status, Family access and existing 
   assert.deepEqual(Array.from(c.workspaceSections()),['Subscription & Billing']);
   assert.match(c.renderWorkspaceBilling(c.data),/2 of 5/);
   assert.doesNotMatch(c.renderWorkspaceBilling(c.data),/data-billing-free/);
-  assert.match(vm.runInContext("businessLedger.render('Overview')",c),/Subscription expired/);
+  assert.match(vm.runInContext("businessLedger.render('Overview')",c),/Records unavailable/);
+  Object.assign(w,{paid_through:'2025-02-01',business_setup_complete:true});
+  c.workspaceAccessLabel=()=> 'Expired';
+  c.data.businessBook={read_only:true,cashbook:{},read_role:'Owner'};
+  assert.ok(c.workspaceSections().includes('Accounts'));
+  assert.ok(c.workspaceSections().includes('Reports'));
+  assert.ok(!c.workspaceSections().includes('Settings'));
+  assert.ok(!c.workspaceSections().includes('Team'));
+  assert.match(vm.runInContext("businessLedger.render('Settings')",c),/Read-only access/);
+  assert.match(c.renderWorkspaceBilling(c.data),/read-only/);
   const family={...w,kind:'Family',id:'family'};
   const hub={owner:true,editable:true,subscribed:true,active:3,paid:3,available:0,pending:0,owned:1,limit:1,
     people:[],invitations:[{id:'inv',status:'Pending',incoming:true,workspace_name:'Family',role:'Adult'}]};
@@ -123,7 +132,7 @@ test('extra renewal parameters are discarded before a workspace read and bill li
   c.data=null;
   c.loadGeneration=0;
   c.root={};
-  c.location.search='?workspace=home&tab=Payments&bill=bill0&payment=paid&renew=1&receipt=x&price=offer&expires=2026';
+  c.location.search='?workspace=home&tab=Payments&bill=bill0&payment=paid&renew=1&receipt=x&review=y&price=offer&expires=2026';
   c.history={replaceState:(_state,_title,url)=>{destination=url;c.location.href=new URL(url,c.location);}};
   c.sessionStorage={removeItem:key=>{removed=key;}};
   c.beginWorkspaceRead=async()=>null;

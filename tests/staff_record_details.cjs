@@ -55,13 +55,13 @@ function staffRecordReply(endpoint,params,role) {
   }
   const row=invoices.find(r=>r.id===params.p_id);
   return row?{...row,role,customer:false,account,payer_name:row===summary?'Taylor <Payer>':null,
-    method:row===summary?'EFT':null,reviewer:row===summary?{id:'26000000-0000-4000-a000-000000000002',
+    method:row===summary?'EFT':null,payment_country:row===summary?'ZW':null,reviewer:row===summary?{id:'26000000-0000-4000-a000-000000000002',
       name:'Rhea Reviewer',email:'finance@example.invalid'}:null,reviewed_at:row===summary?'2026-08-04T12:00:00Z':null,
     source_workspace_id:workspace.id,source_workspace_name:workspace.name}:null;
 }
 
 // Serialized by the Chrome layout harness and run in its real, same-origin application frame.
-async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits},keys) {
+async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,preview},keys) {
   const detail=()=>q('[data-staff-detail]');
   const link=id=>q('main a[data-staff-record][href*="'+id+'"]');
   const contains=text=>detail()?.textContent.includes(text);
@@ -108,7 +108,8 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   await resize(320);
   await openList('Plans');
   expect(!link(keys.retiredPrice),'Inactive price appeared in the published list');
-  await clickRecord(keys.familyPrice,'Use the household payment reference.');
+  await clickRecord(keys.familyPrice,'request instructions from the team');
+  expect(!contains('Use the household payment reference.'),'An obsolete per-price direction was shown');
   expect(contains('12.345') && contains('1.025') && contains('Recurring payment schedules') &&
     contains('CSV export') && contains('Not included') && fits(320),'Published price facts or features missing on mobile');
   const feature = label => [...detail().querySelectorAll('.staff-plan-features li')].find(row=>row.textContent.includes(label));
@@ -119,6 +120,8 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   detail().querySelector('[data-price]').click();
   expect(q('dialog[open] [name="amount"]')?.value==='12.345' &&
     q('dialog[open] [name="included_seats"]')?.value==='7','Detail opened the wrong price for editing');
+  expect(!q('dialog [name="payment_instructions"]') && q('dialog').textContent.includes('Payment Methods'),
+    'The old price editor must direct staff to Payment Methods');
   q('dialog [data-close]').click();
   frame.contentWindow.history.back();
   await until(()=>link(keys.familyPrice) && !detail(),'Back failed to restore the published price list');
@@ -126,7 +129,7 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   await clickRecord(keys.businessPrice,'Approval controls');
   expect(contains('999') && feature('Approval controls')?.dataset.included==='true' && !contains('Use the household payment reference.'),'Business price reused Family details');
   await go(priceAddress,'Plans');
-  await until(()=>contains('Use the household payment reference.'),'Direct price URL did not open its current detail');
+  await until(()=>contains('12.345') && contains('request instructions from the team'),'Direct price URL did not open its current detail');
   await go('/admin?tab=Plans&record='+keys.retiredPrice,'Plans');
   await until(()=>!q('#staff-content[aria-busy=true]') && /unavailable|no longer published/i.test(q('main').textContent),
     'Inactive price deep link did not show its unavailable state');
@@ -138,6 +141,19 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   expect(!detail() && !q('main').textContent.includes('Use the household payment reference.'),'Restricted staff saw price details');
   await openList('Finance');
   expect(q('main').textContent.includes('subscriber@example.invalid'),'Finance list is missing the submitting account');
+  await resize(320);
+  const queue=q('[data-staff-requests]');
+  expect(queue?.textContent.includes('fixture+request@example.invalid') && queue.textContent.includes('South Africa') &&
+    queue.textContent.includes('Family') && queue.textContent.includes('Annual') && queue.textContent.includes('USD') && fits(320),
+    'Payment request details are missing or overflow on a phone');
+  const answer=q('[data-staff-answer-request="fixture-request"]');
+  expect(answer && answer.textContent==='Mark answered','Missing manual instruction request action');
+  await preview('staff-requests-desktop',1440,920);
+  await preview('staff-requests-mobile',375,900);
+  answer.click();
+  await until(()=>!q('[data-staff-requests]') && link(keys.legacy) && !q('main[aria-busy]'),
+    'Answered requests should disappear without losing subscription invoices');
+  await resize(1440);
   await clickRecord(keys.legacy,'Older payment');
   const payerField=[...detail().querySelectorAll('dt')].find(el=>el.textContent==='Payer name (reported)');
   expect(payerField?.nextElementSibling?.textContent==='Not recorded' && contains('subscriber@example.invalid'),
@@ -150,6 +166,7 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits}
   q('dialog [data-close]').click();
   await go(invoiceAddress,'Finance');
   await until(()=>contains('Taylor <Payer>'),'Finance deep link did not reload the selected invoice');
+  expect(contains('Payment country') && contains('Zimbabwe'),'Finance did not show the recorded payment country');
   expect(!detail().querySelector('a[href*="tab=Users"],a[href*="tab=Workspaces"]'),
     'Finance was given links to the private admin directories');
   document.cookie='staff_fixture_role=Support; path=/';

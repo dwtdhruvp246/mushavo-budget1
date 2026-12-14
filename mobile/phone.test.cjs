@@ -116,6 +116,12 @@ async function phone(t, role, width, {offline=false}={}) {
   });
   await page.goto(local+'/');
   await page.locator('#mobile-login').waitFor();
+  assert.equal(await page.locator('body').getAttribute('data-surface'),'auth');
+  await page.evaluate(()=>document.fonts.ready.then(()=>true));
+  assert(await page.evaluate(()=>getComputedStyle(document.body).fontFamily.startsWith('Inter') &&
+    document.fonts.check('700 24px Inter')),'Missing packaged Inter font');
+  assert(await page.locator('#mobile-login :is(input,button,a)').evaluateAll(items=>
+    items.every(item=>item.getBoundingClientRect().height>=44)),'Sign-in controls must be touch-friendly');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Sign-in overflows a phone');
   if (role.customer && !offline) await capture(page,'01-sign-in');
   await page.locator('[href="/forgot-password"]').click();
@@ -131,6 +137,11 @@ test('Phone • sign in, save one installment, verify plan, switch workspace and
   const {page,paths,payments,errors}=await phone(t,{customer:true},390);
   const menu=()=>page.locator('[data-workspace-menu]:visible').first().click();
   await page.locator('#cc-next-title').waitFor();
+  assert.equal(await page.locator('body').getAttribute('data-surface'),'workspace');
+  assert(await page.locator('.phone-bar a').evaluateAll(links=>links.length===4 && links.every(a=>{
+    const r=a.getBoundingClientRect();
+    return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight && r.height>=44;
+  })),'Quick actions must fit within the phone screen');
   assert.equal(await page.locator('#cc-next-title').innerText(),'Home power');
   assert.match(await page.locator('.cc-spotlight').innerText(),/120\.00/);
   assert(!await page.evaluate(()=>localStorage.getItem('mb.session')));

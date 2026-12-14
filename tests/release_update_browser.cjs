@@ -44,6 +44,9 @@ function serve() {
     try {
       if (url.pathname==='/seed') return send('<!doctype html><title>Test setup</title>','text/html');
       if (url.pathname==='/config.js') return send('window.MUSHAVO_CONFIG={url:location.origin,key:"local-test"};','text/javascript');
+      if (url.pathname==='/rest/v1/rpc/public_plan_comparison' && req.method==='POST') {
+        return json({plans:require('./public_pricing.cjs').livePlans,prices:[]});
+      }
       if (url.pathname.startsWith('/rest/v1/')) {
         if (req.headers.authorization!=='Bearer '+session.access_token) return json({},403);
         if (url.pathname.endsWith('/rpc/app_access')) { accessChecks++; return json({customer:true,staff_role:null}); }

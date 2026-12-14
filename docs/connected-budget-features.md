@@ -8,6 +8,51 @@ Apply migrations 030 through 037 in numerical order before serving the updated w
 
 Build the site with `sh routes.sh`. The isolated backend suite in `bash tests/isolated-backend.sh` verifies migrations, authorization, real financial commands and concurrent requests using fictional accounts. The release workflow also tests the five entry points in Chrome. Use the ordinary authenticated API for new financial writes. Customer clients have read policies and narrowly granted command functions.
 
+## Plan availability
+
+Apply migration 048 after 047 before serving the new signup and pricing pages. It preserves all four switches and every price.
+
+In **Admin → Management → Plans**, a Super Admin can turn Free, Personal, Family or Business on or off independently. Each switch saves immediately. Keep a paid plan off while preparing its prices. If it is already on, adding a matching active price makes that offer available to customers.
+
+- A paid plan with no active price displays **Coming soon**. An enabled plan without a matching billing period or currency also displays **Coming soon**. A disabled plan with configured prices displays **Unavailable**.
+- Turning Free off closes standalone Free signup. Customers choosing an available paid offer still receive the initial Free Personal workspace used for manual payment. A price selection grants no paid access. Finance approval is still required.
+- Turning a plan off stops first purchases, including a Free customer's first upgrade to Personal. Existing customers retain access, renewals and eligible extra places. Staff can finish reviewing payments already submitted. Draft invoices remain visible.
+- A stale switch is rejected if another operator already changed it. Refresh Plans to confirm any interrupted save.
+
+## Business setup, approvals and receipts
+
+For the update after 048, apply 049, 050 and 051 in order before serving the new assets. The plan switches, prices and existing balances stay unchanged. Keep the receipt-aware client available for rollback. Older open setup forms may ask the owner to refresh. Check Activity before re-entering an interrupted transaction.
+
+- In Company details, choose a time zone by region and city or choose UTC. Correct an invalid saved zone here to continue with the existing draft.
+- Open a saved first record from Overview. All open copies share one posting ID. A changed or replaced draft must be reviewed again. Separate purchases can still have the same amount.
+- Check the submitter before approving or declining an expense or spending request. Repeated titles include a short request number. New records keep the names shown at submission and review. For older records the upgrade uses available names in that company and preserves existing history. Missing historical information stays marked as unavailable.
+- Select **Attach a receipt after saving** or open an existing record and choose **Attach receipt**. Save one JPG, PNG, WebP or PDF up to 10 MiB. Cover unrelated details first. Owners and Reviewers can attach supporting files to eligible records. A Member can attach proof to their own eligible request, expense or claim. People who can open the record can view its linked proof. Links last one minute. Linked files cannot be replaced through the app.
+- If an upload fails, retry the receipt or check the original record. The transaction has already been saved. A request, its matched supplier invoice and each payment can have separate evidence. Preserve private file contents alongside the database backup. Restore missing linked Business files through the authorised backup operator and verify the checksums and access with customer roles.
+- In Reports, **Overdue** includes the remaining amount on a partially paid obligation. Search a supplier invoice number to find its payments. Each payment retains its own reference. CSV adds **Invoice reference** after the existing columns.
+
+## Business accounts
+
+Apply migrations 044, 045 and 046 in order after 043, before deploying the updated workspace assets. Existing active accounts keep their balances and history. New companies start from a draft. Older screens cannot activate a company with a single account save. Keep an opening-aware client available for rollback. Business signup and prices are unchanged.
+
+1. In **Business → Accounts → Add account**, the Owner chooses a common start date and enters each account name, company-defined type, enabled currency and optional department. Only the Owner sees the saved draft. Return through **Overview → Resume setup**. Saving a draft leaves the ledger unchanged.
+2. For each account, use the balance at the start of the selected day. A blank balance can be saved for later. Verify even a zero balance and enter the source of the check, such as a statement date or till count. Never enter banking credentials.
+3. Use **Review assignments** to match each active receipt and payment on or after that day to one account in its original currency. Earlier activity belongs in the opening amounts. Choose a later date if preferred. A date change clears assignments and requires fresh verification. Unpaid bills stay due.
+4. Check the opening and projected balances by account and currency. **Review and activate** requires explicit confirmation. If a transaction or the saved draft changes, refresh and review it again. Activation links the original records once and fixes the start date. The ledger only records activity that happened outside Mushavo.
+
+After activation, add further accounts individually. Each new receipt, payment or reimbursement needs an active account in its currency that is open on the transaction date. Payment method remains separate from the account. A claimant cannot approve, record or reverse their own reimbursement. Another Owner or Reviewer can approve it and record the payment. An ordinary company-paid expense remains separate from an employee claim.
+
+Owners and reviewers can record same-currency transfers and check balances against a statement or cash count. A transfer changes two balances together. Only the fee counts toward spending. Owner contributions, drawings and loan principal affect balances separately from the operating budget. Reviewers can save draft checks. Owners sign off matched balances with an evidence reference, reopen with a reason, correct an unlocked opening and archive cleared accounts. The signed-off date and all earlier dates are locked.
+
+## Business daily checks and reports
+
+Apply migration 047 after 046 before serving the updated account forms. Existing account balances and signed checks are preserved. Older clients can still read their permitted history and must refresh before signing a new check.
+
+- Open Overview to compare recorded cash with unpaid commitments in each currency. Expand a currency to see the accounts and amounts owed. Recurring obligations include past dates and the next 30 days. A missing account leaves cash unknown. This estimate does not reserve funds.
+- Open Accounts, select an account and choose Reconcile. Compare every entry through the selected date with the statement or cash count. Untick entries that have not cleared, record a timing reference and enter the observed balance. An outstanding payment increases the expected statement balance. An outstanding deposit reduces it. The recorded cash balance stays unchanged.
+- A Reviewer can save a draft and explain an unexplained difference. The Owner can sign off only when the difference is zero and the required references are present. Outstanding items return on each subsequent check until cleared. Reopen an affected signed period before correcting an older entry. Clear every item before archiving, even when outstanding amounts offset.
+- In Reports, apply the date and account, department, currency, category or other filters before exporting. Payment dates determine operating cash flow. Budget allocations keep the due date. Ageing uses the current outstanding amounts, grouped by employee or supplier and currency. An account selection excludes unpaid obligations without an account. Statements show actual money in and out, including transfers, and appear only when the filters allow complete balances.
+- Active Owners and Reviewers can print or export the full applied selection. Store exports privately. Members and Viewers keep their limited views. Expired subscriptions keep role-appropriate read-only history.
+
 ## Zoho Mail
 
 Deploy `supabase/functions/bill-reminders` to the Mushavo Budget 2 project. Its scheduled POST uses a private, database-generated token and explicit worker authorization. Set these Edge Function secrets for the Zoho mailbox that may send as **notifications@mushavobudget.com**.
@@ -59,3 +104,31 @@ The displayed renewal amount uses the active price for the current plan, term, c
 5. For rollback, set `enabled_at=null` on the singleton before reverting the sender or client. In-flight handoffs can still finish. Reconcile any intervening approvals before reactivation. Recovery environments must start with no sender endpoint, no subscription delivery rows and no activation timestamp.
 
 Only a matching lease can complete a delivery. Explicit rate or authorization refusals allow up to four attempts. An uncertain handoff, a lost acknowledgement or a timed-out lease requires checking the provider before any retry. Queue records expire after thirty days. Review failures and unknown outcomes by state. A provider acknowledgement alone cannot confirm inbox placement.
+
+## Payment methods and decisions
+
+In **Admin → Configuration → Payment Methods**, select the country the customer pays from. The Super Admin starts on Zimbabwe and can configure Bank transfer, EcoCash, InnBucks, Cash and Other. Every other country has its own Bank transfer, Cash and Other settings. Use Other for an additional local arrangement. Each starts off. No country inherits another country’s details. Save a draft, verify the receiving details independently and enable each approved option. Enter only the details a paying owner needs. Never enter banking passwords, PINs or verification codes. The change history records the administrator, date, revision and enabled state without copying past account numbers.
+
+Under Subscription, the owner chooses **Paying from** on a positive quote. This is a self-declared payment country. The website does not infer or verify residence from currency, time zone or IP address. It shows enabled instructions only for the selected country on a USD quote. The choice does not change the price, currency or subscription. A new selection clears the previously displayed payment details. The invoice retains the chosen country and excludes the receiving account details.
+
+When the country has no enabled methods or the quote uses another currency, choose **Request instructions from Finance**. The account holder can also submit a reference for a previously arranged payment. The website confirms the request separately from any payment submission. It combines repeat requests for the same open item and limits each owner to four new requests in an hour.
+
+In **Admin → Finance**, Finance or Super Admin staff see up to 50 open requests, oldest first. Reply manually using the customer’s confirmed email, verify the applicable arrangement for the country and currency, then choose **Mark answered**. This button closes the request without sending a message. Public contact enquiries remain separate. Payments take place outside the website. Changes to the receiving details require the owner to check a fresh quote. On an older installed app, use the current website if the selected method is missing. Finance should check an existing payment against the original arrangement before asking anyone to pay again.
+
+Every five minutes, the existing sender checks for payments awaiting review and emails eligible Finance and Super Admin staff. The signed-in reviewer can open the invoice from the alert. An owner receives a private link after a decline and a receipt after approval of a new paid plan or paid extra places. The existing renewal sender handles genuine renewals. A no-charge change has no payment receipt. Staff alerts and decision emails omit account numbers, proof files, references and review notes.
+
+### Deployment and recovery
+
+1. Run the offline, browser and isolated backend checks. Check every price, including inactive prices, for existing instructions before applying migration 039. If any exist, pause for a review of those destinations. Keep the previous client and sender for rollback.
+2. With migration 038 in place, apply 039 through 042 in order. For an upgrade from 040, apply 041 and 042 together before serving the new website. Existing destinations and revisions are assigned to Zimbabwe. Verify all five Zimbabwe settings, an empty international configuration and restricted access. Publish the compatible website and verify the served build. The country update leaves an active sender unchanged. For a first installation, deploy the complete bill-reminders function with its existing authentication and delivery settings. Verify the empty new queue, scheduler and sender before activation.
+3. Activate the new notifications once with `update mushavo_internal.payment_mail_config set enabled_at=now() where singleton and enabled_at is null returning enabled_at;`. Keep the separate subscription mail schedule active. Review queue counts and reconcile uncertain deliveries with the provider before retrying.
+4. To roll back, clear the payment activation timestamp before reverting the sender. Disable methods in the admin panel before reverting the website. Retain the private tables, invoices and audit history. Review pending invoices and intervening decisions before reactivation.
+5. Protect backups of the private payment methods, change history and payment instruction requests together with the billing records. Restore into an isolated environment without sender endpoints, queue rows, review markers or mail activation timestamps. Verify receiving details before accepting payments. Re-enable sending only after the recovery checks.
+
+## Business records
+
+Apply migration 043 before deploying the updated Business screens. To enter an invoice for an approved spending request, choose **Match approved spending** on the supplier bill. The amount and currency must agree. The invoice completes the existing bill. If a payment already exists, keep the original due date.
+
+Use distinct references for separate, equal instalments on the same bill and date. Owners and Reviewers can open a payment in Activity and select **Reverse payment record** with a reason. This corrects the recorded balance and preserves the original entry. It does not move money. Claim details distinguish the employee, reviewer and payment recorder.
+
+A budget is identified by the month in which its company reporting period starts. The warning includes payments and unpaid amounts by due date. After expiry members keep read-only access to the records allowed by their role. Owners can renew through Subscription & Billing. New Business subscriptions remain closed.

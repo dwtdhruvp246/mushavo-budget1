@@ -49,10 +49,27 @@ module.exports = function installTransport(dir) {
       const link=document.createElement('a');
       link.href=backendUrl('/storage/v1'+signed.signedURL); link.target='_blank'; link.rel='noopener'; link.click();`,
     '      await mobileTransport.openProof(p);');
+  change('business-receipts.js', `    const popup=window.open('about:blank','_blank');
+    if(!popup) {
+      alert.hidden=false;
+      alert.textContent='Allow a new tab to view this receipt.';
+      return;
+    }
+    popup.opener=null;
+    button.disabled=true;
+    try {
+      const name=path.split('/').map(encodeURIComponent).join('/');
+      const result=await post('/storage/v1/object/sign/payment-proofs/'+name,{expiresIn:60});
+      if(!current()||!result.signedURL?.startsWith('/object/sign/payment-proofs/'))throw Error();
+      popup.location.replace(backendUrl('/storage/v1'+result.signedURL));
+    } catch {
+      popup.close();`, `    button.disabled=true;
+    try {
+      await mobileTransport.openBusinessProof(scope,key,path,current);
+    } catch {`);
 
   // Keep the original dates, amounts, CSV quoting and spreadsheet formula protection.
-  change('app.js', '<button data-export>Export CSV</button><button data-print>Print / Save PDF</button>',
-    '<button data-export>Share CSV</button>');
+  change('app.js', '<button data-export>Export CSV</button>', '<button data-export>Share CSV</button>');
   change('app.js', `    const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
     const link = document.createElement('a');
     link.href = url;
@@ -65,7 +82,22 @@ module.exports = function installTransport(dir) {
   if (!event.target.closest?.('button')?.hasAttribute('data-print')) return;
   const finish = globalThis.unsavedWork?.begin();
   try { window.print(); } finally { finish?.(); }
-});`, '');
+});`, `document.addEventListener('click',async event=>{
+  if (!event.target.closest?.('button')?.hasAttribute('data-print')) return;
+  const finish = globalThis.unsavedWork?.begin();
+  try { await mobileTransport.printReport(data); }
+  catch (error) { notify(error.message); }
+  finally { finish?.(); }
+});`);
+  change('business-ledger.js', "button('Export CSV','report-csv')", "button('Share CSV','report-csv')");
+  change('business-ledger.js', 'try {window.print();} finally {sheet.remove();}',
+    'try {await mobileTransport.printReport(scope);} finally {sheet.remove();}');
+  change('business-ledger.js', `        const url=URL.createObjectURL(new Blob([reportCSV(d)],{type:'text/csv;charset=utf-8'}));
+        const link=document.createElement('a');
+        link.href=url;
+        link.download='mushavo-business-'+d.asOf+'.csv';
+        try {link.click();} finally {setTimeout(()=>URL.revokeObjectURL(url),1000);}`,
+    '        await mobileTransport.shareReport(d.asOf,reportCSV(d),true);');
 
   files.set('transport.js', fs.readFileSync(path.join(__dirname,'transport.js'),'utf8'));
   change('transport.js', '__APPROVED_PROJECT__', production.url);

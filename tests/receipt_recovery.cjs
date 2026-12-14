@@ -20,6 +20,8 @@ const receipt = fs.readFileSync(path.join(__dirname, 'fixtures/receipt.pdf'));
 // Equal-length replacements keep the fixture PDF's object offsets and stream length intact.
 const familyReceipt = Buffer.from(receipt.toString('latin1').replace('Fixture purchase','Family utilities').replace('USD 12.34','USD 35.00'),'latin1');
 const billingReceipt = Buffer.from(receipt.toString('latin1').replace('Fixture purchase','Subscription fee').replace('USD 12.34','USD 12.50'),'latin1');
+const companyReceipt = Buffer.from(receipt.toString('latin1').replace('Fixture purchase','Company supplies').replace('USD 12.34','USD 30.00'),'latin1');
+assert.equal(companyReceipt.length,receipt.length);
 assert.equal(familyReceipt.length,receipt.length);
 assert.equal(billingReceipt.length,receipt.length);
 let token;
@@ -79,7 +81,7 @@ async function seedBilling(provision,credentials,owner,personal) {
   const finance=await provision('/auth/v1/admin/users',{...financeCredentials,email_confirm:true,app_metadata:{staff_only:true}});
   await provision('/rest/v1/staff',{user_id:finance.id,role:'Finance'});
   const price=randomUUID(),invoice=randomUUID(),objectPath=owner+'/'+invoice+'/subscription.pdf';
-  await provision('/rest/v1/prices',{id:price,plan:'Personal',cycle:'Monthly',currency:'USD',amount:12.50,payment_instructions:'Fixture instructions'});
+  await provision('/rest/v1/prices',{id:price,plan:'Personal',cycle:'Monthly',currency:'USD',amount:12.50});
   const args={p_workspace:personal,p_price:price,p_purchase:'renew',p_seats:1,p_name:null};
   const quote=await request('/rest/v1/rpc/billing_quote',{method:'POST',body:args});
   await request('/storage/v1/object/billing-proofs/'+objectPath,{method:'POST',body:billingReceipt});
@@ -113,6 +115,7 @@ async function checkRecoverableBudget(fixture) {
   await budget.checkViewer(request,f);
   await readReceipt(fixture.proofs[1]);
   const sign=proof=>request('/storage/v1/object/sign/'+proof.bucket+'/'+proof.objectPath,{method:'POST',body:{expiresIn:30}});
+  await assert.rejects(sign(fixture.proofs[3]),/returned 4\d\d/);
   await assert.rejects(sign(fixture.proofs[0]),/returned 4\d\d/);
   await assert.rejects(sign(fixture.proofs[2]),/returned 4\d\d/);
   await signIn(fixture.outsiderCredentials,fixture.outsider);
@@ -122,6 +125,7 @@ async function checkRecoverableBudget(fixture) {
   await signIn(fixture.billing.financeCredentials,fixture.billing.finance);
   await checkBilling(fixture);
   await readReceipt(fixture.proofs[2]);
+  await assert.rejects(sign(fixture.proofs[3]),/returned 4\d\d/);
   await assert.rejects(sign(fixture.proofs[0]),/returned 4\d\d/);
 }
 async function run() {
@@ -213,6 +217,11 @@ async function run() {
     await discard(familyProof);
     assert.deepEqual(await request('/rest/v1/rpc/family_cleanup_paths',{method:'POST',body:{}}),[]);
     const recovered=await budget.seed(request,provision,spaces[0].id,signedIn.user.id,second.user.id,payment);
+    const companyPath='business/payment/'+recovered.corrected+'/'+randomUUID()+'.pdf';
+    await request('/storage/v1/object/payment-proofs/'+companyPath,{method:'POST',body:companyReceipt});
+    const link={p_workspace:recovered.company,p_kind:'payment',p_id:recovered.corrected,p_path:companyPath};
+    await request('/rest/v1/rpc/attach_business_proof',{method:'POST',body:link});
+    await request('/rest/v1/rpc/attach_business_proof',{method:'POST',body:link});
     const sharedPath=recovered.payment+'/family.pdf';
     await request('/storage/v1/object/payment-proofs/'+sharedPath,{method:'POST',body:familyReceipt});
     await request('/rest/v1/rpc/attach_proof',{method:'POST',body:{p_id:recovered.payment,p_path:sharedPath}});
@@ -222,23 +231,34 @@ async function run() {
     const proofs=[
       {bucket:'payment-proofs',record:payment,objectPath:proof,file:'personal.pdf',amount:12.34,digest:hash(receipt),owner:recovered.owner},
       {bucket:'payment-proofs',record:recovered.payment,objectPath:sharedPath,file:'family.pdf',amount:35,digest:hash(familyReceipt),owner:recovered.owner},
-      {bucket:'billing-proofs',record:billing.invoice,objectPath:billing.objectPath,file:'subscription.pdf',amount:12.50,digest:hash(billingReceipt),owner:recovered.owner}
+      {bucket:'billing-proofs',record:billing.invoice,objectPath:billing.objectPath,file:'subscription.pdf',amount:12.50,digest:hash(billingReceipt),owner:recovered.owner},
+      {bucket:'payment-proofs',record:recovered.corrected,objectPath:companyPath,file:'business.pdf',amount:30,digest:hash(companyReceipt),owner:recovered.owner}
     ];
     for(const entry of proofs) fs.writeFileSync(path.join(directory,entry.file),await readReceipt(entry),{mode:0o600});
     const fixture={budget:recovered,billing,credentials,viewerCredentials:otherCredentials,outsider:outsider.id,outsiderCredentials,proofs};
     await checkRecoverableBudget(fixture);
     fs.writeFileSync(manifest,JSON.stringify(fixture),{mode:0o600});
-    console.log('Reconciled the fictional source budget and captured three private objects from both proof buckets.');
+    console.log('Reconciled the fictional source budget and captured four private objects from both proof buckets.');
   } else if (mode === 'restore') {
     const fixture = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     await signIn(fixture.credentials,fixture.budget.owner);
     for(const proof of fixture.proofs) {
       const bytes=fs.readFileSync(path.join(directory,proof.file));
       assert.equal(hash(bytes),proof.digest);
-      await request('/storage/v1/object/'+proof.bucket+'/'+proof.objectPath,{method:'POST',body:bytes});
+      const route='/storage/v1/object/'+proof.bucket+'/'+proof.objectPath;
+      if(proof.objectPath.startsWith('business/')) {
+        // The restored row already links this path. Only the local backup operator
+        // can restore the bytes. All subsequent reads use real customer roles.
+        await assert.rejects(request(route,{method:'POST',body:bytes}),/returned 4\d\d/);
+        const adminKey=status.SERVICE_ROLE_KEY;
+        assert.ok(adminKey);
+        const restored=await fetch(new URL(route,origin),{method:'POST',redirect:'error',body:bytes,
+          headers:{apikey:adminKey,Authorization:'Bearer '+adminKey,'Content-Type':'application/pdf'}});
+        assert.ok(restored.ok,'Restoring the linked Business receipt failed');
+      } else await request(route,{method:'POST',body:bytes});
     }
     await checkRecoverableBudget(fixture);
-    console.log('Restored and reconciled USD/ZAR cash, transfers, installments, reserves, bank statement, payday plan, Family roles, Business budget and approved subscription. Three private files matched their SHA-256 checksums.');
+    console.log('Restored and reconciled USD/ZAR cash, transfers, installments, reserves, bank statement, payday plan, Family roles, Business budget and approved subscription. Four private files matched their SHA-256 checksums.');
   } else throw Error('Expected backup or restore mode');
 }
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -64,28 +64,40 @@ const mobileTransport = (() => {
     return worker('/api/statement-import', body);
   }
 
+  const proofProblem = 'This receipt is unavailable. Reopen the payment and try again.';
   async function openProof(payment) {
     const scope = data;
-    await requireCustomer(scope);
     const path = payment?.proof_path;
-    const problem = 'This receipt is unavailable. Reopen the payment and try again.';
     if (!path || !/^[\w-]+\/[\w-]+(?:\.[\w-]+)?$/.test(path) ||
-        !path.startsWith(payment.id + '/') ||
-        !(scope.payments?.includes(payment) || scope.commandPersonal?.payments?.includes(payment))) {
-      throw Error(problem);
+        !path.startsWith(payment.id + '/')) throw Error(proofProblem);
+    await signedProof(scope,path,() => payment.proof_path === path &&
+      (scope.payments?.includes(payment) || scope.commandPersonal?.payments?.includes(payment)));
+  }
+
+  async function openBusinessProof(scope,key,path,current) {
+    if (scope?.w?.kind !== 'Business' || typeof path !== 'string' || !path.startsWith('business/'+key+'/') ||
+        !/^business\/(income|bill|request|payment)\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(jpg|png|webp|pdf)$/.test(path)) {
+      throw Error(proofProblem);
     }
+    await signedProof(scope,path,current);
+  }
+
+  async function signedProof(scope,path,current) {
+    await requireCustomer(scope);
+    if (!current()) throw Error(proofProblem);
     const route = '/object/sign/payment-proofs/' + path;
     try {
       const result = await post('/storage/v1' + route, {expiresIn: 60});
       const prefix = route + '?token=';
       const signed = result?.signedURL;
       if (typeof signed !== 'string' || !signed.startsWith(prefix) ||
-          !/^[\w.-]+$/.test(signed.slice(prefix.length)) || payment.proof_path !== path) throw Error(problem);
+          !/^[\w.-]+$/.test(signed.slice(prefix.length))) throw Error(proofProblem);
       await requireCustomer(scope);
+      if (!current()) throw Error(proofProblem);
       await window.Capacitor.Plugins.Browser.open({url: project + '/storage/v1' + signed});
     } catch {
       // A failed browser or storage operation can carry the signed URL in its error.
-      throw Error(problem);
+      throw Error(proofProblem);
     }
   }
 
@@ -93,7 +105,7 @@ const mobileTransport = (() => {
   // Keep it briefly in private cache. Sweep old exports on restart after process loss.
   const grace = 10 * 60 * 1000;
   const cache = 'CACHE';
-  const reportName = /^mushavo-\d{4}-\d\d-[a-f0-9-]{36}\.csv$/;
+  const reportName = /^mushavo-(?:\d{4}-\d\d|business-\d{4}-\d\d-\d\d)-[a-f0-9-]{36}\.csv$/;
   async function discard(path) {
     try { await window.Capacitor.Plugins.Filesystem.deleteFile({path, directory:cache}); }
     catch { /* The OS may already have cleared its cache. */ }
@@ -110,12 +122,29 @@ const mobileTransport = (() => {
   }
   void sweep().catch(() => {});
 
+  let printing = false;
+  async function printReport(scope) {
+    if (printing) return;
+    printing = true;
+    try {
+      await requireCustomer(scope);
+      if (selectedTab() !== 'Reports') throw Error(changed);
+      await window.Capacitor.Plugins.MushavoPrint.print();
+    } catch {
+      throw Error('Could not open the print preview. Reopen the report and try again.');
+    } finally { printing = false; }
+  }
+
   let sharing = false;
-  async function shareReport(month, csv) {
+  async function shareReport(period, csv, business = false) {
     if (sharing) return;
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw Error('Choose a report month.');
     const scope = data;
-    const path = 'mushavo-' + month + '-' + crypto.randomUUID() + '.csv';
+    if (business) {
+      if (scope?.w?.kind !== 'Business' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(period)) {
+        throw Error('Choose a company report date.');
+      }
+    } else if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw Error('Choose a report month.');
+    const path = (business ? 'mushavo-business-' : 'mushavo-') + period + '-' + crypto.randomUUID() + '.csv';
     sharing = true;
     let started = false;
     try {
@@ -136,5 +165,5 @@ const mobileTransport = (() => {
     }
   }
 
-  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, shareReport});
+  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, openBusinessProof, shareReport, printReport});
 })();

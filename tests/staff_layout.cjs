@@ -10,6 +10,7 @@ const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
 const {checkReminderJourney,reminderJourneyFixture}=require('./reminder_journey.cjs');
 const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=require('./staff_record_details.cjs');
+const {methodFixture,checkStaffMethods}=require('./staff_payment_methods.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
@@ -173,7 +174,7 @@ async function exerciseConsole() {
       expect(!visible(menu) && visible(nav), 'Desktop navigation should be visible at ' + width);
     }
     checkMenuVersion(nav,'Super Admin');
-    expect(nav.querySelectorAll('a').length === 9, 'Super Admin is missing a section');
+    expect(nav.querySelectorAll('a').length === 10 && nav.querySelector('a[href="/admin?tab=Payment+Methods"]'), 'Super Admin is missing a section');
     expect(nav.querySelector('[aria-current="page"]')?.textContent.trim() === 'Dashboard', 'Current page missing');
     const cards = [...doc().querySelectorAll('.staff-content .staff-metric')];
     expect(cards.length === 3 && [...cards,q('.staff-content'),q('.staff-sidebar')].every(hasBorder),
@@ -233,8 +234,19 @@ async function exerciseConsole() {
   expect(fits(320), 'A long customer email overflows on mobile');
   expect([...doc().querySelectorAll('.staff-content .panel')].every(hasBorder), 'Users panels lost their borders');
 
-  await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits},recordIds);
+  await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,preview},recordIds);
+  await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
   await go('/admin?tab=Plans','Plans');
+  for (const width of [320,1440]) {
+    await resize(width);
+    for (const {plan,available} of livePlans) {
+      const control=q('[data-staff-plan="'+plan+'"]');
+      expect(visible(control) && control.getAttribute('role')==='switch' && control.getAttribute('aria-checked')===String(available),
+        'Missing or incorrect '+plan+' switch at '+width);
+    }
+    expect(fits(width),'Plan switches overflow at '+width);
+  }
+  await resize(320);
   q('[data-price]').click();
   const billingInput=q('dialog .currency-query');
   function choosePlanUnit(code) {
@@ -320,6 +332,13 @@ async function exerciseConsole() {
   document.cookie = 'pricing_fixture=on; path=/';
   frame.src='/pricing/?currency=KWD';
   await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in KWD'),'Published monthly price did not load');
+  const noChoice = (plan,status) => {
+    const card=q('[data-plan="'+plan+'"]');
+    expect(card.querySelector('[data-price]').textContent===status && !card.querySelector('[data-plan-cta][href]'),
+      plan+' must show '+status+' with no purchase link');
+  };
+  noChoice('Business','Unavailable');
+  noChoice('Personal','Coming soon');
   const billing=q('[data-billing-currency] select');
   expect([...billing.options].map(o=>o.value).join(',')==='KWD,USD','Billing offered an unpublished currency');
   const planCurrency=()=>new URL(q('#family [data-plan-cta]').href).searchParams.get('currency');
@@ -327,6 +346,7 @@ async function exerciseConsole() {
   expect(q('#family [data-price]').textContent.includes('9.995'),'Three-place plan price was rounded');
   const staticPage = new DOMParser().parseFromString(await (await fetch('/pricing/')).text(),'text/html');
   checkPublicPlans(staticPage, publishedPlans, 5);
+  expect(!staticPage.querySelector('[data-plan-cta][href]'),'Static markup must wait for live availability');
   for (const width of [320,768,1440]) {
     await resize(width);
     checkPublicPlans(doc(), livePlans, 4, true);
@@ -336,25 +356,59 @@ async function exerciseConsole() {
   billing.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
   await until(()=>q('[data-price-status]').textContent.includes('monthly prices in USD'),'Monthly currency change failed');
   checkPublicPlans(doc(), livePlans, 5);
+  noChoice('Family','Coming soon');
+  expect(new URL(q('#personal [data-plan-cta]').href).searchParams.get('price')==='dollar','Personal should use the USD quote');
   q('.price-controls input[value=Annual]').click();
   await until(()=>q('[data-price-status]').textContent.includes('annual prices in JPY'),'Annual price selection failed');
   expect(billing.options.length===1 && billing.value==='JPY','Annual selection mixed currencies');
   expect(!planCurrency(),'An automatic billing fallback must leave signup at its own USD default');
   expect(!q('#family [data-price]').textContent.match(/[.,]00$/),'Yen subscription showed fractions');
   checkPublicPlans(doc(), livePlans, 8);
+  noChoice('Personal','Coming soon');
   document.cookie='pricing_fixture=off; path=/';
   frame.src='/pricing/?currency=KES';
-  await until(()=>q('[data-price-status]')?.textContent.includes('Contact the team for monthly pricing.'),'Empty pricing state failed');
+  await until(()=>q('[data-price-status]')?.textContent.includes('No monthly prices are available.'),'Empty pricing state failed');
+  for (const plan of ['Personal','Family','Business']) noChoice(plan,'Coming soon');
+  expect(q('#free [data-plan-cta][href]'),'Free should work without a price row');
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
   document.cookie='pricing_fixture=error; path=/';
   frame.src='/pricing/?currency=USD';
   await until(()=>visible(q('[data-retry-prices]')), 'Failed public catalogue must show the retry control');
   checkPublicPlans(doc(), publishedPlans, 5);
+  expect(!q('[data-plan-cta][href]'),'A failed catalogue must not offer stale signups');
   document.cookie='pricing_fixture=on; path=/';
   q('[data-retry-prices]').click();
   await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in USD'), 'Public comparison could not retry');
   checkPublicPlans(doc(), livePlans, 5);
+
+  // A price can be prepared without opening sales, and a formerly closed plan
+  // can become the sole published offer without changing the website.
+  document.cookie='pricing_fixture=business; path=/';
+  const restored=frame.contentWindow;
+  restored.dispatchEvent(new restored.PageTransitionEvent('pageshow',{persisted:true}));
+  expect(!q('[data-plan-cta][href]'),'Restoring a cached pricing page must immediately clear old links');
+  await until(()=>q('#business [data-plan-cta][href]'),'Restored pricing did not use the latest switches');
+  const choice=q('[data-billing-currency] select');
+  choice.value='GBP';
+  choice.dispatchEvent(new restored.Event('change',{bubbles:true}));
+  await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in GBP'),'Business-only pricing did not load');
+  const businessOnly=livePlans.map(row=>({...row,available:row.plan==='Business'}));
+  checkPublicPlans(doc(),businessOnly,5);
+  for (const plan of ['Free','Personal','Family']) noChoice(plan,'Unavailable');
+  expect([...q('[data-billing-currency] select').options].map(o=>o.value).join(',')==='GBP,USD',
+    'Switched-off plans must not contribute currencies');
+  const offer=new URL(q('#business [data-plan-cta]').href);
+  expect(offer.pathname==='/signup.html' && offer.searchParams.get('price')==='business' &&
+    offer.searchParams.get('plan')==='Business' && offer.searchParams.get('currency')==='GBP',
+    'Enabled Business must use its selected published price');
+  q('.price-controls input[value=Annual]').click();
+  await until(()=>q('[data-price-status]')?.textContent.includes('No annual prices are available.'),'Missing annual pricing state failed');
+  noChoice('Business','Coming soon');
+  frame.src='/';
+  await until(()=>q('[data-home-prices]')?.textContent.includes('Business'),'Enabled Business price missing on home page');
+  expect(!q('[data-home-prices]').textContent.includes('Personal') && !q('a[href^="/signup.html"]') &&
+    q('[data-create-account]').getAttribute('href')==='/pricing','Home page advertised a disabled plan');
   document.cookie='pricing_fixture=off; path=/';
 
   await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand,checkMenuVersion});
@@ -409,6 +463,7 @@ function staffFixtures(mixed) {
   const fixtures = {
     platform_directory: [workspace('w1','A personal workspace','Personal','Free')],
     customer_access_directory: [customer('customer1','customer'+'x'.repeat(65)+'@example.invalid',false)],
+    billing_catalog:livePlans.map(({plan,available})=>({plan,available})),
     prices: [], tickets: [], invoices: [], enquiries: []
   };
   if (mixed) {
@@ -511,6 +566,8 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
+  'staff-requests-desktop':[1440,920], 'staff-requests-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
@@ -560,6 +617,9 @@ async function run() {
   const result = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   let origin;
   const forbiddenRequests=[];
+  const methods=methodFixture();
+  const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
+    cycle:'Annual',currency:'USD',created_at:'2026-12-07T09:14:00Z'}];
   const apiTraffic={paths:[],pending:0};
   const single=staffFixtures(false),mixed=staffFixtures(true);
   const longTextRows={...single,enquiries:[{id:'text-enquiry',topic:'Payment enquiry',name:'Example customer',
@@ -676,6 +736,7 @@ async function run() {
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
           ';const checkReminderJourney='+checkReminderJourney.toString()+
           ';const checkStaffRecordDetails='+checkStaffRecordDetails.toString()+';const recordIds='+JSON.stringify(recordIds)+
+          ';const checkStaffMethods='+checkStaffMethods.toString()+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
           ';const livePlans='+JSON.stringify(livePlans)+';('+
@@ -788,6 +849,25 @@ async function run() {
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (staffRpc==='close_payment_request' && req.method==='POST') {
+        if (!['Finance','Super Admin'].includes(role)) {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        const chunks=[];
+        for await (const chunk of req) chunks.push(chunk);
+        const {p_id}=JSON.parse(Buffer.concat(chunks).toString());
+        if (p_id!==paymentRequests[0]?.id) return send('application/json','{}',400);
+        paymentRequests.shift();
+        return send('application/json','null');
+      }
+      if (['staff_payment_methods','save_payment_method'].includes(staffRpc) && req.method==='POST') {
+        if (role!=='Super Admin') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        return methods(staffRpc,req,send);
+      }
       if (['staff_invoice_detail','staff_directory_detail','staff_price_detail'].includes(staffRpc) && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req) chunks.push(chunk);
@@ -802,7 +882,10 @@ async function run() {
         const chunks=[];
         for await (const chunk of req)chunks.push(chunk);
         const request=JSON.parse(Buffer.concat(chunks).toString());
-        return send('application/json',JSON.stringify(staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0)));
+        const response=staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0);
+        if (request.p_tab==='Finance' && !request.p_offset && ['Super Admin','Finance'].includes(role))
+          Object.assign(response,{payment_requests:paymentRequests,payment_request_count:paymentRequests.length});
+        return send('application/json',JSON.stringify(response));
       }
       if (url.pathname === '/rest/v1/rpc/app_access') {
         return send('application/json', JSON.stringify({customer:false,staff_role:role}));
@@ -813,19 +896,22 @@ async function run() {
           return send('application/json',JSON.stringify({message:'Expected a public catalogue request'}),403);
         if (publicComparison && /pricing_fixture=error/.test(req.headers.cookie || ''))
           return send('application/json',JSON.stringify({message:'Catalogue temporarily unavailable'}),503);
-        const prices=/pricing_fixture=on/.test(req.headers.cookie || '')?[
+        const businessOnly=/pricing_fixture=business/.test(req.headers.cookie || '');
+        const plans=businessOnly?livePlans.map(row=>({...row,available:row.plan==='Business'})):livePlans;
+        const prices=businessOnly || /pricing_fixture=on/.test(req.headers.cookie || '')?[
           {plan:'Family',cycle:'Monthly',currency:'KWD',amount:9.995,decimal_value:'9.995',id:'dinar',included_seats:4},
           {plan:'Personal',cycle:'Monthly',currency:'USD',amount:textLayout?Number(specimens.amount):5,decimal_value:textLayout?specimens.amount:'5.00',id:'dollar'},
           {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen',included_seats:8},
-          {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'}
+          {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'},
+          {plan:'Business',cycle:'Monthly',currency:'USD',amount:60,decimal_value:'60',id:'business-usd'}
         ]:[];
-        return send('application/json',JSON.stringify(publicComparison?{plans:livePlans,prices}:prices));
+        return send('application/json',JSON.stringify(publicComparison?{plans,prices}:prices));
       }
       if (url.pathname.startsWith('/rest/v1/')) {
         const resource=url.pathname.split('/').pop();
         const forbidden = role==='Finance' ? ['tickets','enquiries','platform_directory','customer_access_directory']
           : role==='Support' ? ['invoices','platform_directory','customer_access_directory'] : [];
-        if(forbidden.includes(resource)) {
+        if(forbidden.includes(resource) || resource==='billing_catalog' && role!=='Super Admin') {
           forbiddenRequests.push(role+' /'+resource);
           return send('application/json',JSON.stringify({message:'Role does not have access to this resource'}),403);
         }

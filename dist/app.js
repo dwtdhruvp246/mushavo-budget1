@@ -245,7 +245,7 @@ function billrow(o) {
       safe(actionLabel+' for '+o.b.name+' due '+o.d)+'">'+actionLabel+'</button>';
   }
   const date = new Date(o.d + 'T12:00:00Z');
-  return `<div class="entry bill-row"><time datetime="${safe(o.d)}" aria-label="${safe(o.d)}" title="${safe(o.d)}">
+  return `<div class="entry bill-row"><time datetime="${safe(o.d)}" title="${safe(o.d)}">
     <span>${safe(billDateFormat.format(date))}</span><strong>${safe(o.d.slice(-2))}</strong></time>
     <div class="bill-description"><h3>${name}</h3><small>${safe(o.b.category)} · ${safe(o.d.slice(0,4))}</small></div>
     <div class="bill-balance"><b>${money(o.left,o.b.currency)}</b><span class="chip ${o.overdue?'alert':o.status==='Partial'?'caution':''}">${occurrenceStatusLabel(o)}</span></div>
@@ -409,7 +409,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
   if (!session?.user) { location.replace(workspaceSignInPath()); return; }
   try {
     const params=new URLSearchParams(location.search);
-    const subscriptionLink=params.has('renew') || params.has('receipt');
+    const subscriptionLink=['renew','receipt','review'].some(k=>params.has(k));
     if (subscriptionLink) {
       if (!['Subscription','Subscription & Billing'].includes(tab()) || !reminderReturnParams()) {
         showUnavailableWorkspaceLink('Subscription');
@@ -488,11 +488,13 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     if ((detail || verifyReminders) && scope.w.kind==='Family' && !scope.role) { showUnavailableWorkspaceLink(section); return; }
     if (subscriptionLink) {
       if (scope.billing.role!=='Owner') { showUnavailableWorkspaceLink('Subscription'); return; }
-      if (params.has('receipt')) {
-        const receipt=await workspaceBilling.readReceipt(scope,params.get('receipt'));
+      if (params.has('receipt') || params.has('review')) {
+        const receipt=params.has('receipt');
+        const row=receipt ? await workspaceBilling.readReceipt(scope,params.get('receipt'))
+          : await workspaceBilling.readReview(scope,params.get('review'));
         if (visit!==workspaceVisit || scope!==data || scope.generation!==loadGeneration) return;
-        if (!receipt) { showUnavailableWorkspaceLink('Subscription'); return; }
-        scope.billing.linkedReceipt=receipt;
+        if (!row) { showUnavailableWorkspaceLink('Subscription'); return; }
+        scope.billing[receipt?'linkedReceipt':'linkedReview']=row;
       }
       // Consume the link once. Refreshing or submitting a payment must not reopen the prompt.
       history.replaceState(null,'',workspaceUrl(section,scope.w.id));

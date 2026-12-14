@@ -22,7 +22,7 @@ async function start() {
   } else if (Object.hasOwn(publicSite.pages, path)) {
     return showPublicPage(path);
   } else if (path === '/signup.html' || path === '/create-account') {
-    content = authPage('signup');
+    content = await signupPage();
   } else if (path === '/app.html' || path === '/sign-in') {
     if (query.get('next')==='invitations') content=invitationEmailPage();
     else if (session) {
@@ -39,6 +39,7 @@ async function start() {
   else content = pagehead('Page unavailable') + btn('Return home','/');
 
   root.innerHTML = nav() + '<main class="wrap">' + content + '</main>' + foot();
+  if (typeof initialisePublicMotion === 'function') initialisePublicMotion();
   if (location.hash && !location.hash.includes('=')) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
 

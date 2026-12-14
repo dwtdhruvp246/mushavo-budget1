@@ -23,7 +23,9 @@ test -s "$unsigned"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p out
-apk=out/Mushavo-Budget-1.3.2-Pilot.apk
+version=$(node -p 'require("./package.json").version')
+code=$(node -p 'require("./package.json").androidVersionCode')
+apk=out/Mushavo-Budget-${version}-Pilot.apk
 "$tools/zipalign" -f -P 16 4 "$unsigned" "$tmp/aligned.apk"
 # A fresh, disposable signing identity is generated for this single pilot.
 # It cannot sign a future install over this one or a production release.
@@ -39,7 +41,7 @@ unset PILOT_PASS
 "$tools/aapt" dump badging "$apk" > "$tmp/badging"
 grep -E '^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity):' "$tmp/badging"
 grep -q "^package: name='com.mushavobudget.pilot'" "$tmp/badging"
-grep -q "versionCode='2' versionName='1.3.2-pilot'" "$tmp/badging"
+grep -Fq "versionCode='$code' versionName='$version-pilot'" "$tmp/badging"
 grep -q "^launchable-activity: name='com.mushavobudget.pilot.MainActivity'" "$tmp/badging"
 ! grep -q '^application-debuggable' "$tmp/badging" || exit 1
 python3 - "$apk" <<'PY'

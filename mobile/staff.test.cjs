@@ -13,7 +13,7 @@ const service = require('../config/production.json').url;
 const types = {'.html':'text/html','.js':'application/javascript','.css':'text/css',
   '.png':'image/png','.woff2':'font/woff2','.svg':'image/svg+xml'};
 const roles = {
-  'Super Admin':['Dashboard','Analytics','Workspaces','Users','Plans','Finance','Enquiries','Support','Settings'],
+  'Super Admin':['Dashboard','Analytics','Workspaces','Users','Plans','Finance','Enquiries','Support','Payment Methods','Settings'],
   Finance:['Dashboard','Finance'],
   Support:['Dashboard','Enquiries','Support']
 };
@@ -90,6 +90,10 @@ async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
     }
     const base={role:state.role,customer:state.customer};
     const allowed=roles[state.role]||[];
+    if(allowed.includes('Plans') && req.method()==='GET'){
+      if(endpoint==='/rest/v1/billing_catalog')return send(['Free','Personal','Family','Business'].map(plan=>({plan,available:true})));
+      if(endpoint==='/rest/v1/prices')return send([]);
+    }
     if(endpoint==='/rest/v1/rpc/staff_navigation'){
       const tab=req.postDataJSON().p_tab;
       if(!state.role)return send(base);
@@ -123,6 +127,7 @@ async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
 
 async function dashboard({page,state}) {
   await page.locator('[data-staff-chart]').waitFor();
+  assert.equal(await page.locator('body').getAttribute('data-surface'),'staff');
   assert.match(new URL(page.url()).pathname,/^\/admin(?:\.html|\/)?$/);
   assert.equal(await page.locator('.staff-role').textContent(),state.role);
   assert.deepEqual(await page.locator('#staff-sections a span').allTextContents(),roles[state.role]);
@@ -158,6 +163,9 @@ test('Staff • Super Admin has the complete website menu and can open managemen
   const app=await staffPhone(t,'Super Admin');
   const {page,state}=app;
   await dashboard(app);
+  await page.locator('.staff-menu-toggle').click();
+  await page.evaluate(()=>window.staffFixture.backButton({canGoBack:true}));
+  assert.equal(await page.locator('.staff-menu-toggle').getAttribute('aria-expanded'),'false');
   if(process.env.MOBILE_SCREENSHOTS){
     fs.mkdirSync(process.env.MOBILE_SCREENSHOTS,{recursive:true});
     await page.evaluate(()=>document.fonts.ready.then(()=>true));
@@ -231,8 +239,8 @@ test('Staff • a removed staff-only role cannot reopen a cached dashboard',asyn
   assert.deepEqual(state.errors,[]);
 });
 
-test('Staff • MFA blocks records until the correct test code rotates the session',async t=>{
-  const app=await staffPhone(t,'Finance',{mfa:true});
+for(const role of Object.keys(roles))test('Staff • '+role+' MFA blocks records until the correct test code rotates the session',async t=>{
+  const app=await staffPhone(t,role,{mfa:true,customer:role==='Super Admin'});
   const {page,state}=app;
   const gate=page.locator('[data-staff-code-gate] [data-staff-code]');
   await gate.locator('input[name=code]').fill('000000');

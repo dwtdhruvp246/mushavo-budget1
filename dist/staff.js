@@ -4,14 +4,26 @@ const staffGroups = [
   {label:'Overview', tabs:['Dashboard','Analytics']},
   {label:'Management', tabs:['Workspaces','Users','Plans']},
   {label:'Operations', tabs:['Finance','Enquiries','Support']},
-  {label:'Configuration', tabs:['Settings']}
+  {label:'Configuration', tabs:['Payment Methods','Settings']}
 ];
 const serviceSources = [
   {key:'enquiries',tab:'Enquiries',label:'Enquiries',queue:'New enquiries',tone:'mint'},
   {key:'tickets',tab:'Support',label:'Tickets',queue:'Open tickets',tone:'blue'},
   {key:'invoices',tab:'Finance',label:'Invoices',queue:'Invoices in review',tone:'amber'}
 ];
-const workspaceTones = {Personal:'#0fa974', Family:'#00338d', Business:'#e2a23e'};
+const staffDescriptions = {
+  Dashboard: 'Review recent activity and items awaiting a response.',
+  Analytics: 'Compare workspace types and service activity.',
+  Workspaces: 'Review workspace details, plans and members.',
+  Users: 'Check account access and workspace memberships.',
+  Plans: 'Manage plan availability and published prices.',
+  Finance: 'Review subscription invoices and payment requests.',
+  Enquiries: 'Review messages from the contact form.',
+  Support: 'Read and respond to customer tickets.',
+  'Payment Methods': 'Manage payment instructions by country.',
+  Settings: 'Check your access and the current platform version.'
+};
+const workspaceTones = {Personal:'var(--kind-personal)', Family:'var(--kind-family)', Business:'var(--kind-business)'};
 const utcDay = 86400000;
 const staffNumber = new Intl.NumberFormat(undefined,{maximumFractionDigits:0});
 const staffUtcDate = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',timeZone:'UTC'});
@@ -31,12 +43,12 @@ function staffHref(tab, record='', offset=0, paymentsOffset=0) {
   if (paymentsOffset) params.set('payments',String(paymentsOffset));
   return '/admin?'+params;
 }
-function staffHeader(now=new Date()) {
+function staffHeader(now=new Date(), role='') {
   const date = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',year:'numeric'}).format(now);
   return `<a class="pub-skip" href="#staff-content">Skip to content</a>
     <header class="staff-header"><div class="staff-header-inner">
       <span class="staff-identity"><img src="/assets/mushavo-budget-wb2.png" width="180" height="180" alt="Mushavo Budget">
-        <strong>Platform Admin</strong></span>
+        <span><strong>Platform Admin</strong>${role?`<small class="staff-header-role">${safe(role)}</small>`:''}</span></span>
       <div class="staff-header-actions"><time class="staff-today" datetime="${now.toISOString()}">${safe(date)}</time>
         <button type="button" data-signout>Sign out</button></div>
     </div></header>`;
@@ -49,10 +61,10 @@ function staffLayout(role, allowed, tab, body, now) {
     return `<div class="staff-nav-group"><span class="staff-nav-caption">${group.label}</span>${tabs.map(item=>
       `<a href="${staffHref(item)}"${item===tab?' aria-current="page"':''}>${staffIcon(item)}<span>${item}</span></a>`).join('')}</div>`;
   }).join('');
-  return `<div class="staff-app">${staffHeader(now)}
+  return `<div class="staff-app">${staffHeader(now, role)}
     <div class="staff-layout"><aside class="staff-sidebar" aria-label="Platform administration">
       <div class="staff-sidebar-title"><h2>Navigation</h2>
-        <button class="staff-menu-toggle" type="button" aria-label="Staff menu" aria-expanded="false" aria-controls="staff-sections">
+        <button class="staff-menu-toggle" type="button" aria-expanded="false" aria-controls="staff-sections">
           ${staffIcon('menu')}Menu<span class="staff-menu-section">${safe(tab)}</span></button></div>
       <nav id="staff-sections" aria-label="Admin sections">${nav}
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
@@ -61,7 +73,8 @@ function staffLayout(role, allowed, tab, body, now) {
         <button type="button" data-staff-authenticator>Sign-in security</button>
       </nav></aside>
       <main class="staff-content" id="staff-content" tabindex="-1">
-        <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1></div>
+        <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1>
+          <p class="staff-description">${allowed.includes(tab) ? safe(staffDescriptions[tab] || '') : ''}</p></div>
           <button class="staff-refresh" type="button" data-staff-refresh>${staffIcon('refresh')}Refresh</button></div>
         <div class="staff-dashboard-body">${body}</div>
       </main></div></div>`;
@@ -102,7 +115,7 @@ function workspaceMix(w) {
     end+=count*100/w.total;
     return `${workspaceTones[kind]} ${start}% ${end}%`;
   });
-  const ring=bands.length?'conic-gradient('+bands.join(',')+')':'conic-gradient(#dfe9e5 0% 100%)';
+  const ring=bands.length?'conic-gradient('+bands.join(',')+')':'var(--admin-soft-line)';
   const rows=w.mix.map(({kind,count})=>{
     const pct=w.total?new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(count/w.total):'—';
     return `<li data-kind="${kind.toLowerCase()}"><i data-kind="${kind.toLowerCase()}" aria-hidden="true"></i>
@@ -215,6 +228,21 @@ function staffInvoiceRow(i,offset=0) {
     i.account_email?(i.status==='Awaiting payment'?'Requested by ':'Submitted by ')+i.account_email:null,i.reference||i.id].filter(Boolean).join(' · ');
   return staffRecordRow('Finance',i.id,i.plan+' · '+money(i.amount,i.currency),detail,offset);
 }
+function staffInstructionRequests(requests,total) {
+  if (!requests.length) return '';
+  const rows=requests.map(request=>{
+    const info=[paymentCountryName(request.country),request.plan,request.cycle,request.currency].map(displayText).join(' · ');
+    const address=encodeURIComponent(request.email).replaceAll('%40','@');
+    return '<li class="staff-request"><div><a class="staff-record-link" href="mailto:'+safe(address)+'">'+displayText(request.email)+'</a>'+
+      '<p>'+info+'</p><small>Requested '+staffRecordDate(request.created_at)+'</small></div>'+
+      '<button type="button" data-staff-answer-request="'+safe(request.id)+'" aria-label="Mark answered for '+safe(request.email)+'">Mark answered</button></li>';
+  });
+  return '<details open class="staff-panel staff-requests" data-staff-requests><summary>Payment instruction requests '+
+    '<span class="staff-count">'+staffNumber.format(total)+' open</span></summary>'+
+    '<p>Reply by email first. Marking a request answered removes it from this list without sending an email.</p>'+
+    (total>rows.length?'<p>Showing the oldest '+rows.length+' requests.</p>':'')+
+    '<ul>'+rows.join('')+'</ul></details>';
+}
 function staffRecordBack(tab,offset) {
   return '<a class="staff-record-back" href="'+safe(staffHref(tab,'',offset))+'">Back to '+safe(staffDetailSections[tab].toLowerCase())+'</a>';
 }
@@ -268,7 +296,9 @@ function staffPriceDetail(price,catalog) {
     if (price.plan==='Business' && price.term_seat_price!=null && price.monthly_seat_price!=null)
       facts.push(staffFact('Monthly rate before billing-period override',displayText(money(price.monthly_seat_price,price.currency))));
   }
-  facts.push(staffFact('Payment instructions',displayText(price.payment_instructions),'No instructions configured'));
+  facts.push(staffFact('Payment instructions',price.currency==='USD'
+    ? '<a class="staff-record-link" href="'+staffHref('Payment Methods')+'">Manage in Payment Methods</a>'
+    : 'Customers can request instructions from the team.'));
   const description=catalog?.description?'<p class="staff-price-description">'+displayText(catalog.description)+'</p>':'';
   return {title:staffPriceTitle(price),control:action('Edit price','price',price.id),prices:[price],
     body:description+'<div class="staff-detail-grid">'+staffFacts('Price details',facts)+staffPlanFeatures(price.plan,catalog)+'</div>'};
@@ -285,10 +315,12 @@ function staffWorkspaceName(id,name,canOpen) {
 }
 function staffInvoiceDetail(i,role) {
   const admin=role==='Super Admin',free=/^0+(\.0+)?$/.test(String(i.amount));
+  const country=i.payment_country || i.quote_snapshot?.payment_country;
   const payment=staffFacts('Payment details',[
     staffFact('Payer name (reported)',displayText(i.payer_name),free?'No payment required':'Not recorded'),
     staffFact(i.status==='Awaiting payment'?'Requested by':'Submitted by',staffPerson(i.account,admin)),
     staffFact('Amount',displayText(money(i.amount,i.currency))),
+    staffFact('Payment country',country?displayText(paymentCountryName(country)):'',free?'No payment required':'Not recorded'),
     staffFact('Payment method',displayText(i.method),free?'No payment required':'Not recorded'),
     staffFact('Payment date',staffRecordDate(i.payment_date)),
     staffFact('Payment reference',displayText(i.reference)),
@@ -392,6 +424,77 @@ function staffPagination(tab, offset, count, total) {
     '<span role="status">'+range+'</span>'+
     '<button type="button" data-staff-offset="'+next+'"'+(next>=total?' disabled':'')+'>Next</button></nav>';
 }
+
+// These settings apply to whole plans, including plans with no published
+// prices or whose prices are outside the current directory page.
+async function staffPlanSettings() {
+  const [catalog,prices]=await Promise.all([
+    api(q('billing_catalog?select=plan,available')),
+    api(q('prices?select=plan&active=eq.true'))
+  ]);
+  const plans=['Free','Personal','Family','Business'];
+  if (!Array.isArray(catalog) || !Array.isArray(prices) || catalog.length!==plans.length) return null;
+  const priced=new Set(prices.map(row=>row.plan));
+  return plans.map(plan=>({plan,available:catalog.find(row=>row.plan===plan)?.available,priced:priced.has(plan)}));
+}
+function staffPlanStatus({plan,available,priced}) {
+  if (plan==='Free') return available?'Free signup is open.':'Free signup is closed.';
+  if (!priced) return 'Coming soon · No active price';
+  return available?'Available at published prices':'Closed to new purchases';
+}
+function staffPlanSwitches(plans) {
+  const intro=staffPanelHead('Plan availability','Changes apply immediately to new signups and purchases. Existing subscriptions and renewals stay unchanged.');
+  const content=plans?.every(row=>typeof row.available==='boolean')
+    ? '<ul>'+plans.map(row=>{
+        const {plan,available}=row;
+        return '<li><div><h3>'+plan+'</h3><p id="plan-status-'+plan+'" data-plan-status="'+plan+'">'+staffPlanStatus(row)+'</p>'+
+          '<p role="status" data-plan-feedback="'+plan+'"></p></div>'+
+          '<button type="button" role="switch" aria-label="'+plan+' plan" aria-describedby="plan-status-'+plan+'" aria-checked="'+available+
+          '" data-staff-plan="'+plan+'">'+(available?'On':'Off')+'</button></li>';
+      }).join('')+'</ul><p>Customers see “Coming soon” when a paid plan has no price for their currency and billing period.</p>'
+    : '<p role="alert">Could not load plan availability. Refresh to try again.</p>';
+  return '<section class="staff-panel staff-plan-switches">'+intro+content+'</section>';
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-staff-plan]'),view=adminData;
+  if (!button?.isConnected || button.disabled || view?.role!=='Super Admin' || view.userId!==session?.user?.id) return;
+  const row=view.plans?.find(item=>item.plan===button.dataset.staffPlan);
+  if (!row || button.getAttribute('aria-checked')!==String(row.available)) return;
+  // This handler owns the switch until the write completes. The shared
+  // action handler would otherwise re-enable it immediately.
+  event.stopImmediatePropagation();
+  const plan=row.plan,available=!row.available;
+  const feedback=root.querySelector('[data-plan-feedback="'+plan+'"]');
+  const hadFocus=document.activeElement===button;
+  button.disabled=true;
+  feedback.textContent='Saving…';
+  try {
+    // Compare with the value displayed when clicked so stale tabs cannot
+    // silently overwrite a change made by another administrator.
+    const rows=await api(q('billing_catalog?plan=eq.'+plan+'&available=eq.'+row.available+'&select=plan,available'),{
+      method:'PATCH',body:{available},headers:{Prefer:'return=representation'}
+    });
+    if (adminData!==view || !button.isConnected) return;
+    if (!Array.isArray(rows) || rows.length!==1 || rows[0]?.plan!==plan || rows[0].available!==available) {
+      feedback.textContent='Could not confirm the setting. Refresh to check the current value.';
+      return;
+    }
+    row.available=available;
+    button.setAttribute('aria-checked',String(available));
+    button.textContent=available?'On':'Off';
+    root.querySelector('[data-plan-status="'+plan+'"]').textContent=staffPlanStatus(row);
+    feedback.textContent=plan+' setting saved.';
+  } catch(error) {
+    if (adminData!==view || !button.isConnected) return;
+    if (redirectSessionError(error)) { clearStaffView(); return; }
+    if (error.status===403 || error.code==='staff_mfa_required') { await adminPage(); return; }
+    feedback.textContent='Could not confirm the change. Refresh before trying again.';
+  } finally {
+    button.disabled=false;
+    if (hadFocus && button.isConnected && document.activeElement===document.body) button.focus({preventScroll:true});
+  }
+});
+
 function renderStaffPage(tab, role, payload, offset=0) {
   const tabs=permittedStaffTabs(role);
   if (!tabs.includes(tab)) throw Error('Your staff role does not have access to this section.');
@@ -421,11 +524,15 @@ function renderStaffPage(tab, role, payload, offset=0) {
         user.confirmed?'Email confirmed':'Email confirmation pending',offset,action('Family ownership allowance','family-allowance',user.user_id)),
         'No customer accounts yet.')};
     case 'Plans':
-      return {prices:rows,body:list('Published prices',p=>staffRecordRow(tab,p.id,staffPriceTitle(p),money(p.amount,p.currency),offset,action('Edit price','price',p.id)),
+      return {prices:rows,plans:payload.plans,body:staffPlanSwitches(payload.plans)+list('Published prices',p=>staffRecordRow(tab,p.id,staffPriceTitle(p),money(p.amount,p.currency),offset,action('Edit price','price',p.id)),
         'No paid prices have been published.',action('Add price','price'))};
-    case 'Finance':
-      return {body:list('Subscription invoices',i=>staffInvoiceRow(i,offset),
+    case 'Payment Methods':
+      return {methodCountry:payload.country,body:staffMethodsPage(payload.country,payload.methods)};
+    case 'Finance': {
+      const requests=offset===0?payload.payment_requests || []:[];
+      return {body:staffInstructionRequests(requests,payload.payment_request_count ?? requests.length)+list('Subscription invoices',i=>staffInvoiceRow(i,offset),
         'New subscription invoices will appear here.')};
+    }
     case 'Enquiries':
       return {body:list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
         i.status!=='Closed'?action('Close enquiry','close-enquiry',i.id):''),'New contact enquiries will appear here.')};
@@ -449,6 +556,7 @@ function cachedStaffSection(pages, tab, now) {
 function beginStaffNavigation(tab, refreshing) {
   const main = document.getElementById('staff-content');
   main.querySelector('h1').textContent = tab;
+  main.querySelector('.staff-description').textContent = permittedStaffTabs(adminData.role).includes(tab) ? staffDescriptions[tab] || '' : '';
   main.querySelector('.staff-dashboard-body').innerHTML = '<p class="staff-loading" role="status">Loading '+safe(tab)+'…</p>';
   main.setAttribute('aria-busy', 'true');
   for (const link of root.querySelectorAll('#staff-sections a')) {
@@ -475,10 +583,11 @@ function staffPageOffset(param='offset',size=staffPageSize) {
 }
 
 async function adminPage(mode = 'reload') {
-  if (!session) { location.replace('/app.html'); return; }
+  if (!session) { location.replace(workspaceSignInPath()); return; }
   const request = ++staffRequest;
   const userId = session.user.id;
   const tab = selectedTab() || 'Dashboard';
+  const methods = tab==='Payment Methods';
   const offset = staffPageOffset();
   const record = Object.hasOwn(staffDetailSections,tab) && new URLSearchParams(location.search).get('record');
   const paymentsOffset = staffPageOffset('payments',staffPaymentPageSize);
@@ -497,19 +606,19 @@ async function adminPage(mode = 'reload') {
   let role, allowed;
   try {
     const now = new Date();
-    let result = !record && previous && cachedStaffSection(previous.pages,key,now);
+    let result = !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
     let access, payload;
-    if (result) {
+    if (result || methods) {
       const live = await rpc('app_access',{});
       if (!current()) return;
       if (live.staff_mfa_required) { await staffCodeGate(current); return; }
       access = live;
-      if (live.staff_role !== previous.role) {
-        previous.pages.clear();
+      if (live.staff_role !== previous?.role) {
+        previous?.pages.clear();
         result = null;
       }
     }
-    if (!result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
+    if (!methods && !result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
       // The server verifies the current role before it selects this page.
       if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
       else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
@@ -528,13 +637,24 @@ async function adminPage(mode = 'reload') {
     if (!allowed.includes(tab)) throw Error('Your staff role does not have access to this section.');
 
     const pages = previous?.role === role ? previous.pages : new Map();
-    if (record) {
+    if (methods) {
+      // Keep payment details out of the navigation cache and the list markup.
+      const country=new URLSearchParams(location.search).get('country') || 'ZW';
+      if (!paymentCountryName(country)) throw Error('Select a valid payment country from Payment Methods.');
+      payload={country,methods:await rpc('staff_payment_methods',{p_country:country})};
+      if (!current()) return;
+      result=renderStaffPage(tab,role,payload);
+    } else if (record) {
       result=renderStaffRecord(tab,role,payload,record,offset,paymentsOffset);
     } else if (!result) {
+      if (tab==='Plans') {
+        payload.plans=await staffPlanSettings();
+        if (!current()) return;
+      }
       result = renderStaffPage(tab,role,payload,offset);
       // Discard expired pages as the operator moves through long directories.
       for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
-      pages.set(key,{result,fetchedAt:now});
+      if (tab!=='Plans') pages.set(key,{result,fetchedAt:now});
     }
     adminData = {...result,userId,role,pages};
     const body = result.overview ? renderStaffOverview(result.overview) : result.body;
@@ -680,6 +800,30 @@ document.addEventListener('change',event=>{
 
 
 document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-staff-answer-request]'),view=adminData;
+  if (!button || button.disabled || !button.isConnected || !['Finance','Super Admin'].includes(view?.role)) return;
+  button.disabled=true;
+  button.textContent='Updating…';
+  const finish=globalThis.unsavedWork?.begin();
+  try {
+    await rpc('close_payment_request',{p_id:button.dataset.staffAnswerRequest});
+    view.pages.clear();
+    if (adminData!==view) return;
+    notify('Payment instruction request marked answered.');
+    await adminPage('refresh');
+  } catch(error) {
+    if (adminData!==view) return;
+    if (redirectSessionError(error)) { clearStaffView(); return; }
+    if (error.status===403) { await adminPage(); return; }
+    notify('Could not update this request. Refresh and try again.');
+  } finally {
+    finish?.();
+    button.disabled=false;
+    button.textContent='Mark answered';
+  }
+});
+
+document.addEventListener('click',async event=>{
   const button=event.target.closest?.('[data-staff-start-payment-review],[data-staff-invoice-proof]');
   if (!button || !['Finance','Super Admin'].includes(adminData?.role)) return;
   const view=adminData, i=view.invoice;
@@ -731,7 +875,7 @@ function staffPriceForm(priceId) {
   const controls='<div data-shared-seat-fields'+((price?.plan || 'Personal')==='Personal'?' hidden':'')+'><label>Included people<input type="number" name="included_seats" min="1" max="100" step="1" value="'+safe(price?.included_seats??'')+'"><small>Leave blank to use the plan catalogue allowance.</small></label>'+
     seatPrice('Monthly price per additional person','monthly_seat_price')+
     '<div data-business-seat-rate'+((price?.plan || 'Personal')==='Business'?'':' hidden')+'>'+seatPrice('Business price per additional seat for this billing period','term_seat_price')+'</div></div>'+
-    '<label>Manual payment instructions<textarea name="payment_instructions" maxlength="5000" aria-describedby="price-instructions-help">'+safe(price?.payment_instructions || '')+'</textarea><small id="price-instructions-help">Customers see these instructions on quotes for this price. Leave blank to let them request instructions from the team.</small></label>';
+    '<small>Manage USD instructions under <strong>Configuration → Payment Methods</strong>. For other currencies, customers can request instructions from the team.</small>';
   modal(price?'Edit plan price':'Publish a plan price',form('price',identity+amountInput('Price','amount',code,{value:price?.amount || ''})+controls,price?'Save price':'Publish price'));
 }
 document.addEventListener('change',event=>{
@@ -756,8 +900,7 @@ async function writeStaffPrice(values) {
     return decimalAmount(units,code);
   };
   const fields={amount:decimal(values.amount),included_seats:plan==='Personal'?1:values.included_seats?Number(values.included_seats):null,
-    monthly_seat_price:plan==='Personal'?null:decimal(values.monthly_seat_price),term_seat_price:plan==='Business'?decimal(values.term_seat_price):null,
-    payment_instructions:values.payment_instructions.trim()};
+    monthly_seat_price:plan==='Personal'?null:decimal(values.monthly_seat_price),term_seat_price:plan==='Business'?decimal(values.term_seat_price):null};
   if(!existing)return post(q('prices'),{...fields,plan,currency:code,cycle:values.cycle});
   const rows=await api(q('prices?id=eq.'+encodeURIComponent(existing.id)+'&select=id'),{method:'PATCH',body:fields,headers:{Prefer:'return=representation'}});
   if(rows.length!==1)throw Error('The price changed or is unavailable. Refresh and try again.');
@@ -872,3 +1015,148 @@ async function submitStaffAuthenticator(event) {
   }
 }
 document.addEventListener('submit',submitStaffAuthenticator);
+
+// Only customer-facing payment directions belong here. The server controls
+// access, accepted fields, the published state and the revision on every write.
+const walletFields=[['name','Registered name'],['number','Wallet number']];
+const staffMethods={
+  bank_transfer:{hint:'Bank account and branch',fields:[['bank','Bank name'],['account_name','Account holder'],['account_number','Account number'],['branch','Branch']]},
+  ecocash:{hint:'EcoCash wallet',fields:walletFields},
+  innbucks:{hint:'InnBucks wallet',fields:walletFields},
+  cash:{hint:'Where and how to pay in cash',fields:[['instructions','Where, when and who to pay']]},
+  other:{hint:'Another way to pay',fields:[['instructions','Payment method and instructions']]}
+};
+function staffMethodState(enabled) {
+  return '<span class="staff-method-state" data-enabled="'+enabled+'">'+(enabled?'Enabled':'Disabled')+'</span>';
+}
+function staffMethodKeys(country) {
+  return country==='ZW'?Object.keys(staffMethods):['bank_transfer','cash','other'];
+}
+function staffMethodsPage(country,methods) {
+  const keys=staffMethodKeys(country);
+  if (!Array.isArray(methods) || methods.length!==keys.length || methods.some(row=>row.country!==country))
+    throw Error('Could not confirm the payment methods for this country. Refresh and try again.');
+  const rows=keys.map(key=>{
+    const method=staffMethods[key];
+    const row=methods.find(item=>item.key===key);
+    if (!row || typeof row.enabled!=='boolean') throw Error('Payment methods are unavailable. Refresh and try again.');
+    return '<li class="staff-method-row"><div><h3>'+safe(row.label)+'</h3><p>'+method.hint+'</p>'+
+      '<p role="status" data-method-feedback="'+key+'"></p></div>'+
+      staffMethodState(row.enabled)+'<button type="button" data-staff-method="'+key+'" aria-label="Manage '+safe(row.label)+'">Manage</button></li>';
+  });
+  return '<section class="staff-panel staff-methods"><header class="staff-panel-head"><div><h2>Subscription payments</h2>'+
+    '<p>Each country has its own payment settings. Customers see enabled methods when they choose that country on a USD quote.</p></div>'+
+    '<label class="staff-method-country">Payment country<select data-staff-method-country>'+paymentCountryOptions(country)+'</select></label></header>'+
+    '<div class="staff-method-summary"><h3>'+safe(paymentCountryName(country))+'</h3>'+
+    '<strong class="staff-method-count" role="status">'+methods.filter(row=>row.enabled).length+' of '+rows.length+' enabled</strong></div>'+
+    '<ul>'+rows.join('')+'</ul><p class="staff-method-help">For other currencies, or when all methods for this country are disabled, customers can request instructions from the team.</p></section>';
+}
+function staffMethodField(key,label,details,enabled) {
+  const value=safe(details[key]),long=key==='note' || key==='instructions';
+  const limit=long?1000:key==='number' || key==='account_number'?64:160;
+  const attrs='name="'+key+'" maxlength="'+limit+'" autocomplete="off"'+
+    (key==='note'?'':' data-method-required'+(enabled?' required':''));
+  const input=long?'<textarea '+attrs+' rows="3">'+value+'</textarea>':
+    '<input '+attrs+' type="'+(key==='number'?'tel':'text')+'" value="'+value+'">';
+  return '<label'+(long?' class="staff-method-wide"':'')+'>'+label+input+'</label>';
+}
+function staffMethodEditor(row) {
+  const fields=[...staffMethods[row.key].fields,['note','Note for customers (optional)']];
+  return '<form class="fields" data-form="staff-method" data-country="'+safe(row.country)+'" data-key="'+row.key+'" data-revision="'+row.revision+'" autocomplete="off">'+
+    '<fieldset aria-label="Payment details">'+
+    '<p>Enter only details customers need to pay in USD. Never share PINs, one-time codes or sign-in credentials.</p>'+
+    '<div class="staff-method-fields">'+fields.map(([key,label])=>staffMethodField(key,label,row.details,row.enabled)).join('')+'</div>'+
+    '<label class="staff-method-publish"><input type="checkbox" role="switch" name="enabled" aria-describedby="method-help"'+(row.enabled?' checked':'')+'>'+
+    '<span>Show on USD quotes for '+safe(paymentCountryName(row.country))+'</span></label>'+
+    '<p id="method-help">While disabled, you can save a draft. To enable, complete all fields except the note.</p></fieldset>'+
+    '<p role="alert" class="error" hidden></p><button type="submit" class="dark">Save method</button></form>';
+}
+document.addEventListener('change',async event=>{
+  const picker=event.target;
+  if (!picker.matches?.('[data-staff-method-country]') || adminData?.role!=='Super Admin' || !picker.isConnected) return;
+  const country=picker.value;
+  if (country===adminData.methodCountry || !paymentCountryName(country)) return;
+  const target=new URL(location.href);
+  target.searchParams.set('country',country);
+  history.replaceState(null,'',target.href);
+  // Navigation clears the previous list immediately and invalidates pending edits.
+  await adminPage('navigate');
+  if (adminData?.methodCountry===country) root.querySelector('[data-staff-method-country]')?.focus({preventScroll:true});
+});
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-staff-method]'),view=adminData;
+  if (!button || button.disabled || view?.role!=='Super Admin' || view.loadingMethod) return;
+  const key=button.dataset.staffMethod,country=view.methodCountry;
+  if (!country || !staffMethodKeys(country).includes(key)) return;
+  view.loadingMethod=true;
+  const status=root.querySelector('[data-method-feedback="'+key+'"]');
+  status.textContent='Loading payment details…';
+  try {
+    // Read again when opening the editor so a revoked role cannot reveal details.
+    const methods=await rpc('staff_payment_methods',{p_country:country});
+    if (view!==adminData || !button.isConnected) return;
+    status.textContent='';
+    if (dlg.open) return;
+    const row=methods.find(item=>item.key===key && item.country===country);
+    if (!row || !Number.isSafeInteger(row.revision)) throw Error();
+    button.focus({preventScroll:true});
+    modal(safe(row.label)+'<small class="staff-method-location">'+safe(paymentCountryName(country))+'</small>',staffMethodEditor(row));
+    dlg.querySelector('[data-method-required]').focus({preventScroll:true});
+  } catch(error) {
+    if (view!==adminData) return;
+    if (redirectSessionError(error)) { clearStaffView(); return; }
+    if (error.status===403) { await adminPage(); return; }
+    status.textContent='Could not load payment details. Refresh and try again.';
+  } finally { view.loadingMethod=false; }
+});
+document.addEventListener('change',event=>{
+  const toggle=event.target;
+  if (toggle.form?.dataset.form!=='staff-method' || toggle.name!=='enabled') return;
+  for (const field of toggle.form.querySelectorAll('[data-method-required]')) field.required=toggle.checked;
+});
+document.addEventListener('close',event=>{
+  if (event.target===dlg && !dlg.open && dlg.querySelector('[data-form="staff-method"]')) dlg.replaceChildren();
+},true);
+pageForms.set('staff-method',async (_type,values,f)=>{
+  const view=adminData,key=f.dataset.key,country=f.dataset.country,enabled=f.elements.enabled.checked;
+  if (view?.role!=='Super Admin' || !country || country!==view.methodCountry ||
+      !staffMethodKeys(country).includes(key) || !f.isConnected || !dlg.open)
+    throw Error('Open Payment Methods as a Super Admin.');
+  const details={};
+  for (const [name,label] of staffMethods[key].fields) {
+    const value=values[name]?.trim();
+    if (enabled && !value) {
+      f.elements.namedItem(name).focus();
+      throw Error('Complete the “'+label+'” field before enabling this method.');
+    }
+    if (value) details[name]=value;
+  }
+  if (values.note?.trim()) details.note=values.note.trim();
+  const inputs=f.querySelector('fieldset'),save=f.querySelector('[type="submit"]');
+  inputs.disabled=true;
+  save.textContent='Saving…';
+  try {
+    const updated=await rpc('save_payment_method',{p_country:country,p_key:key,p_details:details,p_enabled:enabled,p_revision:Number(f.dataset.revision)});
+    if (adminData!==view) return;
+    if (updated?.country!==country || updated.key!==key || updated.enabled!==enabled) throw Error();
+    if (f.isConnected && dlg.open) dlg.close();
+    const button=root.querySelector('[data-staff-method="'+key+'"]');
+    button.previousElementSibling.outerHTML=staffMethodState(enabled);
+    const count=root.querySelectorAll('.staff-method-state[data-enabled="true"]').length;
+    root.querySelector('.staff-method-count').textContent=count+' of '+staffMethodKeys(country).length+' enabled';
+    const feedback=root.querySelector('[data-method-feedback="'+key+'"]');
+    feedback.textContent=updated.label+' saved. '+(enabled?'Enabled':'Disabled')+' for '+paymentCountryName(country)+'.';
+  } catch(error) {
+    if (adminData!==view) return;
+    if (error.status===403 || error.code==='staff_mfa_required') { await adminPage(); return; }
+    if (error.code==='session_expired' || error.code==='account_unavailable') { clearStaffView(); throw error; }
+    const message=error.status===409 || error.code==='40001'
+      ? 'This method changed during editing. Close and reopen it to review the latest details.'
+      : 'Could not confirm the change. Check the details and refresh before trying again.';
+    if (f.isConnected && dlg.open) throw Error(message);
+    root.querySelector('[data-method-feedback="'+key+'"]').textContent=message;
+  } finally {
+    inputs.disabled=false;
+    save.textContent='Save method';
+  }
+});

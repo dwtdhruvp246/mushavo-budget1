@@ -1,6 +1,22 @@
 'use strict';
 const root=document.querySelector('#app'),dlg=document.querySelector('#dialog'),config=window.MUSHAVO_CONFIG;
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// ISO 3166-1 alpha-2 codes. Keep the selector and migration 041 in sync.
+// The payment country is a choice for this quote, independent of currency.
+const paymentCountries = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
+let paymentCountryLabels;
+function paymentCountryName(code) {
+  if (!paymentCountries.includes(code)) return '';
+  if (!paymentCountryLabels && typeof Intl.DisplayNames==='function') {
+    paymentCountryLabels=new Intl.DisplayNames(['en'],{type:'region'});
+  }
+  return paymentCountryLabels?.of(code) || code;
+}
+function paymentCountryOptions(selected) {
+  return paymentCountries.map(code=>[code,paymentCountryName(code)])
+    .sort((a,b)=>a[1].localeCompare(b[1],'en'))
+    .map(([code,label])=>'<option value="'+code+'"'+(code===selected?' selected':'')+'>'+safe(label)+'</option>').join('');
+}
 function appVersion() {
   return document.querySelector('meta[name="application-version"]')?.content || '';
 }
@@ -94,11 +110,12 @@ function reminderReturnParams() {
   const destination=new URLSearchParams({workspace,tab});
   if (tab==='Subscription' || tab==='Subscription & Billing') {
     const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-    if (!uuid.test(workspace) || source.has('price') || source.has('renew')===source.has('receipt') ||
-        ['workspace','tab','renew','receipt','expires'].some(key=>source.getAll(key).length>1)) return null;
-    if (source.has('receipt')) {
-      if (!uuid.test(source.get('receipt')) || source.has('expires')) return null;
-      destination.set('receipt',source.get('receipt'));
+    if (!uuid.test(workspace) || source.has('price') || ['renew','receipt','review'].filter(k=>source.has(k)).length!==1 ||
+        ['workspace','tab','renew','receipt','review','expires'].some(key=>source.getAll(key).length>1)) return null;
+    if (source.has('receipt') || source.has('review')) {
+      const intent=source.has('receipt')?'receipt':'review';
+      if (!uuid.test(source.get(intent)) || source.has('expires')) return null;
+      destination.set(intent,source.get(intent));
     } else {
       const expires=source.get('expires');
       if (source.get('renew')!=='1' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(expires)
@@ -116,8 +133,21 @@ function reminderReturnParams() {
   } else return null;
   return destination;
 }
+function financeRecord() {
+  const source=new URLSearchParams(location.search);
+  const record=source.get('record');
+  return source.getAll('record').length===1 && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(record) ? record : null;
+}
 function workspaceSignInPath() {
   const path=loc();
+  const query=new URLSearchParams(location.search);
+  if ((path==='/admin' && query.get('tab')==='Payment Methods') ||
+      (['/app.html','/sign-in'].includes(path) && query.get('next')==='methods')) return '/app.html?next=methods';
+  if ((path==='/admin' && query.get('tab')==='Finance') ||
+      (['/app.html','/sign-in'].includes(path) && query.get('next')==='finance')) {
+    const id=financeRecord();
+    if (id) return '/app.html?next=finance&record='+id;
+  }
   const reminderSignIn=['/app.html','/sign-in'].includes(path) && new URLSearchParams(location.search).get('next')==='reminder';
   if (!['/workspace','/v1'].includes(path) && !reminderSignIn) return '/app.html';
   const destination=reminderReturnParams();
@@ -202,7 +232,12 @@ async function checkAccess(candidate) {
   return access;
 }
 function landingPath(access, next) {
-  if (access.staff_role || access.staff_mfa_required) return '/admin';
+  if (access.staff_role || access.staff_mfa_required) {
+    if (next==='methods' && (access.staff_mfa_required || access.staff_role==='Super Admin')) return '/admin?tab=Payment+Methods';
+    const id=next==='finance' && financeRecord();
+    return id && (access.staff_mfa_required || ['Super Admin','Finance'].includes(access.staff_role))
+      ? '/admin?tab=Finance&record='+id : '/admin';
+  }
   if (access.customer && next === 'privacy') return '/privacy#requests';
   if (access.customer && next === 'reminder') {
     const destination=reminderReturnParams();
@@ -217,7 +252,8 @@ const financialColumns = {accounts:'opening',bills:'amount',payments:'amount',mo
 async function read(table, query='', embed='', allPages=false) {
   const column = financialColumns[table];
   const exact = column ? ',decimal_value:'+column+'::text' : '';
-  const path=q(table+'?select=*'+exact+embed+query);
+  const projection=table==='prices'?'id,plan,cycle,currency,amount,active,included_seats,monthly_seat_price,term_seat_price':'*';
+  const path=q(table+'?select='+projection+exact+embed+query);
   let rows;
   if(allPages) {
     // Stable ordering and the exact total also handle installations with a lower PostgREST page cap.

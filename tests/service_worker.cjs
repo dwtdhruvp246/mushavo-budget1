@@ -85,7 +85,7 @@ async function checkWorker() {
   assert.equal(h.activity.skips,1);
   const cache = [...h.stores.entries()].find(([name])=>/^mushavo-shell-[a-f\d]{20}$/.test(name))[1];
   assert.ok(cache.has('/') && cache.has('/pricing/') && cache.has('/release-update.js'));
-  assert.ok(!cache.has('/config.js') && !cache.has('/assets/dm-sans-latin.woff2'));
+  assert.ok(!cache.has('/config.js') && !cache.has('/assets/inter-latin.woff2'));
   assert.ok(h.calls.every(c=>c.options.credentials==='omit' && c.options.cache==='reload'));
   await h.dispatch('activate');
   assert.equal(h.activity.claims,1);

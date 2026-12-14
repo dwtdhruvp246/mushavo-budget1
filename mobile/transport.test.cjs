@@ -13,7 +13,7 @@ const adapt = require('./transport.cjs');
 function fixture(t, files = []) {
   const dir = fs.mkdtempSync(path.join(__dirname, 'test-transport-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
-  for (const file of ['app.js', 'shared.js', 'command-center.js', 'business-ledger.js', 'budget-planner.js']) {
+  for (const file of ['app.js', 'shared.js', 'command-center.js', 'business-ledger.js', 'business-receipts.js', 'budget-planner.js']) {
     fs.copyFileSync(path.join(__dirname, '../dist', file), path.join(dir, file));
   }
   const read = name => fs.readFileSync(path.join(dir, name), 'utf8');
@@ -31,6 +31,7 @@ function fixture(t, files = []) {
       deleteFile: async req => {actions.push({remove: req.path});}
     },
     Browser: {open: async req => {actions.push(req);}},
+    MushavoPrint: {print:async () => {actions.push({print:true});}},
     Share: {share: async req => {actions.push(req);}}
   };
   const payment = {id: 'payment-1', proof_path: 'payment-1/test-object'};
@@ -38,7 +39,7 @@ function fixture(t, files = []) {
   const config = {...production};
   const callbacks = [];
   const context = vm.createContext({
-    config, session, data: {userId:'fixture',payments:[payment]}, TextEncoder, crypto: webcrypto,
+    config, session, data: {userId:'fixture',payments:[payment]}, TextEncoder, crypto: webcrypto, selectedTab:()=> 'Reports',
     URL, URLSearchParams, setTimeout: fn => callbacks.push(fn),
     window: {Capacitor: {isNativePlatform: () => true, Plugins: plugins}},
     async post(url, request) {
@@ -52,8 +53,11 @@ function fixture(t, files = []) {
 
 test('Customer bundle routes only the intended worker calls and keeps the CSV formula guard', t => {
   const {read,dir} = fixture(t);
-  const source = ['app.js','business-ledger.js','command-center.js','budget-planner.js','shared.js'].map(read).join('\n');
-  assert.doesNotMatch(source, /fetch\('\/api\/|link\.download|window\.print\(|\.signedURL|data-print/);
+  const source = ['app.js','business-ledger.js','business-receipts.js','command-center.js','budget-planner.js','shared.js'].map(read).join('\n');
+  assert.doesNotMatch(source, /fetch\('\/api\/|link\.download|window\.print\(|\.signedURL|window\.open\(/);
+  assert.equal(source.match(/mobileTransport\.printReport\(/g).length,2);
+  assert.match(source,/mobileTransport\.openBusinessProof\(scope,key,path,current\)/);
+  assert.match(source,/mobileTransport\.shareReport\(d.asOf,reportCSV\(d\),true\)/);
   assert.match(source, /const guarded =/);
   assert.equal(source.match(/mobileTransport\.rates\(/g).length, 2);
   assert.equal(source.match(/mobileTransport\.openProof\(/g).length, 2);
@@ -125,6 +129,45 @@ test('Only the payment’s own short-lived, signed storage URL may open', async 
   };
   await assert.rejects(bridge.openProof(payment));
   assert.equal(actions.length,2);
+});
+
+test('Business proofs require the matching open record before and after signing',async t => {
+  const {context,read,bridge,actions} = fixture(t);
+  const id=webcrypto.randomUUID(), key='income/'+id, path='business/'+key+'/'+webcrypto.randomUUID()+'.pdf';
+  const alert={},button={};
+  const scope=context.data;
+  scope.w={kind:'Business',paid_through:'2099-12-01'};
+  scope.businessBook={income:[{id,proof_path:path}]};
+  context.dlg={open:true,contains:b=>b===button,querySelector:()=>alert};
+  const receipts=vm.runInContext(read('business-receipts.js')+'\nbusinessReceipts',context);
+  await receipts.open('view-proof',key,button);
+  assert.equal(button.disabled,false);
+  assert.equal(actions[0].request.expiresIn,60);
+  assert.equal(actions[1].url,production.url+'/storage/v1/object/sign/payment-proofs/'+path+'?token=fake.token.only');
+  await assert.rejects(bridge.openBusinessProof(scope,'bill/'+id,path,()=>true));
+  await assert.rejects(bridge.openBusinessProof(scope,key,path+'/../other',()=>true));
+  context.post=async url=>{
+    context.dlg.open=false;
+    return {signedURL:url.slice('/storage/v1'.length)+'?token=fake.token.only'};
+  };
+  await receipts.open('view-proof',key,button);
+  assert.equal(actions.length,2);
+});
+
+test('Android printing only opens on the same signed-in report, and Business CSV files use private cache',async t => {
+  const {context,actions,bridge}=fixture(t);
+  context.data.w={kind:'Business'};
+  await bridge.shareReport('2026-11-17','amount\r\n52.00',true);
+  assert.equal(actions[0].directory,'CACHE');
+  assert.match(actions[0].path,/^mushavo-business-2026-11-17-[a-f0-9-]+\.csv$/);
+  await bridge.printReport(context.data);
+  assert.deepEqual(actions[2],{print:true});
+  await assert.rejects(bridge.printReport({...context.data}));
+  context.selectedTab=()=> 'Dashboard';
+  await assert.rejects(bridge.printReport(context.data));
+  context.data.w.kind='Personal';
+  await assert.rejects(bridge.shareReport('2026-11-17','sample',true));
+  assert.equal(actions.length,3);
 });
 
 test('CSV sharing uses a unique private cache file with delayed deletion and validates the month',async t => {

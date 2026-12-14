@@ -1,5 +1,6 @@
 """Apply Android pilot settings to a fresh Capacitor project. No release credentials."""
 from pathlib import Path
+import json
 import re
 import shutil
 import xml.etree.ElementTree as ET
@@ -38,10 +39,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle state) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        registerPlugin(MushavoPrintPlugin.class);
         super.onCreate(state);
     }
 }
 ''')
+shutil.copy('MushavoPrintPlugin.java', activity.with_name('MushavoPrintPlugin.java'))
 # Use the approved web icon at its original resolution. Android applies its own mask.
 (res/'mipmap-nodpi').mkdir(exist_ok=True)
 shutil.copy('www/assets/mushavo-app-512.png', res/'mipmap-nodpi/mushavo.png')
@@ -73,9 +76,12 @@ for name,value in [('windowSplashScreenAnimatedIcon','@drawable/mushavo_mark'),
         item = ET.SubElement(launch,'item',{'name':name})
     item.text = value
 tree.write(styles, encoding='utf-8', xml_declaration=True)
+package = json.loads(Path('package.json').read_text())
+version, code = package['version'], package['androidVersionCode']
+assert re.fullmatch(r'\d+\.\d+\.\d+',version) and isinstance(code,int) and code > 2
 gradle = Path('android/app/build.gradle')
-text, count = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"',r'\g<1>"1.3.2-pilot"',gradle.read_text())
+text, count = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"',rf'\g<1>"{version}-pilot"',gradle.read_text())
 assert count == 1
-text, count = re.subn(r'(?m)^(\s*versionCode\s+)\d+',r'\g<1>2',text)
+text, count = re.subn(r'(?m)^(\s*versionCode\s+)\d+',rf'\g<1>{code}',text)
 assert count == 1
 gradle.write_text(text)

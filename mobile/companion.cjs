@@ -44,7 +44,7 @@ module.exports = function companion(directory) {
   edit('app.js', ({span, replace}) => {
     span("    : section==='Subscription'\n", "    : '<p role=\"status\">These workspace settings");
     span('    const subscriptionLink=', '    const warm = !refresh', `    // Manual renewals and subscription receipts stay in the browser.
-    const webParams = ['renew','receipt','expires','price'];
+    const webParams = ['renew','receipt','review','expires','price'];
     if (webParams.some(key => params.has(key))) {
       for (const key of webParams) params.delete(key);
       history.replaceState(null, '', '/workspace' + (params.toString() ? '?' + params : ''));
@@ -61,8 +61,8 @@ module.exports = function companion(directory) {
   });
 
   edit('workspace-frame.js', ({span, replace}) => {
-    span("  if (feature==='workspace-billing' && typeof planComparison", '  if (!workspaceFeatures[feature]())');
-    // Keep route names, especially the only allowed tab for expired Business owners.
+    span("  if (feature==='workspace-billing' && typeof planComparison", "  if (feature==='business-ledger' && typeof businessReceipts");
+    // Keep the web route names and the full read-only access rules.
     replace('function workspaceNavLink(name,current,label=name) {',
       "function workspaceNavLink(name,current,label=name) {\n  if(name==='Subscription' || name==='Subscription & Billing')label='Plan status';");
   });
@@ -84,9 +84,11 @@ module.exports = function companion(directory) {
   });
 
   edit('business-ledger.js', ({span, replace}) => {
-    span("      html=group('Business workspace',data.w.suspended?", "    } else if(!data.w.business_setup_complete", `      html=group('Business workspace',data.w.suspended?'Workspace suspended':'Subscription expired',
-        '<p>Company operations are unavailable. Your existing records are kept.</p>');
+    span("      notice=group('Subscription expired','Read-only access'", "      if(data.w.business_setup_complete===false || tab==='Settings')", `      notice=group('Subscription expired','Read-only access',
+        '<p>You can still view your permitted records.</p>');
 `);
+    replace("'reset','renew','acct-open'", "'reset','acct-open'");
+    replace('Refresh after renewal to make changes.', 'You can still view your permitted records.');
     replace("      if(op==='renew') {await ensureWorkspaceFeature('workspace-billing');await openWorkspaceBilling('renew',data.w.id);}\n");
   });
 
@@ -164,7 +166,7 @@ function mobilePlanControls() {
     const expired = b.status === 'Expired';
     const notice = w.suspended || b.status === 'Suspended' ? 'Access to this workspace is suspended.' :
       expired ? (w.kind === 'Personal' ? 'Your paid term has ended. Free plan limits apply.' :
-        (w.kind === 'Business' ? 'Company operations are unavailable.' : 'This workspace is read-only.')) : '';
+        'This workspace is read-only.') : '';
     const usage = w.kind === 'Personal' ? fact('Active payments',b.active_items ?? '—') :
       fact('Places in use',b.used == null || b.seats == null ? '—' : b.used+' of '+b.seats);
     return '<div class="bl-workspace"><header><span class="bl-eyebrow">'+safe(w.kind)+

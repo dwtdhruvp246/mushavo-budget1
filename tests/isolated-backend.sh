@@ -72,10 +72,12 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 
 # Customer budgets and their billing state. Auth identity/factor rows are distinct from
 # customer access, workspace settings and membership. Receipt bytes use Storage separately.
-# Fresh sign-in and reminder verification do not need old sessions, delivery jobs or codes.
+# Keep the staff-maintained destinations and their revisions. Exclude mail
+# activation, review markers, delivery queues, old sessions and verification codes.
 budget_tables=(
   auth.users auth.identities auth.mfa_factors public.users public.staff public.workspaces
-  public.billing_catalog public.prices public.invoices mushavo_internal.billing_history
+  public.billing_catalog mushavo_internal.payment_methods mushavo_internal.payment_method_changes
+  public.prices mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
   public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
   public.accounts public.movements mushavo_internal.cash_requests public.budgets public.requests
   public.bills public.bill_schedule_versions public.bill_occurrences public.bill_amount_adjustments public.payments
@@ -83,6 +85,8 @@ budget_tables=(
   public.statement_matches public.payment_voids public.payday_plans public.payday_plan_accounts
   public.bill_funding_rules public.expected_inflows public.payment_cash_treatments
   public.business_setup public.business_income mushavo_internal.business_commands
+  mushavo_internal.business_accounts mushavo_internal.business_entries
+  mushavo_internal.business_checks mushavo_internal.business_opening_history mushavo_internal.business_opening_drafts
 )
 budget_fingerprints() {
   db -At -v tables="${budget_tables[*]}" -v phase="$1" <<'SQL'
@@ -112,12 +116,21 @@ restore_budget() {
 do $$begin
   if exists(select from auth.users) or exists(select from public.workspaces)
      or exists(select from public.prices) or exists(select from public.invoices)
+     or exists(select from mushavo_internal.payment_instruction_requests)
+     or exists(select from mushavo_internal.payment_method_changes)
+     or (select count(*) from mushavo_internal.payment_methods)<>5
+     or exists(select from mushavo_internal.payment_methods
+       where country is distinct from 'ZW' or enabled or revision<>0 or details<>'{}'::jsonb)
+     or exists(select from vault.secrets where name='mushavo_reminder_endpoint')
+     or not exists(select from mushavo_internal.payment_mail_config where singleton and enabled_at is null)
+     or not exists(select from mushavo_internal.subscription_mail_config where singleton and enabled_at is null)
      or exists(select from mushavo_internal.billing_history) then
     raise exception 'Recovery destination must be a newly migrated, empty fixture'; end if;
 end$$;
--- Migration 015 seeds the four plan definitions even on an empty target. Replace
--- those defaults with the source's configured catalogue in this transaction.
+-- Migrations 015, 039 and 041 seed default plans and ZW payment methods. Replace these
+-- defaults in the same transaction as the staff changes that reference them.
 delete from public.billing_catalog;
+delete from mushavo_internal.payment_methods;
 create temporary table budget_triggers on commit drop as
   select tgrelid::regclass as relation, tgname, tgenabled from pg_trigger
   where not tgisinternal and tgenabled in ('O','A')
@@ -144,7 +157,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger staff_navigation staff_record_details staff_price_detail public_plan_comparison staff_mfa public_contact account_deletion; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts staff_navigation staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa public_contact account_deletion; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
@@ -152,6 +165,7 @@ for suite in subscription_mail connected_budget financial_flow shared_cashbook w
     echo "::error::$suite SQL checks failed."
   fi
 done
+node "$repo/tests/payment_inbox.mjs" "$sandbox/$active.json" "$active"
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" confirm-email
 node "$repo/tests/subscription_inbox.mjs" "$sandbox/$active.json" "$active"
 node "$repo/tests/reminder_inbox.mjs" "$sandbox/$active.json" "$active"
@@ -178,7 +192,7 @@ if ! cmp -s "$sandbox/budget-before" "$sandbox/budget-after"; then
 fi
 echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, and the billing history sequence."
 db -v source=false -v preference="$reminder_preference" -f - <"$repo/tests/reminder_recovery.sql" >/dev/null
-echo "Verified fresh reminder opt-in on the restored schedule in a rolled-back transaction."
+echo "Verified independent ZW and ZA payment settings and revision history, empty disabled mail queues, and fresh bill reminder opt-in."
 recovery restore
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."

@@ -307,7 +307,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
 
   for (const [url,panel] of [
     ['/', '.demo-receipt'], ['/about/', '.history-card'], ['/pricing/', '.plan-card'], ['/contact/', '.contact-form-card'],
-    ['/app.html', '.auth .panel'], ['/signup.html', '.auth .panel'], ['/forgot-password/', '.auth .panel']
+    ['/app.html', '.auth'], ['/signup.html', '.auth'], ['/forgot-password/', '.auth']
   ]) {
     await open(url,panel);
     for (const width of [320,768,1440]) {

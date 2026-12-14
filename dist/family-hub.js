@@ -22,10 +22,14 @@ function familyOwnerSummary(w,h) {
 }
 function familyCreatePanel(w,h) {
   if (!h.can_create) {
+    if (h.pending_new) return familyNotice('Family payment under review.',
+      'Your family becomes available once the payment is approved.',familyButton('Payment review history','new-family'));
+    if (h.family_offer!=='available') return familyNotice('Family subscriptions',
+      h.family_offer==='coming_soon'?'Coming soon':'New Family subscriptions are unavailable.');
     return familyNotice(h.subscribed?'Family limit reached.':'Active subscription required.',
       h.subscribed ? 'You own '+h.owned+' of '+h.limit+' allowed families. An approved purchase creates a separate family.' :
       'Purchase a Family subscription. Your family becomes available once the payment is approved.',
-      familyButton(h.pending_new?'Payment review history':h.owned?'Purchase another Family subscription':'Purchase Family subscription','new-family'));
+      familyButton(h.owned?'Purchase another Family subscription':'Purchase Family subscription','new-family'));
   }
   const options=[...currencies].map(([code,entry])=>'<option value="'+safe(code)+'"'+(code===w.currency?' selected':'')+'>'+safe(code+' · '+entry.name)+'</option>').join('');
   return '<section class="fh-panel"><p class="fh-eyebrow">New family</p><h2>Create another family</h2><p>Your admin controls how many families your account may own.</p>'+

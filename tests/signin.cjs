@@ -7,12 +7,14 @@ const { createHash, webcrypto } = require('node:crypto');
 const token = {user:{id:'fixture',email:'test@example.invalid',email_confirmed_at:'2026-01-02T00:00:00Z'},access_token:'fixture-bearer',refresh_token:'fixture-refresh'};
 
 function harness(role, customer, saved = null, emailResponse = null, autoConfirm = false) {
+  const catalogue={plans:[{plan:'Free',available:true},{plan:'Personal',available:true},{plan:'Family',available:true},{plan:'Business',available:false}],
+    prices:[{id:'test-plan',plan:'Family',cycle:'Monthly',currency:'USD',amount:'10'}]};
   const app = {innerHTML:'',replaceChildren(){this.innerHTML='';}};
   const storage = new Map(saved ? [['mb.session',JSON.stringify(saved)]] : []);
   const store = {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const events = {}, redirects = [], calls = [], requests = [], replaced = [];
   const go = path => redirects.push(path);
-  const location = {origin:'https://example.invalid',pathname:'/signup.html',search:'',hash:'',replace:go,assign:go};
+  const location = {origin:'https://example.invalid',pathname:'/forgot-password',search:'',hash:'',replace:go,assign:go};
   const context = vm.createContext({
     URLSearchParams, URL, Intl, Date, console, crypto:webcrypto, TextEncoder, btoa, location,
     history:{replaceState(_state,_title,url){ replaced.push(url); }}, navigator:{}, localStorage:store,sessionStorage:store,
@@ -24,7 +26,11 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
       calls.push(path);
       requests.push({url:parsed,body:opts.body ? JSON.parse(opts.body) : null});
       let payload, status=200;
-      if (path==='/auth/v1/settings') {
+      if (path==='/rest/v1/rpc/public_plan_comparison') {
+        assert.equal(opts.method,'POST');
+        assert.ok(!opts.headers.Authorization);
+        payload=catalogue;
+      } else if (path==='/auth/v1/settings') {
         assert.equal(opts.method,'GET');
         assert.ok(!opts.headers.Authorization);
         payload={mailer_autoconfirm:autoConfirm};
@@ -63,14 +69,25 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
     for(const handler of events.submit) await handler({target:form,preventDefault(){}});
     return form.querySelector('.error');
   }
-  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app};
+  location.pathname='/signup.html';
+  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app,catalogue};
 }
 async function test() {
+  const countries=harness(null,true);
+  const rendered=countries.run('paymentCountryOptions()');
+  const options=[...rendered.matchAll(/<option value="([A-Z]{2})">/g)].map(m=>m[1]);
+  const codes=fs.readFileSync('migrations/041_payment_countries.sql','utf8').match(/string_to_array\('([A-Z ]+)'/)[1].split(' ');
+  assert.equal(new Set(options).size,249);
+  assert.deepEqual(options.sort(),codes);
+  assert.ok(!rendered.includes(' selected'),'Do not infer the payment country from account defaults');
+  assert.match(countries.run('paymentCountryOptions("ZW")'),/<option value="ZW" selected>Zimbabwe<\/option>/);
+  assert.equal(countries.run('paymentCountryName("USD")'),'');
   const billingLink='workspace=82500000-0000-4000-a000-000000000001&tab=Subscription';
   const receipt='82500000-0000-4000-a000-000000000002';
   for (const query of [
     billingLink+'&renew=1&expires=2026-12-20T10%3A30%3A00.123456%2B00%3A00',
     billingLink+'&receipt='+receipt,
+    billingLink+'&review='+receipt,
     'workspace=family&tab=Payments&bill=rent&installment=2026-11-30',
     'workspace=family&tab=Settings&reminders=verify',
     'workspace=family&tab=Settings' // Verification emails sent before the dialog link was added.
@@ -103,6 +120,8 @@ async function test() {
   malformed.location.pathname='/app.html';
   for (const query of ['?next=https://example.invalid','?next=reminder&workspace=family&tab=Payments&bill=rent',
     '?next=reminder&'+billingLink+'&receipt=bad',
+    '?next=reminder&'+billingLink+'&review=bad',
+    '?next=reminder&'+billingLink+'&review='+receipt+'&receipt='+receipt,
     '?next=reminder&'+billingLink+'&renew=1&expires=bad',
     '?next=reminder&'+billingLink+'&renew=1&receipt='+receipt,
     '?next=reminder&'+billingLink+'&renew=1&price=external',
@@ -111,6 +130,35 @@ async function test() {
     malformed.location.search=query;
     await malformed.submit('login');
     assert.equal(malformed.redirects.at(-1),'/workspace');
+  }
+  for(const role of ['Super Admin','Finance','Support',null]) {
+    const settings=harness(role,!role);
+    settings.location.pathname='/admin';
+    settings.location.search='?tab=Payment+Methods';
+    await settings.run('start()');
+    assert.equal(settings.redirects.at(-1),'/app.html?next=methods');
+    settings.location.pathname='/app.html';
+    settings.location.search='?next=methods';
+    await settings.submit('login');
+    assert.equal(settings.redirects.at(-1),!role?'/workspace':role==='Super Admin'?'/admin?tab=Payment+Methods':'/admin');
+  }
+  const reviewPath='/admin?tab=Finance&record='+receipt;
+  for(const role of ['Super Admin','Finance','Support',null]) {
+    const staff=harness(role,!role);
+    staff.location.pathname='/admin';
+    staff.location.search='?tab=Finance&record='+receipt;
+    await staff.run('start()');
+    const expected='/app.html?next=finance&record='+receipt;
+    assert.equal(staff.redirects.at(-1),expected);
+    staff.location.pathname='/app.html';
+    staff.location.search=expected.slice('/app.html'.length);
+    await staff.submit('login');
+    assert.equal(staff.redirects.at(-1),!role?'/workspace':role==='Support'?'/admin':reviewPath);
+    if(role==='Finance'){
+      staff.location.search+='&record='+receipt;
+      await staff.submit('login');
+      assert.equal(staff.redirects.at(-1),'/admin');
+    }
   }
   const reminderStaff=harness('Finance',true);
   reminderStaff.location.pathname='/app.html';
@@ -237,7 +285,32 @@ async function test() {
   assert.deepEqual(registration.body.data.currencies,['KWD','EUR','JPY']);
   assert.ok(!('code_challenge' in registration.body));
   assert.ok(!('code_challenge_method' in registration.body));
-  assert.deepEqual(immediate.calls,['/auth/v1/settings','/auth/v1/signup','/rest/v1/rpc/app_access']);
+  assert.deepEqual(immediate.calls,['/rest/v1/rpc/public_plan_comparison','/rest/v1/rpc/public_plan_comparison','/auth/v1/settings','/auth/v1/signup','/rest/v1/rpc/app_access']);
+
+  for(const query of ['', '?plan=Free', '?plan=Business', '?plan=Family&price=bad',
+      '?plan=Personal&price=test-plan', '?plan=Family&price=test-plan&cycle=Annual']) {
+    const closed=harness(null,true);
+    closed.catalogue.plans[0].available=false;
+    closed.location.search=query;
+    await closed.run('start()');
+    assert.doesNotMatch(closed.app.innerHTML,/<form/);
+    assert.match(closed.app.innerHTML,/Compare plans/);
+    await closed.submit('signup');
+    assert.ok(!closed.calls.includes('/auth/v1/signup'));
+  }
+  const paid=harness(null,true);
+  paid.location.pathname='/create-account';
+  paid.location.search='?plan=Family&price=test-plan&cycle=Monthly&currency=USD';
+  paid.catalogue.plans[0].available=false;
+  await paid.run('start()');
+  assert.match(paid.app.innerHTML,/You chose <strong>Family/);
+  paid.catalogue.plans[2].available=false;
+  assert.match((await paid.submit('signup')).textContent,/unavailable/);
+  assert.ok(!paid.calls.includes('/auth/v1/signup'),'A stale signup form must recheck availability');
+  paid.catalogue.plans[2].available=true;
+  await paid.submit('signup');
+  assert.equal(paid.requests.find(r=>r.url.pathname==='/auth/v1/signup').body.data.signup_price,'test-plan');
+  assert.equal(paid.storage.get('mb.intent'),'test-plan');
 
   const oldBookmark=harness(null,true);
   oldBookmark.location.pathname='/app.html';

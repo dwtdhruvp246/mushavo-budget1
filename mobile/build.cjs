@@ -12,7 +12,7 @@ const version = require('./package.json').version;
 assert.match(version,/^\d+\.\d+\.\d+$/);
 const config = {
   appId:'com.mushavobudget.pilot', appName:'Mushavo Budget', webDir:'www',
-  backgroundColor:'#ffffff', loggingBehavior:'none',
+  backgroundColor:'#f8fafc', loggingBehavior:'none',
   android:{allowMixedContent:false,webContentsDebuggingEnabled:false,captureInput:false},
   plugins:{SystemBars:{insetsHandling:'native',initialViewportFitValueHint:'contain',style:'LIGHT'}}
 };
@@ -28,9 +28,9 @@ const scripts = ['unsaved-work','runtime','currency-data','currency-core','curre
 const staffStyles = ['style','staff'];
 const staffScripts = ['unsaved-work','runtime','currency-data','currency-core','currencies','plan-comparison','staff','shared'];
 const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'];
-for(const file of [...new Set([...styles,...staffStyles,...features])].map(s=>s+'.css')
-  .concat([...new Set([...scripts,...staffScripts,...features])].map(s=>s+'.js'),
-    ['dm-sans-latin.woff2','dm-sans-variable.woff2','mushavo-budget-wb2.png','mushavo-app-512.png','mushavo-m-budget.png','mushavo-budget.png'].map(s=>'assets/'+s))) {
+for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])].map(s=>s+'.css')
+  .concat([...new Set([...scripts,...staffScripts,...features,'business-receipts'])].map(s=>s+'.js'),
+    ['inter-latin.woff2','inter-OFL.txt','mushavo-budget-wb2.png','mushavo-app-512.png','mushavo-m-budget.png','mushavo-budget.png'].map(s=>'assets/'+s))) {
   fs.copyFileSync(path.join(source,file),path.join(dir,file));
 }
 for (const file of ['mobile.css','mobile.js','staff-proof.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
@@ -81,11 +81,14 @@ function documentShell(styles, scripts) {
   '<!doctype html><html lang="en"><head><meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=contain,interactive-widget=resizes-content">',
   '<meta name="referrer" content="no-referrer">',
+  '<meta name="theme-color" content="#F8FAFC">',
   '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src '+url+'; font-src \'self\'; img-src \'self\' data: blob:; object-src \'none\'; frame-src \'none\'; base-uri \'none\'; form-action \'none\'">',
   '<meta name="application-version" content="'+version+'"><title>Mushavo Budget</title>',
-  ...[...styles,'mobile'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
-  '</head><body><div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
-  '<div id="toast" role="status"></div><div id="connection" role="status" hidden>Offline · Reconnect to refresh your budget</div>',
+  '<link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>',
+  ...[...styles,'mobile','mushavo'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
+  '</head><body class="android-pilot"><div id="connection" role="status" hidden>Offline · Reconnect to continue</div>',
+  '<div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
+  '<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>',
   ...['config',...scripts,'transport','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
   ].join('\n');

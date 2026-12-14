@@ -26,12 +26,12 @@ function validateReceipt(file) {
     throw Error('Choose a JPG, PNG, WebP or PDF up to 10 MiB.');
   }
 }
-async function uploadReceipt(form,bucket,prefix,file) {
+async function uploadReceipt(form,bucket,prefix,file,suffix='') {
   validateReceipt(file);
   const user=session.user.id;
   let upload=receiptUploads.get(form);
   if (!upload || upload.file!==file || upload.prefix!==prefix || upload.bucket!==bucket || upload.user!==user) {
-    upload={file,prefix,bucket,user,path:prefix+'/'+crypto.randomUUID()};
+    upload={file,prefix,bucket,user,path:prefix+'/'+crypto.randomUUID()+suffix};
     receiptUploads.set(form,upload);
   }
   if (upload.ready) return upload.path;
@@ -77,9 +77,14 @@ const selectedTab=()=>new URLSearchParams(location.search).get('tab');
 function workspaceSections(kind=data.w.kind,role=data?.role,w=data?.w) {
   if(kind!=='Business')return sections.filter(name=>kind==='Personal'||name!=='Cashbook');
   const owner=w?.owner_id===session?.user?.id || role==='Owner' && w===data?.w;
-  if(w && workspaceAccessLabel(w)!=='Active')return owner ? ['Subscription & Billing'] : ['Overview','Subscription & Billing'];
-  if(w?.business_setup_complete===false && owner)return ['Overview','Subscription & Billing'];
-  return companyTabs.filter(name=>owner || !['Team','Settings'].includes(name));
+  if(w?.suspended || w && !w.paid_through)return owner ? ['Subscription & Billing'] : ['Overview','Subscription & Billing'];
+  const expired=w && workspaceAccessLabel(w)==='Expired';
+  if(w?.business_setup_complete===false && (expired || owner))return ['Overview','Subscription & Billing'];
+  const scope=w===data?.w?data:null;
+  const readRole=scope?.businessBook?.read_role || scope?.businessReadRole || role;
+  const accounts=(owner || readRole==='Reviewer') && w?.business_setup_complete!==false &&
+    (scope?.businessBook===undefined || !!scope.businessBook?.cashbook);
+  return companyTabs.filter(name=>name==='Accounts'?accounts:owner && !expired || !['Team','Settings'].includes(name));
 }
 function workspaceResources(section,kind) {
   if(section==='Subscription' || section==='Subscription & Billing')return ['billing'];
@@ -104,7 +109,15 @@ function readWorkspaceResource(name, scope) {
     case 'familyHub': return rpc('family_hub',{p_workspace:id});
     case 'businessBook': return ensureWorkspaceFeature('business-ledger').then(()=>businessLedger.read(name,scope));
     case 'billing': return ensureWorkspaceFeature('workspace-billing').then(()=>readWorkspaceBilling(id));
-    case 'role': return rpc('member_role',{w:id});
+    case 'role':
+      // Resolve an expired reviewer's navigation before the book loads, while
+      // preserving the Viewer role for all write checks.
+      if(scope.w.kind==='Business' && scope.w.paid_through && workspaceAccessLabel(scope.w)==='Expired')
+        return rpc('business_read_role',{p_workspace:id}).then(role=>{
+          scope.businessReadRole=role;
+          return role?'Viewer':null;
+        });
+      return rpc('member_role',{w:id});
     case 'roster': return rpc(scope.w.kind==='Family'?'command_roster':'roster',{p_workspace:id});
     case 'payments': return read(name,'&bills.workspace_id=eq.'+id+'&order=paid_date.desc',',bills!inner(workspace_id)',true);
     case 'bills': {

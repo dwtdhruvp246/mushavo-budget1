@@ -22,7 +22,8 @@ function writePage(file, scripts, styles, {page, route, callback = false, appMen
   const html = shell
     .replace('{{metadata}}', () => (callback ? '<meta name="referrer" content="no-referrer">' : '') + metadata
       + (appMenu ? '<meta name="application-version" content="' + releaseVersion + '">' : ''))
-    .replace('{{styles}}', () => ['style', ...styles].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
+    .replace('{{surface}}', page ? 'public' : appMenu ? (file === 'admin/index.html' ? 'staff' : 'workspace') : 'auth')
+    .replace('{{styles}}', () => ['style', ...styles, 'mushavo'].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
     .replace('{{scripts}}', () => [
       'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, 'boot',
       ...(callback ? [] : ['release-update'])
@@ -41,7 +42,7 @@ for (const [route, page] of Object.entries(site.pages)) {
 
 for (const route of ['app.html','signup.html','sign-in','create-account','forgot-password','resend','account-link','confirm-email']) {
   const signup = route === 'signup.html' || route === 'create-account';
-  const scripts = ['public-content', ...(signup ? currencyInputs : []), 'auth'];
+  const scripts = ['public-content', ...(signup ? currencyInputs : []), 'auth', 'public-motion'];
   writePage(route.endsWith('.html') ? route : route + '/index.html', scripts, ['public'],
     {callback:['account-link','confirm-email'].includes(route)});
 }
