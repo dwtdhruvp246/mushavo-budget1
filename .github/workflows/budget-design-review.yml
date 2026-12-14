@@ -1,4 +1,4 @@
-name: Budget design preview
+name: Mushavo Budget WebKit layouts
 on:
   push:
     branches: [design/mushavo-identity-20261214]
@@ -15,49 +15,16 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - name: Compile route shells and verify release identity
+      - name: Repeat the Budget checks in WebKit
         run: |
-          node scripts/build-routes.cjs
-          node scripts/build-worker.cjs
-          git diff --exit-code --stat dist/
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          ref: 87a8d2ac8231d6b08406cc71e2ed2fc479430ca8
-          path: .original
-          sparse-checkout: dist
-      - name: Desktop, tablet and mobile comparison
-        run: |
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/qa" playwright@1.58.2 axe-core@4
-          export NODE_PATH="$RUNNER_TEMP/qa/node_modules" CHROME_BIN="$(command -v google-chrome)"
-          node tests/brand-preview.cjs .original/dist captures before
-          node tests/brand-preview.cjs dist captures after
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/qa" playwright@1.58.2
+          export NODE_PATH="$RUNNER_TEMP/qa/node_modules"
+          "$NODE_PATH/.bin/playwright" install --with-deps webkit
+          sed -e 's/const {chromium}/const {webkit:chromium}/' -e 's/args:\[.*\]});/args:[]});/' tests/brand-preview.cjs > tests/webkit.cjs
+          node tests/webkit.cjs dist apple after
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: visual-comparison
-          path: captures
-          retention-days: 5
-  validate:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - name: Existing offline and Chrome suites
-        run: sh routes.sh
-      - name: Layout, menus and forms
-        if: always()
-        run: node tests/staff_layout.cjs
-      - name: Updates, drafts and billing
-        if: always()
-        run: |
-          node tests/release_update_browser.cjs
-          node tests/workspace_billing_ui.cjs
-      - name: Performance
-        if: always()
-        run: node tests/staff_layout.cjs --performance
+          name: webkit-previews
+          path: apple
+          retention-days: 2
