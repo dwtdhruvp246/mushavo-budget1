@@ -45,6 +45,13 @@ function authPage(mode,signupPlan='Free') {
     resend: 'Resend confirmation', reset: 'Choose a new password'
   };
   const title = titles[mode];
+  const instructions = {
+    login: 'Use your Mushavo Budget email and password.',
+    signup: 'Start with a free Personal workspace.',
+    forgot: 'Enter your account email to request a password reset link.',
+    resend: 'Enter the email you used to create your account.',
+    reset: 'Use at least eight characters for your new password.'
+  };
   const email = field('Email', 'email', 'email', 'autocomplete="email"');
   const newPassword = field('Password', 'password', 'password', 'minlength="8" autocomplete="new-password"');
   const confirm = field('Confirm password', 'confirm', 'password', 'autocomplete="new-password"');
@@ -73,7 +80,7 @@ function authPage(mode,signupPlan='Free') {
       + '<p>New here? <a href="/pricing">Choose a plan</a></p>'
     : '<a href="/app.html">Back to sign in</a>';
   document.title = title + ' | Mushavo Budget';
-  return `<section class="auth" data-auth-mode="${mode}">${pagehead(title)}<div class="panel">${accessMessage}
+  return `<section class="auth" data-auth-mode="${mode}">${pagehead(title,instructions[mode])}<div class="panel">${accessMessage}
     ${form(mode, fields, action)}<div class="entry">${entry}</div></div></section>`;
 }
 

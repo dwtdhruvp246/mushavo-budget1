@@ -92,7 +92,7 @@ const cashFmt=(units,code)=>money(decimalAmount(units,code),code);
 const cashEmpty=(title,message)=>`<div class="cb-empty"><h3>${safe(title)}</h3><p>${safe(message)}</p></div>`;
 function cashButton(label,attr,value='',extra='') {
   const locked=data.w.suspended && ['account','cash','cb-archive','reverse'].includes(attr);
-  return `<button type="button" ${locked?'disabled title="Workspace is read-only" ':''}data-${attr}="${safe(value)}" ${extra}>${safe(label)}</button>`;
+  return `<button type="button" ${locked?'disabled title="Workspace is read-only" ':''}data-${attr}="${safe(value)}" ${extra}>${attr==='cb-step'?'<span aria-hidden="true">'+safe(label)+'</span>':safe(label)}</button>`;
 }
 function cashOptions(items,selected) {
   return items.map(([value,label])=>`<option value="${safe(value)}"${value===selected?' selected':''}>${safe(label)}</option>`).join('');

@@ -2,11 +2,34 @@
 
 const companyTabs = ['Overview','Accounts','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription & Billing'];
 const workspaceIcons = {
-  Dashboard:'dashboard', Overview:'dashboard', Accounts:'finance', Payments:'finance', Cashbook:'finance', 'Family & Members':'users',
+  Dashboard:'dashboard', Overview:'dashboard', Accounts:'accounts', Payments:'finance', Cashbook:'book', 'Family & Members':'users',
   Reports:'analytics', Subscription:'plans', Settings:'settings', Support:'support', Team:'users',
-  'Activity & Transactions':'finance','Bills & Recurring':'clock','Requests & Approvals':'enquiries',
-  Budgets:'plans','Subscription & Billing':'plans'
+  'Activity & Transactions':'activity','Bills & Recurring':'clock','Requests & Approvals':'enquiries',
+  Budgets:'budget','Subscription & Billing':'plans'
 };
+
+// Local outline symbols keep the workspace navigation available offline.
+const workspacePaths = {
+  dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  finance:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 9h18M7 15h4',
+  accounts:'M3 9h18L12 3 3 9ZM6 12v6m6-6v6m6-6v6M3 21h18',
+  activity:'M3 7h17l-4-4m5 14H4l4 4',
+  book:'M5 19V6a3 3 0 0 1 3-3h11v14H7a2 2 0 0 0 0 4h12M9 8h6m-6 4h4',
+  analytics:'M4 3v17h17M9 15v-5m5 5V5m5 10V8',
+  budget:'M10 3a9 9 0 1 0 11 11H10ZM14 3v7h7a8 8 0 0 0-7-7Z',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
+  plans:'M4 6h16v13H4zM8 6V4h8v2M4 11h16m-10 0v2h4v-2',
+  users:'M12 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20a6.5 5.5 0 0 1 13 0m0-15a3.5 3.5 0 0 1 0 6.8M17 15a6 5 0 0 1 5 5',
+  enquiries:'M8 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3M8 3h8v4H8zM8 14l3 3 5-6',
+  settings:'M4 6h8m4 0h4M4 12h3m4 0h9M4 18h10m4 0h2M16 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM11 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM18 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  support:'M3 13v-2a9 9 0 0 1 18 0v5a5 5 0 0 1-5 5h-3M3 11h4v6H5a2 2 0 0 1-2-2Zm18 0h-4v6h3',
+  signout:'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
+  menu:'M4 6h16M4 12h16M4 18h16',
+  close:'M5 5l14 14M19 5 5 19'
+};
+function workspaceIcon(name) {
+  return '<svg class="workspace-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+workspacePaths[name]+'"/></svg>';
+}
 
 const featureAssets = new Map();
 const loadedWorkspaceFeatures = new Set();
@@ -79,15 +102,19 @@ function workspaceBell(full) {
 function workspaceHeader(w) {
   if (!w) return '<div class="workspace-opening-brand">'+workspaceLogo+'</div>';
   const business = w.kind === 'Business';
+  const userName = accountDisplayName(session.user);
   return '<a class="pub-skip" href="#workspace-content">Skip to content</a><header class="workspace-topbar">'+
     workspaceWordmark(w)+'<div class="workspace-top-name"><strong dir="auto" title="'+safe(workspaceLabel(w))+'">'+displayText(workspaceLabel(w))+
     '</strong><small>'+(business?'Business workspace':'Payment workspace')+'</small></div>'+
-    (!business?workspaceBell(false):'')+workspaceMenuButton()+'</header>';
+    (!business?workspaceBell(false):'')+
+    '<div class="workspace-account"><strong dir="auto">'+displayText(userName)+'</strong>'+
+    '<span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+'</span></div>'+
+    workspaceMenuButton()+'</header>';
 }
 
 function workspaceMenuButton() {
   return '<button class="workspace-menu" type="button" data-workspace-menu aria-expanded="false" aria-controls="workspace-navigation">'+
-    '<i aria-hidden="true">☰</i> Menu</button>';
+    workspaceIcon('menu')+' Menu</button>';
 }
 
 function companyMark(w) {
@@ -114,19 +141,19 @@ function workspaceSidebar(w,current) {
     '<span class="rail-eyebrow">Budget workspace</span><strong class="rail-title" dir="auto">'+displayText(workspaceLabel(w))+'</strong>';
   return '<button type="button" class="workspace-backdrop" aria-label="Close menu" tabindex="-1" data-workspace-dismiss></button>'+
     '<aside class="workspace-sidebar" id="workspace-navigation" aria-label="Workspace navigation">'+
-    '<button type="button" class="drawer-close" data-workspace-dismiss>Close menu</button>'+workspaceWordmark(w)+branding+
+    '<button type="button" class="drawer-close" data-workspace-dismiss>'+workspaceIcon('close')+'Close menu</button>'+workspaceWordmark(w)+branding+
     '<label class="workspace-switcher">'+(business?'Selected business':'Switch workspace')+'<select data-space>'+options+'</select></label>'+
-    '<div class="rail-pills">'+(business?'<span>'+safe(displayedRole||'Member')+'</span>':'')+'<span>'+safe(business?status:(w.plan||'Free')+' - '+status)+'</span></div>'+
+    '<div class="rail-pills">'+(business?'<span>'+safe(displayedRole||'Member')+'</span>':'')+'<span data-access="'+safe(status)+'">'+safe(business?status:(w.plan||'Free')+' - '+status)+'</span></div>'+
     '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,managementStart))+
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(managementStart)):links(tabs))+'</nav>'+
     profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+
-    '<button type="button" class="rail-action" data-signout>Sign out</button>'+
+    '<button type="button" class="rail-action" data-signout>'+workspaceIcon('signout')+'Sign out</button>'+
     '<footer>'+(business?'':'<a href="'+workspaceUrl('Support')+'">Contact support</a>')+appVersionLabel()+'</footer></aside>';
 }
 
 function workspaceNavLink(name,current,label=name) {
   return '<a data-section="'+safe(name)+'" href="'+workspaceUrl(name)+'"'+
-    (name===current?' aria-current="page"':'')+'>'+staffIcon(workspaceIcons[name])+'<span>'+safe(label)+'</span></a>';
+    (name===current?' aria-current="page"':'')+'>'+workspaceIcon(workspaceIcons[name])+'<span>'+safe(label)+'</span></a>';
 }
 
 function workspaceBottomBar(section) {

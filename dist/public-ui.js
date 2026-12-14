@@ -224,7 +224,7 @@ function initialiseContact(params) {
 
 function confirmEnquiry(form, values) {
   const card = form.closest('.contact-form-card');
-  card.innerHTML = `<h2 tabindex="-1">Enquiry received</h2>
+  card.innerHTML = `<h2 id="enquiry-title" tabindex="-1">Enquiry received</h2>
     <p>Your <strong>${safe(values.topic.toLowerCase())}</strong> enquiry has reached the Mushavo team.
     Any follow-up will go to <strong>${displayText(values.email)}</strong>.</p>
     <div class="pub-actions"><a class="btn dark" href="/">Return home</a><a class="pub-link" href="/contact">Send another enquiry</a></div>`;
