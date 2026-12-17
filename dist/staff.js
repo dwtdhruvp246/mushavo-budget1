@@ -225,11 +225,14 @@ function staffRecordRow(tab,id,title,detail,offset=0,control='') {
     '</b><div class="muted">'+displayText(detail)+'</div></div>'+control+'</div>';
 }
 function staffInvoiceRow(i,offset=0) {
-  const detail=[i.workspace_name,i.status,i.payer_name?'Reported payer: '+i.payer_name:null,
+  const detail=[i.workspace_name,i.payer_name?'Reported payer: '+i.payer_name:null,
     i.account_email?(i.status==='Awaiting payment'?'Requested by ':'Submitted by ')+i.account_email:null,i.reference||i.id].filter(Boolean).join(' · ');
-  return staffRecordRow('Finance',i.id,i.plan+' · '+money(i.amount,i.currency),detail,offset);
+  const title=i.plan+' · '+money(i.amount,i.currency);
+  return '<div class="entry staff-record-row staff-invoice-row"><b>'+staffRecordLink('Finance',i.id,title,offset)+'</b>'+
+    '<span class="staff-invoice-status" data-status="'+safe(i.status)+'">'+safe(i.status||'Unknown')+'</span>'+
+    '<div class="muted">'+displayText(detail)+'</div></div>';
 }
-function staffInstructionRequests(requests,total) {
+function staffInstructionRequests(requests,total,requestOffset=null) {
   if (!requests.length) return '';
   const rows=requests.map(request=>{
     const info=[paymentCountryName(request.country),request.plan,request.cycle,request.currency].map(displayText).join(' · ');
@@ -241,8 +244,10 @@ function staffInstructionRequests(requests,total) {
   return '<details open class="staff-panel staff-requests" data-staff-requests><summary>Payment instruction requests '+
     '<span class="staff-count">'+staffNumber.format(total)+' open</span></summary>'+
     '<p>Reply by email first. Marking a request answered removes it from this list without sending an email.</p>'+
-    (total>rows.length?'<p>Showing the oldest '+rows.length+' requests.</p>':'')+
-    '<ul>'+rows.join('')+'</ul></details>';
+    '<ul>'+rows.join('')+'</ul>'+
+    (requestOffset!==null ? staffPagination('Finance',requestOffset,requests.length,total) :
+      total>rows.length?'<button type="button" data-staff-all-requests>View all '+staffNumber.format(total)+' requests</button>':'')+
+    '</details>';
 }
 function staffRecordBack(tab,offset) {
   return '<a class="staff-record-back" href="'+safe(staffHref(tab,'',offset))+'">Back to '+safe(staffDetailSections[tab].toLowerCase())+'</a>';
@@ -496,7 +501,74 @@ document.addEventListener('click',async event=>{
   }
 });
 
-function renderStaffPage(tab, role, payload, offset=0) {
+const staffSearchFields = {
+  Workspaces: {hint:'Name, owner or email',label:'Workspace type',all:'All types',
+    filters:['Personal','Family','Business'],plans:['Free','Personal','Family','Business']},
+  Users: {hint:'Name, email or ID',label:'Email confirmation',all:'All accounts',filters:['Confirmed','Pending']},
+  Finance: {hint:'Reference or payer',label:'Status',all:'All statuses',
+    filters:['Awaiting payment','In review','Approved','Declined','Requests'],plans:['Personal','Family','Business']},
+  Enquiries: {hint:'Name, topic or email',label:'Status',all:'All statuses',filters:['New','Open','Closed']},
+  Support: {hint:'Subject, text or ID',label:'Status',all:'All statuses',filters:['Open','Waiting for customer','Closed']}
+};
+function staffSearchBar(tab,search) {
+  if (!Object.hasOwn(staffSearchFields,tab)) return '';
+  const fields=staffSearchFields[tab];
+  const choice=(label,name,all,options)=>'<label>'+safe(label)+'<select name="'+name+'">'+
+    '<option value="">'+safe(all)+'</option>'+options.map(value=>
+      '<option value="'+safe(value)+'"'+(value===search?.[name]?' selected':'')+'>'+
+      safe(value==='Requests'?'Payment requests':value)+'</option>').join('')+'</select></label>';
+  return '<form class="staff-search" data-staff-search="'+safe(tab)+'" data-filter-form role="search" '+
+    'aria-label="Search '+safe(tab)+'" autocomplete="off" method="post">'+
+    '<label class="staff-search-field">Search '+safe(tab==='Finance'?'invoices and requests':tab.toLowerCase())+'<span>'+
+    '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">'+
+    '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>'+
+    '<input name="query" type="search" maxlength="160" enterkeyhint="search" spellcheck="false" autocapitalize="off" '+
+    'placeholder="'+safe(fields.hint)+'" value="'+safe(search?.query)+'"></span></label>'+
+    choice(fields.label,'filter',fields.all,fields.filters)+
+    (fields.plans?choice('Plan','plan','All plans',fields.plans):'')+
+    '<div class="staff-search-actions"><button class="primary" type="submit">Search</button>'+
+    '<button type="button" data-staff-clear>Clear</button></div></form>';
+}
+
+// Keep searches in this document only. History carries an opaque key, never a
+// customer's name, email or payment reference. An account or role change clears it.
+const staffSearchHistory = new Map();
+function activeStaffSearch(tab) {
+  const entry=staffSearchHistory.get(globalThis.history?.state?.staffSearch);
+  if (entry && entry.tab===tab && entry.userId===session?.user?.id && entry.role===adminData?.role) return entry;
+}
+function submitStaffSearch(form,clear=false) {
+  const tab=form?.dataset.staffSearch;
+  if (!form?.isConnected || tab!==selectedTab() || !Object.hasOwn(staffSearchFields,tab) ||
+      adminData?.userId!==session?.user?.id || !permittedStaffTabs(adminData?.role).includes(tab)) return;
+  const values=new FormData(form);
+  const query=clear?'':values.get('query').trim();
+  const filter=clear?'':values.get('filter'), plan=clear?'':values.get('plan')||'';
+  let state=null;
+  if (query || filter || plan) {
+    const key=crypto.randomUUID();
+    staffSearchHistory.set(key,{tab,query,filter,plan,userId:adminData.userId,role:adminData.role});
+    if (staffSearchHistory.size>24) staffSearchHistory.delete(staffSearchHistory.keys().next().value);
+    state={staffSearch:key};
+  }
+  // Changing any criterion always returns to the first page.
+  history.replaceState(state,'',staffHref(tab));
+  adminPage('search');
+}
+document.addEventListener('submit',event=>{
+  if (!event.target.matches?.('form[data-staff-search]')) return;
+  event.preventDefault();
+  submitStaffSearch(event.target);
+});
+document.addEventListener('change',event=>{
+  if (event.target.matches?.('[data-staff-search] select')) submitStaffSearch(event.target.form);
+});
+document.addEventListener('search',event=>{
+  if (event.target.matches?.('[data-staff-search] input') && !event.target.value &&
+      activeStaffSearch(selectedTab())?.query) submitStaffSearch(event.target.form);
+},true);
+
+function renderStaffPage(tab, role, payload, offset=0, search) {
   const tabs=permittedStaffTabs(role);
   if (!tabs.includes(tab)) throw Error('Your staff role does not have access to this section.');
 
@@ -509,19 +581,23 @@ function renderStaffPage(tab, role, payload, offset=0) {
   }
 
   const {rows,total}=payload;
+  const bar=staffSearchBar(tab,search);
   function list(title, renderRow, empty, button='') {
     const entries=rows.map(renderRow).join('');
-    const message=offset>0 && total>0?'No records on this page.':empty;
-    return box(heading(title,button)+(entries||'<p class="staff-empty">'+safe(message)+'</p>')+
+    const message=offset>0 && total>0?'No records on this page.':search?
+      'No matching '+(tab==='Finance'?'invoices':tab==='Support'?'tickets':tab.toLowerCase())+'. Try a different search or clear the filters.':empty;
+    const count=search?'<span role="status" class="staff-match-count">'+staffNumber.format(total)+(total===1?' match':' matches')+'</span>':'';
+    return box(heading(title,count && button?'<div class="row">'+count+button+'</div>':count||button)+
+      (entries||'<p class="staff-empty">'+safe(message)+'</p>')+
       staffPagination(tab,offset,rows.length,total));
   }
 
   switch(tab) {
     case 'Workspaces':
-      return {body:list('Workspace directory',w=>staffRecordRow(tab,w.wid,w.workspace,[w.kind,w.plan,w.email].filter(Boolean).join(' · '),offset),
+      return {body:bar+list('Workspace directory',w=>staffRecordRow(tab,w.wid,w.workspace,[w.kind,w.plan,w.email].filter(Boolean).join(' · '),offset),
         'No workspaces have been created.',action('Grant plan','grant'))};
     case 'Users':
-      return {body:list('Customer accounts',user=>staffRecordRow(tab,user.user_id,user.email,
+      return {body:bar+list('Customer accounts',user=>staffRecordRow(tab,user.user_id,user.email,
         user.confirmed?'Email confirmed':'Email confirmation pending',offset,action('Family ownership allowance','family-allowance',user.user_id)),
         'No customer accounts yet.')};
     case 'Plans':
@@ -530,15 +606,20 @@ function renderStaffPage(tab, role, payload, offset=0) {
     case 'Payment Methods':
       return {methodCountry:payload.country,body:staffMethodsPage(payload.country,payload.methods)};
     case 'Finance': {
+      if (search?.filter==='Requests') {
+        const queue=staffInstructionRequests(payload.payment_requests||[],payload.payment_request_count,offset);
+        return {body:bar+(queue||box(heading('Payment instruction requests')+
+          '<p class="staff-empty" role="status">No matching payment requests. Try a different search or clear the filters.</p>'))};
+      }
       const requests=offset===0?payload.payment_requests || []:[];
-      return {body:staffInstructionRequests(requests,payload.payment_request_count ?? requests.length)+list('Subscription invoices',i=>staffInvoiceRow(i,offset),
+      return {body:bar+staffInstructionRequests(requests,payload.payment_request_count ?? requests.length)+list('Subscription invoices',i=>staffInvoiceRow(i,offset),
         'New subscription invoices will appear here.')};
     }
     case 'Enquiries':
-      return {body:list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
+      return {body:bar+list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
         i.status!=='Closed'?action('Close enquiry','close-enquiry',i.id):''),'New contact enquiries will appear here.')};
     case 'Support':
-      return {tickets:rows,body:list('Support tickets',i=>line(i.subject,i.status,action('Open thread','thread',i.id)),
+      return {tickets:rows,body:bar+list('Support tickets',i=>line(i.subject,i.status,action('Open thread','thread',i.id)),
         'New support tickets will appear here.')};
     case 'Settings': {
       const version=appVersion();
@@ -655,12 +736,13 @@ async function adminPage(mode = 'reload') {
   const userId = session.user.id;
   const tab = selectedTab() || 'Dashboard';
   const methods = tab==='Payment Methods';
-  const offset = staffPageOffset();
+  let offset = staffPageOffset();
   const params = new URLSearchParams(location.search);
   const notice = params.get('notice');
   const direct = Object.hasOwn(staffAlertTabs,notice) && staffAlertTabs[notice]===tab && !!params.get('record');
   const record = (direct || Object.hasOwn(staffDetailSections,tab)) && params.get('record');
   const paymentsOffset = staffPageOffset('payments',staffPaymentPageSize);
+  const search = !record && activeStaffSearch(tab);
   const key = tab + '/' + offset;
   const current = () => request === staffRequest && session?.user?.id === userId;
   const previous = adminData?.userId === userId ? adminData : null;
@@ -676,7 +758,7 @@ async function adminPage(mode = 'reload') {
   let role, allowed, customer=false;
   try {
     const now = new Date();
-    let result = !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
+    let result = !search && !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
     let access, payload;
     if (result || methods) {
       const live = await rpc('app_access',{});
@@ -690,7 +772,20 @@ async function adminPage(mode = 'reload') {
     }
     if (!methods && !result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
       // The server verifies the current role before it selects this page.
-      if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
+      if (search) {
+        const load=()=>rpc('staff_navigation',{p_tab:tab,p_offset:offset,p_query:search.query,
+          p_filter:search.filter,p_plan:search.plan});
+        payload=await load();
+        if (!current()) return;
+        // A review or reply may have removed the last result from this page.
+        const count=search.filter==='Requests'?payload.payment_request_count:payload.total;
+        if (offset && offset>=count && payload.role===search.role) {
+          offset=Math.max(0,Math.floor((count-1)/staffPageSize)*staffPageSize);
+          history.replaceState(history.state,'',staffHref(tab,'',offset));
+          payload=await load();
+        }
+      }
+      else if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
       else if (direct) payload = await rpc('staff_alert_detail',{p_kind:notice,p_id:record});
       else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
       else if (tab==='Plans') payload = await rpc('staff_price_detail',{p_id:record});
@@ -699,6 +794,7 @@ async function adminPage(mode = 'reload') {
       access = {customer:payload.customer,staff_role:payload.role};
     }
     role = access.staff_role;
+    if (previous && role!==previous.role) staffSearchHistory.clear();
     customer = access.customer === true;
     allowed = permittedStaffTabs(role);
     if (!allowed.length && access.customer !== true) throw sessionError(accountUnavailable,'account_unavailable');
@@ -707,6 +803,7 @@ async function adminPage(mode = 'reload') {
     }
     if (!allowed.length) { clearStaffView(); location.replace('/workspace'); return; }
     if (!allowed.includes(tab)) throw Error('Your staff role does not have access to this section.');
+    if (search && role!==search.role) return adminPage('reload');
 
     const pages = previous?.role === role ? previous.pages : new Map();
     if (methods) {
@@ -725,10 +822,10 @@ async function adminPage(mode = 'reload') {
         payload.plans=await staffPlanSettings();
         if (!current()) return;
       }
-      result = renderStaffPage(tab,role,payload,offset);
+      result = renderStaffPage(tab,role,payload,offset,search);
       // Discard expired pages as the operator moves through long directories.
       for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
-      if (tab!=='Plans') pages.set(key,{result,fetchedAt:now});
+      if (!search && tab!=='Plans') pages.set(key,{result,fetchedAt:now});
     }
     adminData = {...result,userId,role,customer,pages};
     const body = result.overview ? renderStaffOverview(result.overview) : result.body;
@@ -756,7 +853,7 @@ async function adminPage(mode = 'reload') {
     if (error.code==='staff_mfa_required') { await staffCodeGate(current); return; }
     if (redirectSessionError(error)) { clearStaffView(); return; }
     // On missing or inaccessible deep links the server can reject before returning a role.
-    if (record && !allowed) {
+    if ((record || search) && !allowed) {
       try {
         const access=await rpc('app_access',{});
         if (!current()) return;
@@ -773,7 +870,8 @@ async function adminPage(mode = 'reload') {
     if (allowed?.length) {
       adminData = {userId,role,customer,pages:new Map()};
       const back=record && allowed.includes(tab)?(direct?staffNoticeBack(tab):staffRecordBack(tab,offset)):'';
-      const message=back+'<p role="alert">'+safe(error.message)+'</p><button type="button" data-staff-refresh>Try again</button>';
+      const retryBar=search && allowed.includes(tab) && role===search.role?staffSearchBar(tab,search):'';
+      const message=back+retryBar+'<p role="alert">'+safe(error.message)+'</p><button type="button" data-staff-refresh>Try again</button>';
       root.innerHTML = staffLayout(role,allowed,tab,message,new Date(),customer);
       staffBell.mount();
     } else {
@@ -796,11 +894,15 @@ function navigateStaffSection(event) {
     if(target.href!==location.href) location.assign(target.href);
     return;
   }
-  if (target.href !== location.href) history.pushState(null, '', target.href);
+  const keepSearch=target.searchParams.get('tab')===selectedTab() &&
+    (target.searchParams.has('record') || link.matches('.staff-record-back'));
+  if (target.href !== location.href) history.pushState(keepSearch?history.state:null, '', target.href);
+  else if (!keepSearch && history.state?.staffSearch) history.replaceState(null,'',target.href);
   adminPage('navigate');
   window.scrollTo(0, 0);
 }
 function clearStaffView() {
+  staffSearchHistory.clear();
   staffBell.reset();
   ++staffRequest;
   adminData = null;
@@ -842,12 +944,22 @@ globalThis.addEventListener?.('popstate', () => {
 document.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button)return;
+  if (button.hasAttribute('data-staff-clear')) return submitStaffSearch(button.form,true);
+  if (button.hasAttribute('data-staff-all-requests')) {
+    const form=root.querySelector('[data-staff-search="Finance"]');
+    if (form) {
+      form.elements.filter.value='Requests';
+      submitStaffSearch(form);
+      window.scrollTo(0,0);
+    }
+    return;
+  }
   if(button.hasAttribute('data-staff-offset') && !button.disabled) {
     const target = new URL(location.href);
     const offset = Number(button.dataset.staffOffset);
     if (offset) target.searchParams.set('offset',String(offset));
     else target.searchParams.delete('offset');
-    history.pushState(null,'',target.href);
+    history.pushState(history.state,'',target.href);
     adminPage('navigate');
     window.scrollTo(0,0);
     return;
@@ -1016,6 +1128,7 @@ pageForms.set('staff-family-allowance',async (_type,values)=>{
 const staffCodeInput='<label>Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>';
 
 async function staffCodeGate(current) {
+  staffSearchHistory.clear();
   staffBell.reset();
   adminData=null;
   root.innerHTML='<div class="staff-app">'+staffHeader()+'<main class="staff-notice" id="staff-content"><h1>Verify your staff sign-in</h1><div data-staff-code-gate role="status">Loading authenticators…</div></main></div>';

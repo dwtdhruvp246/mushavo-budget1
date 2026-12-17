@@ -188,6 +188,8 @@ async function checkStaffAuthenticator(account,token) {
   const own=success(await call('/rest/v1/workspaces?select=kind',{token:fresh}),'Own customer workspace while waiting for staff verification');
   assert.ok(own.some(w=>w.kind==='Personal'));
   assert.equal((await rpc('staff_navigation',fresh,{p_tab:'Users'})).status,403);
+  assert.equal((await rpc('staff_navigation',fresh,
+    {p_tab:'Users',p_offset:0,p_query:'example',p_filter:'Confirmed',p_plan:''})).status,403);
   assert.equal((await rpc('customer_access_directory',fresh)).status,403);
   const user=success(await call('/auth/v1/user',{token:fresh}),'List verified TOTP factors');
   assert.ok(user.factors.some(f=>f.id===factor.id && f.factor_type==='totp' && f.status==='verified'));
@@ -217,6 +219,12 @@ async function checkStaff(id) {
   assert.equal(usersPage.role,'Super Admin');
   assert.equal(usersPage.total,directory.length);
   assert.equal(usersPage.rows.length,Math.min(50,directory.length));
+  // Check PostgREST routing for the new five-argument call as well as the
+  // two-argument call above. No live account or mailbox is used here.
+  const search={p_tab:'Users',p_offset:0,p_query:id,p_filter:'Confirmed',p_plan:''};
+  const matched=success(await rpc('staff_navigation',admin,search),'Find the confirmed account by ID');
+  assert.equal(matched.total,1);
+  assert.deepEqual(matched.rows.map(row=>row.user_id),[id]);
   assert.equal(await staffCount('rpc/customer_access_directory?select=user_id&limit=0',admin),directory.length);
   const workspaces=success(await rpc('platform_directory',admin),'Staff workspace directory');
   for(const kind of ['Personal','Family','Business']){
@@ -236,6 +244,12 @@ async function checkStaff(id) {
     assert.deepEqual(success(await rpc('app_access',session.access_token), 'Limited staff role'), {customer:false,staff_role:role});
     const restricted = success(await rpc('staff_navigation',session.access_token,{p_tab:'Users'}), 'Check restricted section');
     assert.deepEqual(restricted,{customer:false,role,rows:[],total:0});
+    assert.deepEqual(success(await rpc('staff_navigation',session.access_token,search),'Restricted directory search'),restricted);
+    const allowed=success(await rpc('staff_navigation',session.access_token,{
+      ...search,p_tab:role==='Finance'?'Finance':'Support',p_filter:role==='Finance'?'In review':'Open'
+    }),'Search within the assigned staff role');
+    assert.equal(allowed.role,role);
+    assert.equal(allowed.total,0);
     const dashboard = success(await rpc('staff_navigation',session.access_token,{p_tab:'Dashboard'}), 'Open permitted dashboard');
     assert.deepEqual(dashboard.overview.services.map(source=>source.key).sort(),
       role==='Finance'?['invoices']:['enquiries','tickets']);
