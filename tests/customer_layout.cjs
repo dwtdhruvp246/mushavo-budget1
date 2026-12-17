@@ -147,15 +147,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       !/viewers/i.test(q('#ticket-audience').textContent),'Personal Support needs its own audience disclosure.');
   }
 
-  async function checkRecurringPayments() {
-    document.cookie='installment_fixture=1; path=/';
-    const url='/workspace?workspace=currency-personal&tab=';
-    const month='2025-11', due=month+'-15';
-    await open(url+'Reports','.month-bills');
-    change(q('[data-month]'),month);
-    const retired=[...doc().querySelectorAll('.month-bills .bill-row')].find(row=>row.textContent.includes('Retired subscription'));
-    expect(retired?.querySelector('time')?.dateTime===month+'-03' && retired.textContent.includes('Paid') &&
-      q('.month-metric-recorded').textContent.includes('140.00'),'Reports lost a recorded payment on a retired or Free-plan paused schedule');
+  async function exportedReport() {
     // Capture the same blob the Export CSV button gives the browser.
     const win=frame.contentWindow, linkPrototype=win.HTMLAnchorElement.prototype;
     const click=linkPrototype.click;
@@ -167,6 +159,19 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     };
     try { q('[data-export]').click(); } finally { linkPrototype.click=click; }
     const rows=(await csv || '').split('\r\n');
+    return {filename,rows};
+  }
+
+  async function checkRecurringPayments() {
+    document.cookie='installment_fixture=1; path=/';
+    const url='/workspace?workspace=currency-personal&tab=';
+    const month='2025-11', due=month+'-15';
+    await open(url+'Reports','.month-bills');
+    change(q('[data-month]'),month);
+    const retired=[...doc().querySelectorAll('.month-bills .bill-row')].find(row=>row.textContent.includes('Retired subscription'));
+    expect(retired?.querySelector('time')?.dateTime===month+'-03' && retired.textContent.includes('Paid') &&
+      q('.month-metric-recorded').textContent.includes('140.00'),'Reports lost a recorded payment on a retired or Free-plan paused schedule');
+    const {filename,rows}=await exportedReport();
     expect(filename==='mushavo-2025-11.csv' && rows.filter(row=>row.includes('Retired subscription')).length===1 &&
       rows.includes('"Retired subscription","2025-11-03","USD","100.00","100.00","0.00"') &&
       rows.includes('"Free-plan paused subscription","2025-11-05","USD","15.00","15.00","0.00"'),
@@ -174,6 +179,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     retired.querySelector('[data-payment-history]').click();
     const receipt='[data-history-installment="retired-paid"][aria-current="true"]';
     await until(()=>q(receipt),'The report did not open the retired installment receipt');
+    expect(!q('[data-edit-bill],[data-edit-payment]'),'A retired schedule allowed editing');
     expect(q(receipt).textContent.includes('100.00') && !q('form[data-form=record]'),'A retired receipt lost its payment or allowed another recording');
     frame.contentWindow.history.back();
     await until(()=>q('.month-bills'),'Browser Back lost the historical report');
@@ -256,6 +262,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     expect(q(oct).querySelectorAll('[data-history-installment]').length===1 &&
       q(nov).querySelectorAll('[data-history-installment]').length===2,'Installments from different due dates were mixed');
     expect(q(nov).textContent.includes('25.005') && q(nov).textContent.includes('35.000'),'Partial installment totals lost exact KWD precision');
+    expect(!q('[data-edit-bill],[data-edit-payment]'),'Family viewer offered Personal editing actions');
     expect(!q(detail).querySelector('form[data-form=record]'),'Read-only history offered the viewer an installment form');
     frame.contentWindow.history.back();
     await until(()=>q('#bill-list') && !q(detail),'Browser Back did not return to Payments');
@@ -299,7 +306,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     document.cookie='history_family_left=; path=/; max-age=0';
     url.searchParams.set('workspace','currency-personal');
     await open(url.pathname+url.search,'[data-history-back]');
-    expect(!q(installment('school-second')) && !q('#workspace-content').textContent.includes('Thandi Khumalo'),
+    expect(!q('[data-edit-bill],[data-edit-payment]') && !q(installment('school-second')) && !q('#workspace-content').textContent.includes('Thandi Khumalo'),
       'Following an out-of-workspace link exposed the Family installment');
     document.cookie='history_fixture=; path=/; max-age=0';
     await open(personalUrl,'#bill-list');
@@ -405,6 +412,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   upcoming.querySelector('summary').click();
   expect(!upcoming.open,'Upcoming month did not collapse');
 
+  await checkBillSchedule({frame,doc,q,expect,visible,resize,preview},'Dashboard');
   await preview('customer-dashboard-desktop',1536,924);
   await resize(390);
   const nextName=q('#cc-next-title').textContent;
@@ -424,7 +432,12 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   for (const [section,selector] of [['Payments','#bill-list'],['Cashbook','#cashbook-ledger'],['Family & Members','.family-hub'],
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
-    if(section==='Payments') { await checkRecurringPayments(); await checkPaymentHistory(); }
+    if(section==='Payments') {
+      await checkBillSchedule({frame,doc,q,expect,visible,resize,preview},'Payments');
+      await checkRecurringPayments();
+      await checkPaymentHistory();
+      await checkPaymentEdits({frame,doc,q,open,change,resize,expect,until,visible,checkFit,preview,exportedReport});
+    }
     if(section==='Support') await checkFamilySupport();
     if(section==='Settings') {
       await checkSettings();

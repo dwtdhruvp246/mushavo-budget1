@@ -128,6 +128,51 @@ function myBudgetingCurrencies() {
   const home=personalCurrencyWorkspace() || data.w;
   return budgetingCurrencyCodes(home.currency, home.additional_currencies);
 }
+function billCurrencyPicker(space, selected=space.currency, editing=false) {
+  const personal=space.kind==='Personal';
+  const codes=personal ? budgetingCurrencyCodes(space.currency,space.additional_currencies) : myBudgetingCurrencies();
+  // Keep the saved currency when reopening an old bill, even if the budget has changed.
+  const code=!selected || (personal && !editing && !codes.includes(selected)) ? space.currency : selected;
+  return currencyPicker('Bill currency','currency',code,codes,{budgetOnly:personal});
+}
+const billTimingHelp = {
+  recurrence:['recurrence','Choose how often the bill is due. Once-off creates one due date. For a custom schedule, choose Every N days or Every N months.'],
+  interval_count:['the custom interval','This number replaces N in custom schedules. Enter 2 to repeat every two days or every two months, depending on your choice.'],
+  reminder:['reminder days','Enter 3 to start reminders three days before the bill is due, or 0 for the due date only. If enabled, emails repeat daily until you pay or reach the due date.']
+};
+function billTimingField(name,control) {
+  const [label,help]=billTimingHelp[name], id='bill-help-'+name;
+  return `<div class="bill-timing">${control}
+    <button type="button" data-bill-help="${name}" aria-label="About ${label}" aria-controls="${id}" aria-describedby="${id}" aria-expanded="false">i</button>
+    <small hidden id="${id}">${help}</small></div>`;
+}
+function showBillHelp(button,open) {
+  button.nextElementSibling.hidden=!open;
+  button.setAttribute('aria-expanded',String(open));
+  if (!open) delete button.dataset.pinned;
+}
+function setupBillHelp(space) {
+  for (const button of dlg.querySelectorAll?.('[data-bill-help]') || []) {
+    button.hidden=space.kind!=='Personal';
+    button.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')showBillHelp(button,true);});
+    button.parentElement.addEventListener('pointerleave',()=>{if(!button.matches(':focus'))showBillHelp(button,false);});
+    button.addEventListener('focus',()=>showBillHelp(button,true));
+    button.addEventListener('blur',()=>showBillHelp(button,false));
+    button.addEventListener('click',()=>{
+      button.focus();
+      if (button.dataset.pinned) showBillHelp(button,false);
+      else { button.dataset.pinned='true'; showBillHelp(button,true); }
+    });
+  }
+}
+document.addEventListener('keydown',event=>{
+  if (event.key!=='Escape' || event.defaultPrevented || !dlg?.open) return;
+  // A hovered explanation can be open while keyboard focus is on the dialog's Close button.
+  for (const button of dlg.querySelectorAll('[data-bill-help][aria-expanded="true"]')) {
+    event.preventDefault();
+    showBillHelp(button,false);
+  }
+});
 function workspaceCurrencies() {
   const codes = new Set([data.w.currency, ...myBudgetingCurrencies()]);
   for (const bill of tab()==='Dashboard' ? (data.commandPersonal?.bills || []) : []) if (currencies.has(bill.currency)) codes.add(bill.currency);
@@ -723,7 +768,17 @@ function showDetail(id,date) {
 }
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let a=b.dataset;
 if('retry'in a)workspace();
-if('add'in a)modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+currencyPicker('Bill currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount due','amount',data.w.currency)+select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"')+field('Reminder days before due date','reminder','number','min="0" max="30" value="3"')+billReminderSetup(data.w.id)+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+'<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
+if('add'in a){
+  modal('Schedule a bill',form('bill',field('Bill name','name','text','maxlength="160"')+
+    billCurrencyPicker(data.w)+amountInput('Amount due','amount',data.w.currency)+
+    select('Category','category',cats)+field('First due date','due_date','date',`value="${today()}"`)+
+    billTimingField('recurrence',select('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days']))+
+    billTimingField('interval_count',field('Interval for custom schedules','interval_count','number','min="1" max="3650" value="1"'))+
+    billTimingField('reminder',field('Reminder days before due date','reminder','number','min="0" max="30" value="3"'))+
+    billReminderSetup(data.w.id)+(data.w.kind==='Family'?choice('Responsible member','responsible',data.roster.map(m=>[m.id,m.name])):'')+
+    '<label>Notes (optional)<textarea name="notes" maxlength="1000"></textarea></label>','Save bill'));
+  setupBillHelp(data.w);
+}
 if('detail'in a)showDetail(a.detail,a.date);
 if('movement'in a)modal('Cashbook movement',form('movement',field('Description','label')+select('Direction','direction',['Cash In','Cash Out'])+currencyPicker('Currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency)+field('Value date','date','date',`value="${today()}"`),'Save movement'));
 if ('export' in a) {

@@ -94,7 +94,18 @@
 [data-history-installment] { padding: 1rem; border-block-start: 1px solid var(--ws-divider); }
 [data-history-installment]:first-child { border-block-start: 0; }
 [data-history-installment][aria-current="true"] { box-shadow: inset 4px 0 var(--mb-emerald); background: var(--mb-mint); }
-[data-history-installment] h4 { margin: 0 0 .6rem; color: var(--ws-ink); font-size: 1.08rem; }
+.history-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  margin-bottom: .875rem;
+}
+.workspace-content .history-heading :is(h2,h4) { min-width: 0; margin: 0; color: var(--ws-ink); }
+.history-heading h4 { font-size: 1.08rem; }
+.history-heading small { margin-inline-start: .4em; font-size: .8rem; font-weight: 500; }
+.history-edit-summary { overflow-wrap: anywhere; }
 .history-proof { margin-top: .75rem; }
 .history-group summary:focus-visible, [data-history-installment]:focus-visible {
   outline: 3px solid var(--mb-green);

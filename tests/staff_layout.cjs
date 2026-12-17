@@ -8,6 +8,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
+const {checkBillSchedule,checkPaymentEdits,personalEditFixture} = require('./personal_payments.cjs');
 const {checkReminderJourney,reminderJourneyFixture}=require('./reminder_journey.cjs');
 const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=require('./staff_record_details.cjs');
 const {methodFixture,checkStaffMethods}=require('./staff_payment_methods.cjs');
@@ -433,6 +434,10 @@ async function exerciseConsole() {
   await until(()=>doc()!==savedDocument && q(settingsSelector) && selected()==='JPY,USD,ZAR','Currency Settings did not survive a fresh page load');
   expect(fits(320),'Customer currency Settings overflows at 320px');
   q('[data-workspace-menu]').click();
+  q('#workspace-navigation a[data-section=Payments]').click();
+  await until(()=>q('#bill-list'),'Saved budgeting currencies could not be checked in Payments');
+  await checkBillSchedule({frame,doc,q,expect,visible,resize,preview},'Payments',['JPY','USD','ZAR'],'EUR');
+  q('[data-workspace-menu]').click();
   q('#workspace-navigation a[data-section=Reports]').click();
   await until(()=>q('#exchange-month-title')?.textContent.includes('JPY'),'Reports did not use the saved default for the monthly estimate');
   const month=q('[data-month]');
@@ -505,7 +510,7 @@ async function exerciseConsole() {
   expect(!q('#staff-sections, [data-staff-bell], .staff-dashboard-body'),'Private staff content shown before verification');
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
-  return 'Customer and staff layouts, notifications, long names, addresses, references and prices, admin and workspace switching, public and account forms, currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
+  return 'Customer and staff layouts, notifications, long names, addresses, references and prices, admin and workspace switching, public and account forms, currency selections, schedule help, Personal payment edits, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -625,6 +630,9 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'personal-payment-details-desktop':[1440,1050], 'personal-payment-details-mobile':[375,1280],
+  'personal-edit-desktop':[1440,950], 'personal-edit-mobile':[375,900],
+  'personal-schedule-desktop':[1440,950], 'personal-schedule-mobile':[375,900],
   'staff-search-desktop':[1440,950], 'staff-search-mobile':[375,1460], 'staff-search-narrow':[320,1650],
   'switch-to-workspace-desktop':[1440,924], 'switch-to-admin-mobile':[320,900],
   'staff-notifications-desktop':[1440,920], 'staff-notifications-mobile':[375,900],
@@ -723,6 +731,7 @@ async function run() {
       {id:'electricity-1',bill_id:'electricity',due_date:'2026-11-16',paid_date:'2026-11-10',decimal_value:'40.00'}]
   };
 
+  const edits=personalEditFixture(customerRecords,forbiddenRequests);
   const installmentRows={
     bills:[
       {...bill,id:'weekly',name:'Weekly groceries',currency:'USD',decimal_value:'20.00',due_date:'2025-11-01',recurrence:'Every N days',interval_count:7},
@@ -760,6 +769,7 @@ async function run() {
       const familyHistory=/\bhistory_fixture=1\b/.test(req.headers.cookie || '');
       const reminderFixture=/\breminder_fixture=1\b/.test(req.headers.cookie || '');
       const reminderAccess=reminderFixture && !/\breminder_access=revoked\b/.test(req.headers.cookie || '');
+      const editing=/\bpersonal_edit_fixture=1\b/.test(req.headers.cookie || '');
       const installmentFixture=/\binstallment_fixture=1\b/.test(req.headers.cookie || '');
       const leftFamily=familyHistory && /\bhistory_family_left=1\b/.test(req.headers.cookie || '');
       const textLayout=/\btext_layout=1\b/.test(req.headers.cookie || '');
@@ -798,6 +808,8 @@ async function run() {
           return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
         }
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
+          ';const checkBillSchedule='+checkBillSchedule.toString()+
+          ';const checkPaymentEdits='+checkPaymentEdits.toString()+
           ';const checkReminderJourney='+checkReminderJourney.toString()+
           ';const checkStaffRecordDetails='+checkStaffRecordDetails.toString()+';const recordIds='+JSON.stringify(recordIds)+
           ';const checkStaffMethods='+checkStaffMethods.toString()+
@@ -875,6 +887,8 @@ async function run() {
               value_date:'2026-11-16',party:'Example customer',source:'Bank transfer'}],budgets:[],setup:null}
           };
           const method=url.pathname.split('/').pop();
+          if (['personal_payment_edit_info','edit_personal_payment','save_dashboard_schedule'].includes(method))
+            return edits.reply(method,params,editing && req.method==='POST',send);
           if (reminderFixture && method==='reminder_settings') return send('application/json',JSON.stringify(reminder.settings(params)));
           if (installmentFixture && method==='record_payment') {
             installmentRows.payments.push({id:params.p_id,bill_id:params.p_bill,due_date:params.p_due,
@@ -912,6 +926,7 @@ async function run() {
           const scope=url.searchParams.get('workspace_id') || url.searchParams.get('bills.workspace_id');
           const table=url.pathname.split('/').pop();
           let rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[table]||[]);
+          if (editing && scope==='eq.'+personal.id && edits.rows[table]) rows=edits.rows[table];
           if (installmentFixture && scope==='eq.'+personal.id && installmentRows[table]) rows=installmentRows[table];
           if(reminderAccess && scope==='eq.'+reminder.workspace.id)rows=reminder.rows(table);
           if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
