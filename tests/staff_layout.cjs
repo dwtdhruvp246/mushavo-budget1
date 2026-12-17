@@ -128,6 +128,21 @@ async function exerciseConsole() {
       expect(content.bottom >= frame.contentWindow.innerHeight-48, page+' does not use the available height');
     }
   }
+  function checkCompactDashboard(width, role) {
+    const context = role+' dashboard at '+width;
+    const top = el => el.getBoundingClientRect().top + frame.contentWindow.scrollY;
+    const records = q('.staff-insights > :last-child');
+    expect(visible(records) && records.querySelector('h2')?.textContent === 'Recent records' &&
+      top(records) <= (width >= 1440 ? 285 : 730), context+' pushes recent records too far down');
+    const cards = [...doc().querySelectorAll('.staff-metric')];
+    const targets = [q('.staff-refresh'),q('.staff-period select'),...cards,...doc().querySelectorAll('.staff-queue')];
+    expect(targets.every(el => visible(el) && el.getBoundingClientRect().height >= 44), context+' has a missing or small control');
+    expect(cards.length && cards.every(card => {
+      const label = card.querySelector('.staff-metric-label'), count = card.querySelector('.staff-value');
+      return visible(label) && visible(count) && card.scrollWidth <= card.clientWidth + 1 &&
+        label.getBoundingClientRect().right < count.getBoundingClientRect().left;
+    }), context+' has a clipped or stacked queue count');
+  }
   function checkAnalyticsMetrics(expected) {
     const cards = [...doc().querySelectorAll('.staff-metric')];
     for (const [label,value] of Object.entries(expected)) {
@@ -185,6 +200,7 @@ async function exerciseConsole() {
       'A card, main section or sidebar has no rounded border at ' + width);
     checkCanvas(width,'Dashboard');
     if (visible(menu)) menu.click();
+    checkCompactDashboard(width,'Super Admin');
   }
 
   await go('/admin?tab=Analytics','Analytics');
@@ -284,6 +300,7 @@ async function exerciseConsole() {
       checkMenuVersion(q('#staff-sections'),role);
       if (visible(toggle)) toggle.click();
       expect(fits(width),role+' header overflows at '+width);
+      checkCompactDashboard(width,role);
     }
     // Changing pages makes the next navigation wait for a fresh document.
     if (role === 'Finance') await go('/admin?tab=Finance', 'Finance');

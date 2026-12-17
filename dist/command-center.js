@@ -134,10 +134,13 @@ function commandMetrics(view) {
     view.scope.w.kind==='Family' ? ['Assigned to me',assigned,'Including earlier bills',''] : ['Bills left',open.length,'Including earlier bills','']
   ];
   return cards.map(([label,value,caption,meter],index) => {
-    // Currency codes may wrap apart from their numbers. Keep locale-specific thousands separators intact.
     const full=safe(value);
+    // Keep each Family currency with its amount when it fits, and allow long amounts to wrap at the code.
+    const formatted=full.replace(/([A-Z]{3})[\u00a0\u202f]|[\u00a0\u202f]([A-Z]{3})/gu,(_,prefix,suffix)=>prefix?prefix+' ':' '+suffix);
+    const display=view.scope.w.kind==='Family' && formatted.includes(' + ')
+      ? formatted.split(' + ').map(item=>'<span>'+item+'</span>').join(' + ') : formatted;
     const amount=typeof value==='string'
-      ? `<strong class="cc-metric-money" title="${full}">${full.replace(/([A-Z]{3})[\u00a0\u202f]|[\u00a0\u202f]([A-Z]{3})/gu,(_,prefix,suffix)=>prefix?prefix+' ':' '+suffix)}</strong>`
+      ? `<strong class="cc-metric-money" title="${full}">${display}</strong>`
       : `<strong>${full}</strong>`;
     const icon = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${commandMetricPaths[index]}"/></svg>`;
     return `<article class="cc-metric${label==='Overdue' && late ? ' cc-metric-alert' : ''}"><span>${icon}${label}</span>${amount}<footer>${meter}${safe(caption)}</footer></article>`;
@@ -237,18 +240,14 @@ function commandCenter() {
   const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
   const targets = installmentButton('Set-aside targets','targets');
   const header = `<header class="cc-head"><div><p class="cc-eyebrow">${family?'Family':'Personal'} dashboard</p>
-    <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1>
-    ${family?'<p>Track shared bills and your own payments.</p>':''}</div>${!family && view.firstBill?targets:add}</header>`;
-  const overview = commandSpotlight(view) + (family?`<div class="cc-panel cc-tools">${targets}</div>`:'');
-  const start = `<section class="cc-screen${family?'':' cc-personal-dashboard'}" id="command-center">${header}`+
-    (overview?`<div class="cc-overview">${overview}</div>`:'');
+    <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${view.firstBill?targets:add}</header>`;
+  const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}`;
   if (view.firstBill) return start + '</section>';
-  const scheduleTitle = '<h2>Bill schedule</h2>';
-  const scheduleHead = family?scheduleTitle:`<div class="cc-schedule-head">${scheduleTitle}${targets}</div>`;
   return start + `<div class="cc-controls"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
     <div class="cc-metrics">${commandMetrics(view)}</div><div class="cc-columns${family?'':' cc-personal-bills'}">
-    <section class="cc-panel">${scheduleHead}${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
+    <section class="cc-panel"><div class="cc-schedule-head"><h2>Bill schedule</h2>${targets}</div>
+      ${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
     ${family?'<section class="cc-panel"><h2>Who’s looking after each bill?</h2><div class="cc-workload">'+commandWorkload(view)+'</div></section>':''}</div></section>`;
 }
 

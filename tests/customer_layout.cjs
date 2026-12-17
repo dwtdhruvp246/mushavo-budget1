@@ -226,6 +226,42 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     await open(url+'Payments','#bill-list');
   }
 
+  async function checkFamilyDashboard() {
+    await open('/workspace?workspace=design-family&tab=Dashboard','#command-center');
+    chooseMonth();
+    await until(()=>q('.cc-member') && q('#command-center h1')?.textContent==='November 2026','Missing Family assignments');
+    const schedule=q('.cc-columns .cc-panel');
+    const targets=schedule.querySelector('[data-planner="targets"]');
+    const member=q('.cc-member');
+    expect(member.textContent.includes('Nandi Mokoena') && member.textContent.includes('35.000'),
+      'Family amount or responsible member changed');
+    expect(!q('[data-cc-add]') && !member.querySelector('[data-cc-record]'),'Family viewer can edit shared bills');
+    for (const width of [320,390,768,1181,1536]) {
+      await resize(width);
+      checkFit('Family dashboard',width);
+      const bounds=targets?.getBoundingClientRect();
+      const title=schedule.querySelector('h2').getBoundingClientRect();
+      expect(visible(targets) && bounds.height>=44 && bounds.height<60 && bounds.left>=title.right &&
+        bounds.top<=title.bottom && bounds.bottom>=title.top,'Set-aside targets should fit beside the Family schedule at '+width);
+      const offset=title.top+frame.contentWindow.scrollY;
+      if (width===1536 || width===390) expect(offset<=(width===1536?555:700),'Family schedule starts too low at '+width);
+      expect(q('.cc-metrics').textContent.includes('Assigned to me') && q('.cc-metrics').textContent.includes('60.005'),
+        'Family summary lost assignments or currency precision');
+      if (width===390 || width===1536) {
+        const amounts=[...doc().querySelectorAll('.cc-metric-money>span')];
+        expect(amounts.length>=2 && amounts.every(el=>el.offsetHeight<=Math.ceil(parseFloat(frame.contentWindow.getComputedStyle(el).lineHeight)) &&
+          el.scrollWidth<=el.clientWidth+1),'Split or clipped Family currency at '+width);
+      }
+    }
+    // Background exchange-rate updates replace the member list.
+    q('.cc-member summary').click();
+    await until(()=>visible(q('.cc-member-item')) && q('.cc-member-item').textContent.includes('School fees'),
+      'Family payment details did not expand');
+    targets.click();
+    await until(()=>q('#dialog[open] h2')?.textContent==='Set-aside targets','Family targets failed to open');
+    q('#dialog [data-close]').click();
+  }
+
   async function checkPaymentHistory() {
     const detail='[data-payment-history-detail]';
     const installment=id=>'[data-history-installment="'+id+'"]';
@@ -250,6 +286,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     expect(personalRecord.includes('40.00') && !q(detail).textContent.includes('NOV-B'),'Personal history included an incorrect amount or workspace');
 
     document.cookie='history_fixture=1; path=/';
+    await checkFamilyDashboard();
     await resize(320);
     await open(familyUrl,'#bill-list [data-bill-history="school-fees"]');
     const listDocument=doc();
