@@ -132,6 +132,11 @@ model=view();ctx.model=model;
 assert.equal(model.workloads.size,0);
 assert.match(run('commandMetrics(model)'),/Bills left<\/span><strong>1/);
 const checkedPersonal=run('commandCenter()');
+function checkPersonalTools(markup) {
+  assert.doesNotMatch(markup,/Will I have enough until payday|Check forecast|data-planner="forecast"/i);
+  assert.equal((markup.match(/data-planner="targets"/g)||[]).length,1,'Keep one entry to set-aside targets');
+}
+checkPersonalTools(checkedPersonal);
 assert.doesNotMatch(checkedPersonal,/Member workload|cc-workload|No assigned dues|Command center/);
 assert.ok(checkedPersonal.indexOf('cc-spotlight') < checkedPersonal.indexOf('class="cc-controls"'),'The next payment comes before filters in keyboard and reading order');
 assert.match(checkedPersonal,/data-cc-record="foo\/2026-11-18"/);
@@ -141,8 +146,10 @@ assert.doesNotMatch(run('commandCenter()'),/Schedule your first bill/,'A hidden 
 scope.bills=[schedule('outside','home1','2031-03-01','15')];
 assert.doesNotMatch(run('commandCenter()'),/Schedule your first bill/,'A future schedule outside the view still counts as history');
 scope.bills=[];
-assert.match(run('commandCenter()'),/<button[^>]*data-cc-schedule[^>]*>Schedule your first bill<\/button>/);
-assert.doesNotMatch(run('commandCenter()'),/class="cc-metrics"|data-cc-add|data-cc-future/,'A new account has one primary action and no redundant zero summaries');
+const emptyPersonal=run('commandCenter()');
+checkPersonalTools(emptyPersonal);
+assert.match(emptyPersonal,/<button[^>]*data-cc-schedule[^>]*>Schedule your first bill<\/button>/);
+assert.doesNotMatch(emptyPersonal,/class="cc-metrics"|data-cc-add|data-cc-future/,'A new account has one primary action and no redundant zero summaries');
 scope.w={...home,suspended:true};
 assert.doesNotMatch(run('commandCenter()'),/data-cc-(schedule|purchase|add)/,'A read-only empty workspace has no write actions');
 scope.w=home;scope.bills=existingBills;

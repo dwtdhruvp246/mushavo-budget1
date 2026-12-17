@@ -235,17 +235,20 @@ function commandCenter() {
   const view = commandView = commandData(data,session.user.id,month,filter,day);
   const family = data.w.kind === 'Family';
   const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
+  const targets = installmentButton('Set-aside targets','targets');
   const header = `<header class="cc-head"><div><p class="cc-eyebrow">${family?'Family':'Personal'} dashboard</p>
     <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1>
-    <p>${family?'Track shared bills and your own payments.':'Track upcoming bills and see what’s left to pay.'}</p></div>${add}</header>`;
-  const tools = `<div class="cc-panel cc-tools">${family?'':'<strong>Will I have enough until payday?</strong>'+installmentButton('Check forecast','forecast')}
-    ${installmentButton('Set-aside targets','targets')}</div>`;
-  const start = `<section class="cc-screen" id="command-center">${header}<div class="cc-overview">${commandSpotlight(view)}${tools}</div>`;
+    ${family?'<p>Track shared bills and your own payments.</p>':''}</div>${!family && view.firstBill?targets:add}</header>`;
+  const overview = commandSpotlight(view) + (family?`<div class="cc-panel cc-tools">${targets}</div>`:'');
+  const start = `<section class="cc-screen${family?'':' cc-personal-dashboard'}" id="command-center">${header}`+
+    (overview?`<div class="cc-overview">${overview}</div>`:'');
   if (view.firstBill) return start + '</section>';
+  const scheduleTitle = '<h2>Bill schedule</h2>';
+  const scheduleHead = family?scheduleTitle:`<div class="cc-schedule-head">${scheduleTitle}${targets}</div>`;
   return start + `<div class="cc-controls"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
     <div class="cc-metrics">${commandMetrics(view)}</div><div class="cc-columns${family?'':' cc-personal-bills'}">
-    <section class="cc-panel"><h2>Bill schedule</h2>${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
+    <section class="cc-panel">${scheduleHead}${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
     ${family?'<section class="cc-panel"><h2>Who’s looking after each bill?</h2><div class="cc-workload">'+commandWorkload(view)+'</div></section>':''}</div></section>`;
 }
 
