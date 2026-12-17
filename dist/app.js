@@ -324,7 +324,8 @@ function beginWorkspaceRead(section) {
     if (!w) throw Error('Your Personal workspace could not be loaded.');
     const verified = provisional && w.id === existing.id && w.kind === existing.kind
       ? provisional : {userId,pending:new Map()};
-    return Object.assign(verified,{w,spaces,checkedAt:Date.now(),staff:access.staff_role ? [access.staff_role] : []});
+    return Object.assign(verified,{w,spaces,checkedAt:Date.now(),staff:access.staff_role ? [access.staff_role] : [],
+      staffMfaRequired:access.staff_mfa_required===true});
   })().catch(error => {
     if (openingWorkspace === stage) openingWorkspace = null;
     throw error;
@@ -635,7 +636,8 @@ window.addEventListener?.('storage', event => {
     const previousAccess = session.appAccess;
     session = next;
     if (next.appAccess?.customer !== previousAccess?.customer ||
-        next.appAccess?.staff_role !== previousAccess?.staff_role) void workspace();
+        next.appAccess?.staff_role !== previousAccess?.staff_role ||
+        next.appAccess?.staff_mfa_required !== previousAccess?.staff_mfa_required) void workspace();
   }
 });
 

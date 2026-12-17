@@ -144,6 +144,7 @@ function workspaceSidebar(w,current) {
     '<button type="button" class="drawer-close" data-workspace-dismiss>'+workspaceIcon('close')+'Close menu</button>'+workspaceWordmark(w)+branding+
     '<label class="workspace-switcher">'+(business?'Selected business':'Switch workspace')+'<select data-space>'+options+'</select></label>'+
     '<div class="rail-pills">'+(business?'<span>'+safe(displayedRole||'Member')+'</span>':'')+'<span data-access="'+safe(status)+'">'+safe(business?status:(w.plan||'Free')+' - '+status)+'</span></div>'+
+    (data.staff?.length || data.staffMfaRequired ? accountSwitchLink(true) : '')+
     '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,managementStart))+
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(managementStart)):links(tabs))+'</nav>'+
     profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+

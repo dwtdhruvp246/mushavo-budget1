@@ -56,6 +56,27 @@
 @media (max-width: 40rem) { #dialog { max-height: 92dvh; } }
 
 /* Navigation symbols used in both workspaces and the staff console. */
+#staff-sections .account-switch, #workspace-navigation .account-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  min-height: 44px;
+  padding: .55rem .75rem;
+  color: var(--mb-dark);
+  background: var(--mb-mint);
+  border: 1px solid #94cfbb;
+  border-radius: .65rem;
+  font-size: .9rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-decoration: none;
+}
+#workspace-navigation .account-switch { margin: 0 4px 16px; }
+#staff-sections .account-switch:hover, #workspace-navigation .account-switch:hover {
+  background: var(--mb-soft);
+  border-color: var(--mb-green);
+}
 .staff-symbol, svg.staff-symbol {
   display: inline-grid;
   flex: 0 0 auto;
