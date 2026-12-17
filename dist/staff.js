@@ -54,7 +54,7 @@ function staffHeader(now=new Date(), role='') {
         <button type="button" data-signout>Sign out</button></div>
     </div></header>`;
 }
-function staffLayout(role, allowed, tab, body, now) {
+function staffLayout(role, allowed, tab, body, now, customer) {
   const displayName=accountDisplayName(session.user);
   const nav=staffGroups.map(group=>{
     const tabs=group.tabs.filter(item=>allowed.includes(item));
@@ -67,7 +67,7 @@ function staffLayout(role, allowed, tab, body, now) {
       <div class="staff-sidebar-title"><h2>Navigation</h2>
         <button class="staff-menu-toggle" type="button" aria-expanded="false" aria-controls="staff-sections">
           ${staffIcon('menu')}Menu<span class="staff-menu-section">${safe(tab)}</span></button></div>
-      <nav id="staff-sections" aria-label="Admin sections">${nav}
+      <nav id="staff-sections" aria-label="Admin sections">${customer ? accountSwitchLink(false) : ''}${nav}
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
           <strong dir="auto">${displayText(displayName)}</strong><span class="staff-role">${safe(role)}</span>
           ${appVersionLabel()}</div>
@@ -669,11 +669,11 @@ async function adminPage(mode = 'reload') {
   if (dlg.open) dlg.close();
   if (hasShell) {
     // Clear active record actions and visible private rows before checking this visit.
-    adminData = {userId, role:previous.role, pages:previous.pages};
+    adminData = {userId, role:previous.role, customer:previous.customer, pages:previous.pages};
     beginStaffNavigation(tab, mode === 'refresh');
   } else root.innerHTML = staffNotice();
 
-  let role, allowed;
+  let role, allowed, customer=false;
   try {
     const now = new Date();
     let result = !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
@@ -699,6 +699,7 @@ async function adminPage(mode = 'reload') {
       access = {customer:payload.customer,staff_role:payload.role};
     }
     role = access.staff_role;
+    customer = access.customer === true;
     allowed = permittedStaffTabs(role);
     if (!allowed.length && access.customer !== true) throw sessionError(accountUnavailable,'account_unavailable');
     if (session.appAccess?.staff_role !== role || session.appAccess?.customer !== access.customer) {
@@ -729,14 +730,14 @@ async function adminPage(mode = 'reload') {
       for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
       if (tab!=='Plans') pages.set(key,{result,fetchedAt:now});
     }
-    adminData = {...result,userId,role,pages};
+    adminData = {...result,userId,role,customer,pages};
     const body = result.overview ? renderStaffOverview(result.overview) : result.body;
-    if (hasShell && previous.role === role) {
+    if (hasShell && previous.role === role && previous.customer === customer) {
       const main = document.getElementById('staff-content');
       main.querySelector('.staff-dashboard-body').innerHTML = body;
       main.removeAttribute('aria-busy');
     } else {
-      root.innerHTML = staffLayout(role,allowed,tab,body,now);
+      root.innerHTML = staffLayout(role,allowed,tab,body,now,customer);
     }
     staffBell.mount();
     if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();
@@ -761,6 +762,7 @@ async function adminPage(mode = 'reload') {
         if (!current()) return;
         if (access.staff_mfa_required) { await staffCodeGate(current); return; }
         role=access.staff_role;
+        customer=access.customer===true;
         allowed=permittedStaffTabs(role);
         if (!allowed.length && access.customer===true) { clearStaffView(); location.replace('/workspace'); return; }
       } catch (accessError) {
@@ -769,10 +771,10 @@ async function adminPage(mode = 'reload') {
       }
     }
     if (allowed?.length) {
-      adminData = {userId,role,pages:new Map()};
+      adminData = {userId,role,customer,pages:new Map()};
       const back=record && allowed.includes(tab)?(direct?staffNoticeBack(tab):staffRecordBack(tab,offset)):'';
       const message=back+'<p role="alert">'+safe(error.message)+'</p><button type="button" data-staff-refresh>Try again</button>';
-      root.innerHTML = staffLayout(role,allowed,tab,message,new Date());
+      root.innerHTML = staffLayout(role,allowed,tab,message,new Date(),customer);
       staffBell.mount();
     } else {
       staffBell.reset();
@@ -818,7 +820,8 @@ function syncStaffSession(restored = false) {
     location.replace('/app.html');
     return;
   }
-  if (restored || next.appAccess?.staff_role !== previous.appAccess?.staff_role) {
+  if (restored || next.appAccess?.staff_role !== previous.appAccess?.staff_role ||
+      next.appAccess?.customer !== previous.appAccess?.customer) {
     clearStaffView();
     return adminPage();
   }

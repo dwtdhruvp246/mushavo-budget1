@@ -8,6 +8,12 @@ Apply migrations 030 through 037 in numerical order before serving the updated w
 
 Build the site with `sh routes.sh`. The isolated backend suite in `bash tests/isolated-backend.sh` verifies migrations, authorization, real financial commands and concurrent requests using fictional accounts. The release workflow also tests the five entry points in Chrome. Use the ordinary authenticated API for new financial writes. Customer clients have read policies and narrowly granted command functions.
 
+## Switching between Admin and a budget
+
+With both staff and workspace access on the same login, select **My workspace** at the top of the Admin navigation. This opens the last workspace used in that browser if it is still available, or the account's Personal workspace. Use the workspace picker to change budgets. **Management → Workspaces** remains the staff directory.
+
+In Personal, Family or Business, select **Admin console** under the workspace picker to return to the Admin dashboard. On a phone, open **Menu** first. Complete staff verification if prompted. Staff access alone does not grant membership in any budget. These links respect existing workspace roles, plan limits and sign-in checks.
+
 ## Plan availability
 
 Apply migration 048 after 047 before serving the new signup and pricing pages. It preserves all four switches and every price.
