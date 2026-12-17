@@ -24,12 +24,13 @@ function currencySearchField(label, attributes, valueField, hint, placeholder='S
     <div class="currency-options" role="listbox" aria-label="${safe(label)}" id="${id}-list" hidden></div>
     <small class="currency-feedback" role="status"></small></div>`;
 }
-function currencyPicker(label, name, selected, preferredCodes) {
+function currencyPicker(label, name, selected, preferredCodes, {budgetOnly=false}={}) {
   const [code = defaultBudgetingCurrency] = supportedCurrencyCodes([selected]);
   const preferred = supportedCurrencyCodes(preferredCodes).join(',');
+  const hint = budgetOnly ? 'Change your budgeting currencies in Settings.' : 'Search by country, currency name or code.';
   return currencySearchField(label,
-    `data-initial="${code}" data-selected="${code}" data-preferred="${preferred}" value="${safe(currencyLabel(code))}" required`,
-    `<input type="hidden" name="${safe(name)}" value="${code}">`, 'Search by country, currency name or code.');
+    `data-initial="${code}" data-selected="${code}" data-preferred="${preferred}" ${budgetOnly?'data-budget-only ':''}value="${safe(currencyLabel(code))}" required`,
+    `<input type="hidden" name="${safe(name)}" value="${code}">`, hint);
 }
 function currencyChips(codes) {
   return codes.map((code, index) => `<li><span><b>${code}</b> · ${safe(currencies.get(code).name)}</span>
@@ -75,11 +76,16 @@ function matchingCurrencies(query, preferredCodes = []) {
   }
   return matches;
 }
+function currencyOptions(input, query) {
+  const preferred = supportedCurrencyCodes(input.dataset.preferred);
+  const matches = matchingCurrencies(query, preferred);
+  return input.hasAttribute('data-budget-only') ? matches.filter(item=>preferred.includes(item.code)) : matches;
+}
 function showCurrencies(input, query) {
   const picker = input.parentElement;
   const list = picker.querySelector('[role=listbox]');
-  let matches = matchingCurrencies(query, supportedCurrencyCodes(input.dataset.preferred));
-  let feedback = 'No matching currency. Try a country, currency name or code.';
+  let matches = currencyOptions(input, query);
+  let feedback = input.hasAttribute('data-budget-only') ? 'No matching budgeting currency.' : 'No matching currency. Try a country, currency name or code.';
   if (input.hasAttribute('data-add-currency')) {
     const field = input.closest('.currency-preferences').querySelector('[name=selected_currencies]');
     const alreadySelected = new Set(field.value.split(','));
@@ -103,8 +109,11 @@ function closeCurrencies(input) {
   input.removeAttribute('aria-activedescendant');
   input.parentElement.querySelector('[role=listbox]').hidden = true;
 }
-function chooseCurrency(input, code) {
+function chooseCurrency(input, code, restore=false) {
   if (!currencies.has(code)) return;
+  // Escape can restore the original value on a bill written in a former budgeting currency.
+  if (input.hasAttribute('data-budget-only') && !supportedCurrencyCodes(input.dataset.preferred).includes(code)
+    && !(restore && code===input.dataset.initial)) return;
   const picker = input.parentElement;
   input.setCustomValidity('');
   picker.querySelector('[role=status]').textContent = '';
@@ -175,7 +184,7 @@ document.addEventListener('focusout', e=>{
     input.value = '';
     picker.querySelector('[role=status]').textContent = '';
   } else if (!picker.querySelector('input[type=hidden]').value) {
-    const matches=matchingCurrencies(input.value);
+    const matches=currencyOptions(input,input.value);
     const exact=currencies.get(input.value.trim().toUpperCase());
     if (input.value.trim() && (exact || matches.length===1)) chooseCurrency(input,(exact||matches[0]).code);
   }
@@ -193,7 +202,7 @@ document.addEventListener('keydown', e=>{
       input.value = '';
       input.parentElement.querySelector('[role=status]').textContent = '';
       closeCurrencies(input);
-    } else chooseCurrency(input,input.dataset.selected);
+    } else chooseCurrency(input,input.dataset.selected,true);
     return;
   }
   if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;

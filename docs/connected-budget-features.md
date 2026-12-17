@@ -8,6 +8,18 @@ Apply migrations 030 through 037 in numerical order before serving the updated w
 
 Build the site with `sh routes.sh`. The isolated backend suite in `bash tests/isolated-backend.sh` verifies migrations, authorization, real financial commands and concurrent requests using fictional accounts. The release workflow also tests the five entry points in Chrome. Use the ordinary authenticated API for new financial writes. Customer clients have read policies and narrowly granted command functions.
 
+## Personal bills and payment corrections
+
+Apply migration 055 after 054 before publishing these controls. It adds two owner-only functions and keeps previous payment values in a private table. Include `mushavo_internal.personal_payment_edits` in backups with the payments and receipts.
+
+In **Dashboard** or **Payments**, choose **Schedule a bill**. The Personal bill currency list uses the default and additional currencies from **Settings → My budgeting currencies**. A bill saved in a currency you later removed keeps that currency. Tap, focus or hover over the **i** beside recurrence, custom interval or reminder days for help.
+
+In **Payments**, open a bill and select **Edit bill** to change its schedule details. When a payment is already recorded, the original amount, currency and dates stay fixed. Use the installment controls for changes to individual due dates.
+
+To correct an entry, open it under **Payment history**, select **Edit payment** beside the amount and choose **Save changes**. The payment keeps its original identity, currency, payer and proof. Editing a payment updates the remaining balance for its installment. A one-time purchase also lets you correct its name and category.
+
+If a payment is linked to Cashbook or included in an opening balance, the editor explains why the amount and date are fixed. You can still correct the payment method, reference and notes. Paused schedules and voided payments stay read-only.
+
 ## Switching between Admin and a budget
 
 With both staff and workspace access on the same login, select **My workspace** at the top of the Admin navigation. This opens the last workspace used in that browser if it is still available, or the account's Personal workspace. Use the workspace picker to change budgets. **Management → Workspaces** remains the staff directory.

@@ -106,6 +106,8 @@ async function checkRecoverableBudget(fixture) {
   const f=fixture.budget;
   await signIn(fixture.credentials,f.owner);
   await budget.checkOwner(request,f);
+  assert.deepEqual(await request('/rest/v1/payments?select=edit_revision,reference&id=eq.'+f.personalPayment),
+    [{edit_revision:1,reference:'Updated receipt'}]);
   await checkBilling(fixture);
   const summary=await request('/rest/v1/rpc/billing_summary',{method:'POST',body:{p_workspace:f.personal}});
   assert.equal(summary.plan,'Personal');
@@ -170,6 +172,11 @@ async function run() {
     await request('/rest/v1/rpc/attach_proof', {method:'POST', body:{p_id:payment, p_path:proof}});
     await request('/rest/v1/rpc/attach_proof', {method:'POST', body:{p_id:payment, p_path:proof}});
     await assert.rejects(request('/rest/v1/rpc/attach_proof', {method:'POST',body:{p_id:payment,p_path:otherProof}}), /MB409/);
+    // Simulate two submissions of one edit after the proof is attached.
+    const edit={p_payment:payment,p_revision:0,p_request:randomUUID(),p_amount:12.34,p_date:'2024-02-29',
+      p_method:'Cash',p_reference:'Updated receipt',p_notes:'',p_name:'Fixture purchase',p_category:'Other'};
+    const saveEdit=()=>request('/rest/v1/rpc/edit_personal_payment',{method:'POST',body:edit});
+    await Promise.all([saveEdit(),saveEdit()]);
     await deniedDiscard(proof);
     await sign(proof);
     const otherCredentials={email:'fixture-other@example.com',password:randomBytes(24).toString('base64url')};

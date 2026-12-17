@@ -327,6 +327,8 @@ function commandResponsible(roster,selected) {
   const owner=roster.find(member=>member.role==='Owner');
   return commandSelect('Responsible member','responsible',roster.map(m=>[m.id,m.name]),selected||owner?.id||session.user.id,'required');
 }
+// The same schedule form opens from the dashboard and from a bill on Payments.
+const commandScheduleScopes=new WeakMap();
 function commandSchedule(item) {
   const b=item?.b, w=item?.space || data.w;
   if (!commandCanWrite(w)) return;
@@ -342,15 +344,19 @@ function commandSchedule(item) {
     (b?hidden('workspace',w.id):'')+
     (historic?'<p class="cc-wide">This schedule has recorded payments. Its amount, currency and dates are fixed to preserve payment history.</p>':'')+
     amountInput('Amount due','amount',b?.currency||w.currency,{value:b?.amount||''})+
-    (historic ? field('Currency','currency','text','readonly value="'+safe(b.currency)+'"') : currencyPicker('Currency','currency',b?.currency||w.currency,myBudgetingCurrencies()))+
+    (historic ? field('Currency','currency','text','readonly value="'+safe(b.currency)+'"') : billCurrencyPicker(w,b?.currency,!!b))+
     select('Category','category',[...new Set([...cats,...(b?.category?[b.category]:[])])],b?.category)+
     '<div data-cc-responsible '+(w.kind!=='Family'?'hidden':'')+'>'+(w.kind==='Family'?commandResponsible(data.roster,b?.responsible):'')+'</div>'+
-    select('Repeats','recurrence',commandCadences,cadence)+
-    '<div data-cc-interval '+(!cadence.startsWith('Every N')?'hidden':'')+'>'+field('Interval','interval_count','number',`min="1" max="${cadence==='Every N months'?120:3650}" value="${safe(b?.interval_count||1)}"`)+'</div>'+
+    billTimingField('recurrence',select('Recurrence','recurrence',commandCadences,cadence))+
+    '<div data-cc-interval '+(!cadence.startsWith('Every N')?'hidden':'')+'>'+
+      billTimingField('interval_count',field('Interval','interval_count','number',`min="1" max="${cadence==='Every N months'?120:3650}" value="${safe(b?.interval_count||1)}"`))+'</div>'+
     field('Due day','day','number',`min="1" max="31" value="${b?.schedule_day ?? Number(start.slice(8))}"`)+field('Schedule starts','start','month',`value="${safe(start.slice(0,7))}"`)+
-    field('Remind days before (daily until due date)','reminder','number',`min="0" max="30" value="${b?.reminder??3}"`)+billReminderSetup(w.id)+commandNote('Notes','notes',b?.notes),b?'Save changes':'Save bill'));
+    billTimingField('reminder',field('Remind days before (daily until due date)','reminder','number',`min="0" max="30" value="${b?.reminder??3}"`))+
+    billReminderSetup(w.id)+commandNote('Notes','notes',b?.notes),b?'Save changes':'Save bill'));
+  const f=dlg.querySelector('form');
+  commandScheduleScopes.set(f,data);
+  setupBillHelp(w);
   if (historic) {
-    const f=dlg.querySelector('form');
     for (const name of ['amount','day','start','interval_count']) f.elements[name].readOnly=true;
     f.elements.recurrence.disabled=true;
     f.insertAdjacentHTML('beforeend',hidden('recurrence',cadence));
@@ -366,6 +372,16 @@ async function commandChangeDestination(el) {
   f.querySelector('[data-reminder-settings-link]').href=reminderSettingsUrl(id);
   try {
     if (!w || w.suspended || w.kind==='Business' || (w.kind==='Personal' && w.owner_id!==session.user.id)) throw Error('Choose an accessible workspace.');
+    const previous=f.elements.currency.value;
+    f.querySelector('.currency-picker').outerHTML=billCurrencyPicker(w,previous);
+    setInputCurrency(f.elements.amount,f.elements.currency.value);
+    if (previous && previous!==f.elements.currency.value) {
+      f.querySelector('.currency-feedback').textContent=`Currency changed from ${previous} to ${f.elements.currency.value}. Check the amount before saving.`;
+    }
+    for (const help of f.querySelectorAll('[data-bill-help]')) {
+      help.hidden=w.kind!=='Personal';
+      showBillHelp(help,false);
+    }
     if (w.kind==='Family') {
       const [role,roster]=w.id===data.w.id ? [data.role,data.roster] :
         await Promise.all([rpc('member_role',{w:w.id}),rpc('roster',{p_workspace:w.id})]);
@@ -426,7 +442,8 @@ document.addEventListener('click',async event=>{
 });
 
 async function commandSave(type,v,f) {
-  if (commandView?.scope!==data || data?.userId!==session?.user?.id) throw Error('Open this form again in the current workspace.');
+  const origin=type==='cc-schedule' ? commandScheduleScopes.get(f) : commandView?.scope;
+  if (!origin || origin!==data || data?.userId!==session?.user?.id) throw Error('Open this form again in the current workspace.');
   if (type==='cc-schedule') {
     const startDate = new Date(v.start + '-01T00:00:00Z'), day = Number(v.day);
     if (!/^\d{4}-\d\d$/.test(v.start) || !Number.isFinite(+startDate) || !Number.isInteger(day) || day<1 || day>31) throw Error('Choose a valid starting month and due day.');
