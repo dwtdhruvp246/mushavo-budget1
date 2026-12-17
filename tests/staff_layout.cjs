@@ -11,6 +11,7 @@ const checkCustomerScreens = require('./customer_layout.cjs');
 const {checkReminderJourney,reminderJourneyFixture}=require('./reminder_journey.cjs');
 const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=require('./staff_record_details.cjs');
 const {methodFixture,checkStaffMethods}=require('./staff_payment_methods.cjs');
+const {notificationFixture,checkStaffNotifications}=require('./staff_notifications_browser.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
@@ -236,6 +237,7 @@ async function exerciseConsole() {
 
   await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,preview},recordIds);
   await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
+  await checkStaffNotifications({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
   await go('/admin?tab=Plans','Plans');
   for (const width of [320,1440]) {
     await resize(width);
@@ -446,7 +448,7 @@ async function exerciseConsole() {
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
   await checkTextLayout({frame, doc, q, resize, until, fits, expect}, specimens);
-  return 'Customer and staff layouts, long names, addresses, references and prices, menu and workspace switching, public and account forms, currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
+  return 'Customer and staff layouts, notifications, long names, addresses, references and prices, menu and workspace switching, public and account forms, currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -566,6 +568,7 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'staff-notifications-desktop':[1440,920], 'staff-notifications-mobile':[375,900],
   'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
   'staff-requests-desktop':[1440,920], 'staff-requests-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
@@ -618,6 +621,7 @@ async function run() {
   let origin;
   const forbiddenRequests=[];
   const methods=methodFixture();
+  const notifications=notificationFixture(recordIds,forbiddenRequests);
   const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
     cycle:'Annual',currency:'USD',created_at:'2026-12-07T09:14:00Z'}];
   const apiTraffic={paths:[],pending:0};
@@ -737,6 +741,7 @@ async function run() {
           ';const checkReminderJourney='+checkReminderJourney.toString()+
           ';const checkStaffRecordDetails='+checkStaffRecordDetails.toString()+';const recordIds='+JSON.stringify(recordIds)+
           ';const checkStaffMethods='+checkStaffMethods.toString()+
+          ';const checkStaffNotifications='+checkStaffNotifications.toString()+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
           ';const livePlans='+JSON.stringify(livePlans)+';('+
@@ -849,6 +854,8 @@ async function run() {
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (['staff_notifications','read_staff_notifications','save_staff_notification_preferences','staff_alert_detail'].includes(staffRpc) && req.method==='POST')
+        return notifications(staffRpc,req,role,send);
       if (staffRpc==='close_payment_request' && req.method==='POST') {
         if (!['Finance','Super Admin'].includes(role)) {
           forbiddenRequests.push(role+' /'+staffRpc);

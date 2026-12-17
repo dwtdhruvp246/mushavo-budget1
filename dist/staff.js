@@ -50,6 +50,7 @@ function staffHeader(now=new Date(), role='') {
       <span class="staff-identity"><img src="/assets/mushavo-budget-wb2.png" width="180" height="180" alt="Mushavo Budget">
         <span><strong>Platform Admin</strong>${role?`<small class="staff-header-role">${safe(role)}</small>`:''}</span></span>
       <div class="staff-header-actions"><time class="staff-today" datetime="${now.toISOString()}">${safe(date)}</time>
+        ${permittedStaffTabs(role).length?staffBell.header():''}
         <button type="button" data-signout>Sign out</button></div>
     </div></header>`;
 }
@@ -542,7 +543,7 @@ function renderStaffPage(tab, role, payload, offset=0) {
     case 'Settings': {
       const version=appVersion();
       return {body:box(heading('Platform settings')+line('Staff access',role)+(version?line('Version',version):'')+
-        line('Published prices',staffNumber.format(total)))};
+        line('Published prices',staffNumber.format(total)))+staffBell.preferences()};
     }
   }
 }
@@ -582,6 +583,72 @@ function staffPageOffset(param='offset',size=staffPageSize) {
     ? value - value % size : 0;
 }
 
+// Only construct destinations from known kinds. Each record request is checked
+// by the live staff role, even if a link was copied or an item has since closed.
+const staffAlertTabs = {ticket:'Support',enquiry:'Enquiries',deletion:'Enquiries',instructions:'Finance'};
+function staffAlertHref({kind,source,meta={}}) {
+  if (Object.hasOwn(staffAlertTabs,kind)) {
+    return '/admin?'+new URLSearchParams({tab:staffAlertTabs[kind],notice:kind,record:source});
+  }
+  switch(kind) {
+    case 'invoice':return staffHref('Finance',source);
+    case 'sales':return staffHref('Finance');
+    case 'price':return staffHref('Plans',meta.active && meta.price_id || '');
+    case 'plan':return staffHref('Plans');
+    case 'method':return staffHref('Payment Methods')+'&country='+encodeURIComponent(meta.country);
+    case 'role':case 'signups':return staffHref('Users');
+    default:return '';
+  }
+}
+function staffOpenAlert(href) {
+  const target=new URL(href,location.origin);
+  if (target.origin!==location.origin || target.pathname!=='/admin') return;
+  if (globalThis.unsavedWork?.hasPending()) {
+    if (target.href!==location.href) location.assign(target.href);
+    return;
+  }
+  if (target.href!==location.href) history.pushState(null,'',target.href);
+  adminPage('alert');
+  window.scrollTo(0,0);
+}
+let staffAccessRetryAt=0;
+function staffAlertAccessChanged() {
+  clearStaffView();
+  if (!session || loc()!=='/admin') return;
+  // One fresh authorization check. A persistently denied bell must not loop
+  // through mounting the staff shell, even if the main tab still has access.
+  if (Date.now()<staffAccessRetryAt) {
+    root.innerHTML=staffNotice(Error('Your staff access needs to be verified again.'));
+    return;
+  }
+  staffAccessRetryAt=Date.now()+10000;
+  adminPage();
+}
+function staffNoticeBack(tab) {
+  return '<a class="staff-record-back" href="'+safe(staffHref(tab))+'">Back to '+safe(tab)+'</a>';
+}
+function staffNoticeRecord(tab,role,kind,payload,record) {
+  if (!permittedStaffTabs(role).includes(tab) || staffAlertTabs[kind]!==tab || payload.item?.id!==record)
+    throw Error('This notification is no longer available.');
+  const item=payload.item;
+  let body=staffNoticeBack(tab);
+  if (kind==='instructions') {
+    body+=item.closed_at ? box(heading('Payment instructions')+'<p>This request has been answered.</p>'):
+      staffInstructionRequests([item],1);
+    return {body};
+  }
+  if (kind==='ticket') {
+    return {tickets:[item],body:body+box(heading('Support ticket')+
+      line(item.subject,item.status,action('Open thread','thread',item.id)))};
+  }
+  if (kind==='deletion') body+=box(heading('Account deletion review')+
+    '<p>Verify the requester and check affected workspaces and billing history. Closing this enquiry ends the review. It does not delete the account.</p>');
+  return {body:body+box(heading('Customer enquiry')+
+    line([item.name,item.topic].filter(Boolean).join(' · '),
+      [item.email,item.country,item.status,item.message].filter(Boolean).join(' · '),
+      item.status!=='Closed'?action('Close enquiry','close-enquiry',item.id):''))};
+}
+
 async function adminPage(mode = 'reload') {
   if (!session) { location.replace(workspaceSignInPath()); return; }
   const request = ++staffRequest;
@@ -589,7 +656,10 @@ async function adminPage(mode = 'reload') {
   const tab = selectedTab() || 'Dashboard';
   const methods = tab==='Payment Methods';
   const offset = staffPageOffset();
-  const record = Object.hasOwn(staffDetailSections,tab) && new URLSearchParams(location.search).get('record');
+  const params = new URLSearchParams(location.search);
+  const notice = params.get('notice');
+  const direct = Object.hasOwn(staffAlertTabs,notice) && staffAlertTabs[notice]===tab && !!params.get('record');
+  const record = (direct || Object.hasOwn(staffDetailSections,tab)) && params.get('record');
   const paymentsOffset = staffPageOffset('payments',staffPaymentPageSize);
   const key = tab + '/' + offset;
   const current = () => request === staffRequest && session?.user?.id === userId;
@@ -621,6 +691,7 @@ async function adminPage(mode = 'reload') {
     if (!methods && !result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
       // The server verifies the current role before it selects this page.
       if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
+      else if (direct) payload = await rpc('staff_alert_detail',{p_kind:notice,p_id:record});
       else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
       else if (tab==='Plans') payload = await rpc('staff_price_detail',{p_id:record});
       else payload = await rpc('staff_directory_detail',{p_kind:tab==='Users'?'user':'workspace',p_id:record,p_offset:paymentsOffset});
@@ -644,6 +715,8 @@ async function adminPage(mode = 'reload') {
       payload={country,methods:await rpc('staff_payment_methods',{p_country:country})};
       if (!current()) return;
       result=renderStaffPage(tab,role,payload);
+    } else if (direct) {
+      result=staffNoticeRecord(tab,role,notice,payload,record);
     } else if (record) {
       result=renderStaffRecord(tab,role,payload,record,offset,paymentsOffset);
     } else if (!result) {
@@ -665,6 +738,9 @@ async function adminPage(mode = 'reload') {
     } else {
       root.innerHTML = staffLayout(role,allowed,tab,body,now);
     }
+    staffBell.mount();
+    if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();
+    if (direct && notice==='ticket' && mode==='alert') root.querySelector('#staff-content [data-thread]')?.click();
     const detailName=root.querySelector('.staff-record-name');
     document.title = (detailName?'Record details · ':'')+tab+' · Platform Admin | Mushavo Budget';
     if (detailName && mode==='navigate') detailName.focus({preventScroll:true});
@@ -694,10 +770,12 @@ async function adminPage(mode = 'reload') {
     }
     if (allowed?.length) {
       adminData = {userId,role,pages:new Map()};
-      const back=record && allowed.includes(tab)?staffRecordBack(tab,offset):'';
+      const back=record && allowed.includes(tab)?(direct?staffNoticeBack(tab):staffRecordBack(tab,offset)):'';
       const message=back+'<p role="alert">'+safe(error.message)+'</p><button type="button" data-staff-refresh>Try again</button>';
       root.innerHTML = staffLayout(role,allowed,tab,message,new Date());
+      staffBell.mount();
     } else {
+      staffBell.reset();
       adminData = null;
       root.innerHTML = staffNotice(error);
     }
@@ -721,6 +799,7 @@ function navigateStaffSection(event) {
   window.scrollTo(0, 0);
 }
 function clearStaffView() {
+  staffBell.reset();
   ++staffRequest;
   adminData = null;
   if (dlg.open) dlg.close();
@@ -934,6 +1013,7 @@ pageForms.set('staff-family-allowance',async (_type,values)=>{
 const staffCodeInput='<label>Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>';
 
 async function staffCodeGate(current) {
+  staffBell.reset();
   adminData=null;
   root.innerHTML='<div class="staff-app">'+staffHeader()+'<main class="staff-notice" id="staff-content"><h1>Verify your staff sign-in</h1><div data-staff-code-gate role="status">Loading authenticators…</div></main></div>';
   const mount=root.querySelector('[data-staff-code-gate]');
@@ -1160,3 +1240,313 @@ pageForms.set('staff-method',async (_type,values,f)=>{
     save.textContent='Save method';
   }
 });
+
+// Personal read receipts and preferences. The database owns visibility and work status.
+const staffBell=(()=>{
+  const filters=['All','Unread','Needs action','Resolved'];
+  const options=[
+    ['changes','Staff access, pricing and payment method changes'],
+    ['delivery','Email failures and uncertain deliveries'],
+    ['daily','Daily registrations and approved payments']
+  ];
+  const icon=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
+  const check=icon('M4 12l5 5L20 6');
+  const bell=icon('M18 9a6 6 0 0 0-12 0c0 4-1.5 6-3 8h18c-1.5-2-3-4-3-8ZM10 20a2.5 2.5 0 0 0 4 0');
+  const tool=(action,title,path)=>'<button type="button" class="inbox-tool" data-alert-'+action+' aria-label="'+title+'" title="'+title+'">'+icon(path)+'</button>';
+  function header(){
+    return '<button type="button" class="staff-bell" data-staff-bell aria-haspopup="dialog" aria-expanded="false" aria-controls="staff-inbox" aria-label="Notifications" title="Notifications">'+
+      bell+'<span class="staff-bell-count" aria-hidden="true" hidden></span></button>'+
+      '<dialog id="staff-inbox" data-staff-notifications class="staff-inbox" aria-labelledby="staff-inbox-title">'+
+        '<div class="inbox-top"><h2 id="staff-inbox-title">Notifications</h2>'+
+          tool('settings','Notification preferences','M3 7h4m4 0h10m-18 10h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0')+
+          tool('refresh','Refresh notifications','M20 10a8 8 0 1 0-2 8m2-14v6h-6')+
+          tool('close','Close notifications','M6 6l12 12M6 18L18 6')+'</div>'+
+        '<div class="inbox-filters" role="group" aria-label="Filter notifications">'+filters.map((name,i)=>
+          '<button type="button" data-alert-filter="'+name+'" aria-pressed="'+(i===0)+'">'+name+'</button>').join('')+'</div>'+
+        '<div class="inbox-message" role="alert"></div><div class="inbox-scroll" data-alert-list tabindex="0" aria-label="Notification history"></div>'+
+        '<div class="inbox-footer"><span role="status"></span><button type="button" data-alert-read-all disabled>Mark all as read</button></div></dialog>';
+  }
+  function preferences(){
+    return '<form class="staff-panel staff-alert-settings" data-alert-preferences>'+
+      '<header class="staff-panel-head"><div><h2>Notification preferences</h2>'+
+      '<p>Choose optional updates for your bell. Items that need action stay on. Your email settings are unchanged.</p></div></header>'+
+      '<fieldset disabled><legend>Optional notifications</legend>'+options.map(([key,label])=>
+        '<label><input type="checkbox" data-alert-pref="'+key+'">'+label+'</label>').join('')+'</fieldset>'+
+      '<div><button type="submit" data-alert-save disabled>Save preferences</button><span role="status">Loading preferences…</span></div></form>';
+  }
+
+  // Use only the compact metadata approved for previews. Never render ticket text or payment references.
+  function describe({kind,meta={},state}) {
+    const m=meta||{}, resolved=state==='resolved';
+    const country=()=>paymentCountryName(m.country) || 'Other country';
+    switch(kind){
+      case 'invoice': {
+        const noun=m.purchase_type==='renew'?'renewal':m.purchase_type==='seats'?'extra seats':'payment';
+        return [[m.plan,noun,resolved?'reviewed':'awaiting review'].filter(Boolean).join(' '),'Finance','Open invoice'];
+      }
+      case 'instructions':return [resolved?'Payment instructions answered':'Payment instructions requested',country(),'View request'];
+      case 'enquiry':return [resolved?'Contact enquiry closed':'New contact enquiry','Support','Open enquiry'];
+      case 'deletion':return [resolved?'Account deletion review ended':'Account deletion requested','Support','Review enquiry'];
+      case 'ticket':return [resolved?'Support ticket updated':m.reply?'Customer replied to a support ticket':'New support ticket','Support','Open thread'];
+      case 'role':return ['Staff access '+m.change,m.role || m.previous,'Open users'];
+      case 'method':return [({bank_transfer:'Bank transfer',ecocash:'EcoCash',innbucks:'InnBucks',cash:'Cash',other:'Other payment method'})[m.method]+
+        (m.enabled?' enabled or updated':' disabled'),country(),'View payment methods'];
+      case 'price':return [m.plan+' price '+m.change,[m.cycle,m.currency].filter(Boolean).join(' · '),'View pricing'];
+      case 'plan':return [m.plan+' plan switched '+(m.available?'on':'off'),'Plan availability','Open plans'];
+      case 'signups':return [m.count+' new '+(m.count===1?'registration':'registrations'),m.day+' UTC','View users'];
+      case 'sales':return [m.count+' approved '+(m.count===1?'payment':'payments')+' · '+money(m.amount,m.currency),m.day+' UTC','Open Finance'];
+      case 'reminder_mail':case 'subscription_mail':case 'payment_mail': {
+        const type={reminder_mail:'Reminder',subscription_mail:'Subscription',payment_mail:'Payment'}[kind];
+        return [type+' emails need review',m.day+' UTC · '+m.failed+' failed · '+m.unknown+' unconfirmed','Check delivery status before resending.'];
+      }
+      default:return ['Staff notification','Platform Admin','View record'];
+    }
+  }
+  function row(item,i) {
+    const [title,detail,link]=describe(item);
+    const date=new Date(item.at),when=date.toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+    const overdue=item.state==='action' && Date.now()-date.getTime()>=utcDay;
+    const high=overdue || ['deletion','invoice','role','method','payment_mail','subscription_mail','reminder_mail'].includes(item.kind);
+    const [tone,label]=item.state==='resolved'?['resolved','Resolved']:high?['high',overdue?'Over 24h':'High priority']:
+      item.state==='action'?['medium','Needs action']:['info','Update'];
+    const action=staffAlertHref(item);
+    const intro='<span>'+safe(title)+'</span><span class="inbox-meta"><span class="inbox-level" data-tone="'+tone+'">'+label+
+      '</span><time datetime="'+safe(item.at)+'">'+safe(when)+'</time></span>'+
+      '<span class="inbox-meta">'+safe(detail)+'</span><span class="inbox-action">'+
+      safe(action?link+' →':item.kind.endsWith('_mail')?link:'')+'</span>';
+    const name=safe((item.read?'':'Unread. ')+title+'. '+detail+'. '+label+'. '+when+'. '+link);
+    return '<li class="inbox-entry" data-alert-kind="'+safe(item.kind)+'" data-alert-index="'+i+'"'+(item.read?'':' data-unread')+'>'+
+      (action?'<button class="inbox-item" type="button" data-alert-open aria-label="'+name+'">'+intro+'</button>':
+        '<div class="inbox-item">'+intro+'</div>')+
+      (item.read?'':'<button type="button" data-alert-read title="Mark as read" aria-label="Mark as read · '+safe(title)+'">'+check+'</button>')+'</li>';
+  }
+
+  let active;
+  const reset=()=>{active?.stop();active=null;};
+  function mount(){
+    const trigger=root.querySelector('[data-staff-bell]');
+    if(!trigger || !adminData?.userId || adminData.userId!==session?.user?.id){reset();return;}
+    if(active?.current()){active.settings();return;}
+    reset();
+    const {userId,role}=adminData, panel=root.querySelector('[data-staff-notifications]');
+    const current=()=>trigger.isConnected && adminData?.userId===userId && session?.user?.id===userId && adminData.role===role;
+    const $=selector=>panel.querySelector(selector);
+    const list=$('[data-alert-list]'), badge=trigger.querySelector('.staff-bell-count'),markAll=$('[data-alert-read-all]');
+    const message=$('.inbox-message'), status=$('.inbox-footer span');
+    const controller=new AbortController(),listen=(el,type,fn)=>el.addEventListener(type,fn,{signal:controller.signal});
+    let seq=0, writing=false, loading=false, unread=0, filter='All', prefs, watermark, rows=[], lastPoll=0;
+    const valid=()=>!controller.signal.aborted&&current();
+    function denied(error){
+      if(!valid())return true;
+      if([401,403].includes(error.status)||['staff_mfa_required','account_unavailable','session_expired','42501'].includes(error.code)){
+        reset();staffAlertAccessChanged();return true;
+      }
+      return false;
+    }
+    function settings(){
+      const section=root.querySelector('[data-alert-preferences]');
+      if(!section || role!=='Super Admin' || section.hasAttribute('data-editing'))return;
+      const legend=section.querySelector('[role=status]');
+      if(!prefs){
+        if(!loading)legend.textContent='Open the bell to retry loading preferences.';
+        return;
+      }
+      const fieldset=section.querySelector('fieldset');
+      if(fieldset.disabled)legend.textContent='';
+      for(const input of section.querySelectorAll('[data-alert-pref]'))input.checked=!!prefs[input.dataset.alertPref];
+      fieldset.disabled=false;
+      section.querySelector('[data-alert-save]').disabled=false;
+    }
+    function count(data){
+      unread=data.unread;
+      badge.textContent=unread>99?'99+':String(unread);
+      badge.hidden=unread===0;
+      trigger.setAttribute('aria-label','Notifications, '+unread+' unread');
+      trigger.title='Notifications';
+      prefs=data.preferences;
+      settings();
+    }
+    function paint(data,more){
+      const position=list.scrollTop, focus=document.activeElement;
+      const item=focus?.closest('[data-alert-index]');
+      const was=rows[item?.dataset.alertIndex];
+      const target=focus?.matches('[data-alert-read]')?'[data-alert-read]':'[data-alert-open]';
+      rows=more?rows.concat(data.items):data.items;
+      watermark=data.watermark;
+      const seen=new Set();
+      rows=rows.filter(r=>!seen.has(r.version)&&seen.add(r.version));
+      const empty={'All':'No notifications yet','Unread':'You’re all caught up','Needs action':'Nothing needs action','Resolved':'No resolved items yet'};
+      const html=rows.length?'<ul>'+rows.map(row).join('')+'</ul>':
+        '<div class="inbox-empty"><b>'+empty[filter]+'</b>New activity will appear here.</div>';
+      list.innerHTML=html+(rows.length<data.total && data.items.length?
+        '<div class="inbox-more"><button type="button" data-alert-more>Load more</button></div>':'');
+      list.scrollTop=position;
+      status.textContent=unread+' unread';
+      if(was || focus?.hasAttribute('data-alert-more')){
+        const i=was?rows.findIndex(r=>r.version===was.version):rows.length-data.items.length;
+        const el=list.querySelector('[data-alert-index="'+Math.max(0,i<0?Number(item?.dataset.alertIndex||0):i)+'"]');
+        (el?.querySelector(target)||el?.querySelector('button')||list).focus({preventScroll:!more});
+      }
+    }
+    function busy(){
+      markAll.disabled=writing||loading||!unread||!watermark;
+      list.setAttribute('aria-busy',String(writing||loading));
+      $('[data-alert-refresh]').disabled=writing||loading;
+    }
+    async function refresh(more=false){
+      if(!valid()||writing)return;
+      const request=++seq,mode=panel.open?filter:'Count',offset=more?rows.length:0;
+      lastPoll=Date.now();
+      loading=true;
+      busy();
+      if(panel.open&&!rows.length){
+        list.innerHTML='<p class="inbox-empty" role="status">Loading notifications…</p>';
+        status.textContent='';
+      }
+      try{
+        // Refresh only pages already shown. Reading an older item must not collapse
+        // the list to its first page or scroll the operator away from their place.
+        let data;
+        const pages=more||mode==='Count'?1:Math.max(1,Math.ceil(rows.length/25));
+        for(let page=0;page<pages;page++){
+          const part=await rpc('staff_notifications',{p_filter:mode,p_offset:offset+page*25});
+          if(!valid()||request!==seq)return;
+          if(!part?.role||!Number.isInteger(part.unread))throw Error('Invalid response');
+          if(part.role!==role){reset();staffAlertAccessChanged();return;}
+          data=page?{...part,items:data.items.concat(part.items)}:part;
+          if(mode==='Count'||data.items.length>=part.total||!part.items.length)break;
+        }
+        count(data);
+        message.textContent='';
+        if(mode!=='Count' && panel.open)paint(data,more);
+      }catch(error){
+        if(request!==seq||denied(error))return;
+        trigger.title='Notifications could not refresh. Open to retry.';
+        trigger.setAttribute('aria-label',trigger.title);
+        if(panel.open){
+          message.textContent='Could not refresh notifications. Check your connection and select Refresh.';
+          if(!rows.length)list.replaceChildren();
+        }
+      }finally{
+        if(request===seq && valid()){
+          loading=false;
+          busy();
+          settings();
+        }
+      }
+    }
+    function dismiss(){
+      if(panel.open)panel.close();
+      trigger.setAttribute('aria-expanded','false');
+      ++seq;
+      loading=false;
+      rows=[];watermark=null;
+      list.replaceChildren();
+      message.textContent=status.textContent='';
+    }
+    async function mark(item,open){
+      if(!valid()||writing)return;
+      const href=open&&staffAlertHref(item);
+      const version=item?item.version:watermark;
+      if(!version||!panel.open)return;
+      const request=++seq;
+      loading=false;
+      writing=true;
+      busy();
+      try{
+        if(!item?.read)await rpc('read_staff_notifications',{p_version:version,p_all:!item});
+      }catch(error){
+        if(!denied(error)&&panel.open)message.textContent='Could not mark notifications as read. Refresh and try again.';
+        return;
+      }finally{
+        writing=false;
+        busy();
+      }
+      if(!valid())return;
+      if(href && panel.open && request===seq){
+        dismiss();
+        staffOpenAlert(href);
+      }
+      await refresh();
+    }
+    async function save(section){
+      if(!valid()||role!=='Super Admin'||writing)return;
+      const controls=section.querySelector('fieldset'), button=section.querySelector('[data-alert-save]'),note=section.querySelector('[role=status]');
+      const next=Object.fromEntries([...controls.querySelectorAll('[data-alert-pref]')].map(el=>[el.dataset.alertPref,el.checked]));
+      controls.disabled=button.disabled=true;
+      note.textContent='Saving…';
+      section.dataset.editing='true';
+      const finish=globalThis.unsavedWork?.begin(section);
+      let saved=false;
+      try{
+        await rpc('save_staff_notification_preferences',{p_changes:next.changes,p_delivery:next.delivery,p_daily:next.daily});
+        if(!valid())return;
+        saved=true;
+        prefs=next;
+        delete section.dataset.editing;
+        note.textContent='Preferences saved.';
+        refresh();
+      }catch(error){
+        if(!denied(error))note.textContent='Unable to confirm your preferences. Try saving again.';
+      }finally{
+        finish?.(saved);
+        controls.disabled=button.disabled=false;
+      }
+    }
+    listen(root,'change',event=>{
+      const section=event.target.closest('[data-alert-preferences]');
+      if(section&&event.target.matches('[data-alert-pref]')){
+        section.dataset.editing='true';
+        section.querySelector('[role=status]').textContent='Unsaved changes';
+      }
+    });
+    listen(root,'submit',event=>{
+      if(!event.target.matches('[data-alert-preferences]'))return;
+      event.preventDefault();
+      if(!event.target.querySelector('[data-alert-save]').disabled)save(event.target);
+    });
+    $('[data-alert-settings]').hidden=role!=='Super Admin';
+    listen(trigger,'click',()=>{
+      if(!valid()||panel.open)return;
+      trigger.setAttribute('aria-expanded','true');
+      panel.showModal();
+      $('[data-alert-filter][aria-pressed=true]').focus({preventScroll:true});
+      refresh();
+    });
+    listen(panel,'cancel',event=>{event.preventDefault();dismiss();});
+    listen(panel,'click',event=>{
+      if(!valid())return;
+      if(event.target===panel){
+        const rect=panel.getBoundingClientRect();
+        if(event.clientX<rect.left||event.clientX>=rect.right||event.clientY<rect.top||event.clientY>=rect.bottom)dismiss();
+        return;
+      }
+      const button=event.target.closest('button');
+      if(!button||button.disabled)return;
+      if(button.hasAttribute('data-alert-close')){dismiss();return;}
+      if(writing)return;
+      if(button.hasAttribute('data-alert-settings')&&role==='Super Admin'){dismiss();staffOpenAlert(staffHref('Settings'));return;}
+      if(button.hasAttribute('data-alert-refresh')){refresh();return;}
+      if(button.hasAttribute('data-alert-more')){if(!loading)refresh(true);return;}
+      if(button.hasAttribute('data-alert-read-all')){mark(null,false);return;}
+      if(button.hasAttribute('data-alert-filter')){
+        filter=button.dataset.alertFilter;
+        for(const b of panel.querySelectorAll('[data-alert-filter]'))b.setAttribute('aria-pressed',String(b===button));
+        rows=[];watermark=null;
+        refresh();return;
+      }
+      const item=rows[button.closest('[data-alert-index]')?.dataset.alertIndex];
+      if(item)mark(item,button.hasAttribute('data-alert-open'));
+    });
+    function poll(){
+      if(!current()){reset();return;}
+      if(!document.hidden&&!loading&&!writing&&Date.now()-lastPoll>1000)refresh();
+    }
+    listen(document,'visibilitychange',poll);
+    listen(window,'focus',poll);
+    const timer=setInterval(poll,60000);
+    active={current,settings,refresh,stop(){controller.abort();clearInterval(timer);dismiss();}};
+    refresh();
+  }
+  return {header,preferences,mount,reset,refresh:()=>active?.refresh()};
+})();

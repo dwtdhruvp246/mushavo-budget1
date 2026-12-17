@@ -132,3 +132,19 @@ Apply migration 043 before deploying the updated Business screens. To enter an i
 Use distinct references for separate, equal instalments on the same bill and date. Owners and Reviewers can open a payment in Activity and select **Reverse payment record** with a reason. This corrects the recorded balance and preserves the original entry. It does not move money. Claim details distinguish the employee, reviewer and payment recorder.
 
 A budget is identified by the month in which its company reporting period starts. The warning includes payments and unpaid amounts by due date. After expiry members keep read-only access to the records allowed by their role. Owners can renew through Subscription & Billing. New Business subscriptions remain closed.
+
+## Platform Admin notifications
+
+Select the bell beside **Sign out**. The badge counts your unread items. Open the panel for the latest list, or select Refresh. The visible console also checks once a minute and on return to the tab. On a phone, close the panel with the X to return to your work.
+
+| Staff role | What goes into the bell |
+| --- | --- |
+| Finance | Payments and renewals awaiting review, extra seats awaiting approval and open payment instruction requests |
+| Support | Open tickets, customer replies, enquiries and verified account deletion requests |
+| Super Admin | All Finance and Support items, plus optional staff access, plan, price and payment method changes, grouped email delivery problems and daily summaries |
+
+**Needs action** includes work you have read. Verified deletion requests come first, followed by work waiting at least 24 hours. Open an item to go to its record or select the check mark to mark it read without opening it. **Mark all as read** affects your own visible categories across pages. Other staff keep their own unread counts. Continue using the existing review or response screen to act on the request. When a request leaves the queue it moves to **Resolved**. A new customer reply brings the ticket back as unread.
+
+Super Admin can use the settings icon in the panel or **Settings → Notification preferences**. Each choice applies to the signed-in staff member. Work requiring action stays on. Daily totals cover completed UTC days from activation and show paid approvals by original currency. Empty summaries are skipped. Failed and unconfirmed deliveries are grouped by service and UTC day. Check the sender's delivery logs before considering a resend. These settings leave email delivery and plan availability unchanged.
+
+Apply migrations 052 then 053 before deploying the staff client. The first adds existing open work. The second schedules the private digest check at five minutes past the hour. A restore that bypasses triggers must run `select mushavo_internal.seed_staff_alerts()` as the database owner after restoring the source rows. Running it again preserves existing read status. The budget-only recovery fixture rebuilds work from its restored records and excludes historical notifications and personal read receipts.
