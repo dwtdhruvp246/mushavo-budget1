@@ -154,3 +154,19 @@ Select the bell beside **Sign out**. The badge counts your unread items. Open th
 Super Admin can use the settings icon in the panel or **Settings → Notification preferences**. Each choice applies to the signed-in staff member. Work requiring action stays on. Daily totals cover completed UTC days from activation and show paid approvals by original currency. Empty summaries are skipped. Failed and unconfirmed deliveries are grouped by service and UTC day. Check the sender's delivery logs before considering a resend. These settings leave email delivery and plan availability unchanged.
 
 Apply migrations 052 then 053 before deploying the staff client. The first adds existing open work. The second schedules the private digest check at five minutes past the hour. A restore that bypasses triggers must run `select mushavo_internal.seed_staff_alerts()` as the database owner after restoring the source rows. Running it again preserves existing read status. The budget-only recovery fixture rebuilds work from its restored records and excludes historical notifications and personal read receipts.
+
+## Searching Platform Admin
+
+Enter any part of a search term and choose **Search** or press Enter. Changing a filter also applies the current search. Use **Clear** to reset the list. Results respect the signed-in staff role and include records beyond the first 50. The search is case-insensitive and treats punctuation literally.
+
+| Section | Searchable information | Filters |
+| --- | --- | --- |
+| Workspaces | Workspace name or ID, owner name or email | Workspace type and plan |
+| Users | Customer name, email or user ID | Email confirmation |
+| Finance | Invoice ID, reference, workspace name, reported payer, account email, amount, currency, status or plan | Invoice status or open payment requests, plus plan |
+| Enquiries | Name, email, country, topic, message or ID | New, Open or Closed |
+| Support | Subject, opening message or ticket ID | Open, Waiting for customer or Closed |
+
+For open payment instructions choose **Payment requests** under **Status** in Finance. Search by customer email, country code, currency, billing cycle, plan or request ID. Invoice statuses sit on the right of each invoice row. Open the invoice to review the full record. Searching and filtering do not approve or decline payments.
+
+Opening a record and using its Back link restores the current search and page. Search terms are kept in memory in the current tab and excluded from the address bar. Reloading the website clears the search. Apply migration 054 before serving this client. The original navigation calls remain available for older clients.
