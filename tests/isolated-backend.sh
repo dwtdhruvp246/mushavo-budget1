@@ -149,6 +149,15 @@ set constraints all immediate;
 select format('alter table %s enable %s trigger %I',relation,
   case when tgenabled='A' then 'always' else '' end,tgname) from pg_temp.budget_triggers
 \gexec
+-- Rebuild only open work after the trigger-free restore. Do not replay deliveries.
+select mushavo_internal.seed_staff_alerts();
+do $$begin
+  if exists(select from public.invoices i where i.status='In review' and not exists
+      (select from mushavo_internal.staff_alerts where kind='invoice' and source=i.id::text and state='action'))
+    or exists(select from mushavo_internal.payment_instruction_requests r where closed_at is null and not exists
+      (select from mushavo_internal.staff_alerts where kind='instructions' and source=r.id::text and state='action'))
+  then raise exception 'An open Finance request is missing from the restored inbox'; end if;
+end$$;
 SQL
   } | db --single-transaction -v tables="${budget_tables[*]}" -f - >/dev/null
 }
@@ -157,7 +166,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts staff_navigation staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa public_contact account_deletion; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility cashbook_ledger workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts staff_navigation staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa public_contact account_deletion; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
