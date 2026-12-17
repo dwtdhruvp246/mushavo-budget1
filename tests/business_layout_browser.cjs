@@ -22,6 +22,14 @@ module.exports=async function layout({width,paint,check,select,change,flush}) {
       '<main id="workspace-content" class="workspace-content"></main></div>'+workspaceBottomBar('Overview')+'</div>';
     paint('Overview');
     await document.fonts.ready;
+    const rect=selector=>select(selector).getBoundingClientRect();
+    const metrics=rect('.biz-metrics'),accounts=rect('.biz-cash-line'),attention=rect('.biz-attention');
+    check(metrics.top-rect('.biz-screen').top<=60,'Overview title has excessive space above totals');
+    check(metrics.height<=(width>=1241?145:width===320?310:275),'Overview totals push account balances down at '+width);
+    check(accounts.height<=(width>=1241?75:width===320?165:145),'Cash breakdown is too tall at '+width);
+    check(attention.height>=44&&rect('[data-biz-alerts] button').height>=44,'Compact overview reduced action sizes');
+    check(!select('[data-planner="forecast"]'),'Business overview offered a Personal forecast');
+    if(width>=1241)check(rect('.biz-overview-grid').top<850,'Activity is too far below the account checks');
     const amount=select('.biz-metric:nth-child(2) strong'),range=document.createRange();
     for(const font of ['', '"DejaVu Sans", monospace']) {
       amount.style.fontFamily=font;

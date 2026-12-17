@@ -70,6 +70,16 @@ assert.equal((workload.match(/1 overdue/g)||[]).length,2,'Each responsible membe
 assert.match(workload,/Next.*rent/);
 assert.match(workload,/#256d99/);
 assert.match(workload,/Teen/);
+const familyDashboard=run('commandCenter()');
+checkDashboardTools(familyDashboard);
+assert.match(familyDashboard,/class="cc-schedule-head"[^>]*><h2>Bill schedule<\/h2><button[^>]*data-planner="targets"/);
+assert.match(familyDashboard,/data-cc-member="mom"/);
+assert.match(familyDashboard,/data-cc-record="rent\/2026-10-01"/);
+run('data={...fixture,bills:[],payments:[],commandPersonal:null}');
+const emptyFamily=run('commandCenter()');
+run('data=fixture');
+checkDashboardTools(emptyFamily);
+assert.match(emptyFamily,/Schedule your first bill/);
 assert.equal(view('Paid').attention.length,2,'A status filter leaves previous unpaid actionable');
 scope.bills.push(schedule('later late','house','2026-11-12','20'));
 assert.deepEqual(Array.from(view().groups[0].slice(0,2),o=>o.b.id),['insurance','later late'],'The oldest overdue balance comes first even when partly paid');
@@ -132,11 +142,11 @@ model=view();ctx.model=model;
 assert.equal(model.workloads.size,0);
 assert.match(run('commandMetrics(model)'),/Bills left<\/span><strong>1/);
 const checkedPersonal=run('commandCenter()');
-function checkPersonalTools(markup) {
-  assert.doesNotMatch(markup,/Will I have enough until payday|Check forecast|data-planner="forecast"/i);
+function checkDashboardTools(markup) {
+  assert.doesNotMatch(markup,/Will I have enough until payday|Check forecast|data-planner="forecast"|cc-tools/i);
   assert.equal((markup.match(/data-planner="targets"/g)||[]).length,1,'Keep one entry to set-aside targets');
 }
-checkPersonalTools(checkedPersonal);
+checkDashboardTools(checkedPersonal);
 assert.doesNotMatch(checkedPersonal,/Member workload|cc-workload|No assigned dues|Command center/);
 assert.ok(checkedPersonal.indexOf('cc-spotlight') < checkedPersonal.indexOf('class="cc-controls"'),'The next payment comes before filters in keyboard and reading order');
 assert.match(checkedPersonal,/data-cc-record="foo\/2026-11-18"/);
@@ -147,7 +157,7 @@ scope.bills=[schedule('outside','home1','2031-03-01','15')];
 assert.doesNotMatch(run('commandCenter()'),/Schedule your first bill/,'A future schedule outside the view still counts as history');
 scope.bills=[];
 const emptyPersonal=run('commandCenter()');
-checkPersonalTools(emptyPersonal);
+checkDashboardTools(emptyPersonal);
 assert.match(emptyPersonal,/<button[^>]*data-cc-schedule[^>]*>Schedule your first bill<\/button>/);
 assert.doesNotMatch(emptyPersonal,/class="cc-metrics"|data-cc-add|data-cc-future/,'A new account has one primary action and no redundant zero summaries');
 scope.w={...home,suspended:true};

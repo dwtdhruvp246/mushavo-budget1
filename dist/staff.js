@@ -12,7 +12,6 @@ const serviceSources = [
   {key:'invoices',tab:'Finance',label:'Invoices',queue:'Invoices in review',tone:'amber'}
 ];
 const staffDescriptions = {
-  Dashboard: 'Review recent activity and items awaiting a response.',
   Analytics: 'Compare workspace types and service activity.',
   Workspaces: 'Review workspace details, plans and members.',
   Users: 'Check account access and workspace memberships.',
@@ -73,7 +72,7 @@ function staffLayout(role, allowed, tab, body, now, customer) {
           ${appVersionLabel()}</div>
         <button type="button" data-staff-authenticator>Sign-in security</button>
       </nav></aside>
-      <main class="staff-content" id="staff-content" tabindex="-1">
+      <main class="staff-content" id="staff-content" data-staff-page="${safe(tab)}" tabindex="-1">
         <div class="staff-page-head"><div class="staff-page-info"><h1>${safe(tab)}</h1>
           <p class="staff-description">${allowed.includes(tab) ? safe(staffDescriptions[tab] || '') : ''}</p></div>
           <button class="staff-refresh" type="button" data-staff-refresh>${staffIcon('refresh')}Refresh</button></div>
@@ -637,6 +636,7 @@ function cachedStaffSection(pages, tab, now) {
 
 function beginStaffNavigation(tab, refreshing) {
   const main = document.getElementById('staff-content');
+  main.dataset.staffPage = tab;
   main.querySelector('h1').textContent = tab;
   main.querySelector('.staff-description').textContent = permittedStaffTabs(adminData.role).includes(tab) ? staffDescriptions[tab] || '' : '';
   main.querySelector('.staff-dashboard-body').innerHTML = '<p class="staff-loading" role="status">Loading '+safe(tab)+'…</p>';

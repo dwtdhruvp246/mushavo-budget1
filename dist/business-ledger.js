@@ -270,7 +270,7 @@ const businessLedger = (() => {
     const draft=!readOnly()&&owner()&&book().setup?.draft?.draft_title;
     const recent=(draft?`<div class="biz-draft"><div>${badge('Setup draft')} <b>${displayText(draft)}</b></div>${button('Open draft','draft')}</div>`:'')+rowList(m.activity.slice(0,5));
     const count=finance()?book().requests.filter(r=>r.status==='Pending' && r.creator!==session.user.id).length:0;
-    return panelHeading('Business overview','Business overview','A clear view of your company’s financial activity.',acts)+metrics(m)+
+    return panelHeading('Business overview','Business overview','',acts)+metrics(m)+
       (finance() && book().cashbook && typeof accountOverview==='function'?accountOverview(m):'')+
       `<div class="biz-overview-grid">${group('Company activity','Recent transactions',recent,link('View activity','Activity & Transactions'))}${group('Attention','Needs action',
         attention('Approvals waiting',count,'Requests & Approvals','waiting')+attention('Bills due soon or overdue',m.due.length,'Bills & Recurring','due')+

@@ -676,6 +676,56 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
 .staff-chart-top { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.4rem 1rem; }
 .staff-chart-top .staff-legend { margin-top:0; }
 
+/* Only the staff landing page uses the compact queue and chart layout. */
+@media screen {
+  [data-staff-page="Dashboard"] {
+    --admin-gap: clamp(.55rem, 1vw, .9rem);
+    --admin-radius: 1rem;
+  }
+  [data-staff-page="Dashboard"] .staff-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  }
+  [data-staff-page="Dashboard"] .card.staff-metric {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    padding: .75rem 1rem;
+    min-height: var(--mb-target);
+  }
+  [data-staff-page="Dashboard"] .staff-metric-top { flex: 1 1 7rem; }
+  [data-staff-page="Dashboard"] .staff-value {
+    flex: none;
+    max-width: 100%;
+    margin-inline-start: auto;
+    font-size: clamp(1.45rem, 2vw, 1.9rem);
+  }
+  [data-staff-page="Dashboard"] .staff-panel { padding: clamp(.7rem, 1.2vw, 1rem); }
+  [data-staff-page="Dashboard"] .staff-panel-head { padding-bottom: .5rem; gap: .25rem .5rem; }
+  [data-staff-page="Dashboard"] .staff-panel-head p { margin-top: .15rem; }
+  [data-staff-page="Dashboard"] :is(.staff-chart-top,.staff-plot,.staff-empty) { margin-top: .5rem; }
+  [data-staff-page="Dashboard"] .staff-plot { height: clamp(7rem, 11vw, 10.5rem); }
+  [data-staff-page="Dashboard"] .staff-queue-list { margin-top: .25rem; }
+  [data-staff-page="Dashboard"] .staff-queue { min-height: 3rem; padding-block: .3rem; }
+}
+@media screen and (max-width: 620px) {
+  [data-staff-page="Dashboard"] .staff-metrics { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  [data-staff-page="Dashboard"] .card.staff-metric { padding: .45rem .75rem; }
+  [data-staff-page="Dashboard"] .card.staff-metric .staff-metric-top { flex-direction: row; align-items: center; }
+  [data-staff-page="Dashboard"] .staff-activity .staff-panel-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  [data-staff-page="Dashboard"] .staff-activity .staff-panel-head > div { display: contents; }
+  [data-staff-page="Dashboard"] .staff-activity .staff-panel-head p { grid-area: 2 / 1 / 3 / -1; margin: 0; }
+}
+@media screen and (max-width: 470px) {
+  [data-staff-page="Dashboard"] .staff-chart-dates span:not(:first-child,:nth-child(4),:last-child) { display: none; }
+  [data-staff-page="Dashboard"] .staff-chart-dates span:first-child { text-align: left; }
+  [data-staff-page="Dashboard"] .staff-chart-dates span:last-child { text-align: right; }
+}
+
 .staff-loading, .staff-notice > [role="status"] {
   display: flex;
   align-items: center;
