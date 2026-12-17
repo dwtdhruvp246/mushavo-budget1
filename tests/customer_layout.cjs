@@ -401,16 +401,26 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       probe.remove();
       expect(picker.getBoundingClientRect().width>=intrinsic-1,'Native month and year cannot fit at '+width);
     }
-    const first=metrics[0].getBoundingClientRect(), third=metrics[2].getBoundingClientRect();
-    expect(mobile ? third.top>=first.bottom : third.top===first.top,'Incorrect summary card columns at '+width);
+    const [first,second,third]=[...metrics].map(card=>card.getBoundingClientRect());
+    expect(second.top===first.top && second.left>=first.right && (mobile ? third.top>=first.bottom : third.top===first.top),
+      'Incorrect summary card columns at '+width);
     const columns=q('.cc-columns'), panel=columns.querySelector('.cc-panel');
     expect(columns.children.length===1 && Math.abs(panel.getBoundingClientRect().width-columns.getBoundingClientRect().width)<2,
       'Personal bill schedule should use the full width at '+width);
+    const heading=panel.querySelector('h2'), targets=panel.querySelector('button[data-planner="targets"]');
+    expect(visible(targets) && targets.textContent.trim()==='Set-aside targets' && !targets.disabled,
+      'Set-aside targets must remain accessible with the bill schedule at '+width);
+    const scheduleTop=heading.getBoundingClientRect().top+frame.contentWindow.scrollY;
+    if (width>=1440 || width===390) expect(scheduleTop<=(width===390?640:465),
+      'Bill schedule starts too low at '+width+'px (heading at '+Math.round(scheduleTop)+'px)');
     checkMonthGroups(panel,width);
     checkFit('Dashboard',width);
   }
   upcoming.querySelector('summary').click();
   expect(!upcoming.open,'Upcoming month did not collapse');
+  q('.cc-personal-bills [data-planner="targets"]').click();
+  await until(()=>q('#dialog[open] h2')?.textContent==='Set-aside targets','Could not open set-aside targets from the schedule');
+  q('#dialog [data-close]').click();
 
   await checkBillSchedule({frame,doc,q,expect,visible,resize,preview},'Dashboard');
   await preview('customer-dashboard-desktop',1536,924);
@@ -547,6 +557,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   await until(()=>q('#command-center') && profileIncludes('Mokoena household'),'Family Cashbook fallback failed');
   expect(!q('#workspace-navigation a[data-section=Cashbook]'),'Family lists a Personal-only Cashbook');
   const familyPanels=[...doc().querySelectorAll('.cc-columns>.cc-panel')];
+  expect(visible(q('#command-center [data-planner="targets"]')),'Family dashboard lost set-aside targets');
   expect(familyPanels.length===2 && familyPanels[1].querySelector('h2')?.textContent==='Who’s looking after each bill?',
     'Family dashboard lost the household responsibility panel');
   checkMonthGroups(familyPanels[0],frame.contentWindow.innerWidth);

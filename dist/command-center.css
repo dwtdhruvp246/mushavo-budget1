@@ -45,10 +45,7 @@
 }
 .cc-spotlight>div:first-child {flex:1 1 15rem}
 .cc-spotlight .cc-actions {gap:10px;margin:0}
-.cc-tools {flex-wrap:wrap;align-content:center;justify-content:center}
-.cc-tools strong {font-size:1rem;letter-spacing:-.02em;line-height:1.35}
-.cc-tools:has(> strong) {justify-content:flex-start}
-.cc-tools:has(> :only-child) {padding:12px}
+.cc-panel.cc-tools {justify-content:center;padding:12px}
 .cc-tools button {flex:1 1 auto}
 .cc-metrics {grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,1.25vw,20px)}
 .cc-metric {display:flex;flex-direction:column;align-items:stretch;padding:clamp(16px,1.4vw,22px)}
@@ -152,10 +149,8 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
   .cc-choices,.cc-dialog form {grid-template-columns:minmax(0,1fr)}
 }
 @media (min-width:1181px) {
-  .cc-overview:has(> :nth-child(2)) {grid-template-columns:minmax(0,1.5fr) minmax(20rem,1fr)}
-  .cc-overview:has(> :nth-child(2)>:only-child) {grid-template-columns:minmax(0,1fr) auto}
-  .cc-tools:has(> :only-child) {padding:0 8px}
-  .cc-tools strong {width:100%}
+  .cc-overview:has(> .cc-tools:nth-child(2)) {grid-template-columns:minmax(0,1fr) auto}
+  .cc-panel.cc-tools {padding:0 8px}
   .cc-columns:not(.cc-personal-bills) {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:1180px) {
@@ -170,7 +165,6 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
   .cc-controls label {flex:1 1 max-content;min-width:max-content}
   .cc-controls input,.cc-controls select {min-width:max-content;width:auto;justify-self:stretch}
   .cc-controls input,.cc-controls select {padding-inline:8px}
-  .cc-tools strong {flex-basis:100%}
   .cc-metrics {gap:10px}
   .cc-metric,.cc-panel,.cc-spotlight {padding:14px;border-radius:16px}
   .cc-metric>strong {font-size:clamp(1.25rem,5.5vw,1.5rem)}
@@ -193,4 +187,57 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
   .cc-item .cc-date {grid-row:1/3}
   .cc-item-amount {grid-column:2;grid-row:2}
   .cc-item summary>.cc-chevron {grid-column:3;grid-row:1/3}
+}
+
+/* Keep the next bill, filters and monthly figures together above the schedule. */
+.workspace-screen .workspace-content:has(> .cc-personal-dashboard) {margin-top:min(16px,var(--frame-gutter))}
+.cc-personal-dashboard {--cc-gap:12px;padding:16px}
+.cc-personal-dashboard .cc-eyebrow {margin:0}
+.cc-personal-dashboard .cc-spotlight {gap:10px 16px;padding:12px 16px;border-radius:14px}
+.cc-personal-dashboard .cc-spotlight:not(.cc-first-bill)>div:first-child {
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 14px;
+}
+.cc-personal-dashboard .cc-spotlight .cc-eyebrow {flex-basis:100%}
+.cc-personal-dashboard .cc-spotlight:not(.cc-first-bill) p {margin:0}
+.cc-personal-dashboard .cc-controls {align-items:center}
+.cc-personal-dashboard .cc-controls label {display:flex;align-items:center;gap:8px}
+.cc-personal-dashboard .cc-controls :is(input,select) {width:auto;min-width:max-content}
+.cc-personal-dashboard .cc-metrics {gap:var(--cc-gap)}
+.cc-personal-dashboard .cc-metric {padding:12px 16px;border-radius:14px}
+.cc-personal-dashboard .cc-metric>strong {font-size:clamp(1.25rem,1.8vw,1.625rem);margin:4px 0}
+.cc-personal-dashboard progress {height:4px;margin-bottom:4px}
+.cc-personal-bills>.cc-panel {padding:10px 16px 16px;border-radius:16px}
+.cc-schedule-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;margin-bottom:8px}
+.cc-personal-bills .cc-group>:is(header,summary) {padding:8px 12px}
+.cc-personal-bills .cc-item>summary {padding:8px 12px}
+@container (max-width:42rem) {
+  .cc-personal-dashboard {--cc-gap:10px;gap:var(--cc-gap);padding:0;background:none;border-width:1px 0 0;border-radius:0}
+  .cc-personal-dashboard .cc-head>div {flex:1 1 auto}
+  .cc-personal-dashboard .cc-controls {gap:8px}
+  .cc-personal-dashboard .cc-controls h2 {display:none}
+  .cc-personal-dashboard .cc-controls label {display:grid;gap:3px;flex:1 1 max-content;min-width:max-content}
+  .cc-personal-dashboard .cc-controls :is(input,select) {justify-self:stretch;padding-inline:8px}
+  .cc-personal-dashboard .cc-metric {padding:10px 12px}
+  .cc-personal-dashboard .cc-metric .cc-metric-money {font-size:clamp(1rem,4.65vw,1.25rem)}
+  .cc-personal-dashboard .cc-spotlight {padding:10px 12px}
+  .cc-personal-bills>.cc-panel {padding:8px 10px 10px}
+  .cc-personal-bills .cc-group>:is(header,summary),.cc-personal-bills .cc-item>summary {padding:8px}
+  .cc-schedule-head button {padding-inline:10px}
+}
+@container (max-width:21rem) {
+  .cc-personal-dashboard .cc-head {gap:6px}
+  .cc-personal-dashboard .cc-head h1 {font-size:1.125rem}
+  .cc-personal-dashboard .cc-head .cc-add {width:auto;padding-inline:9px}
+  .cc-personal-dashboard .cc-head .cc-add span {display:none}
+  .cc-personal-dashboard .cc-metric {padding:9px}
+  .cc-personal-dashboard .cc-metric:has(.cc-metric-money) {grid-column:auto}
+  .cc-personal-dashboard .cc-schedule-head button {padding-inline:6px;font-size:.8125rem}
+}
+@container (max-width:20.5rem) {
+  .cc-personal-dashboard .cc-controls label {grid-template-columns:3.5rem minmax(max-content,1fr);gap:6px}
+}
+@container command-panel (max-width:26rem) {
+  .cc-personal-bills .cc-group>:is(header,summary) {flex-wrap:wrap;gap:3px 8px}
+  .cc-personal-bills .cc-group-total {order:1;flex-basis:100%;max-width:none;text-align:left}
+  .cc-personal-bills .cc-group>summary>.cc-chevron {margin-left:auto}
 }
