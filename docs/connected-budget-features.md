@@ -8,6 +8,24 @@ Apply migrations 030 through 037 in numerical order before serving the updated w
 
 Build the site with `sh routes.sh`. The isolated backend suite in `bash tests/isolated-backend.sh` verifies migrations, authorization, real financial commands and concurrent requests using fictional accounts. The release workflow also tests the five entry points in Chrome. Use the ordinary authenticated API for new financial writes. Customer clients have read policies and narrowly granted command functions.
 
+## Personal bills and payment corrections
+
+Apply migration 055 after 054 before publishing these controls. It adds two owner-only functions and keeps previous payment values in a private table. Include `mushavo_internal.personal_payment_edits` in backups with the payments and receipts.
+
+In **Dashboard** or **Payments**, choose **Schedule a bill**. The Personal bill currency list uses the default and additional currencies from **Settings → My budgeting currencies**. A bill saved in a currency you later removed keeps that currency. Tap, focus or hover over the **i** beside recurrence, custom interval or reminder days for help.
+
+In **Payments**, open a bill and select **Edit bill** to change its schedule details. When a payment is already recorded, the original amount, currency and dates stay fixed. Use the installment controls for changes to individual due dates.
+
+To correct an entry, open it under **Payment history**, select **Edit payment** beside the amount and choose **Save changes**. The payment keeps its original identity, currency, payer and proof. Editing a payment updates the remaining balance for its installment. A one-time purchase also lets you correct its name and category.
+
+If a payment is linked to Cashbook or included in an opening balance, the editor explains why the amount and date are fixed. You can still correct the payment method, reference and notes. Paused schedules and voided payments stay read-only.
+
+## Switching between Admin and a budget
+
+With both staff and workspace access on the same login, select **My workspace** at the top of the Admin navigation. This opens the last workspace used in that browser if it is still available, or the account's Personal workspace. Use the workspace picker to change budgets. **Management → Workspaces** remains the staff directory.
+
+In Personal, Family or Business, select **Admin console** under the workspace picker to return to the Admin dashboard. On a phone, open **Menu** first. Complete staff verification if prompted. Staff access alone does not grant membership in any budget. These links respect existing workspace roles, plan limits and sign-in checks.
+
 ## Plan availability
 
 Apply migration 048 after 047 before serving the new signup and pricing pages. It preserves all four switches and every price.
@@ -132,3 +150,35 @@ Apply migration 043 before deploying the updated Business screens. To enter an i
 Use distinct references for separate, equal instalments on the same bill and date. Owners and Reviewers can open a payment in Activity and select **Reverse payment record** with a reason. This corrects the recorded balance and preserves the original entry. It does not move money. Claim details distinguish the employee, reviewer and payment recorder.
 
 A budget is identified by the month in which its company reporting period starts. The warning includes payments and unpaid amounts by due date. After expiry members keep read-only access to the records allowed by their role. Owners can renew through Subscription & Billing. New Business subscriptions remain closed.
+
+## Platform Admin notifications
+
+Select the bell beside **Sign out**. The badge counts your unread items. Open the panel for the latest list, or select Refresh. The visible console also checks once a minute and on return to the tab. On a phone, close the panel with the X to return to your work.
+
+| Staff role | What goes into the bell |
+| --- | --- |
+| Finance | Payments and renewals awaiting review, extra seats awaiting approval and open payment instruction requests |
+| Support | Open tickets, customer replies, enquiries and verified account deletion requests |
+| Super Admin | All Finance and Support items, plus optional staff access, plan, price and payment method changes, grouped email delivery problems and daily summaries |
+
+**Needs action** includes work you have read. Verified deletion requests come first, followed by work waiting at least 24 hours. Open an item to go to its record or select the check mark to mark it read without opening it. **Mark all as read** affects your own visible categories across pages. Other staff keep their own unread counts. Continue using the existing review or response screen to act on the request. When a request leaves the queue it moves to **Resolved**. A new customer reply brings the ticket back as unread.
+
+Super Admin can use the settings icon in the panel or **Settings → Notification preferences**. Each choice applies to the signed-in staff member. Work requiring action stays on. Daily totals cover completed UTC days from activation and show paid approvals by original currency. Empty summaries are skipped. Failed and unconfirmed deliveries are grouped by service and UTC day. Check the sender's delivery logs before considering a resend. These settings leave email delivery and plan availability unchanged.
+
+Apply migrations 052 then 053 before deploying the staff client. The first adds existing open work. The second schedules the private digest check at five minutes past the hour. A restore that bypasses triggers must run `select mushavo_internal.seed_staff_alerts()` as the database owner after restoring the source rows. Running it again preserves existing read status. The budget-only recovery fixture rebuilds work from its restored records and excludes historical notifications and personal read receipts.
+
+## Searching Platform Admin
+
+Enter any part of a search term and choose **Search** or press Enter. Changing a filter also applies the current search. Use **Clear** to reset the list. Results respect the signed-in staff role and include records beyond the first 50. The search is case-insensitive and treats punctuation literally.
+
+| Section | Searchable information | Filters |
+| --- | --- | --- |
+| Workspaces | Workspace name or ID, owner name or email | Workspace type and plan |
+| Users | Customer name, email or user ID | Email confirmation |
+| Finance | Invoice ID, reference, workspace name, reported payer, account email, amount, currency, status or plan | Invoice status or open payment requests, plus plan |
+| Enquiries | Name, email, country, topic, message or ID | New, Open or Closed |
+| Support | Subject, opening message or ticket ID | Open, Waiting for customer or Closed |
+
+For open payment instructions choose **Payment requests** under **Status** in Finance. Search by customer email, country code, currency, billing cycle, plan or request ID. Invoice statuses sit on the right of each invoice row. Open the invoice to review the full record. Searching and filtering do not approve or decline payments.
+
+Opening a record and using its Back link restores the current search and page. Search terms are kept in memory in the current tab and excluded from the address bar. Reloading the website clears the search. Apply migration 054 before serving this client. The original navigation calls remain available for older clients.

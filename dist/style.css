@@ -56,6 +56,27 @@
 @media (max-width: 40rem) { #dialog { max-height: 92dvh; } }
 
 /* Navigation symbols used in both workspaces and the staff console. */
+#staff-sections .account-switch, #workspace-navigation .account-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  min-height: 44px;
+  padding: .55rem .75rem;
+  color: var(--mb-dark);
+  background: var(--mb-mint);
+  border: 1px solid #94cfbb;
+  border-radius: .65rem;
+  font-size: .9rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-decoration: none;
+}
+#workspace-navigation .account-switch { margin: 0 4px 16px; }
+#staff-sections .account-switch:hover, #workspace-navigation .account-switch:hover {
+  background: var(--mb-soft);
+  border-color: var(--mb-green);
+}
 .staff-symbol, svg.staff-symbol {
   display: inline-grid;
   flex: 0 0 auto;
@@ -132,6 +153,28 @@
 .currency-options [role=option]:hover,.currency-options [aria-selected=true] { background:#ECFDF5; }
 .currency-feedback { color:#475569; }
 .currency-feedback:empty { display:none; }
+
+#dialog form[data-form="cc-schedule"] { align-items:start; }
+#dialog .currency-picker:has([data-budget-only]) .currency-hint { order:1; }
+#dialog .bill-timing {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end;
+  align-content:start; min-width:0;
+}
+#dialog .bill-timing label { min-width:0; }
+#dialog [data-bill-help] {
+  width:2.75rem; min-height:2.75rem; margin-left:.4rem; padding:0;
+  background:#f0fdfa; color:#075E56; border:1px solid #81b5ac;
+  border-radius:50%; font:bold 1.15rem Georgia,serif;
+}
+#dialog [data-bill-help]:is(:hover,:focus-visible,[aria-expanded="true"]) {
+  background:#075E56; color:#fff; transform:none;
+}
+#dialog [data-bill-help]:focus-visible { outline:3px solid #075E56; outline-offset:2px; }
+#dialog .bill-timing small {
+  grid-column:1/-1; margin-top:.4rem; padding:.55rem .7rem;
+  border-radius:.5rem; background:#f0fdfa; color:#134e4a; line-height:1.45;
+}
+#dialog .bill-timing [hidden] { display:none; }
 
 .currency-preferences { display:grid; gap:1rem; min-width:0; }
 .currency-preferences .currency-picker { position:relative; }

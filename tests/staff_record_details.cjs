@@ -120,7 +120,7 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,
   detail().querySelector('[data-price]').click();
   expect(q('dialog[open] [name="amount"]')?.value==='12.345' &&
     q('dialog[open] [name="included_seats"]')?.value==='7','Detail opened the wrong price for editing');
-  expect(!q('dialog [name="payment_instructions"]') && q('dialog').textContent.includes('Payment Methods'),
+  expect(!q('dialog [name="payment_instructions"]') && q('#dialog[open]').textContent.includes('Payment Methods'),
     'The old price editor must direct staff to Payment Methods');
   q('dialog [data-close]').click();
   frame.contentWindow.history.back();

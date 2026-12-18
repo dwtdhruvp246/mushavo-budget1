@@ -147,15 +147,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       !/viewers/i.test(q('#ticket-audience').textContent),'Personal Support needs its own audience disclosure.');
   }
 
-  async function checkRecurringPayments() {
-    document.cookie='installment_fixture=1; path=/';
-    const url='/workspace?workspace=currency-personal&tab=';
-    const month='2025-11', due=month+'-15';
-    await open(url+'Reports','.month-bills');
-    change(q('[data-month]'),month);
-    const retired=[...doc().querySelectorAll('.month-bills .bill-row')].find(row=>row.textContent.includes('Retired subscription'));
-    expect(retired?.querySelector('time')?.dateTime===month+'-03' && retired.textContent.includes('Paid') &&
-      q('.month-metric-recorded').textContent.includes('140.00'),'Reports lost a recorded payment on a retired or Free-plan paused schedule');
+  async function exportedReport() {
     // Capture the same blob the Export CSV button gives the browser.
     const win=frame.contentWindow, linkPrototype=win.HTMLAnchorElement.prototype;
     const click=linkPrototype.click;
@@ -167,6 +159,19 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     };
     try { q('[data-export]').click(); } finally { linkPrototype.click=click; }
     const rows=(await csv || '').split('\r\n');
+    return {filename,rows};
+  }
+
+  async function checkRecurringPayments() {
+    document.cookie='installment_fixture=1; path=/';
+    const url='/workspace?workspace=currency-personal&tab=';
+    const month='2025-11', due=month+'-15';
+    await open(url+'Reports','.month-bills');
+    change(q('[data-month]'),month);
+    const retired=[...doc().querySelectorAll('.month-bills .bill-row')].find(row=>row.textContent.includes('Retired subscription'));
+    expect(retired?.querySelector('time')?.dateTime===month+'-03' && retired.textContent.includes('Paid') &&
+      q('.month-metric-recorded').textContent.includes('140.00'),'Reports lost a recorded payment on a retired or Free-plan paused schedule');
+    const {filename,rows}=await exportedReport();
     expect(filename==='mushavo-2025-11.csv' && rows.filter(row=>row.includes('Retired subscription')).length===1 &&
       rows.includes('"Retired subscription","2025-11-03","USD","100.00","100.00","0.00"') &&
       rows.includes('"Free-plan paused subscription","2025-11-05","USD","15.00","15.00","0.00"'),
@@ -174,6 +179,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     retired.querySelector('[data-payment-history]').click();
     const receipt='[data-history-installment="retired-paid"][aria-current="true"]';
     await until(()=>q(receipt),'The report did not open the retired installment receipt');
+    expect(!q('[data-edit-bill],[data-edit-payment]'),'A retired schedule allowed editing');
     expect(q(receipt).textContent.includes('100.00') && !q('form[data-form=record]'),'A retired receipt lost its payment or allowed another recording');
     frame.contentWindow.history.back();
     await until(()=>q('.month-bills'),'Browser Back lost the historical report');
@@ -220,6 +226,42 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     await open(url+'Payments','#bill-list');
   }
 
+  async function checkFamilyDashboard() {
+    await open('/workspace?workspace=design-family&tab=Dashboard','#command-center');
+    chooseMonth();
+    await until(()=>q('.cc-member') && q('#command-center h1')?.textContent==='November 2026','Missing Family assignments');
+    const schedule=q('.cc-columns .cc-panel');
+    const targets=schedule.querySelector('[data-planner="targets"]');
+    const member=q('.cc-member');
+    expect(member.textContent.includes('Nandi Mokoena') && member.textContent.includes('35.000'),
+      'Family amount or responsible member changed');
+    expect(!q('[data-cc-add]') && !member.querySelector('[data-cc-record]'),'Family viewer can edit shared bills');
+    for (const width of [320,390,768,1181,1536]) {
+      await resize(width);
+      checkFit('Family dashboard',width);
+      const bounds=targets?.getBoundingClientRect();
+      const title=schedule.querySelector('h2').getBoundingClientRect();
+      expect(visible(targets) && bounds.height>=44 && bounds.height<60 && bounds.left>=title.right &&
+        bounds.top<=title.bottom && bounds.bottom>=title.top,'Set-aside targets should fit beside the Family schedule at '+width);
+      const offset=title.top+frame.contentWindow.scrollY;
+      if (width===1536 || width===390) expect(offset<=(width===1536?555:700),'Family schedule starts too low at '+width);
+      expect(q('.cc-metrics').textContent.includes('Assigned to me') && q('.cc-metrics').textContent.includes('60.005'),
+        'Family summary lost assignments or currency precision');
+      if (width===390 || width===1536) {
+        const amounts=[...doc().querySelectorAll('.cc-metric-money>span')];
+        expect(amounts.length>=2 && amounts.every(el=>el.offsetHeight<=Math.ceil(parseFloat(frame.contentWindow.getComputedStyle(el).lineHeight)) &&
+          el.scrollWidth<=el.clientWidth+1),'Split or clipped Family currency at '+width);
+      }
+    }
+    // Background exchange-rate updates replace the member list.
+    q('.cc-member summary').click();
+    await until(()=>visible(q('.cc-member-item')) && q('.cc-member-item').textContent.includes('School fees'),
+      'Family payment details did not expand');
+    targets.click();
+    await until(()=>q('#dialog[open] h2')?.textContent==='Set-aside targets','Family targets failed to open');
+    q('#dialog [data-close]').click();
+  }
+
   async function checkPaymentHistory() {
     const detail='[data-payment-history-detail]';
     const installment=id=>'[data-history-installment="'+id+'"]';
@@ -244,6 +286,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     expect(personalRecord.includes('40.00') && !q(detail).textContent.includes('NOV-B'),'Personal history included an incorrect amount or workspace');
 
     document.cookie='history_fixture=1; path=/';
+    await checkFamilyDashboard();
     await resize(320);
     await open(familyUrl,'#bill-list [data-bill-history="school-fees"]');
     const listDocument=doc();
@@ -256,6 +299,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     expect(q(oct).querySelectorAll('[data-history-installment]').length===1 &&
       q(nov).querySelectorAll('[data-history-installment]').length===2,'Installments from different due dates were mixed');
     expect(q(nov).textContent.includes('25.005') && q(nov).textContent.includes('35.000'),'Partial installment totals lost exact KWD precision');
+    expect(!q('[data-edit-bill],[data-edit-payment]'),'Family viewer offered Personal editing actions');
     expect(!q(detail).querySelector('form[data-form=record]'),'Read-only history offered the viewer an installment form');
     frame.contentWindow.history.back();
     await until(()=>q('#bill-list') && !q(detail),'Browser Back did not return to Payments');
@@ -299,7 +343,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     document.cookie='history_family_left=; path=/; max-age=0';
     url.searchParams.set('workspace','currency-personal');
     await open(url.pathname+url.search,'[data-history-back]');
-    expect(!q(installment('school-second')) && !q('#workspace-content').textContent.includes('Thandi Khumalo'),
+    expect(!q('[data-edit-bill],[data-edit-payment]') && !q(installment('school-second')) && !q('#workspace-content').textContent.includes('Thandi Khumalo'),
       'Following an out-of-workspace link exposed the Family installment');
     document.cookie='history_fixture=; path=/; max-age=0';
     await open(personalUrl,'#bill-list');
@@ -394,17 +438,28 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       probe.remove();
       expect(picker.getBoundingClientRect().width>=intrinsic-1,'Native month and year cannot fit at '+width);
     }
-    const first=metrics[0].getBoundingClientRect(), third=metrics[2].getBoundingClientRect();
-    expect(mobile ? third.top>=first.bottom : third.top===first.top,'Incorrect summary card columns at '+width);
+    const [first,second,third]=[...metrics].map(card=>card.getBoundingClientRect());
+    expect(second.top===first.top && second.left>=first.right && (mobile ? third.top>=first.bottom : third.top===first.top),
+      'Incorrect summary card columns at '+width);
     const columns=q('.cc-columns'), panel=columns.querySelector('.cc-panel');
     expect(columns.children.length===1 && Math.abs(panel.getBoundingClientRect().width-columns.getBoundingClientRect().width)<2,
       'Personal bill schedule should use the full width at '+width);
+    const heading=panel.querySelector('h2'), targets=panel.querySelector('button[data-planner="targets"]');
+    expect(visible(targets) && targets.textContent.trim()==='Set-aside targets' && !targets.disabled,
+      'Set-aside targets must remain accessible with the bill schedule at '+width);
+    const scheduleTop=heading.getBoundingClientRect().top+frame.contentWindow.scrollY;
+    if (width>=1440 || width===390) expect(scheduleTop<=(width===390?640:465),
+      'Bill schedule starts too low at '+width+'px (heading at '+Math.round(scheduleTop)+'px)');
     checkMonthGroups(panel,width);
     checkFit('Dashboard',width);
   }
   upcoming.querySelector('summary').click();
   expect(!upcoming.open,'Upcoming month did not collapse');
+  q('.cc-personal-bills [data-planner="targets"]').click();
+  await until(()=>q('#dialog[open] h2')?.textContent==='Set-aside targets','Could not open set-aside targets from the schedule');
+  q('#dialog [data-close]').click();
 
+  await checkBillSchedule({frame,doc,q,expect,visible,resize,preview},'Dashboard');
   await preview('customer-dashboard-desktop',1536,924);
   await resize(390);
   const nextName=q('#cc-next-title').textContent;
@@ -424,7 +479,12 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   for (const [section,selector] of [['Payments','#bill-list'],['Cashbook','#cashbook-ledger'],['Family & Members','.family-hub'],
     ['Reports','.month-bills'],['Subscription','[data-billing-root]'],['Settings','form[data-form=account-currencies]'],['Support','form[data-form=ticket]']]) {
     await open('/workspace?workspace=currency-personal&tab='+encodeURIComponent(section),selector);
-    if(section==='Payments') { await checkRecurringPayments(); await checkPaymentHistory(); }
+    if(section==='Payments') {
+      await checkBillSchedule({frame,doc,q,expect,visible,resize,preview},'Payments');
+      await checkRecurringPayments();
+      await checkPaymentHistory();
+      await checkPaymentEdits({frame,doc,q,open,change,resize,expect,until,visible,checkFit,preview,exportedReport});
+    }
     if(section==='Support') await checkFamilySupport();
     if(section==='Settings') {
       await checkSettings();
@@ -534,6 +594,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   await until(()=>q('#command-center') && profileIncludes('Mokoena household'),'Family Cashbook fallback failed');
   expect(!q('#workspace-navigation a[data-section=Cashbook]'),'Family lists a Personal-only Cashbook');
   const familyPanels=[...doc().querySelectorAll('.cc-columns>.cc-panel')];
+  expect(visible(q('#command-center [data-planner="targets"]')),'Family dashboard lost set-aside targets');
   expect(familyPanels.length===2 && familyPanels[1].querySelector('h2')?.textContent==='Who’s looking after each bill?',
     'Family dashboard lost the household responsibility panel');
   checkMonthGroups(familyPanels[0],frame.contentWindow.innerWidth);

@@ -1,0 +1,112 @@
+#android-update {
+  box-sizing: border-box;
+  width: min(25rem, calc(100% - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-width: none;
+  max-height: calc(100vh - 2rem - var(--mb-safe-top) - var(--mb-safe-bottom));
+  max-height: calc(100dvh - 2rem - var(--mb-safe-top) - var(--mb-safe-bottom));
+  margin: auto;
+  padding: clamp(1.1rem, 5vw, 1.6rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--mb-glass-edge);
+  border-radius: var(--mb-large);
+  background: linear-gradient(var(--mb-site), var(--mb-white) 9rem);
+  box-shadow: var(--mb-elevated);
+  color: var(--mb-ink);
+  font: 1rem/1.5 var(--mb-font);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+#android-update::backdrop {
+  background: rgb(15 23 42 / 50%);
+  backdrop-filter: blur(5px);
+}
+#android-update .update-heading,
+#android-update-versions {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+}
+#android-update img {
+  flex: none;
+  border-radius: 14px;
+  box-shadow: var(--mb-action-shadow);
+}
+#android-update strong {
+  display: block;
+  color: var(--mb-dark);
+  font-size: .85rem;
+  font-weight: 700;
+}
+#android-update-title {
+  margin: .15rem 0 0;
+  color: var(--mb-title);
+  font-size: clamp(1.16rem, 5.6vw, 1.45rem);
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+#android-update-versions {
+  margin: 1.25rem 0 1rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--mb-line);
+  border-radius: var(--mb-control);
+  background: var(--mb-white);
+  color: var(--mb-muted);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+#android-update-versions span { flex: 1; }
+#android-update-versions b {
+  display: block;
+  margin-top: .1rem;
+  font-size: .98rem;
+}
+#android-update-versions span:last-child { color: var(--mb-green); }
+#android-update p { margin: .65rem 0; }
+#android-update-message { white-space: pre-wrap; }
+#android-update-help,
+#android-update-status {
+  color: var(--mb-muted);
+  font-size: .9rem;
+}
+#android-update-status:empty { display: none; }
+#android-update button {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  padding: .75rem;
+  margin: .6rem 0 0;
+  font: 700 1rem/1.35 var(--mb-font);
+  white-space: normal;
+}
+#android-update button.primary { margin-top: 1.2rem; }
+#android-update-secondary {
+  color: var(--mb-dark);
+  border: 1px solid var(--mb-line);
+  box-shadow: none;
+}
+@media (max-height: 440px) {
+  #android-update { padding: 1rem; }
+  #android-update img { width: 42px; height: 42px; }
+  #android-update-versions { margin: .7rem 0; padding: .35rem; }
+}
+
+.mobile-login footer #preview-android,
+#android-update .update-preview-actions button {
+  color: var(--mb-green);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  font: 600 .835rem/1.35 var(--mb-font);
+  min-height: 44px;
+  padding: .45rem .1rem;
+}
+#android-update .update-preview-actions {
+  display: flex;
+  gap: .6rem;
+  border-top: 1px solid var(--mb-line);
+  margin-top: 1rem;
+}

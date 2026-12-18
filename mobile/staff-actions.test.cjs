@@ -52,8 +52,9 @@ async function panel(t,role,tab) {
     const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PATCH, OPTIONS',
       'Access-Control-Allow-Headers':'apikey, authorization, content-type, prefer'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-    if((await req.allHeaders()).authorization!=='Bearer test-operator')return fail();
     const send=json=>route.fulfill({headers,status:200,json});
+    if(url.pathname==='/rest/v1/rpc/android_release_notice' && req.method()==='POST')return send(null);
+    if((await req.allHeaders()).authorization!=='Bearer test-operator')return fail();
     const endpoint=url.pathname.slice('/rest/v1/'.length);
     if(!url.pathname.startsWith('/rest/v1/'))return fail();
     if(endpoint==='rpc/app_access')return send(appAccess);
@@ -62,6 +63,7 @@ async function panel(t,role,tab) {
       if(endpoint==='prices')return send([{plan:'Personal'}]);
     }
     const body=req.postDataJSON();
+    if(endpoint==='rpc/staff_notifications' && body?.p_filter==='Count')return send({role,unread:0});
     if (role==='Super Admin' && endpoint==='rpc/staff_payment_methods') {
       const country=body.p_country;
       return send((country==='ZW'?['bank_transfer','ecocash','innbucks','cash','other']:['bank_transfer','cash','other'])

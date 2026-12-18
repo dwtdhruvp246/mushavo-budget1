@@ -8,9 +8,12 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const checkCustomerScreens = require('./customer_layout.cjs');
+const {checkBillSchedule,checkPaymentEdits,personalEditFixture} = require('./personal_payments.cjs');
 const {checkReminderJourney,reminderJourneyFixture}=require('./reminder_journey.cjs');
 const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=require('./staff_record_details.cjs');
 const {methodFixture,checkStaffMethods}=require('./staff_payment_methods.cjs');
+const {notificationFixture,checkStaffNotifications}=require('./staff_notifications_browser.cjs');
+const {searchFixture,checkStaffSearch}=require('./staff_search_browser.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
@@ -125,6 +128,21 @@ async function exerciseConsole() {
       expect(content.bottom >= frame.contentWindow.innerHeight-48, page+' does not use the available height');
     }
   }
+  function checkCompactDashboard(width, role) {
+    const context = role+' dashboard at '+width;
+    const top = el => el.getBoundingClientRect().top + frame.contentWindow.scrollY;
+    const records = q('.staff-insights > :last-child');
+    expect(visible(records) && records.querySelector('h2')?.textContent === 'Recent records' &&
+      top(records) <= (width >= 1440 ? 285 : 730), context+' pushes recent records too far down');
+    const cards = [...doc().querySelectorAll('.staff-metric')];
+    const targets = [q('.staff-refresh'),q('.staff-period select'),...cards,...doc().querySelectorAll('.staff-queue')];
+    expect(targets.every(el => visible(el) && el.getBoundingClientRect().height >= 44), context+' has a missing or small control');
+    expect(cards.length && cards.every(card => {
+      const label = card.querySelector('.staff-metric-label'), count = card.querySelector('.staff-value');
+      return visible(label) && visible(count) && card.scrollWidth <= card.clientWidth + 1 &&
+        label.getBoundingClientRect().right < count.getBoundingClientRect().left;
+    }), context+' has a clipped or stacked queue count');
+  }
   function checkAnalyticsMetrics(expected) {
     const cards = [...doc().querySelectorAll('.staff-metric')];
     for (const [label,value] of Object.entries(expected)) {
@@ -148,6 +166,7 @@ async function exerciseConsole() {
   document.cookie = 'staff_fixture_role=SuperAdmin; path=/';
   frame.style.width = widths[0] + 'px';
   await go('/admin', 'Dashboard');
+  expect(!q('#staff-sections a[href="/workspace"]'),'Staff-only login offered a budget workspace');
   expect(q('.staff-header [data-signout]')?.textContent === 'Sign out', 'Missing sign out');
   expect(!q('.staff-header a'), 'Staff header should have no public navigation or duplicate console link');
   expect(q('.staff-role')?.textContent === 'Super Admin', 'Missing role badge');
@@ -181,6 +200,7 @@ async function exerciseConsole() {
       'A card, main section or sidebar has no rounded border at ' + width);
     checkCanvas(width,'Dashboard');
     if (visible(menu)) menu.click();
+    checkCompactDashboard(width,'Super Admin');
   }
 
   await go('/admin?tab=Analytics','Analytics');
@@ -236,6 +256,8 @@ async function exerciseConsole() {
 
   await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,preview},recordIds);
   await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
+  await checkStaffNotifications({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
+  await checkStaffSearch({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
   await go('/admin?tab=Plans','Plans');
   for (const width of [320,1440]) {
     await resize(width);
@@ -278,6 +300,7 @@ async function exerciseConsole() {
       checkMenuVersion(q('#staff-sections'),role);
       if (visible(toggle)) toggle.click();
       expect(fits(width),role+' header overflows at '+width);
+      checkCompactDashboard(width,role);
     }
     // Changing pages makes the next navigation wait for a fresh document.
     if (role === 'Finance') await go('/admin?tab=Finance', 'Finance');
@@ -412,6 +435,7 @@ async function exerciseConsole() {
   document.cookie='pricing_fixture=off; path=/';
 
   await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand,checkMenuVersion});
+  expect(!q('#workspace-navigation a[href="/admin"]'),'Customer-only login offered the admin console');
   frame.src='/workspace?tab=Settings';
   const settingsSelector='form[data-form=account-currencies]';
   await until(()=>q(settingsSelector),'Customer could not open currency Settings');
@@ -426,6 +450,10 @@ async function exerciseConsole() {
   frame.contentWindow.location.reload();
   await until(()=>doc()!==savedDocument && q(settingsSelector) && selected()==='JPY,USD,ZAR','Currency Settings did not survive a fresh page load');
   expect(fits(320),'Customer currency Settings overflows at 320px');
+  q('[data-workspace-menu]').click();
+  q('#workspace-navigation a[data-section=Payments]').click();
+  await until(()=>q('#bill-list'),'Saved budgeting currencies could not be checked in Payments');
+  await checkBillSchedule({frame,doc,q,expect,visible,resize,preview},'Payments',['JPY','USD','ZAR'],'EUR');
   q('[data-workspace-menu]').click();
   q('#workspace-navigation a[data-section=Reports]').click();
   await until(()=>q('#exchange-month-title')?.textContent.includes('JPY'),'Reports did not use the saved default for the monthly estimate');
@@ -443,10 +471,63 @@ async function exerciseConsole() {
   const calculatorAmount=q('[data-exchange-amount]');
   calculatorAmount.value='40'; calculatorAmount.dispatchEvent(inputEvent());
   expect(q('#exchange-result').textContent===yen(200) && fits(320),'The converter should show 40 ZAR in JPY and fit at 320px');
+  await checkTextLayout({frame, doc, q, resize, until, fits, expect}, specimens);
+  // One identity can have both grants. Opening the other app must leave the
+  // directory and the customer's own workspace picker independent.
+  document.cookie='staff_fixture_role=SuperAdmin; path=/';
+  document.cookie='workspace_access=1; path=/';
+  localStorage.setItem('mb.session',JSON.stringify({
+    user:{id:'currency-owner',email:'owner@example.invalid'},access_token:'fixture-access',refresh_token:'fixture-refresh'
+  }));
+  const toWorkspace='#staff-sections a[href="/workspace"]', toAdmin='#workspace-navigation a[href="/admin"]';
+  async function follow(selector,label,width) {
+    const links=doc().querySelectorAll(selector),link=links[0];
+    expect(links.length===1 && visible(link) && link.textContent.trim()===label,'Missing '+label+' at '+width+'px');
+    link.scrollIntoView({block:'center',behavior:'instant'});
+    link.focus();
+    const rect=link.getBoundingClientRect();
+    expect(doc().activeElement===link && fits(width) && rect.left>=0 && rect.right<=width+1 &&
+      link.contains(doc().elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)),
+      label+' is clipped, covered or unreachable at '+width+'px');
+    if(selector===toWorkspace && width===1440)await preview('switch-to-workspace-desktop',width,924);
+    if(selector===toAdmin && width===320)await preview('switch-to-admin-mobile',width,900);
+    link.click();
+  }
+  await go('/admin','Dashboard');
+  for(const [width,space] of [[320,'currency-personal'],[1440,'design-family'],[375,'design-business']]) {
+    await resize(width);
+    localStorage.setItem('mb.workspace.currency-owner',space);
+    if(visible(q('.staff-menu-toggle')))q('.staff-menu-toggle').click();
+    expect(visible(q('#staff-sections a[href="/admin?tab=Workspaces"]')),'Workspace directory was replaced');
+    await follow(toWorkspace,'My workspace',width);
+    await until(()=>doc()?.location.pathname==='/workspace' && q('[data-space]')?.value===space &&
+      q(space==='design-business'?'.biz-metrics':'#command-center'),'Did not restore '+space+' for the signed-in admin');
+    expect(!q('[data-space] option[value="w1"]'),'Directory entry leaked into the customer picker');
+    if(visible(q('[data-workspace-menu]')))q('[data-workspace-menu]').click();
+    await follow(toAdmin,'Admin console',width);
+    await until(()=>doc()?.location.pathname==='/admin' && q('.staff-role')?.textContent==='Super Admin' &&
+      q('main h1')?.textContent==='Dashboard','Did not return to Admin from '+space);
+  }
+  document.cookie='workspace_access=0; path=/';
+  q('[data-staff-refresh]').click();
+  await until(()=>q('#staff-sections') && !q(toWorkspace),'Customer access was removed but the workspace link remained');
+  document.cookie='workspace_access=1; path=/';
+  document.cookie='staff_fixture_role=Revoked; path=/';
+  frame.src='/workspace';
+  await until(()=>q('#workspace-navigation'),'Revoking staff access also blocked the customer workspace');
+  expect(!q(toAdmin),'Cached staff role exposed an admin link after revocation');
+  document.cookie='staff_fixture_role=SuperAdmin; path=/';
+  document.cookie='staff_verification=1; path=/';
+  await resize(1440);
+  const customerPage=doc();
+  frame.src='/workspace';
+  await until(()=>doc()!==customerPage && q('.biz-metrics'),'Staff verification should leave the customer workspace usable');
+  await follow(toAdmin,'Admin console',1440);
+  await until(()=>q('[data-staff-code-gate] form[data-staff-code] input[name=code]'),'Admin link bypassed staff verification');
+  expect(!q('#staff-sections, [data-staff-bell], .staff-dashboard-body'),'Private staff content shown before verification');
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
-  await checkTextLayout({frame, doc, q, resize, until, fits, expect}, specimens);
-  return 'Customer and staff layouts, long names, addresses, references and prices, menu and workspace switching, public and account forms, currency selections, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
+  return 'Customer and staff layouts, notifications, long names, addresses, references and prices, admin and workspace switching, public and account forms, currency selections, schedule help, Personal payment edits, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -566,6 +647,12 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'personal-payment-details-desktop':[1440,1050], 'personal-payment-details-mobile':[375,1280],
+  'personal-edit-desktop':[1440,950], 'personal-edit-mobile':[375,900],
+  'personal-schedule-desktop':[1440,950], 'personal-schedule-mobile':[375,900],
+  'staff-search-desktop':[1440,950], 'staff-search-mobile':[375,1460], 'staff-search-narrow':[320,1650],
+  'switch-to-workspace-desktop':[1440,924], 'switch-to-admin-mobile':[320,900],
+  'staff-notifications-desktop':[1440,920], 'staff-notifications-mobile':[375,900],
   'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
   'staff-requests-desktop':[1440,920], 'staff-requests-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
@@ -618,6 +705,8 @@ async function run() {
   let origin;
   const forbiddenRequests=[];
   const methods=methodFixture();
+  const notifications=notificationFixture(recordIds,forbiddenRequests);
+  const search=searchFixture(recordIds,forbiddenRequests);
   const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
     cycle:'Annual',currency:'USD',created_at:'2026-12-07T09:14:00Z'}];
   const apiTraffic={paths:[],pending:0};
@@ -659,6 +748,7 @@ async function run() {
       {id:'electricity-1',bill_id:'electricity',due_date:'2026-11-16',paid_date:'2026-11-10',decimal_value:'40.00'}]
   };
 
+  const edits=personalEditFixture(customerRecords,forbiddenRequests);
   const installmentRows={
     bills:[
       {...bill,id:'weekly',name:'Weekly groceries',currency:'USD',decimal_value:'20.00',due_date:'2025-11-01',recurrence:'Every N days',interval_count:7},
@@ -696,6 +786,7 @@ async function run() {
       const familyHistory=/\bhistory_fixture=1\b/.test(req.headers.cookie || '');
       const reminderFixture=/\breminder_fixture=1\b/.test(req.headers.cookie || '');
       const reminderAccess=reminderFixture && !/\breminder_access=revoked\b/.test(req.headers.cookie || '');
+      const editing=/\bpersonal_edit_fixture=1\b/.test(req.headers.cookie || '');
       const installmentFixture=/\binstallment_fixture=1\b/.test(req.headers.cookie || '');
       const leftFamily=familyHistory && /\bhistory_family_left=1\b/.test(req.headers.cookie || '');
       const textLayout=/\btext_layout=1\b/.test(req.headers.cookie || '');
@@ -734,9 +825,13 @@ async function run() {
           return send('text/html', '<!doctype html><meta charset="utf-8"><iframe title="Mushavo performance fixture" style="width:1280px;height:850px"></iframe><script>'+harness+'</script>');
         }
         const harness = 'const checkCustomerScreens='+checkCustomerScreens.toString()+
+          ';const checkBillSchedule='+checkBillSchedule.toString()+
+          ';const checkPaymentEdits='+checkPaymentEdits.toString()+
           ';const checkReminderJourney='+checkReminderJourney.toString()+
           ';const checkStaffRecordDetails='+checkStaffRecordDetails.toString()+';const recordIds='+JSON.stringify(recordIds)+
           ';const checkStaffMethods='+checkStaffMethods.toString()+
+          ';const checkStaffNotifications='+checkStaffNotifications.toString()+
+          ';const checkStaffSearch='+checkStaffSearch.toString()+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
           ';const livePlans='+JSON.stringify(livePlans)+';('+
@@ -775,8 +870,19 @@ async function run() {
         signupCurrencies={currency:data.currency,currencies:data.currencies};
         return send('application/json',JSON.stringify({user:{id:'signup-fixture'}}));
       }
-      if (req.headers.authorization==='Bearer currency-customer') {
-        if (url.pathname==='/rest/v1/rpc/app_access') return send('application/json',JSON.stringify({customer:true,staff_role:null}));
+      const fixtureRole=/staff_fixture_role=(Finance|Support|Revoked)/.exec(req.headers.cookie||'')?.[1];
+      const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
+      const dual=req.headers.authorization==='Bearer fixture-access' && /workspace_access=1/.test(req.headers.cookie || '');
+      if(dual && /staff_verification=1/.test(req.headers.cookie || '')) {
+        if(url.pathname==='/rest/v1/rpc/app_access')return send('application/json',JSON.stringify({customer:true,staff_role:null,staff_mfa_required:true}));
+        if(url.pathname==='/auth/v1/user')return send('application/json',JSON.stringify({factors:[{id:'fixture-factor',status:'verified',factor_type:'totp'}]}));
+        if(url.pathname.startsWith('/rest/v1/rpc/staff_')) {
+          if(url.pathname!=='/rest/v1/rpc/staff_navigation')forbiddenRequests.push('unverified '+url.pathname);
+          return send('application/json',JSON.stringify({details:'staff_mfa_required'}),403);
+        }
+      }
+      if (req.headers.authorization==='Bearer currency-customer' || dual && !url.pathname.startsWith('/rest/v1/rpc/staff_')) {
+        if (url.pathname==='/rest/v1/rpc/app_access') return send('application/json',JSON.stringify({customer:true,staff_role:dual?role:null}));
         if (url.pathname.startsWith('/rest/v1/rpc/')) {
           const chunks=[];
           for await(const chunk of req) chunks.push(chunk);
@@ -798,6 +904,8 @@ async function run() {
               value_date:'2026-11-16',party:'Example customer',source:'Bank transfer'}],budgets:[],setup:null}
           };
           const method=url.pathname.split('/').pop();
+          if (['personal_payment_edit_info','edit_personal_payment','save_dashboard_schedule'].includes(method))
+            return edits.reply(method,params,editing && req.method==='POST',send);
           if (reminderFixture && method==='reminder_settings') return send('application/json',JSON.stringify(reminder.settings(params)));
           if (installmentFixture && method==='record_payment') {
             installmentRows.payments.push({id:params.p_id,bill_id:params.p_bill,due_date:params.p_due,
@@ -835,6 +943,7 @@ async function run() {
           const scope=url.searchParams.get('workspace_id') || url.searchParams.get('bills.workspace_id');
           const table=url.pathname.split('/').pop();
           let rows=scope && scope!=='eq.'+personal.id ? [] : (customerRecords[table]||[]);
+          if (editing && scope==='eq.'+personal.id && edits.rows[table]) rows=edits.rows[table];
           if (installmentFixture && scope==='eq.'+personal.id && installmentRows[table]) rows=installmentRows[table];
           if(reminderAccess && scope==='eq.'+reminder.workspace.id)rows=reminder.rows(table);
           if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
@@ -845,10 +954,10 @@ async function run() {
           return sendStaffRows(req,res,url,rows);
         }
       }
-      const fixtureRole=/staff_fixture_role=(Finance|Support|Revoked)/.exec(req.headers.cookie||'')?.[1];
-      const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (['staff_notifications','read_staff_notifications','save_staff_notification_preferences','staff_alert_detail'].includes(staffRpc) && req.method==='POST')
+        return notifications(staffRpc,req,role,send);
       if (staffRpc==='close_payment_request' && req.method==='POST') {
         if (!['Finance','Super Admin'].includes(role)) {
           forbiddenRequests.push(role+' /'+staffRpc);
@@ -857,6 +966,8 @@ async function run() {
         const chunks=[];
         for await (const chunk of req) chunks.push(chunk);
         const {p_id}=JSON.parse(Buffer.concat(chunks).toString());
+        if (/staff_search_fixture=1/.test(req.headers.cookie || ''))
+          return send('application/json','null',search.answer(p_id)?200:400);
         if (p_id!==paymentRequests[0]?.id) return send('application/json','{}',400);
         paymentRequests.shift();
         return send('application/json','null');
@@ -882,7 +993,10 @@ async function run() {
         const chunks=[];
         for await (const chunk of req)chunks.push(chunk);
         const request=JSON.parse(Buffer.concat(chunks).toString());
+        if (/staff_search_fixture=1/.test(req.headers.cookie || ''))
+          return send('application/json',JSON.stringify(search.page(request,role,req.headers.authorization)));
         const response=staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0);
+        response.customer=dual;
         if (request.p_tab==='Finance' && !request.p_offset && ['Super Admin','Finance'].includes(role))
           Object.assign(response,{payment_requests:paymentRequests,payment_request_count:paymentRequests.length});
         return send('application/json',JSON.stringify(response));

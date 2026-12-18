@@ -43,7 +43,7 @@ async function checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths
     manage(key).click();
     await until(()=>editor()?.dataset.key===key,'Could not edit '+key);
     const f=editor();
-    expect(f.dataset.country===region().value && q('dialog').textContent.includes(region().selectedOptions[0].textContent),
+    expect(f.dataset.country===region().value && q('#dialog[open]').textContent.includes(region().selectedOptions[0].textContent),
       'Editor did not identify the active country');
     expect(doc().activeElement===f.querySelector('[data-method-required]'),'Focus did not move to the first detail');
     expect(f.elements.enabled.getAttribute('role')==='switch' && f.elements.note.maxLength===1000,'Missing switch or note');
@@ -73,7 +73,7 @@ async function checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths
   await resize(320);
   let bank=await open('bank_transfer');
   expect(!bank.elements.enabled.checked && bank.elements.account_number.maxLength===64,'Disabled bank or account number is invalid');
-  expect(fits(320) && q('dialog').scrollWidth<=q('dialog').clientWidth,'Bank editor overflows on a phone');
+  expect(fits(320) && q('#dialog[open]').scrollWidth<=q('#dialog[open]').clientWidth,'Bank editor overflows on a phone');
   await preview('staff-bank-mobile',375,900);
   bank.elements.enabled.click();
   expect(!bank.checkValidity() && bank.elements.branch.required && !bank.elements.note.required,'Incomplete bank was eligible for publication');

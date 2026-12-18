@@ -60,6 +60,7 @@ async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
       'Access-Control-Allow-Headers':'authorization, apikey, content-type, prefer'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const send=(value,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
+    if(endpoint==='/rest/v1/rpc/android_release_notice' && req.method()==='POST')return send(null);
     const session=()=>({user,access_token:state.token,refresh_token:state.token+'-refresh',expires_at:4102444800});
     if(endpoint==='/auth/v1/token'&&url.search==='?grant_type=password')return send(session());
     if((await req.allHeaders()).authorization!=='Bearer '+state.token)return reject('Incorrect test session');
@@ -90,15 +91,28 @@ async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
     }
     const base={role:state.role,customer:state.customer};
     const allowed=roles[state.role]||[];
+    if(endpoint==='/rest/v1/rpc/android_release_settings' && req.method()==='POST' && state.role==='Super Admin'){
+      return send({revision:0,mode:'off',version:'',message:'',url:''});
+    }
+    if(endpoint==='/rest/v1/rpc/staff_notifications' && req.method()==='POST' && allowed.length){
+      const {p_filter,p_offset}=req.postDataJSON();
+      if(!['Count','All'].includes(p_filter)||p_offset!==0)return reject('Unexpected alert query');
+      const kind=state.role==='Support'?'ticket':'invoice';
+      const item={kind,state:'action',source:kind==='ticket'?'demo-ticket':invoice.id,
+        version:'sample-1',at:new Date().toISOString(),read:false};
+      const preferences=state.role==='Super Admin'?{changes:true,delivery:true,daily:false}:null;
+      return send({...base,preferences,unread:1,total:1,items:p_filter==='Count'?[]:[item]});
+    }
     if(allowed.includes('Plans') && req.method()==='GET'){
       if(endpoint==='/rest/v1/billing_catalog')return send(['Free','Personal','Family','Business'].map(plan=>({plan,available:true})));
       if(endpoint==='/rest/v1/prices')return send([]);
     }
     if(endpoint==='/rest/v1/rpc/staff_navigation'){
-      const tab=req.postDataJSON().p_tab;
+      const request=req.postDataJSON(),tab=request.p_tab;
       if(!state.role)return send(base);
       if(!allowed.includes(tab))return reject('Unexpected restricted read of '+tab);
       state.reads.push(tab);
+      if(request.p_query)state.search=request;
       if(tab==='Dashboard'||tab==='Analytics'){
         const services=Object.keys(helpers).filter(key=>allowed.includes(helpers[key]))
           .map(key=>({key,count:1,buckets:[],recent:[]}));
@@ -137,6 +151,13 @@ async function dashboard({page,state}) {
   assert.equal(await page.locator('#workspace-content').count(),0);
   assert.equal(await page.evaluate(()=>localStorage.getItem('mb.session')),null);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Staff dashboard overflows');
+  await page.locator('[data-staff-bell] .staff-bell-count').filter({hasText:'1'}).waitFor();
+  await page.locator('[data-staff-bell]').click();
+  const inbox=page.locator('[data-staff-notifications][open]');
+  const kind=state.role==='Support'?'ticket':'invoice';
+  await inbox.locator('[data-alert-kind="'+kind+'"]').waitFor();
+  assert.equal(await inbox.locator('[data-alert-settings]').isVisible(),state.role==='Super Admin');
+  await inbox.locator('[data-alert-close]').click();
   assert.deepEqual(state.errors,[]);
 }
 async function openTab(page,tab) {
@@ -177,6 +198,12 @@ test('Staff • Super Admin has the complete website menu and can open managemen
   await openTab(page,'Analytics');
   await page.locator('.staff-table').waitFor({state:'attached'});
   await openTab(page,'Workspaces');
+  const search=page.locator('[data-staff-search="Workspaces"]');
+  await search.locator('input[name=query]').fill('household');
+  await search.locator('button[type=submit]').click();
+  await page.locator('.staff-match-count').filter({hasText:'1 match'}).waitFor();
+  assert.deepEqual(state.search,{p_tab:'Workspaces',p_offset:0,p_query:'household',p_filter:'',p_plan:''});
+  assert(!page.url().includes('household'));
   await page.locator('[data-grant]').click();
   await page.locator('dialog[open] [data-form=grant]').waitFor();
   await page.locator('dialog [data-close]').click();
@@ -188,6 +215,13 @@ test('Staff • Super Admin has the complete website menu and can open managemen
   await page.locator('dialog [data-close]').click();
   await openTab(page,'Settings');
   assert.match(await page.locator('#staff-content').innerText(),/Platform settings/);
+  await page.locator('[data-alert-preferences] [data-alert-save]:enabled').waitFor();
+  await page.locator('[data-android-manage]').click();
+  const editor=page.locator('#dialog[open] [data-android-editor]');
+  await editor.waitFor();
+  assert.equal(await editor.locator('[name=mode]').inputValue(),'off');
+  assert(await editor.locator('button[type=submit]').isDisabled());
+  await page.locator('#dialog [data-close]').click();
   assert(state.reads.includes('Plans'));
   await signOut(app);
 });

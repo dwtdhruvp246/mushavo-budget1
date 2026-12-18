@@ -24,6 +24,8 @@ async function exercise(width) {
     const {pathname,searchParams:params}=new URL(input);
     const request=options.body&&JSON.parse(options.body);
     if(options.headers.Authorization!=='Bearer fixture') unexpected.push('Missing staff session');
+    if(pathname==='/rest/v1/rpc/staff_notifications' && options.method==='POST' && request?.p_filter==='Count')
+      return Response.json({role,unread:0,total:0,watermark:'0',items:[],preferences:{}});
     if(pathname==='/rest/v1/rpc/staff_navigation' && request?.p_tab==='Plans') {
       // Price rows are paged separately. An empty directory page must still
       // distinguish a configured plan from one with no active price.

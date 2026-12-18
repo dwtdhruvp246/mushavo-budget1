@@ -22,11 +22,11 @@ fs.mkdirSync(path.join(dir,'assets'), {recursive:true});
 const write = (file,value)=>fs.writeFileSync(path.join(dir,file),value);
 const read = file=>fs.readFileSync(path.join(dir,file),'utf8');
 const styles = ['style','exchange','workspace-content','workspace-nav'];
-const scripts = ['unsaved-work','runtime','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared'];
+const scripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared'];
 // Use separate pages as on the website. Customer event handlers must not react
 // to staff forms (e.g. a support ticket's status picker).
 const staffStyles = ['style','staff'];
-const staffScripts = ['unsaved-work','runtime','currency-data','currency-core','currencies','plan-comparison','staff','shared'];
+const staffScripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','plan-comparison','staff','shared'];
 const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'];
 for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])].map(s=>s+'.css')
   .concat([...new Set([...scripts,...staffScripts,...features,'business-receipts'])].map(s=>s+'.js'),
@@ -35,7 +35,7 @@ for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])]
 }
 const icon = 'assets/pwa-icon-maskable-512.png';
 fs.copyFileSync(path.join(__dirname,icon),path.join(dir,icon));
-for (const file of ['mobile.css','mobile.js','staff-proof.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);
 require('./transport.cjs')(dir);
@@ -87,11 +87,11 @@ function documentShell(styles, scripts) {
   '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src '+url+'; font-src \'self\'; img-src \'self\' data: blob:; object-src \'none\'; frame-src \'none\'; base-uri \'none\'; form-action \'none\'">',
   '<meta name="application-version" content="'+version+'"><title>Mushavo Budget</title>',
   '<link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>',
-  ...[...styles,'mobile','mushavo'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
+  ...[...styles,'mobile','mushavo','android-update'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
   '</head><body class="android-pilot"><div id="connection" role="status" hidden>Offline · Reconnect to continue</div>',
   '<div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
   '<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>',
-  ...['config',...scripts,'transport','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
+  ...['config',...scripts,'transport','android-update','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
   ].join('\n');
 }

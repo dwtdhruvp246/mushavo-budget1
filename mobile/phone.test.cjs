@@ -78,6 +78,7 @@ async function phone(t, role, width, {offline=false}={}) {
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const send = value=>route.fulfill({status:200,headers,body:JSON.stringify(value),contentType:'application/json'});
     const endpoint=url.pathname;
+    if (endpoint==='/rest/v1/rpc/android_release_notice' && req.method()==='POST') return send(null);
     paths.push(endpoint);
     if (endpoint==='/auth/v1/token' && url.search==='?grant_type=password') {
       return send({user,access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:4102444800});
@@ -102,6 +103,16 @@ async function phone(t, role, width, {offline=false}={}) {
       const p=req.postDataJSON();
       payments.push({id:p.p_id,bill_id:p.p_bill,due_date:p.p_due,paid_date:p.p_date,decimal_value:p.p_amount,method:p.p_method});
       return send(p.p_id);
+    }
+    if (endpoint==='/rest/v1/rpc/personal_payment_edit_info' || endpoint==='/rest/v1/rpc/edit_personal_payment') {
+      const p=req.postDataJSON();
+      const row=payments.find(item=>item.id===p.p_payment && item.bill_id==='bill-0');
+      if (!row || req.method()!=='POST') return route.abort('blockedbyclient');
+      const revision=row.edit_revision??0;
+      if (endpoint.endsWith('_info')) return send({revision,locked:false});
+      if (p.p_revision!==revision || !p.p_request) return route.abort('blockedbyclient');
+      Object.assign(row,{decimal_value:p.p_amount,paid_date:p.p_date,method:p.p_method,edit_revision:revision+1});
+      return send(row.id);
     }
     if (endpoint==='/rest/v1/bills' || endpoint==='/rest/v1/payments') {
       const bills = endpoint.endsWith('/bills');
@@ -133,7 +144,7 @@ async function phone(t, role, width, {offline=false}={}) {
   return {page,paths,payments,errors};
 }
 
-test('Phone • sign in, save one installment, verify plan, switch workspace and sign out',async t=>{
+test('Phone • sign in, save and correct one installment, verify plan, switch workspace and sign out',async t=>{
   const {page,paths,payments,errors}=await phone(t,{customer:true},390);
   const menu=()=>page.locator('[data-workspace-menu]:visible').first().click();
   await page.locator('#cc-next-title').waitFor();
@@ -161,6 +172,15 @@ test('Phone • sign in, save one installment, verify plan, switch workspace and
   await page.locator('[data-shortcut=Payments]').click();
   await page.locator('.payment-history-row[data-payment-history]').filter({hasText:'35.25'}).waitFor();
   await page.locator('[data-shortcut=Payments][aria-current=page]').waitFor();
+  await page.locator('.payment-history-row[data-payment-history]').click();
+  await page.locator('[data-edit-payment]').click();
+  const editor=page.locator('dialog[open] [data-form=edit-payment]');
+  await editor.locator('[name=amount]').fill('36.25');
+  await editor.locator('button[type=submit]').click();
+  await page.locator('[data-payment-history-detail]').filter({hasText:'Edited'}).filter({hasText:'36.25'}).waitFor();
+  assert.equal(payments.length,1);
+  assert.equal(payments[0].edit_revision,1);
+  assert.equal(payments[0].decimal_value,'36.25');
   await menu();
   await page.evaluate(()=>window.testBridge.listeners.backButton({canGoBack:true}));
   assert.equal(await page.locator('.drawer-open').count(),0);

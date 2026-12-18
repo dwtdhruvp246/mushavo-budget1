@@ -22,6 +22,7 @@ function fixture(role,customer=false) {
   const reply=(result,status=200)=>new Response(JSON.stringify(result),{status});
   async function fetch(url,options) {
     const endpoint=new URL(url).pathname;
+    if(endpoint==='/rest/v1/rpc/android_release_notice' && options.method==='POST')return reply(null);
     if(endpoint==='/auth/v1/token')return reply(tokens());
     assert.equal(options.headers.Authorization,'Bearer '+tokens().access_token);
     if(endpoint==='/rest/v1/rpc/app_access')return reply({customer,staff_role:state.locked?null:role,staff_mfa_required:state.locked});
@@ -47,11 +48,18 @@ function fixture(role,customer=false) {
     const app={querySelector:q=>q==='[data-staff-code-gate]'?gate:null};
     const document={
       body:{dataset:{}},forms:[],addEventListener(){},getElementById:()=>({}),
+      // The update dialog is constructed at startup. These tests keep it
+      // detached and exercise role entry only. The phone suite opens it.
+      createElement(tag){
+        assert.equal(tag,'dialog');
+        return {setAttribute(){},addEventListener(){},remove(){},querySelector:()=>({addEventListener(){}})};
+      },
       querySelector:q=>q==='#app'?app:q==='#dialog'?{open:false}:null
     };
     const context=vm.createContext({
       sessionStorage,document,URL,URLSearchParams,location,fetch,navigator:{onLine:true,language:'en-ZA'},
-      addEventListener(){},removeEventListener(){},history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location);}}
+      addEventListener(){},removeEventListener(){},setInterval(){},clearTimeout(){},
+      history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location);}}
     });
     context.window=context;
     for(const [,script] of file.matchAll(/<script src="\/(.+?\.js)"><\/script>/g)) {
@@ -65,8 +73,32 @@ function fixture(role,customer=false) {
   const login=()=>vm.runInContext("pageForms.get('login')",context)('login',{email:user.email,password:'fictional'},{
     elements:{password:{}},setAttribute(){},removeAttribute(){},querySelector:()=>({})
   });
-  return {login,screen,state,session:()=>JSON.parse(sessionStorage.getItem('mb.session'))};
+  return {login,screen,state,context,session:()=>JSON.parse(sessionStorage.getItem('mb.session'))};
 }
+
+test('Android bundles the current dashboard styles, history and currency code from the website',()=>{
+  for(const file of ['command-center.css','business-ledger.css','staff.css','payment-history.css',
+    'style.css','payment-history.js','currencies.js']) {
+    assert.equal(asset(file),fs.readFileSync(path.join(__dirname,'../dist',file),'utf8'),file);
+  }
+});
+
+test('Payment editing requires an active Personal bill in the signed-in owner’s workspace',async()=>{
+  const {context,login}=fixture(null,true);
+  await login();
+  vm.runInContext(asset('payment-history.js'),context,{filename:'payment-history.js'});
+  const bill={workspace_id:'home'};
+  const owner={kind:'Personal',id:'home',owner_id:'fixture'};
+  for(const [changes,row,allowed] of [
+    [{},bill,true], [{owner_id:'other'},bill,false], [{kind:'Family'},bill,false],
+    [{kind:'Business'},bill,false], [{suspended:true},bill,false],
+    [{},{...bill,paused:true},false], [{},{...bill,plan_paused:true},false], [{},{workspace_id:'other'},false]
+  ]) {
+    context.workspaceFixture={...owner,...changes};
+    vm.runInContext('data={w:workspaceFixture,role:"Owner"}',context);
+    assert.equal(context.canEditPersonalBill(row),allowed);
+  }
+});
 
 test('Shared Android entry admits customers and clears unassigned logins',async()=>{
   const admitted=fixture(null,true),denied=fixture(null,false);
@@ -96,6 +128,16 @@ for(const role of roles)test('Android entry and MFA • '+role,async()=>{
   assert.equal(f.session().access_token,'verified');
   assert.equal(f.session().appAccess.staff_role,role);
   assert.match(app.innerHTML,/id="staff-sections"/);
+  assert.match(app.innerHTML,/data-staff-bell/);
+  const settings=()=>context.renderStaffPage('Settings',role,{rows:[],total:0});
+  if(role==='Super Admin')assert.match(settings().body,/data-android-manage/);
+  else assert.throws(settings,/does not have access/);
+  for(const tab of ['Workspaces','Users','Finance','Support','Enquiries']) {
+    const access=role==='Super Admin' || (role==='Finance' ? tab==='Finance' : ['Support','Enquiries'].includes(tab));
+    const render=()=>context.renderStaffPage(tab,role,{rows:[],total:0},0,{query:'sample'});
+    if(access)assert.match(render().body,new RegExp('data-staff-search="'+tab+'"'));
+    else assert.throws(render,/does not have access/);
+  }
   assert.equal(app.innerHTML.includes('tab=Payment+Methods'),role==='Super Admin');
   assert.equal(app.innerHTML.includes('tab=Enquiries'),role!=='Finance');
   assert.equal(app.innerHTML.includes('tab=Finance'),role!=='Support');

@@ -121,3 +121,65 @@ Engineering and QA compared the 14 December 2026 candidate with the previous pro
 | 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Publication and client update, high | Review build `7ce38a1` includes the final theme and accessibility corrections. Recheck the generated shell stamp, menu version, static assets, public plan catalogue and account redirects on production. Retain `87a8d2a` for rollback. | Release owner checks the development audit on the release commit, then the production run on main before building the separate Android pilot. Repeat at each release. |
 
 To reproduce the screen comparison, use Node 24 with Chrome and install Playwright 1.58.2 and axe-core 4 in a temporary directory. Set NODE_PATH to its node_modules and CHROME_BIN to Chrome. Run `node tests/brand-preview.cjs <original-dist> captures before` and then `node tests/brand-preview.cjs dist captures after`. The original and candidate use matching data and dates. Inspect the comparison and the manual review entries separately from automated failures, especially contrast on translucent backgrounds.
+
+## Platform Admin notification bell
+
+Release candidate based on `600c0ac`. GitHub Actions records the tested commit and production SHA in the Development audit runs. The previous staff client works with the additive endpoints in 052 and 053. Retain that client for rollback.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Staff access and privacy, high | The baseline had no staff inbox. Isolated tests passed for MFA, role changes, customer denial, private read markers and off-page record access. Previews omit customer messages, addresses and payment references. | Run `tests/staff_notifications.sql` when changing roles, record access or staff endpoints. Verify private grants on release. |
+| 36, 38–40, 51–52, 83–84, 90–92, 97, 113 | Financial and delivery events, high | Fictional approvals stayed separated by currency. Duplicate writes, new replies, grouped delivery errors and fault injection passed. Reading leaves payments and work queues unchanged. | Run `tests/staff_admin_alerts.sql` with both mail suites. Apply 052 before 053 and check the single hourly digest job. Compare plan, payment and email configuration before and after. |
+| 29–32, 75, 99–100, 104, 112, 120–121 | Recovery, high | Trigger-free imports need an explicit rebuild. Open Finance items are checked after the isolated restore. | Require both disposable Supabase projects and the receipt checksum test in `tests/isolated-backend.sh` before promotion. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Staff header and release, medium | Chromium checks passed at 320–1920 px with isolated data, including Escape focus, direct links, role downgrade, refresh failure, unsaved preferences and navigation performance. The plan switch fixture now accepts the badge count request. | `tests/staff_layout.cjs`, `tests/staff_notifications_browser.cjs`, `tests/plan_availability_ui.cjs` and the release workflow. Verify live assets, public routes and backend destination after deployment. |
+
+## Switching between Platform Admin and a budget workspace
+
+The release owner retains `07e5ea5` as the previous client. Record the release SHA from the Development audit run when publishing. Existing staff and customer permissions remain independent. The website update changes no permissions by itself.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Dual access, high | The original client lacked both sidebar controls. An isolated Super Admin with an existing Personal workspace regained that same budget and term when the customer grant was restored twice. A shared Viewer role remained limited, another owner's private bill stayed hidden and staff verification and customer revocation remained effective. | `tests/staff_workspace_switch.sql` passed in the isolated PostgreSQL run. Rerun with the Auth and permissions checks whenever account admission changes. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Navigation and release, medium | The original 320 px checks failed for both missing links. Isolated Chrome exercised the round trip for Personal, Family and Business, retained the selected budget, and verified the staff directory, keyboard access, mobile menu, role changes and verification prompt. | `tests/staff_layout.cjs` and the existing browser performance and update suites. Repeat at each release. Verify production assets and the separate account grant after approval. |
+
+## Admin search and invoice status
+
+The baseline client `ab56dc1` lacked search controls on all five list pages and displayed invoice status in the description. The release owner retains it for rollback. The Development audit runs record candidate and production commit IDs. Install 054 before the new assets. The migration adds read-only function signatures and keeps existing navigation calls available.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Staff access and privacy, high | The 40-suite isolated PostgreSQL run passed. Search uses verified roles, rejects invalid filters, treats wildcards literally, and counts matches before paging. Tests covered dual roles, unauthorized direct calls and staff verification. | `tests/staff_search.sql` and `tests/account_admission.cjs`. Verify old and new API signatures in disposable Supabase before publication. Recheck on staff, list or access changes. |
+| 36, 38–40, 51–52, 83–84, 90–92, 97, 113 | Invoice search, high | Approved and declined references, exact KWD amounts, open requests beyond 50 and financial role boundaries passed on fictional records. Private proof and internal note fields stay out of results. | Verify the grants and unchanged billing records after installing 054. Repeat on invoice or request changes. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Search and status display, medium | Initial Chrome checks confirmed missing controls and status badges. The candidate passed at 320–1920 px with four right-aligned text labels, long references, request paging, cleared searches and return from detail. Search terms stay out of URLs and local storage. | `tests/staff_search_browser.cjs` runs inside `tests/staff_layout.cjs`. Review captured layouts, production assets and release checks at deployment. |
+
+## Personal bill scheduling and payment corrections
+
+Keep `36ad1e8` as the previous client. Install migration 055 before publishing the updated assets. The Development audit runs record the exact candidate and production commits. Check unchanged billing and payment data at deployment. A client rollback can retain the new columns and edit history.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Owner access, high | The baseline had no correction function. The isolated tests allowed the Personal owner and denied cross-owner, Family, suspended, voided and paused access. Anonymous callers have no execute privilege. Clients have no direct payment write access. | Recheck function grants and private table access with `tests/personal_payment_edits.sql` whenever permissions change. |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Payment totals, high | Isolated PostgreSQL checked KWD precision, installment caps, reopening a bill, monthly purchase alignment, stale revisions and duplicate requests. Simultaneous local edits and Cashbook attachments exposed a race with an older client. The corrected trigger rejected an outdated amount or date. Chrome reconciled edited totals in Dashboard, Reports, print and CSV. | Recheck with `tests/personal_payment_edits.sql`, `tests/personal_payments.cjs` and `tests/financial_views.cjs` when changing the schedule or ledger. |
+| 29–32, 42–43, 75, 99–100, 104, 112, 120–121 | Proof and recovery, high | Isolated edits kept the payment ID, receipt path, payer and recorder. Another owner could not read the payment or proof. | Confirm concurrent submissions, the private table fingerprint, restored revision and receipt checksums in the disposable Supabase run with `tests/receipt_recovery.cjs`. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Bill and payment forms, medium | Both forms originally offered 153 options for a two-currency budget. Chrome checked the saved list, unsupported typed codes, keyboard, touch and hover help, payment editing and layout at mobile and desktop widths. | Repeat `tests/staff_layout.cjs` and verify the generated client update and deployed routes. |
+
+## Compact Personal dashboard
+
+The release candidate uses client `bd9e5e80ab9975c60e8d`. Keep `a9be555` for rollback. The Development audit runs identify the tested and published commits. This display change leaves Cashbook forecasts, saved plans and financial calculations in place.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Bill visibility and actions, medium | The original dashboard included an unwanted payday panel. With fictional records, the updated dashboard omitted it, opened set-aside targets from the schedule, retained the correct next payment and kept the four summary figures. First-bill and Family controls passed. | Repeat `tests/command_center.cjs`, `tests/customer_layout.cjs` via `tests/staff_layout.cjs` and the financial view checks on dashboard changes. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Layout and release, medium | The same bill schedule heading moved from 668 to 440 CSS pixels below the top at 1536 px wide, and from 864 to 582 at 390 px. Chrome checks covered 320–1920 px, currency amounts, month controls and row spacing. | Check the release fingerprint and compare the published files with the tested build. |
+
+## Compact Family, Business and Admin dashboards
+
+Client `fa7edec62efd19d7376c` follows `b537a0b`, the rollback point. The Development audit records the candidate and production commits. Measurements below are CSS pixels from the top of the page with the same fictional records before and after each change. No migration or account changes are required.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Role-specific controls, high | A Family viewer could expand assignments and open targets without gaining permission to record shared payments. Super Admin, Support and Finance kept their own queues. At 390 px wide, Recent records moved from 897 to 684 for Super Admin, 798 to 604 for Support and 725 to 549 for Finance. | Repeat the role, queue and navigation checks in `tests/staff_layout.cjs` and `tests/customer_layout.cjs`. |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Amounts and bill access, medium | The separate Family targets panel stretched the next-bill row. Moving the action beside Bill schedule brought the heading from 929 to 493 at 1536 px wide and 838 to 614 at 390 px. Mixed-currency totals retained KWD precision. With three company accounts and two currencies, recent Business transactions moved from 1144 to 695 at 1440 px and 1533 to 1137 at 390 px. | Repeat `tests/command_center.cjs`, financial views and the Business daily browser checks with balance breakdowns and role restrictions. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Layout and release, medium | Focused Chrome checks covered widths from 320 to 1920 px, including 44 px controls, phone layouts and desktop charts. A two-tab update preserved the open payment draft. | Run both Development audit jobs and verify the deployed assets and account routes against this build. |
+
+Android release notices cover controls 10–24, 23–28, 41–47, 65–73, 79–80 and 101–105. Engineering and QA use the candidate commit and the isolated workflow logs for evidence. The SQL suite checks guest access, Super Admin verification, revoked roles, rejected inputs, simultaneous revision protection and withdrawal. The Android job checks fictional notifications, version ordering, both approved APK destinations, postponement, reconnects, draft safety and a required update on a phone. Repeat on changes to login, update handling, signing or distribution. An isolated pass leaves production untouched. Verify the actual download, certificate continuity, on-device installation and withdrawal before enabling a notice.

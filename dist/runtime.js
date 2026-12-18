@@ -282,6 +282,15 @@ function staffIcon(name) {
   return `<i class="staff-symbol" data-icon="${safe(name.toLowerCase())}" aria-hidden="true"></i>`;
 }
 
+// Cross the two application shells with a normal link. The destination checks
+// access again, and the browser's unsaved-work prompt still applies.
+function accountSwitchLink(toAdmin) {
+  return '<a class="account-switch" href="'+(toAdmin?'/admin':'/workspace')+'">'+
+    '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" '+
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4"/></svg>'+
+    (toAdmin?'Admin console':'My workspace')+'</a>';
+}
+
 function accountDisplayName(user) {
   const names = [user?.user_metadata?.full_name, user?.user_metadata?.name, user?.email];
   return names.find(value => typeof value === 'string' && value.trim())?.trim() || 'Account';

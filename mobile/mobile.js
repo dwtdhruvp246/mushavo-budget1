@@ -43,7 +43,9 @@ function showPhoneLogin() {
     '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></form>'+
     '<a class="phone-confirm" href="/resend">Resend confirmation email</a></section>'+
     '<footer><a href="/privacy">Privacy</a><i aria-hidden="true"></i><a href="/terms">Terms of use</a>'+
-    '<small>Android pilot · '+safe(appVersion())+' · Live accounts</small></footer></main>';
+    '<small>Android pilot · '+safe(appVersion())+' · Live accounts</small>'+
+    '<button type="button" id="preview-android">Preview update notices</button></footer></main>';
+  document.getElementById('preview-android').onclick = () => window.androidUpdates.previewNotice();
   const password = document.getElementById('password');
   document.getElementById('reveal').onclick = event => {
     const hidden = password.type==='password';
@@ -118,10 +120,13 @@ document.addEventListener('click',async event=>{
 
 function phoneBack({canGoBack}) {
   if (leaving) return;
+  if (window.androidUpdates?.back()) return;
   if (dlg.open) {
     if (!unsavedWork.hasPending() || confirm('Close without saving?')) dlg.close();
     return;
   }
+  const closeAlerts=document.querySelector('[data-staff-notifications][open] [data-alert-close]');
+  if(closeAlerts) {closeAlerts.click();return;}
   if(document.querySelector('.drawer-open')) {setWorkspaceDrawer(false);return;}
   const menu = document.querySelector('.staff-menu-toggle[aria-expanded="true"]');
   if (menu) {menu.click();menu.focus();return;}
@@ -143,6 +148,7 @@ if (nativeApp) {
   let backgroundAt;
   void nativeApp.addListener('appStateChange',({isActive})=>{
     if (!isActive) { backgroundAt=Date.now(); return; }
+    window.androidUpdates?.resume();
     if (backgroundAt && session && !dlg.open && !unsavedWork.hasPending()) {
       if (staffDocument && adminData) {
         // Revalidate on return. Do not replace an active authenticator challenge.
