@@ -81,6 +81,7 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false}=
     if (p==='/auth/v1/logout' && url.searchParams.get('scope')==='local') {state.logouts++;return send({});}
     if (p==='/rest/v1/rpc/app_access') {
       state.checks++;
+      if (state.transient) return send({message:'Temporarily offline'},503);
       return send({customer:!disabled,staff_mfa_required:staff&&!verified,staff_role:staff&&verified?'Finance':null});
     }
     if (disabled) return fail('Account no longer authorised');
@@ -205,4 +206,30 @@ test('Remembered dual-role access still honours the staff challenge and persists
   assert.equal(await page.locator('.staff-role').textContent(),'Finance');
   assert.deepEqual(state.saved,credential(2));
   assert.equal(state.passwords,0);
+});
+
+test('A temporary outage during the account check keeps the new credential and retries without a password',async t=>{
+  const {state,reopen}=await install(t);
+  state.transient=true;
+  const page=await reopen();
+  await page.locator('#retry-session').waitFor();
+  assert.deepEqual(state.saved,credential(1));
+  assert.equal(state.workspaces,0);
+  assert.equal(await page.locator('#mobile-login').count(),0);
+  state.transient=false;
+  await page.locator('#retry-session').click();
+  await page.locator('#command-center').waitFor();
+  assert.deepEqual(state.saved,credential(2));
+  assert.equal(state.passwords,0);
+});
+
+test('Signing out of the offline restore screen removes the saved sign-in before reconnecting',async t=>{
+  const {state,reopen}=await install(t);
+  const page=await reopen(true);
+  await page.locator('.mobile-restore [data-signout]').click();
+  await page.locator('#mobile-login').waitFor();
+  await page.context().setOffline(false);
+  assert.deepEqual(state.saved,{});
+  await (await reopen()).locator('#mobile-login').waitFor();
+  assert.equal(state.refreshes,0);
 });

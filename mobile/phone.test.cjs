@@ -347,3 +347,18 @@ test('Phone • a delayed Personal refresh cannot replace the Family workspace a
   assert.equal(new URL(page.url()).searchParams.get('workspace'),'group');
   await verify();
 });
+
+test('Phone • a subscription grant updates the open menu without closing it',async t=>{
+  const {page,access,menu,updatePlan,verify}=await livePhone(t);
+  await menu();
+  const drawer=page.locator('.drawer-open #workspace-navigation');
+  await drawer.waitFor();
+  assert.match(await access.textContent(),/Free - Active/);
+  updatePlan('Personal','2028-01-01');
+  await page.clock.fastForward(16000);
+  await drawer.locator('[data-access]').filter({hasText:'Personal - Active'}).waitFor();
+  assert.match(await drawer.locator('.workspace-profile small').innerText(),/Personal$/);
+  await drawer.locator('[data-section=Subscription]').click();
+  await page.locator('.bl-plan-tag strong').filter({hasText:'Personal'}).waitFor();
+  await verify();
+});

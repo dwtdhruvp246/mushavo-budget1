@@ -16,7 +16,7 @@ window.liveWorkspace = (() => {
   function busy() {
     return unsavedWork.hasPending() || data.pending.size || data.ratesLoading ||
       document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]') ||
-      document.querySelector('dialog[open], .drawer-open, [aria-busy="true"], [data-staff-code-gate]');
+      document.querySelector('dialog[open], [aria-busy="true"], [data-staff-code-gate]');
   }
   function defer() {
     if (!deferred) deferred = setTimeout(() => {
@@ -85,13 +85,29 @@ window.liveWorkspace = (() => {
 
       // Publish only a complete, still-current snapshot. Discard cached tabs
       // from the previous plan, including free-plan restrictions on schedules.
+      // The drawer itself shows the account plan. Keep it open and preserve
+      // the user's position when the new workspace header replaces the old one.
       const x = window.scrollX, y = window.scrollY;
+      const rail = document.querySelector('.drawer-open #workspace-navigation');
+      const railTop = rail?.scrollTop;
+      const sectionFocus = rail?.contains(document.activeElement) && document.activeElement.dataset.section;
       openingWorkspace = null;
       next.checkedAt = Date.now();
       next.generation = ++loadGeneration;
       data = next;
       await showWorkspaceSection();
-      if (data === next && workspaceVisit === visit+1) window.scrollTo({left:x,top:y,behavior:'instant'});
+      if (data !== next || workspaceVisit !== visit+1) return;
+      if (rail && !rail.isConnected) {
+        const trigger = document.querySelector('.workspace-topbar [data-workspace-menu]');
+        const newRail = document.getElementById('workspace-navigation');
+        if (trigger && newRail) {
+          setWorkspaceDrawer(true,trigger);
+          if (sectionFocus) Array.from(newRail.querySelectorAll('[data-section]'))
+            .find(link=>link.dataset.section===sectionFocus)?.focus({preventScroll:true});
+          newRail.scrollTop = railTop;
+        }
+      }
+      window.scrollTo({left:x,top:y,behavior:'instant'});
     } catch (error) {
       // An intermittent failure leaves the last verified view intact. The
       // session handler distinguishes a revoked account from an offline phone.
@@ -124,6 +140,7 @@ window.liveWorkspace = (() => {
   window.addEventListener('offline', () => { epoch++; });
   document.addEventListener('click', event => {
     if (!event.target.closest?.('[data-section="Subscription"],[data-section="Subscription & Billing"]')) return;
+    // The target tab may still be loading when its link is tapped.
     if (active() && planScreen() && Date.now()-lastPlan > 2000) void check(false);
   });
   setInterval(()=>{ void check(false); }, interval);
