@@ -1705,7 +1705,11 @@ document.addEventListener('click',async event=>{
     status.textContent=staffAndroidStatus(settings);
     if (!dlg.open) staffAndroidEditor(settings,current,status);
   } catch (error) {
-    if (current() && !(await staffAndroidDenied(error))) status.textContent='Could not load the notice. Please try again.';
+    if (current() && !(await staffAndroidDenied(error)) && current()) {
+      status.textContent=error.code==='PGRST202' || error.status===404
+        ? 'Android update notices are not enabled on this server yet.'
+        : 'Could not load the notice. Please try again.';
+    }
   } finally { button.disabled=false; }
 });
 function staffAndroidEditor(saved,current,status) {
