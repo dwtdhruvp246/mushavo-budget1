@@ -34,3 +34,4 @@ fi
 node tests/release_config.cjs
 node tests/service_worker.cjs
 node tests/release_update.cjs
+node tests/android_release.cjs
