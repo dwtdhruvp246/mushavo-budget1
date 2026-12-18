@@ -1,0 +1,29 @@
+name: Budget Android release review
+on:
+  push:
+    branches: [mobile/review-135]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Collect the public web baseline and Android APK verification tool
+        run: |
+          mkdir kit
+          git archive HEAD dist scripts tests | tar -x -C kit
+          sdk="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)"
+          cp "$sdk/lib/apksigner.jar" kit/
+          cp "$sdk/NOTICE.txt" kit/NOTICE.txt
+          java -jar kit/apksigner.jar version
+          sha256sum kit/apksigner.jar
+      - uses: actions/upload-artifact@v6
+        with:
+          name: budget-build-reference
+          path: kit
+          include-hidden-files: true
+          retention-days: 1
