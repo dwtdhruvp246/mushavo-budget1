@@ -216,3 +216,16 @@ body.android-pilot {
 @media print {
   .android-pilot :is(.phone-bar,#connection,#toast) {display:none!important}
 }
+
+.mobile-restore {
+  width:min(90vw,23rem);
+  padding:1.5rem;
+  text-align:center;
+  background:var(--mb-white);
+  border-radius:var(--mb-large);
+  box-shadow:var(--mb-elevated);
+}
+.mobile-restore img {border-radius:1rem}
+.mobile-restore h1 {font-size:1.45rem;margin:.75rem 0 .5rem}
+.mobile-restore p {margin:0 0 .75rem;color:var(--mb-muted)}
+.mobile-restore button {display:block;width:100%;min-height:48px;margin:.6rem auto 0}

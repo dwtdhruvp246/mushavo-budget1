@@ -9,6 +9,7 @@ let leaving = false;
 async function mobileSignOut() {
   if (leaving) return;
   leaving = true;
+  savedSession.stop();
   const token = session?.access_token;
   setSession(null);
   sessionStorage.clear();
@@ -20,8 +21,7 @@ async function mobileSignOut() {
       credentials:'omit',redirect:'error',signal:AbortSignal.timeout(3500)
     });
   } catch { /* Clear the local session even when disconnected. */ }
-  sessionStorage.clear();
-  location.replace('/app.html');
+  await savedSession.leave('/app.html');
 }
 
 function showPhoneLogin() {
@@ -147,14 +147,14 @@ if (nativeApp) {
   void nativeApp.addListener('backButton',phoneBack);
   let backgroundAt;
   void nativeApp.addListener('appStateChange',({isActive})=>{
-    if (!isActive) { backgroundAt=Date.now(); return; }
+    if (!isActive) { backgroundAt=Date.now(); window.liveWorkspace?.pause(); return; }
     window.androidUpdates?.resume();
+    savedSession.resume();
+    window.liveWorkspace?.resume();
     if (backgroundAt && session && !dlg.open && !unsavedWork.hasPending()) {
       if (staffDocument && adminData) {
         // Revalidate on return. Do not replace an active authenticator challenge.
         void adminPage();
-      } else if (onCustomerPage() && Date.now()-backgroundAt>30000 && navigator.onLine) {
-        void workspace();
       }
     }
     backgroundAt=null;
@@ -162,24 +162,31 @@ if (nativeApp) {
 }
 // Do not restore an old document from Android's back stack after logout.
 window.addEventListener('pageshow',event=>{
-  if(event.persisted && !staffDocument && (!sessionStorage.getItem('mb.session') || !onCustomerPage())) location.reload();
+  if (event.persisted && !staffDocument) {
+    const active = JSON.parse(sessionStorage.getItem('mb.session') || 'null');
+    if (!onCustomerPage() || !active?.user?.id || active.user.id !== session?.user?.id ||
+        active.refresh_token !== session.refresh_token) location.reload();
+  }
 });
 // The web console expects /admin in history. Capacitor serves its own local
 // HTML entry for that page so staff and workspace handlers never run together.
-if (staffDocument) {
-  document.body.dataset.surface='staff';
-  history.replaceState(null,'','/admin'+location.search+location.hash);
-  if (!session?.user) location.replace('/app.html');
-  else void adminPage();
-} else if (!session?.user) {
-  if (onCustomerPage() || loc()==='/admin') history.replaceState(null,'','/app.html');
-  showPhoneLogin();
-} else if (loc()==='/admin') {
-  location.replace('/admin.html'+location.search+location.hash);
-} else if (!onCustomerPage() && landingPath(session.appAccess || {})==='/admin') {
-  location.replace('/admin.html');
-} else {
-  document.body.dataset.surface='workspace';
-  if(!onCustomerPage()) history.replaceState(null,'','/workspace');
-  void workspace();
+function openPhone() {
+  if (staffDocument) {
+    document.body.dataset.surface='staff';
+    history.replaceState(null,'','/admin'+location.search+location.hash);
+    if (!session?.user) location.replace('/app.html');
+    else void adminPage();
+  } else if (!session?.user) {
+    if (onCustomerPage() || loc()==='/admin') history.replaceState(null,'','/app.html');
+    showPhoneLogin();
+  } else if (loc()==='/admin') {
+    location.replace('/admin.html'+location.search+location.hash);
+  } else if (!onCustomerPage() && landingPath(session.appAccess || {})==='/admin') {
+    location.replace('/admin.html');
+  } else {
+    document.body.dataset.surface='workspace';
+    if(!onCustomerPage()) history.replaceState(null,'','/workspace');
+    void workspace();
+  }
 }
+savedSession.start();

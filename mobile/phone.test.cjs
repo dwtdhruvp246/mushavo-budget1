@@ -23,7 +23,7 @@ async function capture(page,name) {
   await page.screenshot({path:path.join(dir,name+'.png'),animations:'disabled',caret:'hide'});
 }
 
-async function phone(t, role, width, {offline=false}={}) {
+async function phone(t, role, width, {offline=false,live=false}={}) {
   const browser = await chromium.launch({
     executablePath:process.env.CHROME_BIN || '/usr/bin/chromium',
     args:['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']
@@ -43,6 +43,7 @@ async function phone(t, role, width, {offline=false}={}) {
     currency:'USD',decimal_value:i?'50.00':'120.00',due_date:'2026-12-15',recurrence:'Once-off'
   }));
   const errors=[], paths=[], payments=[];
+  const server={spaces,charges};
   await context.addInitScript(()=>{
     window.testBridge = {listeners:{},links:[]};
     window.Capacitor = {isNativePlatform:()=>true,Plugins:{
@@ -57,7 +58,9 @@ async function phone(t, role, width, {offline=false}={}) {
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror',e=>errors.push(e.message));
-  await page.clock.setFixedTime(new Date('2026-12-12T12:00:00Z'));
+  const time = new Date('2026-12-12T12:00:00Z');
+  if (live) await page.clock.install({time});
+  else await page.clock.setFixedTime(time);
   await context.route('**/*',async route=>{
     const req=route.request(), url = new URL(req.url());
     if(url.origin === local) {
@@ -89,7 +92,15 @@ async function phone(t, role, width, {offline=false}={}) {
       return send({});
     }
     if (endpoint==='/rest/v1/rpc/app_access') return send(role);
-    if (endpoint==='/rest/v1/workspaces') return send(spaces);
+    if (endpoint==='/rest/v1/workspaces') {
+      const rows=structuredClone(spaces);
+      const hold=server.holdNextRead;
+      if (hold) {
+        delete server.holdNextRead;
+        await hold;
+      }
+      return send(rows);
+    }
     if (endpoint==='/rest/v1/rpc/record_workspace_visit') return send(null);
     if (endpoint==='/rest/v1/rpc/family_notifications') return send([]);
     if (endpoint==='/rest/v1/rpc/member_role') return send('Owner');
@@ -97,7 +108,8 @@ async function phone(t, role, width, {offline=false}={}) {
     if (endpoint==='/rest/v1/rpc/free_payment_states') return send([{id:'bill-0',active:true}]);
     if (endpoint==='/rest/v1/rpc/billing_summary') {
       const w=spaces.find(space=>space.id===req.postDataJSON().p_workspace);
-      return send({role:'Owner',status:'Active',plan:w.plan,active_items:1,catalog:[{plan:'Free',item_limit:5}]});
+      return send({role:'Owner',status:'Active',plan:w.plan,paid_through:w.paid_through,
+        active_items:1,catalog:[{plan:'Free',item_limit:5}]});
     }
     if (endpoint==='/rest/v1/rpc/record_payment') {
       const p=req.postDataJSON();
@@ -134,14 +146,14 @@ async function phone(t, role, width, {offline=false}={}) {
   assert(await page.locator('#mobile-login :is(input,button,a)').evaluateAll(items=>
     items.every(item=>item.getBoundingClientRect().height>=44)),'Sign-in controls must be touch-friendly');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Sign-in overflows a phone');
-  if (role.customer && !offline) await capture(page,'01-sign-in');
+  if (role.customer && !offline && !live) await capture(page,'01-sign-in');
   await page.locator('[href="/forgot-password"]').click();
   assert.deepEqual(await page.evaluate(()=>window.testBridge.links),['https://mushavobudget.com/forgot-password']);
   await page.locator('input[name=email]').fill(user.email);
   await page.locator('input[name=password]').fill('fixture-only-password');
   if(offline) await context.setOffline(true);
   await page.locator('#mobile-login button[type=submit]').click();
-  return {page,paths,payments,errors};
+  return {page,paths,payments,errors,server};
 }
 
 test('Phone • sign in, save and correct one installment, verify plan, switch workspace and sign out',async t=>{
@@ -235,4 +247,103 @@ test('Phone • offline entry makes no request and a reconnect permits one login
   await page.locator('#cc-next-title').waitFor();
   assert.equal(paths.filter(s=>s==='/auth/v1/token').length,1);
   assert.deepEqual(errors,[]);
+});
+
+// Model a change made on a different device, keeping the original phone page
+// open with its real navigation, plan cache, drafts and refresh timers.
+async function livePhone(t) {
+  const fixture=await phone(t,{customer:true},360,{live:true});
+  const {page,server,paths,errors}=fixture;
+  await page.locator('#cc-next-title').waitFor();
+  await page.evaluate(()=>{window.testBridge.firstDocument=true;});
+  const menu=()=>page.locator('[data-workspace-menu]:visible').first().click();
+  const plan=page.locator('.bl-plan-tag strong');
+  const access=page.locator('#workspace-navigation [data-access]');
+  const openPlan=async()=>{
+    await menu();
+    await page.locator('#workspace-navigation [data-section=Subscription]').click();
+    await plan.waitFor();
+    // Finish any check triggered by entering the plan tab before simulating
+    // a separate change on the server.
+    await page.evaluate(()=>window.liveWorkspace.check());
+  };
+  const updatePlan=(value,until)=>Object.assign(server.spaces[0],{plan:value,paid_through:until});
+  const resume=()=>page.evaluate(()=>{
+    const change=window.testBridge.listeners.appStateChange;
+    change({isActive:false});
+    change({isActive:true});
+  });
+  const verify=async()=>{
+    assert.equal(await page.evaluate(()=>window.testBridge.firstDocument),true,'must not reload the document');
+    assert.equal(paths.filter(p=>p==='/auth/v1/token').length,1,'must not require another login');
+    assert.deepEqual(errors,[]);
+  };
+  return {...fixture,menu,plan,access,openPlan,updatePlan,resume,verify};
+}
+
+test('Phone • a grant replaces Free on the open plan screen and drawer, then brief resume and reconnect refresh it',async t=>{
+  const {page,plan,access,openPlan,updatePlan,resume,verify}=await livePhone(t);
+  await openPlan();
+  assert.equal(await plan.innerText(),'Free');
+  updatePlan('Personal','2028-01-01');
+  await page.clock.fastForward(16000);
+  await plan.filter({hasText:'Personal'}).waitFor();
+  await page.evaluate(()=>window.liveWorkspace.check());
+  assert.match(await access.textContent(),/Personal - Active/);
+  assert.match(await page.locator('.bl-facts').innerText(),/2028/);
+  // A renewal can change the end date without changing the plan name.
+  updatePlan('Personal','2029-01-01');
+  await resume();
+  await page.locator('.bl-facts').filter({hasText:'2029'}).waitFor();
+  await page.context().setOffline(true);
+  await page.locator('#connection:visible').waitFor();
+  updatePlan('Free',null);
+  await page.context().setOffline(false);
+  await plan.filter({hasText:'Free'}).waitFor();
+  assert.match(await access.textContent(),/Free - Active/);
+  assert.doesNotMatch(await page.locator('.bl-facts').innerText(),/2029/);
+  await verify();
+});
+
+test('Phone • an external bill change appears without a restart, and a plan change cannot discard or submit a payment draft',async t=>{
+  const {page,server,access,updatePlan,payments,resume,verify}=await livePhone(t);
+  server.charges[0].name='Updated home power';
+  await resume();
+  await page.locator('#cc-next-title').filter({hasText:'Updated home power'}).waitFor();
+  await page.locator('.cc-spotlight [data-cc-record]').click();
+  const form=page.locator('dialog[open] [data-form=cc-record]');
+  await form.locator('[value=partial]').check();
+  await form.locator('[name=amount]').fill('31.25');
+  updatePlan('Personal','2028-01-01');
+  await page.clock.fastForward(16000);
+  await resume();
+  await page.evaluate(()=>window.liveWorkspace.check());
+  assert.equal(await form.locator('[name=amount]').inputValue(),'31.25');
+  assert.equal(payments.length,0);
+  await form.locator('button[type=submit]').click();
+  await page.locator('.cc-spotlight').filter({hasText:'88.75'}).waitFor();
+  assert.equal(payments.length,1);
+  assert.equal(payments[0].decimal_value,'31.25');
+  assert.match(await access.textContent(),/Personal - Active/);
+  await verify();
+});
+
+test('Phone • a delayed Personal refresh cannot replace the Family workspace after switching',async t=>{
+  const {page,server,menu,plan,openPlan,updatePlan,verify}=await livePhone(t);
+  await openPlan();
+  updatePlan('Personal','2028-01-01');
+  let release;
+  server.holdNextRead=new Promise(resolve=>{release=resolve;});
+  const requested=page.waitForRequest(req=>req.method()==='GET' && new URL(req.url()).pathname==='/rest/v1/workspaces');
+  await page.evaluate(()=>{window.testBridge.pendingRefresh=window.liveWorkspace.check();});
+  try {
+    await requested;
+    await menu();
+    await page.locator('[data-space]').selectOption('group');
+    await page.locator('.bl-workspace h2').filter({hasText:'Test household'}).waitFor();
+  } finally { release(); }
+  await page.evaluate(()=>window.testBridge.pendingRefresh);
+  assert.equal(await plan.innerText(),'Family');
+  assert.equal(new URL(page.url()).searchParams.get('workspace'),'group');
+  await verify();
 });

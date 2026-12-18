@@ -35,7 +35,7 @@ for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])]
 }
 const icon = 'assets/pwa-icon-maskable-512.png';
 fs.copyFileSync(path.join(__dirname,icon),path.join(dir,icon));
-for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);
 require('./transport.cjs')(dir);
@@ -54,11 +54,22 @@ for(const file of ['runtime.js','app.js','cashbook.js','shared.js','staff.js']) 
   write(file,read(file).replaceAll('localStorage','sessionStorage'));
 }
 edit('runtime.js',[
+  [/  session = next;\n/g,"  if (!next || next.user?.id !== session?.user?.id || next.refresh_token !== session?.refresh_token) savedSession.persist(next);\n  session = next;\n"],
+  [/  location\.replace\(error\.code === 'account_unavailable' \?/g, "  void savedSession.leave(error.code === 'account_unavailable' ?"],
+  [/  const res = await fetch\(backendUrl\(path\), \{/g,"  const res = await fetch(backendUrl(path), {\n    cache:'no-store',credentials:'omit',redirect:'error',signal:opts.signal,"],
+  [/    setSession\(\{\.\.\.refreshed, appAccess:previous.appAccess\}\);/g,
+    "    if (!refreshed?.access_token || !refreshed.refresh_token || refreshed.user?.id !== previous.user.id) throw sessionError('Please sign in again.', 'session_expired');\n    setSession({...refreshed, appAccess:previous.appAccess});\n    await savedSession.flush();"],
+  [/  if \(candidate\) opts.token = candidate.access_token;/g,
+    "  if (candidate) { opts.token = candidate.access_token; if (typeof AbortSignal!=='undefined') opts.signal=AbortSignal.timeout(15000); }"],
+  [/  setSession\(\{\.\.\.\(candidate \|\| session\), appAccess:access\}\);/g,
+    "  setSession({...(candidate || session), appAccess:access});\n  if (candidate) await savedSession.flush();"],
   [/const nav = [^\n]+\nconst foot = [^\n]+\n/g,''],
   [/    try \{ await post\('\/auth\/v1\/logout', \{\}\); \} catch \{\}\n    setSession\(null\);\n    location.assign\('\/'\);/g,'    await mobileSignOut();'],
   [/if \(result\?\.redirectTo\) location.assign\(result.redirectTo\);/g,'if (result?.redirectTo) location.replace(result.redirectTo);']
 ]);
 edit('staff.js',[
+  [/    setSession\(\{\.\.\.session,\.\.\.verified,user:verified.user\|\|session.user\}\);/g,
+    "    setSession({...session,...verified,user:verified.user||session.user});\n    await savedSession.flush();"],
   [/    const popup=window\.open\('about:blank','_blank'\);[\s\S]*?    \} catch\(error\) \{ popup\.close\(\); notify\(error\.message\); \}/g,
     "    try { await openStaffProof(view, button); }\n    catch { notify('The payment proof could not be opened. Refresh the invoice and try again.'); }"],
   [/<button type="button" data-staff-authenticator>/g,
@@ -91,7 +102,7 @@ function documentShell(styles, scripts) {
   '</head><body class="android-pilot"><div id="connection" role="status" hidden>Offline · Reconnect to continue</div>',
   '<div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
   '<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>',
-  ...['config',...scripts,'transport','android-update','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
+  ...['config',...scripts,'transport','android-update','saved-session',...(scripts.includes('app')?['live-workspace']:[]),'mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
   ].join('\n');
 }

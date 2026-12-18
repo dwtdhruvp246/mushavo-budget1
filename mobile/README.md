@@ -1,4 +1,4 @@
-# Mushavo Budget • Android pilot 1.3.5
+# Mushavo Budget • Android pilot 1.3.6
 
 This is a signed test application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
 
@@ -9,7 +9,15 @@ The pilot adds Android navigation, an app icon, a phone sign-in screen, the shar
 - Use the website for account creation, customer renewals and subscription purchases. The phone shows plan status and keeps the free-plan schedule selection.
 - Complete password recovery, email confirmation and invitation verification in the browser. Then return to the app to sign in.
 - Use the existing email reminder controls. There is no new push service, biometric authentication, offline payment queue or app store rollout.
-- Web code changes require a fresh build. The app refreshes records on entry, after edits, and on return after 30 seconds when online and no form is being edited. The website may need a refresh to show mobile edits.
+- Web code changes require a fresh build. The app refreshes records on entry, after edits, on return to the foreground and when connectivity returns. The website may need a refresh to show mobile edits.
+
+## Remembered sign-in and workspace refresh
+
+Sign in once after installation. The Android app stores the user ID and rotating refresh credential in an encrypted, app-private file with an Android Keystore key. Passwords, roles and workspace records are excluded. On a cold launch the app obtains fresh credentials, verifies the account and follows the current staff verification rules. An offline phone can wait for connectivity without losing the saved sign-in. Sign out before lending the phone to anyone. Signing out clears the saved credential, including while offline. An expired or revoked session requires a new sign-in.
+
+With a customer workspace visible and online, the app checks for plan changes every 15 seconds. It checks the visible section every minute and after a quick return or reconnect. The new data appears when it is safe to redraw. Finish any pending edits or close the dialog first. A server change never triggers a payment submission.
+
+In 1.3.5, closing the app discarded the session, and an open workspace could retain its old plan after a grant. For controls 10–24, 36, 51–52, 58–59, 79–80, 83–84, 90–92, 101–105 and 119, repeat the isolated Android tests on each sign-in or refresh change. The workflow records the tested commit, phone scenarios and installed app checks. The offline emulator also runs a separate fixture with the same native plugin and fictional tokens across forced process stops. The fixture is never distributed.
 
 ## Android update notices
 
@@ -17,7 +25,7 @@ This pilot bundles the website at `5e41e2c`, including compact dashboards, staff
 
 Live notices need the separately prepared migration 056 and staff console. The initial setting is off. A verified Super Admin can go to Settings → Android updates → Manage notice, select a mode and an exact three-part version, open and verify the official APK destination, add a public message and confirm. Turn off the notice there to withdraw it. Never include private account details in the message.
 
-The app checks anonymously at startup, on return, when the connection returns and every 15 minutes while visible. Only newer versions appear. Optional notices can wait 24 hours. A required notice blocks the interface after a successful check, allowing time to finish drafts and verification. A fresh offline launch or a 30-minute outage cannot permanently lock users out. This is an in-app reminder, with no background push, silent installation or server-side minimum version enforcement. Earlier pilots cannot receive it.
+The app checks anonymously at startup, on return, when the connection returns and every 15 minutes while visible. Only newer versions appear. Optional notices can wait 24 hours. A required notice blocks the interface after a successful check, allowing time to finish drafts and verification. A fresh offline launch or a 30-minute outage cannot permanently lock users out. This is an in-app reminder, with no background push, silent installation or server-side minimum version enforcement. Only builds from 1.3.5 onward include the notice client.
 
 Use disposable signing for testing only. Do not require an upgrade to a disposable build. Before a general rollout, verify the new APK, durable signing identity, app ID, increasing Android version code, hosted download and actual in-place update on a test device.
 
@@ -37,9 +45,9 @@ The previous pilot used a one-time signing key. Save open work and uninstall ear
 
 ## Android icon
 
-Pilot 1.3.5 uses the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
+Pilot 1.3.6 uses the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
 
-The earlier pilot used the full image as an adaptive foreground, which could crop the lettering. For release controls 41–47, 65–73 and 101–105, the release owner checks the original artwork, insets, generated resources, signed APK and Android 15 launch in the pilot run for each icon change. The previous release is `f2f6930`.
+The earlier pilot used the full image as an adaptive foreground, which could crop the lettering. For release controls 41–47, 65–73 and 101–105, the release owner checks the original artwork, insets, generated resources, signed APK and Android 15 launch in the pilot run for each icon change. The previous release is `a4b05c7`.
 
 ## Build and checks
 

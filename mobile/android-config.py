@@ -40,11 +40,13 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle state) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         registerPlugin(MushavoPrintPlugin.class);
+        registerPlugin(MushavoSessionPlugin.class);
         super.onCreate(state);
     }
 }
 ''')
 shutil.copy('MushavoPrintPlugin.java', activity.with_name('MushavoPrintPlugin.java'))
+shutil.copy('MushavoSessionPlugin.java', activity.with_name('MushavoSessionPlugin.java'))
 # The maskable Budget PNG includes an opaque mint surround. Preserve its size and
 # match that surround on the launcher and splash so the bitmap has no visible edge.
 icon = Path('www/assets/pwa-icon-maskable-512.png')

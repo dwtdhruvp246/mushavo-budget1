@@ -1,0 +1,208 @@
+'use strict';
+
+// A new tab owns an empty sessionStorage just like a fresh WebView. Only the
+// simulated native vault survives. All credentials are fictional and all
+// requests, including unrecognised destinations, stop inside the test.
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium}=require('playwright');
+const local='https://localhost';
+const api=require('../config/production.json').url;
+const bundle=path.resolve(__dirname,'www');
+const user={id:'56000000-0000-4000-b000-000000000001',email:'reopen@example.invalid'};
+const credential=n=>({userId:user.id,refreshToken:'fictional-refresh-for-a-remembered-session-only-token-'+n});
+let browser;
+
+before(async()=>{
+  browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',
+    args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+});
+after(()=>browser?.close());
+
+async function install(t,{fresh=false,staff=false,expired=false,disabled=false}={}) {
+  const context=await browser.newContext({viewport:{width:375,height:800},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  const state={saved:fresh?{}:credential(0),reads:0,errors:[],passwords:0,refreshes:0,logouts:0,checks:0,workspaces:0};
+  let serial=0,verified=false;
+  const rotate=()=>({user,access_token:'fictional-access-'+(++serial),
+    refresh_token:credential(serial).refreshToken,expires_at:4102444800});
+  t.after(async()=>{await context.close();assert.deepEqual(state.errors,[]);});
+  await context.exposeFunction('vaultRead',()=>{state.reads++;return state.saved;});
+  await context.exposeFunction('vaultSave',value=>{
+    // No stored password, access token, workspace details or remembered roles.
+    if (value?.userId!==user.id || value?.refreshToken!==credential(serial).refreshToken ||
+        Object.keys(value).length!==2) state.errors.push('Unexpected vault payload');
+    state.saved=value;
+  });
+  await context.exposeFunction('vaultClear',()=>{state.saved={};});
+  await context.addInitScript(()=>{
+    window.Capacitor={isNativePlatform:()=>true,Plugins:{
+      App:{addListener:async()=>{},minimizeApp:async()=>{}},
+      Filesystem:{readdir:async()=>({files:[]})}, Browser:{open:async()=>{}},
+      MushavoSession:{read:()=>window.vaultRead(),save:value=>window.vaultSave(value),clear:()=>window.vaultClear()}
+    }};
+  });
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),p=url.pathname;
+    function fail(reason) {
+      state.errors.push(reason+' '+p);
+      return route.abort('blockedbyclient');
+    }
+    if (url.origin===local) {
+      const file=path.resolve(bundle,p.includes('.')?p.slice(1):'index.html');
+      if (!file.startsWith(bundle+path.sep)||!fs.statSync(file,{throwIfNoEntry:false})?.isFile()) return fail('Unexpected asset');
+      return route.fulfill({path:file});
+    }
+    if (url.origin!==api) return fail('Unexpected destination');
+    const headers={'Access-Control-Allow-Origin':local,'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers':'authorization, apikey, content-type, prefer, cache-control, pragma',
+      'Access-Control-Expose-Headers':'Content-Range'};
+    if (req.method()==='OPTIONS') return route.fulfill({status:204,headers});
+    const send=(value,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
+    if (p==='/rest/v1/rpc/android_release_notice') return send(null);
+    if (p==='/auth/v1/token' && req.method()==='POST') {
+      const body=req.postDataJSON();
+      if (url.search==='?grant_type=password') {
+        if (!fresh || body.email!==user.email || body.password!=='fictional-password') return fail('Unexpected login');
+        state.passwords++;
+        return send(rotate());
+      }
+      if (url.search!=='?grant_type=refresh_token' || Object.keys(body).length!==1 ||
+          body.refresh_token!==credential(serial).refreshToken) return fail('Unexpected or stale refresh');
+      state.refreshes++;
+      if (expired) return send({error_code:'refresh_token_not_found',message:'Invalid refresh token.'},400);
+      return send(rotate());
+    }
+    const bearer=(await req.allHeaders()).authorization;
+    if (p==='/rest/v1/rpc/app_access' && state.expiredAccess && bearer===state.expiredAccess)
+      return send({message:'Test token expired'},401);
+    if (!serial || bearer!=='Bearer fictional-access-'+serial) return fail('Invalid bearer');
+    if (p==='/auth/v1/logout' && url.searchParams.get('scope')==='local') {state.logouts++;return send({});}
+    if (p==='/rest/v1/rpc/app_access') {
+      state.checks++;
+      return send({customer:!disabled,staff_mfa_required:staff&&!verified,staff_role:staff&&verified?'Finance':null});
+    }
+    if (disabled) return fail('Account no longer authorised');
+    if (staff) {
+      if (!verified) {
+        if (p==='/rest/v1/rpc/staff_navigation') return send({message:'Verify sign-in',details:'staff_mfa_required'},403);
+        if (p==='/auth/v1/user') return send({factors:[{id:'test-factor',status:'verified',factor_type:'totp'}]});
+        if (p==='/auth/v1/factors/test-factor/challenge') return send({id:'test-challenge'});
+        if (p==='/auth/v1/factors/test-factor/verify' && req.postDataJSON().code==='123456') {
+          verified=true;
+          return send(rotate());
+        }
+        return fail('Read before staff verification');
+      }
+      if (p==='/rest/v1/rpc/staff_notifications') return send({role:'Finance',unread:0,items:[],total:0});
+      if (p==='/rest/v1/rpc/staff_navigation') return send({role:'Finance',customer:true,
+        overview:{now:new Date().toISOString(),workspaces:null,services:[{key:'invoices',count:0,buckets:[],recent:[]}]}});
+      return fail('Unexpected staff operation');
+    }
+    if (p==='/rest/v1/workspaces') {
+      state.workspaces++;
+      return send([{id:'home',name:'Fictional home',kind:'Personal',currency:'USD',plan:'Free',owner_id:user.id}]);
+    }
+    if (p==='/rest/v1/rpc/record_workspace_visit') return send(null);
+    if (p==='/rest/v1/rpc/family_notifications' || p==='/rest/v1/rpc/free_payment_states') return send([]);
+    if (p==='/rest/v1/bills' || p==='/rest/v1/payments') {headers['Content-Range']='*/0';return send([]);}
+    return fail('Unexpected request');
+  });
+  let page;
+  async function reopen(offline=false) {
+    if (page) {
+      assert.equal(await page.evaluate(()=>localStorage.length),0);
+      await page.close();
+    }
+    page=await context.newPage();
+    page.setDefaultTimeout(9000);
+    page.on('pageerror',e=>state.errors.push(e.message));
+    if (offline) await context.setOffline(true);
+    await page.goto(local+'/');
+    return page;
+  }
+  return {state,reopen};
+}
+
+test('Customer stays signed in across two cold starts, rotates the token and can sign out permanently',async t=>{
+  const {state,reopen}=await install(t,{fresh:true});
+  let page=await reopen();
+  await page.locator('#email').fill(user.email);
+  await page.locator('#password').fill('fictional-password');
+  await page.locator('#mobile-login [type=submit]').click();
+  await page.locator('#command-center').waitFor();
+  assert.deepEqual(state.saved,credential(1));
+  for (let n=1;n<=2;n++) {
+    const checks=state.checks;
+    page=await reopen();
+    await page.locator('#command-center').waitFor();
+    assert(state.checks>checks);
+    assert.equal(state.refreshes,n);
+    assert.equal(state.passwords,1);
+    assert.deepEqual(state.saved,credential(n+1));
+  }
+  await page.locator('[data-workspace-menu]:visible').first().click();
+  await page.locator('#workspace-navigation [data-signout]').click();
+  await page.locator('#mobile-login').waitFor();
+  assert.equal(state.logouts,1);
+  assert.deepEqual(state.saved,{});
+  page=await reopen();
+  await page.locator('#mobile-login').waitFor();
+  assert.equal(state.refreshes,2);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('mb.session')),null);
+});
+
+test('Concurrent access expiry rotates once and the replacement survives restarting',async t=>{
+  const {state,reopen}=await install(t);
+  const page=await reopen();
+  await page.locator('#command-center').waitFor();
+  assert.deepEqual(state.saved,credential(1));
+  state.expiredAccess='Bearer fictional-access-1';
+  await page.evaluate(async()=>{ await Promise.all([checkAccess(),checkAccess()]); });
+  assert.equal(state.refreshes,2);
+  await (await reopen()).locator('#command-center').waitFor();
+  assert.deepEqual(state.saved,credential(3));
+  assert.equal(state.passwords,0);
+});
+
+for (const reason of ['expired','disabled']) test('Saved sign-in is cleared when access is '+reason,async t=>{
+  const {state,reopen}=await install(t,{[reason]:true});
+  const page=await reopen();
+  await page.locator('#mobile-login').waitFor();
+  assert.deepEqual(state.saved,{});
+  assert.equal(state.refreshes,1);
+  assert.equal(state.workspaces,0);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('mb.session')),null);
+  await (await reopen()).locator('#mobile-login').waitFor();
+  assert.equal(state.refreshes,1);
+});
+
+test('Offline reopening preserves the credential and reconnect automatically restores the customer',async t=>{
+  const {state,reopen}=await install(t);
+  const page=await reopen(true);
+  await page.locator('#connection:visible').waitFor();
+  assert.equal(await page.locator('#command-center, #mobile-login').count(),0);
+  assert.equal(state.refreshes,0);
+  assert.deepEqual(state.saved,credential(0));
+  await page.context().setOffline(false);
+  await page.locator('#command-center').waitFor();
+  assert.deepEqual(state.saved,credential(1));
+  assert.equal(state.passwords,0);
+  assert.equal(state.refreshes,1);
+});
+
+test('Remembered dual-role access still honours the staff challenge and persists its rotated token',async t=>{
+  const {state,reopen}=await install(t,{staff:true});
+  const page=await reopen();
+  const gate=page.locator('[data-staff-code-gate] [data-staff-code]');
+  await gate.waitFor();
+  assert.equal(state.workspaces,0);
+  assert.equal(await page.locator('#staff-sections, #command-center').count(),0);
+  await gate.locator('input[name=code]').fill('123456');
+  await gate.locator('[type=submit]').click();
+  await page.locator('[data-staff-chart]').waitFor();
+  assert.equal(await page.locator('.staff-role').textContent(),'Finance');
+  assert.deepEqual(state.saved,credential(2));
+  assert.equal(state.passwords,0);
+});

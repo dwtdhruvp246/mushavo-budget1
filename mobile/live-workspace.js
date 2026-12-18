@@ -1,0 +1,131 @@
+'use strict';
+
+// Reconcile the open Android workspace with the same authenticated reads as
+// the website. Background checks never replay purchases, grants or user edits.
+window.liveWorkspace = (() => {
+  const interval = 15000;
+  const fullInterval = 60000;
+  let paused = false, epoch = 0, pending, deferred, needsFull = false;
+  let lastFull = 0, lastPlan = 0;
+  const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  const byId = rows => [...rows].sort((a,b)=>a.id.localeCompare(b.id));
+  const planScreen = () => ['Subscription','Subscription & Billing'].includes(tab());
+  const active = () => !paused && !document.hidden && navigator.onLine &&
+    session?.user?.id && isWorkspaceRoute() && data?.userId === session.user.id &&
+    data?.w?.id && data.generation === loadGeneration;
+  function busy() {
+    return unsavedWork.hasPending() || data.pending.size || data.ratesLoading ||
+      document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]') ||
+      document.querySelector('dialog[open], .drawer-open, [aria-busy="true"], [data-staff-code-gate]');
+  }
+  function defer() {
+    if (!deferred) deferred = setTimeout(() => {
+      deferred = null;
+      void check(false);
+    }, 1500);
+  }
+
+  async function reconcile() {
+    const scope = data, visit = workspaceVisit, route = location.href, start = epoch;
+    const current = () => start === epoch && scope === data && visit === workspaceVisit &&
+      route === location.href && active();
+    const ready = () => {
+      if (!current()) return false;
+      if (!busy()) return true;
+      defer();
+      return false;
+    };
+    try {
+      // One workspace-list read per tick, independent of bill history size.
+      const spaces = await api(q('workspaces?select=*&order=kind.desc'));
+      if (!ready() || !Array.isArray(spaces)) return;
+      const w = spaces.find(row=>row.id === scope.w.id);
+      const now = Date.now();
+      const reached = value => value && Date.parse(value) > scope.checkedAt && Date.parse(value) <= now;
+      const changed = !w || !same(byId(spaces), byId(scope.spaces)) || reached(w.paid_through) || reached(w.next_seats_at);
+      // A full read is limited to the visible section. Use the mobile billing
+      // summary when a plan is visible, even if the workspace row did not change.
+      if (!changed && !needsFull && !planScreen() &&
+          now - Math.max(scope.checkedAt, lastFull) < fullInterval) return;
+      const access = await checkAccess();
+      if (!ready()) return;
+      if (!access.customer || access.staff_mfa_required) {
+        data = null;
+        root.replaceChildren();
+        location.replace('/admin.html');
+        return;
+      }
+      if (!w || w.kind !== scope.w.kind) {
+        // Membership changed. Remove the old view before picking a legal one.
+        data = null;
+        root.replaceChildren();
+        return await workspace();
+      }
+
+      const section = tab();
+      const next = {w,spaces,userId:scope.userId,pending:new Map(),
+        staff:access.staff_role ? [access.staff_role] : [],staffMfaRequired:false};
+      if (w.kind === 'Business') {
+        if (w.owner_id === scope.userId) next.role = 'Owner';
+        else await loadWorkspaceResource('role',next);
+        if (!ready()) return;
+      }
+      const legal = workspaceSections(w.kind,next.role,w);
+      const target = legal.includes(section) ? section : legal[0];
+      const resources = workspaceResources(target,w.kind);
+      await Promise.all([ensureWorkspaceFeature(workspaceFeature(target,w.kind)),
+        ...resources.filter(key=>!Object.hasOwn(next,key)).map(key=>loadWorkspaceResource(key,next))]);
+      if (!ready()) return;
+      lastFull = Date.now();
+      needsFull = false;
+      if (planScreen()) lastPlan = lastFull;
+      if (!changed && target === section && same(scope.staff,next.staff) &&
+          (w.kind !== 'Business' || scope.role === next.role && scope.businessReadRole === next.businessReadRole) &&
+          resources.every(key=>same(scope[key],next[key]))) return;
+
+      // Publish only a complete, still-current snapshot. Discard cached tabs
+      // from the previous plan, including free-plan restrictions on schedules.
+      const x = window.scrollX, y = window.scrollY;
+      openingWorkspace = null;
+      next.checkedAt = Date.now();
+      next.generation = ++loadGeneration;
+      data = next;
+      await showWorkspaceSection();
+      if (data === next && workspaceVisit === visit+1) window.scrollTo({left:x,top:y,behavior:'instant'});
+    } catch (error) {
+      // An intermittent failure leaves the last verified view intact. The
+      // session handler distinguishes a revoked account from an offline phone.
+      if (!current()) return;
+      if (redirectSessionError(error)) return;
+      if (error.code === 'staff_mfa_required') location.replace('/admin.html');
+    }
+  }
+  function check(full = true) {
+    if (!active()) return Promise.resolve();
+    if (full) needsFull = true;
+    if (pending?.scope === data && pending.visit === workspaceVisit && pending.epoch === epoch) {
+      return pending.request;
+    }
+    if (busy()) { defer(); return Promise.resolve(); }
+    clearTimeout(deferred);
+    deferred = null;
+    const flight = {scope:data,visit:workspaceVisit,epoch};
+    pending = flight;
+    flight.request = reconcile().finally(()=>{ if (pending === flight) pending = null; });
+    return flight.request;
+  }
+  function pause() { paused = true; epoch++; }
+  function resume() { paused = false; return check(); }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) epoch++;
+    else void check();
+  });
+  window.addEventListener('online', () => { void check(); });
+  window.addEventListener('offline', () => { epoch++; });
+  document.addEventListener('click', event => {
+    if (!event.target.closest?.('[data-section="Subscription"],[data-section="Subscription & Billing"]')) return;
+    if (active() && planScreen() && Date.now()-lastPlan > 2000) void check(false);
+  });
+  setInterval(()=>{ void check(false); }, interval);
+  return Object.freeze({check,pause,resume});
+})();

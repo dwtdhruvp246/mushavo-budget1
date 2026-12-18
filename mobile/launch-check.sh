@@ -77,6 +77,8 @@ PYTHON
     adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.mushavobudget.pilot
     sleep 3
     adb exec-out screencap -p > "$RUNNER_TEMP/budget-app-info.png"
+    bash vault-smoke.sh
+    (cd out && sha256sum --check SHA256SUMS)
     exit 0
   fi
 done
