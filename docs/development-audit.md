@@ -235,3 +235,12 @@ Client `e422b8b123c4fb515c9e` follows `549ff4f`. The pull request and Developmen
 | 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update tests passed. | Verify both workflow jobs, effective function grants, migration state, published routes and the app update after release. |
 
 The first narrow-screen run found that the new picker referenced a renamed view check. The picker and entry editor now share the same identity and workspace guard. A legacy posting test also covers payments already included in an opening balance.
+
+## Reverse from Cashbook entry details
+
+Client `5a1a85ec9ebc21d9995f` follows `46da301`, the rollback point. The pull request and Development audit record the candidate and release commits. No data migration is required.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Cashbook reversal, high | The original ledger failed the check for a row-level Reverse button. The offline suite now finds the action only in eligible entry details. Earlier entries and paired transfers keep the confirmation step. Reversed items and expired accounts remain read-only. | The application reviewer checks `cashbook_edits.cjs` and `cashbook_browser.cjs` on each action change. Test cancellation, the required reason and the resulting balance after a single confirmed reversal. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update checks passed. | The release owner checks the mobile and desktop journeys, isolated ledger tests and published assets. |
