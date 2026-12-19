@@ -788,6 +788,11 @@ async function run() {
     try {
       const url = new URL(req.url, origin);
       const familyHistory=/\bhistory_fixture=1\b/.test(req.headers.cookie || '');
+      const ticketClosed=familyHistory && /\bticket_closed=1\b/.test(req.headers.cookie || '');
+      if (ticketClosed && req.method==='POST' && url.pathname==='/rest/v1/ticket_messages') {
+        res.writeHead(400,{'Content-Type':'application/json'});
+        return res.end(JSON.stringify({code:'MB410',message:'This ticket is closed.'}));
+      }
       const reminderFixture=/\breminder_fixture=1\b/.test(req.headers.cookie || '');
       const reminderAccess=reminderFixture && !/\breminder_access=revoked\b/.test(req.headers.cookie || '');
       const editing=/\bpersonal_edit_fixture=1\b/.test(req.headers.cookie || '');
@@ -952,6 +957,8 @@ async function run() {
           if (installmentFixture && scope==='eq.'+personal.id && installmentRows[table]) rows=installmentRows[table];
           if(reminderAccess && scope==='eq.'+reminder.workspace.id)rows=reminder.rows(table);
           if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
+          if (ticketClosed && table==='tickets' && url.searchParams.get('id')==='eq.'+familyTicket.id)
+            rows=rows.map(row=>({...row,status:'Closed'}));
           if (familyHistory && !leftFamily && table==='ticket_messages' && url.searchParams.get('ticket_id')==='eq.'+familyTicket.id)
             rows=[{id:'reminder-reply',body:'The reminder is shared with this household.',created_at:'2026-11-28T12:00:00Z'}];
           if (textLayout && table==='accounts') rows=rows.map(row=>row.id==='ledger-savings'

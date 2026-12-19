@@ -133,8 +133,28 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     checkFamilyNotice(q(compose));
     q('[data-thread="family-reminder-query"]').click();
     await until(()=>q(reply),'A family member could not open a shared support thread');
-    const privateLink=checkFamilyNotice(q(reply));
+    checkFamilyNotice(q(reply));
     expect(q('#dialog').textContent.includes('The reminder is shared with this household.'),'Existing family replies disappeared.');
+    // Support closes the ticket while a customer still has the old reply box open.
+    const draft='Please also check Tuesday.';
+    q(reply).elements.body.value=draft;
+    document.cookie='ticket_closed=1; path=/';
+    q(reply).requestSubmit();
+    await until(()=>q(reply+' .error:not([hidden])'),'A rejected draft needs a visible error');
+    expect(q(reply).elements.body.readOnly && q(reply).elements.body.value===draft &&
+      !q(reply+' button[type=submit]') && /closed/i.test(q(reply+' .error').textContent),
+      'Keep the unsent draft available to copy without allowing a second send.');
+    q('#dialog').close();
+    q('[data-thread="family-reminder-query"]').click();
+    await until(()=>q('#dialog[open]'),'Could not view a closed ticket');
+    expect(!q(reply) && /closed/i.test(q('#dialog').textContent) &&
+      q('#dialog').textContent.includes('The reminder is shared with this household.'),
+      'A closed thread should show its history without a reply box.');
+    q('#dialog').close();
+    document.cookie='ticket_closed=; path=/; max-age=0';
+    q('[data-thread="family-reminder-query"]').click();
+    await until(()=>q('#dialog[open] '+reply),'A reopened ticket should accept replies');
+    const privateLink=checkFamilyNotice(q(reply));
     privateLink.click();
     await until(()=>q('form[data-form=contact]'),'Private family support did not open the separate contact form');
     expect(q('form[data-form=contact]').elements.topic.value==='Support' && !q('form[data-form=contact]').elements.message.value,
