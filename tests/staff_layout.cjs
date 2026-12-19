@@ -14,6 +14,7 @@ const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=
 const {methodFixture,checkStaffMethods}=require('./staff_payment_methods.cjs');
 const {notificationFixture,checkStaffNotifications}=require('./staff_notifications_browser.cjs');
 const {searchFixture,checkStaffSearch}=require('./staff_search_browser.cjs');
+const {financeFixture,checkStaffFinance}=require('./staff_finance_browser.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
@@ -258,6 +259,7 @@ async function exerciseConsole() {
   await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
   await checkStaffNotifications({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
   await checkStaffSearch({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
+  await checkStaffFinance({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
   await go('/admin?tab=Plans','Plans');
   for (const width of [320,1440]) {
     await resize(width);
@@ -527,7 +529,7 @@ async function exerciseConsole() {
   expect(!q('#staff-sections, [data-staff-bell], .staff-dashboard-body'),'Private staff content shown before verification');
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
-  return 'Customer and staff layouts, notifications, long names, addresses, references and prices, admin and workspace switching, public and account forms, currency selections, schedule help, Personal payment edits, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
+  return 'Customer and staff layouts, Finance reports and audit CSV, notifications, long names, addresses, references and prices, admin and workspace switching, public and account forms, currency selections, schedule help, Personal payment edits, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -656,6 +658,7 @@ const previewSizes = {
   'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
   'staff-requests-desktop':[1440,920], 'staff-requests-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
+  'finance-desktop':[1536,924], 'finance-mobile':[390,930], 'finance-analytics-desktop':[1536,1160],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
   'company-overview-desktop':[1440,924], 'company-overview-mobile':[390,900],
@@ -707,6 +710,7 @@ async function run() {
   const methods=methodFixture();
   const notifications=notificationFixture(recordIds,forbiddenRequests);
   const search=searchFixture(recordIds,forbiddenRequests);
+  const finance=financeFixture(recordIds);
   const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
     cycle:'Annual',currency:'USD',created_at:'2026-12-07T09:14:00Z'}];
   const apiTraffic={paths:[],pending:0};
@@ -832,6 +836,7 @@ async function run() {
           ';const checkStaffMethods='+checkStaffMethods.toString()+
           ';const checkStaffNotifications='+checkStaffNotifications.toString()+
           ';const checkStaffSearch='+checkStaffSearch.toString()+
+          ';const checkStaffFinance='+checkStaffFinance.toString()+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
           ';const livePlans='+JSON.stringify(livePlans)+';('+
@@ -989,15 +994,31 @@ async function run() {
         return payload?send('application/json',JSON.stringify(payload)):
           send('application/json',JSON.stringify({message:'Invoice unavailable'}),404);
       }
+      if (staffRpc==='staff_finance_report' && req.method==='POST') {
+        const chunks=[];
+        for await(const chunk of req)chunks.push(chunk);
+        const request=JSON.parse(Buffer.concat(chunks).toString());
+        if(req.headers.authorization!=='Bearer fixture-access' || !['Super Admin','Finance'].includes(role) ||
+           request.p_detail && role!=='Super Admin') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        return send('application/json',JSON.stringify(finance.report(role,request)));
+      }
       if (url.pathname === '/rest/v1/rpc/staff_navigation' && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req)chunks.push(chunk);
         const request=JSON.parse(Buffer.concat(chunks).toString());
-        if (/staff_search_fixture=1/.test(req.headers.cookie || ''))
-          return send('application/json',JSON.stringify(search.page(request,role,req.headers.authorization)));
-        const response=staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0);
+        const reporting=/finance_fixture=1/.test(req.headers.cookie||'');
+        const rows=reporting?{...staffRowsFixture,invoices:finance.invoices}:staffRowsFixture;
+        const searching=/staff_search_fixture=1/.test(req.headers.cookie||'');
+        const response=searching?search.page(request,role,req.headers.authorization):
+          staffNavigation(rows,role,request.p_tab,request.p_offset || 0);
         response.customer=dual;
-        if (request.p_tab==='Finance' && !request.p_offset && ['Super Admin','Finance'].includes(role))
+        if (request.p_finance && !request.p_offset && (request.p_tab==='Finance' && ['Super Admin','Finance'].includes(role)
+            || request.p_tab==='Analytics' && role==='Super Admin'))
+          response.finance=finance.report(role,{p_detail:request.p_tab==='Analytics'},reporting);
+        if (!searching && request.p_tab==='Finance' && !request.p_offset && ['Super Admin','Finance'].includes(role))
           Object.assign(response,{payment_requests:paymentRequests,payment_request_count:paymentRequests.length});
         return send('application/json',JSON.stringify(response));
       }

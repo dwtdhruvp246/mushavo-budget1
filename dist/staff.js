@@ -12,11 +12,11 @@ const serviceSources = [
   {key:'invoices',tab:'Finance',label:'Invoices',queue:'Invoices in review',tone:'amber'}
 ];
 const staffDescriptions = {
-  Analytics: 'Compare workspace types and service activity.',
+  Analytics: 'Compare workspace activity or review subscription sales.',
   Workspaces: 'Review workspace details, plans and members.',
   Users: 'Check account access and workspace memberships.',
   Plans: 'Manage plan availability and published prices.',
-  Finance: 'Review subscription invoices and payment requests.',
+  Finance: 'Track subscription income and review payments.',
   Enquiries: 'Review messages from the contact form.',
   Support: 'Read and respond to customer tickets.',
   'Payment Methods': 'Manage payment instructions by country.',
@@ -743,7 +743,9 @@ async function adminPage(mode = 'reload') {
   const record = (direct || Object.hasOwn(staffDetailSections,tab)) && params.get('record');
   const paymentsOffset = staffPageOffset('payments',staffPaymentPageSize);
   const search = !record && activeStaffSearch(tab);
-  const key = tab + '/' + offset;
+  const financeDetail=tab==='Analytics' && params.get('section')==='finance';
+  const financeSummary=tab==='Finance' && !record && !search && !offset;
+  const key = tab + '/' + offset + (financeDetail?'/finance':'');
   const current = () => request === staffRequest && session?.user?.id === userId;
   const previous = adminData?.userId === userId ? adminData : null;
   const hasShell = previous && root.querySelector('.staff-layout');
@@ -758,7 +760,7 @@ async function adminPage(mode = 'reload') {
   let role, allowed, customer=false;
   try {
     const now = new Date();
-    let result = !search && !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
+    let result = !financeDetail && !search && !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
     let access, payload;
     if (result || methods) {
       const live = await rpc('app_access',{});
@@ -785,7 +787,8 @@ async function adminPage(mode = 'reload') {
           payload=await load();
         }
       }
-      else if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
+      else if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:financeDetail?0:offset,
+        ...(financeDetail || financeSummary ? {p_finance:true} : {})});
       else if (direct) payload = await rpc('staff_alert_detail',{p_kind:notice,p_id:record});
       else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
       else if (tab==='Plans') payload = await rpc('staff_price_detail',{p_id:record});
@@ -822,13 +825,16 @@ async function adminPage(mode = 'reload') {
         payload.plans=await staffPlanSettings();
         if (!current()) return;
       }
-      result = renderStaffPage(tab,role,payload,offset,search);
+      result = financeDetail ? {} : renderStaffPage(tab,role,payload,offset,search);
+      if (financeDetail || financeSummary) result.finance=payload.finance;
       // Discard expired pages as the operator moves through long directories.
       for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
-      if (!search && tab!=='Plans') pages.set(key,{result,fetchedAt:now});
+      if (!financeDetail && !search && tab!=='Plans') pages.set(key,{result,fetchedAt:now});
     }
     adminData = {...result,userId,role,customer,pages};
-    const body = result.overview ? renderStaffOverview(result.overview) : result.body;
+    const body = (tab==='Analytics'?staffFinance.tabs(financeDetail):'')+
+      (financeDetail || financeSummary?staffFinance.render(result.finance,financeDetail):'')+
+      (result.overview ? renderStaffOverview(result.overview) : result.body || '');
     if (hasShell && previous.role === role && previous.customer === customer) {
       const main = document.getElementById('staff-content');
       main.querySelector('.staff-dashboard-body').innerHTML = body;
@@ -837,6 +843,7 @@ async function adminPage(mode = 'reload') {
       root.innerHTML = staffLayout(role,allowed,tab,body,now,customer);
     }
     staffBell.mount();
+    if (financeDetail && result.finance) staffFinance.restore();
     if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();
     if (direct && notice==='ticket' && mode==='alert') root.querySelector('#staff-content [data-thread]')?.click();
     const detailName=root.querySelector('.staff-record-name');

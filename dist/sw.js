@@ -1,7 +1,7 @@
 'use strict';
 
 // scripts/build-worker.cjs stamps this line from the built frontend.
-const cacheName = 'mushavo-shell-fa7edec62efd19d7376c';
+const cacheName = 'mushavo-shell-6307d33e0dc59bc4ce56';
 const publicPages = ['/', '/about/', '/pricing/', '/contact/', '/privacy/', '/terms/'];
 const shellPages = new Set([...publicPages, '/app.html', '/signup.html',
   ...['sign-in','create-account','forgot-password','resend','workspace','v1','admin'].map(path => '/' + path + '/')]);
@@ -9,7 +9,7 @@ const publicAssets = ['/style.css','/mushavo.css','/public.css','/config.js','/r
   '/currency-data.js','/currency-core.js','/boot.js','/release-update.js','/unsaved-work.js','/assets/inter-latin.woff2','/assets/mushavo-budget.png'];
 const staticAssets = new Set([...publicAssets, '/privacy-requests.js','/currencies.js','/auth.js','/app.js','/cashbook.js','/staff.js',
   '/workspace-frame.js', ...['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'].flatMap(name=>['/'+name+'.js','/'+name+'.css']),
-  '/exchange.js','/shared.js','/business-receipts.js','/staff.css','/exchange.css','/workspace-nav.css','/workspace-content.css',
+  '/exchange.js','/shared.js','/business-receipts.js','/staff.css','/staff-finance.js','/staff-finance.css','/exchange.css','/workspace-nav.css','/workspace-content.css',
   '/assets/mushavo-m-budget.png','/assets/mushavo-budget-wb2.png','/assets/mushavo-app-192.png',
   '/assets/mushavo-app-512.png','/manifest.webmanifest','/mark.svg']);
 
