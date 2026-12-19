@@ -3,6 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const site = require('../dist/public-content.js');
+const { buildConfig } = require('./pages-config.cjs');
+const backend = buildConfig(require('../config/production.json'), process.env);
 
 const dist = path.resolve(__dirname, '../dist');
 const shell = fs.readFileSync(path.join(__dirname, 'page-shell.html'), 'utf8');
@@ -21,7 +23,8 @@ function writePage(file, scripts, styles, {page, route, callback = false, appMen
     : '<title>Mushavo Budget</title>';
   const html = shell
     .replace('{{metadata}}', () => (callback ? '<meta name="referrer" content="no-referrer">' : '') + metadata
-      + (appMenu ? '<meta name="application-version" content="' + releaseVersion + '">' : ''))
+      + (appMenu ? '<meta name="application-version" content="' + releaseVersion + '">' : '')
+      + (appMenu && backend.url ? '<link rel="preconnect" href="'+escapeAttribute(backend.url)+'" crossorigin>' : ''))
     .replace('{{surface}}', page ? 'public' : appMenu ? (file === 'admin/index.html' ? 'staff' : 'workspace') : 'auth')
     .replace('{{styles}}', () => ['style', ...styles, 'mushavo'].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
     .replace('{{scripts}}', () => [

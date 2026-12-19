@@ -53,7 +53,7 @@ module.exports = async function checkSitePerformance(compareOnly) {
   const assetPaths = () => frame.contentWindow.performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname);
   const open = url => { frame.src = url; };
   const click = (root, name) => {
-    const link = find(root+' a[href$="tab='+encodeURIComponent(name)+'"]');
+    const link = find(root+' a[href$="'+new URLSearchParams({tab:name})+'"]');
     check(link, 'Missing navigation link for '+name);
     link.click();
   };
@@ -83,9 +83,7 @@ module.exports = async function checkSitePerformance(compareOnly) {
 
   function planRequests(sample) {
     if (compareOnly) return;
-    const [navigation,...lookups]=sample.paths;
-    check(navigation===navigationPath && lookups.sort().join(',')==='/rest/v1/billing_catalog,/rest/v1/prices',
-      'Plans must validate staff access before checking switches and active prices once each. Observed '+sample.paths.join(', '));
+    oneRequest(sample,navigationPath);
     check(doc().querySelectorAll('[data-staff-plan]').length===4,'Staff must see all plan switches');
   }
 
@@ -205,6 +203,24 @@ module.exports = async function checkSitePerformance(compareOnly) {
   results.push({label:'Warm staff tab, median across nine sections',ms:median(staffSamples.map(s=>s.ms)),
     apiRequests:median(staffSamples.map(s=>s.paths.length))});
 
+  // Payment settings must never use a previous country's data or a cached authorization.
+  const methods='Payment Methods';
+  const country=()=>find('[data-staff-method-country]');
+  const countryReady=code=>()=>staffReady(methods,'[data-staff-method="cash"]') && country()?.value===code;
+  const firstMethods=await measure('First staff Payment Methods',()=>staffNav(methods),countryReady('ZW'),true);
+  oneRequest(firstMethods,navigationPath);
+  const changed=await measure('Staff Payment Methods, change country',()=>{
+    const picker=country();
+    picker.value='ZA';
+    picker.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+    if(!compareOnly) check(!find('[data-staff-method]'),'Previous payment instructions remained visible during validation');
+  },countryReady('ZA'),true);
+  oneRequest(changed,navigationPath);
+  if(!compareOnly) check(!find('[data-staff-method="ecocash"]'),'Zimbabwe methods remained after switching to South Africa');
+  const returnMethods=await measure('Warm staff Payment Methods',()=>staffNav(methods),countryReady('ZW'),true);
+  oneRequest(returnMethods,navigationPath);
+  if(!compareOnly) check(find('[data-staff-method="ecocash"]'),'Returning to Zimbabwe did not restore its methods');
+
   // Exercise pointer and keyboard focus separately from the timed direct-click benchmark.
   const identity=doc();
   const firstLink=find('#staff-sections a[href$="tab=Users"]');
@@ -242,8 +258,17 @@ module.exports = async function checkSitePerformance(compareOnly) {
     check(doc()===identity,'Back or Forward reloaded the staff console');
 
     // A delayed older response must not replace the newer destination.
+    const win=frame.contentWindow, originalFetch=win.fetch;
+    let superseded;
+    win.fetch=function(url,options) {
+      if(new URL(url,win.location.href).pathname===navigationPath) superseded=options.signal;
+      return originalFetch.call(this,url,options);
+    };
     staffNav('Plans');
+    win.fetch=originalFetch;
+    check(superseded && !superseded.aborted,'Plans did not start a cancellable read');
     staffNav('Settings');
+    check(superseded.aborted,'An abandoned page read kept competing with Settings');
     await wait(readyFor('Settings'),'Rapid staff clicks did not reach Settings');
     const idleBy=performance.now()+5000;
     while((await traffic()).pending) {

@@ -188,6 +188,7 @@ async function checkStaffAuthenticator(account,token) {
   const own=success(await call('/rest/v1/workspaces?select=kind',{token:fresh}),'Own customer workspace while waiting for staff verification');
   assert.ok(own.some(w=>w.kind==='Personal'));
   assert.equal((await rpc('staff_navigation',fresh,{p_tab:'Users'})).status,403);
+  assert.equal((await rpc('staff_navigation',fresh,{p_tab:'Payment Methods',p_offset:0,p_country:'ZW'})).status,403);
   assert.equal((await rpc('staff_navigation',fresh,
     {p_tab:'Users',p_offset:0,p_query:'example',p_filter:'Confirmed',p_plan:''})).status,403);
   assert.equal((await rpc('customer_access_directory',fresh)).status,403);
@@ -219,6 +220,13 @@ async function checkStaff(id) {
   assert.equal(usersPage.role,'Super Admin');
   assert.equal(usersPage.total,directory.length);
   assert.equal(usersPage.rows.length,Math.min(50,directory.length));
+  const controls={p_tab:'Plans',p_offset:0,p_country:null};
+  const plans=success(await rpc('staff_navigation',admin,controls),'Read verified plan settings');
+  assert.deepEqual(plans.plans.map(p=>p.plan),['Free','Personal','Family','Business']);
+  const paymentTab={...controls,p_tab:'Payment Methods',p_country:'ZW'};
+  const methods=success(await rpc('staff_navigation',admin,paymentTab),'Read verified payment method summaries');
+  assert.equal(methods.methods.length,5);
+  for(const row of methods.methods) assert.deepEqual(Object.keys(row).sort(),['country','enabled','key','label']);
   // Check PostgREST routing for the new five-argument call as well as the
   // two-argument call above. No live account or mailbox is used here.
   const search={p_tab:'Users',p_offset:0,p_query:id,p_filter:'Confirmed',p_plan:''};
@@ -244,6 +252,9 @@ async function checkStaff(id) {
     assert.deepEqual(success(await rpc('app_access',session.access_token), 'Limited staff role'), {customer:false,staff_role:role});
     const restricted = success(await rpc('staff_navigation',session.access_token,{p_tab:'Users'}), 'Check restricted section');
     assert.deepEqual(restricted,{customer:false,role,rows:[],total:0});
+    for(const page of [controls,paymentTab]) {
+      assert.deepEqual(success(await rpc('staff_navigation',session.access_token,page),'Restricted controls'),{customer:false,role});
+    }
     assert.deepEqual(success(await rpc('staff_navigation',session.access_token,search),'Restricted directory search'),restricted);
     const allowed=success(await rpc('staff_navigation',session.access_token,{
       ...search,p_tab:role==='Finance'?'Finance':'Support',p_filter:role==='Finance'?'In review':'Open'

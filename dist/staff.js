@@ -29,6 +29,7 @@ const staffUtcDate = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'sho
 const staffPageSize = 50;
 const staffCacheMs = 30000;
 let staffRequest = 0;
+let staffPageRead;
 
 function permittedStaffTabs(role) {
   if (role==='Super Admin') return staffGroups.flatMap(group=>group.tabs);
@@ -430,18 +431,6 @@ function staffPagination(tab, offset, count, total) {
     '<button type="button" data-staff-offset="'+next+'"'+(next>=total?' disabled':'')+'>Next</button></nav>';
 }
 
-// These settings apply to whole plans, including plans with no published
-// prices or whose prices are outside the current directory page.
-async function staffPlanSettings() {
-  const [catalog,prices]=await Promise.all([
-    api(q('billing_catalog?select=plan,available')),
-    api(q('prices?select=plan&active=eq.true'))
-  ]);
-  const plans=['Free','Personal','Family','Business'];
-  if (!Array.isArray(catalog) || !Array.isArray(prices) || catalog.length!==plans.length) return null;
-  const priced=new Set(prices.map(row=>row.plan));
-  return plans.map(plan=>({plan,available:catalog.find(row=>row.plan===plan)?.available,priced:priced.has(plan)}));
-}
 function staffPlanStatus({plan,available,priced}) {
   if (plan==='Free') return available?'Free signup is open.':'Free signup is closed.';
   if (!priced) return 'Coming soon · No active price';
@@ -449,7 +438,7 @@ function staffPlanStatus({plan,available,priced}) {
 }
 function staffPlanSwitches(plans) {
   const intro=staffPanelHead('Plan availability','Changes apply immediately to new signups and purchases. Existing subscriptions and renewals stay unchanged.');
-  const content=plans?.every(row=>typeof row.available==='boolean')
+  const content=plans?.length===4 && plans.every(row=>typeof row.available==='boolean' && typeof row.priced==='boolean')
     ? '<ul>'+plans.map(row=>{
         const {plan,available}=row;
         return '<li><div><h3>'+plan+'</h3><p id="plan-status-'+plan+'" data-plan-status="'+plan+'">'+staffPlanStatus(row)+'</p>'+
@@ -733,11 +722,17 @@ function staffNoticeRecord(tab,role,kind,payload,record) {
 async function adminPage(mode = 'reload') {
   if (!session) { location.replace(workspaceSignInPath()); return; }
   const request = ++staffRequest;
+  // Supersede only this view's reads. Shared token renewal, edits and saves
+  // keep their own lifetimes, and current() still guards late completions.
+  staffPageRead?.abort();
+  const controller = staffPageRead = new AbortController();
+  const readPage = (name,args) => rpc(name,args,{signal:controller.signal,priority:'high'});
   const userId = session.user.id;
   const tab = selectedTab() || 'Dashboard';
   const methods = tab==='Payment Methods';
   let offset = staffPageOffset();
   const params = new URLSearchParams(location.search);
+  const country = methods ? params.get('country') || 'ZW' : null;
   const notice = params.get('notice');
   const direct = Object.hasOwn(staffAlertTabs,notice) && staffAlertTabs[notice]===tab && !!params.get('record');
   const record = (direct || Object.hasOwn(staffDetailSections,tab)) && params.get('record');
@@ -762,8 +757,8 @@ async function adminPage(mode = 'reload') {
     const now = new Date();
     let result = !financeDetail && !search && !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
     let access, payload;
-    if (result || methods) {
-      const live = await rpc('app_access',{});
+    if (result) {
+      const live = await readPage('app_access',{});
       if (!current()) return;
       if (live.staff_mfa_required) { await staffCodeGate(current); return; }
       access = live;
@@ -772,10 +767,12 @@ async function adminPage(mode = 'reload') {
         result = null;
       }
     }
-    if (!methods && !result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
+    if (!result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
       // The server verifies the current role before it selects this page.
-      if (search) {
-        const load=()=>rpc('staff_navigation',{p_tab:tab,p_offset:offset,p_query:search.query,
+      if (methods || (tab==='Plans' && !record)) {
+        payload = await readPage('staff_navigation',{p_tab:tab,p_offset:methods?0:offset,p_country:country});
+      } else if (search) {
+        const load=()=>readPage('staff_navigation',{p_tab:tab,p_offset:offset,p_query:search.query,
           p_filter:search.filter,p_plan:search.plan});
         payload=await load();
         if (!current()) return;
@@ -787,12 +784,12 @@ async function adminPage(mode = 'reload') {
           payload=await load();
         }
       }
-      else if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:financeDetail?0:offset,
+      else if (!record) payload = await readPage('staff_navigation',{p_tab:tab,p_offset:financeDetail?0:offset,
         ...(financeDetail || financeSummary ? {p_finance:true} : {})});
-      else if (direct) payload = await rpc('staff_alert_detail',{p_kind:notice,p_id:record});
-      else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
-      else if (tab==='Plans') payload = await rpc('staff_price_detail',{p_id:record});
-      else payload = await rpc('staff_directory_detail',{p_kind:tab==='Users'?'user':'workspace',p_id:record,p_offset:paymentsOffset});
+      else if (direct) payload = await readPage('staff_alert_detail',{p_kind:notice,p_id:record});
+      else if (tab==='Finance') payload = await readPage('staff_invoice_detail',{p_id:record});
+      else if (tab==='Plans') payload = await readPage('staff_price_detail',{p_id:record});
+      else payload = await readPage('staff_directory_detail',{p_kind:tab==='Users'?'user':'workspace',p_id:record,p_offset:paymentsOffset});
       if (!current()) return;
       access = {customer:payload.customer,staff_role:payload.role};
     }
@@ -811,20 +808,13 @@ async function adminPage(mode = 'reload') {
     const pages = previous?.role === role ? previous.pages : new Map();
     if (methods) {
       // Keep payment details out of the navigation cache and the list markup.
-      const country=new URLSearchParams(location.search).get('country') || 'ZW';
-      if (!paymentCountryName(country)) throw Error('Select a valid payment country from Payment Methods.');
-      payload={country,methods:await rpc('staff_payment_methods',{p_country:country})};
-      if (!current()) return;
+      if (payload.country!==country || !paymentCountryName(country)) throw Error('Select a valid payment country from Payment Methods.');
       result=renderStaffPage(tab,role,payload);
     } else if (direct) {
       result=staffNoticeRecord(tab,role,notice,payload,record);
     } else if (record) {
       result=renderStaffRecord(tab,role,payload,record,offset,paymentsOffset);
     } else if (!result) {
-      if (tab==='Plans') {
-        payload.plans=await staffPlanSettings();
-        if (!current()) return;
-      }
       result = financeDetail ? {} : renderStaffPage(tab,role,payload,offset,search);
       if (financeDetail || financeSummary) result.finance=payload.finance;
       // Discard expired pages as the operator moves through long directories.
@@ -860,9 +850,9 @@ async function adminPage(mode = 'reload') {
     if (error.code==='staff_mfa_required') { await staffCodeGate(current); return; }
     if (redirectSessionError(error)) { clearStaffView(); return; }
     // On missing or inaccessible deep links the server can reject before returning a role.
-    if ((record || search) && !allowed) {
+    if ((record || search || methods) && !allowed) {
       try {
-        const access=await rpc('app_access',{});
+        const access=await readPage('app_access',{});
         if (!current()) return;
         if (access.staff_mfa_required) { await staffCodeGate(current); return; }
         role=access.staff_role;
@@ -886,6 +876,8 @@ async function adminPage(mode = 'reload') {
       adminData = null;
       root.innerHTML = staffNotice(error);
     }
+  } finally {
+    if (staffPageRead === controller) staffPageRead = null;
   }
 }
 
@@ -912,6 +904,8 @@ function clearStaffView() {
   staffSearchHistory.clear();
   staffBell.reset();
   ++staffRequest;
+  staffPageRead?.abort();
+  staffPageRead = null;
   adminData = null;
   if (dlg.open) dlg.close();
   root.replaceChildren();
@@ -1532,7 +1526,8 @@ const staffBell=(()=>{
         let data;
         const pages=more||mode==='Count'?1:Math.max(1,Math.ceil(rows.length/25));
         for(let page=0;page<pages;page++){
-          const part=await rpc('staff_notifications',{p_filter:mode,p_offset:offset+page*25});
+          const part=await rpc('staff_notifications',{p_filter:mode,p_offset:offset+page*25},
+            {signal:controller.signal,priority:mode==='Count'?'low':'auto'});
           if(!valid()||request!==seq)return;
           if(!part?.role||!Number.isInteger(part.unread))throw Error('Invalid response');
           if(part.role!==role){reset();staffAlertAccessChanged();return;}
