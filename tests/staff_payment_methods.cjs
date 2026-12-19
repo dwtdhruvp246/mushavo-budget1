@@ -3,17 +3,21 @@
 // The loopback browser harness keeps a fictional account in memory for this run only.
 function methodFixture() {
   const regions=new Map();
-  return async (endpoint,req,send)=>{
-    const chunks=[];
-    for await (const chunk of req) chunks.push(chunk);
-    const {p_country:country,p_key,p_revision,p_enabled,p_details}=JSON.parse(Buffer.concat(chunks).toString());
-    if (!['ZW','ZA'].includes(country)) return send('application/json','{}',400);
+  function list(country) {
+    if (!['ZW','ZA'].includes(country)) return null;
     if (!regions.has(country)) {
       const labels={bank_transfer:'Bank transfer',cash:'Cash',other:'Other'};
       if (country==='ZW') Object.assign(labels,{ecocash:'EcoCash',innbucks:'InnBucks'});
       regions.set(country,Object.entries(labels).map(([key,label])=>({country,key,label,enabled:false,details:{},revision:0})));
     }
-    const methods=regions.get(country);
+    return regions.get(country);
+  }
+  async function request(endpoint,req,send) {
+    const chunks=[];
+    for await (const chunk of req) chunks.push(chunk);
+    const {p_country:country,p_key,p_revision,p_enabled,p_details}=JSON.parse(Buffer.concat(chunks).toString());
+    const methods=list(country);
+    if (!methods) return send('application/json','{}',400);
     if (endpoint==='staff_payment_methods') return send('application/json', JSON.stringify(methods));
     const row=methods.find(item=>item.key===p_key);
     if (!row || typeof p_enabled!=='boolean' || !p_details) return send('application/json','{}',400);
@@ -24,7 +28,8 @@ function methodFixture() {
     row.enabled=p_enabled;
     if (row.details.note==='Delayed') await new Promise(resolve=>setTimeout(resolve,200));
     return send('application/json',JSON.stringify(row));
-  };
+  }
+  return {list,request};
 }
 
 async function checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview}) {

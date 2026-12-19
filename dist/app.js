@@ -354,7 +354,7 @@ function beginWorkspaceRead(section) {
   openingWorkspace = stage;
   stage.request = (async () => {
     const accessRequest = checkAccess();
-    const knownCustomer = session.appAccess?.customer === true && !session.appAccess?.staff_role;
+    const knownCustomer = session.appAccess?.customer === true;
     const spaceRequest = provisional || knownCustomer ? readSpaces().then(rows => ({rows}),error => ({error})) : null;
     prefetchSection(provisional,section);
     const access = await accessRequest;

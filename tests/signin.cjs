@@ -13,10 +13,16 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
   const storage = new Map(saved ? [['mb.session',JSON.stringify(saved)]] : []);
   const store = {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const events = {}, redirects = [], calls = [], requests = [], replaced = [];
+  const waits = new Map();
+  function hold(path) {
+    let release;
+    waits.set(path,new Promise(resolve=>{release=resolve;}));
+    return release;
+  }
   const go = path => redirects.push(path);
   const location = {origin:'https://example.invalid',pathname:'/forgot-password',search:'',hash:'',replace:go,assign:go};
   const context = vm.createContext({
-    URLSearchParams, URL, Intl, Date, console, crypto:webcrypto, TextEncoder, btoa, location,
+    URLSearchParams, URL, Intl, Date, console, crypto:webcrypto, TextEncoder, btoa, location, AbortController,
     history:{replaceState(_state,_title,url){ replaced.push(url); }}, navigator:{}, localStorage:store,sessionStorage:store,
     FormData:class { constructor(form) {return Object.entries(form.values);} },
     document:{querySelector:q=>q==='#app'?app:{},getElementById:()=>null,addEventListener:(event,fn)=>(events[event]||=[]).push(fn)},
@@ -24,7 +30,11 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
     fetch:async (url, opts) => {
       const parsed=new URL(url), path=parsed.pathname;
       calls.push(path);
-      requests.push({url:parsed,body:opts.body ? JSON.parse(opts.body) : null});
+      const request={url:parsed,body:opts.body ? JSON.parse(opts.body) : null,authorization:opts.headers.Authorization};
+      requests.push(request);
+      if(waits.has(path))await waits.get(path);
+      if(path.startsWith('/rest/v1/') && request.authorization==='Bearer stale-bearer')
+        return {ok:false,status:401,text:async()=>'{"message":"Expired token"}'};
       let payload, status=200;
       if (path==='/rest/v1/rpc/public_plan_comparison') {
         assert.equal(opts.method,'POST');
@@ -35,7 +45,7 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
         assert.ok(!opts.headers.Authorization);
         payload={mailer_autoconfirm:autoConfirm};
       } else if (path==='/auth/v1/token') {
-        if(requests.at(-1).body?.auth_code==='invalid-code'){
+        if(request.body?.auth_code==='invalid-code'){
           status=400; payload={error_code:'flow_state_not_found',msg:'Authorization code could not be found'};
         } else payload=token;
       } else if(['/auth/v1/signup','/auth/v1/resend','/auth/v1/recover','/auth/v1/otp'].includes(path)) {
@@ -43,6 +53,10 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
         payload=path==='/auth/v1/signup' && autoConfirm ? token : {};
       }
       else if (path==='/auth/v1/user') payload=token.user;
+      else if (path==='/rest/v1/workspaces') {
+        assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
+        payload=[{id:'home',kind:'Personal',owner_id:token.user.id,name:'Fixture home'}];
+      }
       else if (path==='/rest/v1/rpc/staff_navigation') {
         assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
         payload={customer,role,rows:[],total:0};
@@ -70,9 +84,69 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
     return form.querySelector('.error');
   }
   location.pathname='/signup.html';
-  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app,catalogue};
+  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app,catalogue,hold};
+}
+
+async function checkSessionRenewal() {
+  const refresh='/auth/v1/token', spaces='/rest/v1/workspaces', access='/rest/v1/rpc/app_access';
+  const expired={...token,access_token:'stale-bearer',expires_at:Math.floor(Date.now()/1000)-60};
+  const parallel=harness('Super Admin',true,expired);
+  const release=parallel.hold(refresh);
+  const reads=parallel.run("Promise.all([checkAccess(),api('/rest/v1/workspaces')])");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(parallel.calls,[refresh],'Renew once before either request sends an expired token');
+  assert.equal(parallel.requests[0].url.searchParams.get('grant_type'),'refresh_token');
+  assert.deepEqual(parallel.requests[0].body,{refresh_token:token.refresh_token});
+  release();
+  await reads;
+  assert.deepEqual(parallel.calls.slice(1).sort(),[access,spaces]);
+  assert.ok(parallel.requests.slice(1).every(request=>request.authorization==='Bearer '+token.access_token));
+
+  const unknown=harness(null,true,{...token,access_token:'stale-bearer'});
+  await unknown.run("api('/rest/v1/workspaces')");
+  assert.deepEqual(unknown.calls,[spaces,refresh,spaces],'Unknown expiry still needs the 401 retry');
+
+  const mismatch=harness('Super Admin',true,{...expired,user:{id:'different-fixture'}});
+  await assert.rejects(mismatch.run("api('/rest/v1/workspaces')"),{code:'session_expired'});
+  assert.equal(JSON.parse(mismatch.storage.get('mb.session')).user.id,'different-fixture',
+    'Renewal persisted an unrelated account');
+  assert.deepEqual(mismatch.calls,[refresh]);
+
+  const signedOut=harness(null,true,expired);
+  const resume=signedOut.hold(refresh);
+  const pending=signedOut.run("api('/rest/v1/workspaces')");
+  await new Promise(resolve=>setImmediate(resolve));
+  signedOut.run('setSession(null)');
+  resume();
+  await assert.rejects(pending,{code:'session_changed'});
+  assert.deepEqual(signedOut.calls,[refresh],'A late renewal must not dispatch a signed-out request');
+  assert.ok(!signedOut.storage.has('mb.session'));
+}
+
+async function checkWorkspaceEntry() {
+  const role='Super Admin', access='/rest/v1/rpc/app_access', spaces='/rest/v1/workspaces';
+  for(const [cached,live] of [[true,true],[true,false],[false,false]]) {
+    const fixture=harness(role,live,{...token,appAccess:{customer:cached,staff_role:role}});
+    fixture.location.pathname='/workspace';
+    const release=fixture.hold(access);
+    let settled=false;
+    const read=fixture.run("beginWorkspaceRead('Dashboard')").then(scope=>{settled=true;return scope;});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual([...fixture.calls].sort(),cached?[access,spaces]:[access],
+      'Only a known customer may start a workspace read alongside the live access check');
+    assert.equal(settled,false,'Workspace data returned before the live check');
+    assert.ok(!fixture.run('data'));
+    assert.doesNotMatch(fixture.app.innerHTML,/Fixture home/);
+    release();
+    const scope=await read;
+    assert.deepEqual(fixture.redirects,live?[]:['/admin']);
+    assert.equal(scope?.w.id,live?'home':undefined);
+    assert.equal(fixture.calls.filter(path=>path===spaces).length,cached?1:0);
+  }
 }
 async function test() {
+  await checkSessionRenewal();
+  await checkWorkspaceEntry();
   const countries=harness(null,true);
   const rendered=countries.run('paymentCountryOptions()');
   const options=[...rendered.matchAll(/<option value="([A-Z]{2})">/g)].map(m=>m[1]);

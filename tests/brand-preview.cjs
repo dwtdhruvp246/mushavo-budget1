@@ -144,6 +144,8 @@ async function run(browser,device,width,height) {
       issue('Missing local asset '+name);
       return route.fulfill({status:404,body:'Missing asset'});
     }
+    if(file.endsWith('.html'))return route.fulfill({contentType:'text/html',
+      body:fs.readFileSync(file,'utf8').replace(/<link rel="preconnect"[^>]*>/g,'')});
     return route.fulfill({path:file});
   });
   const capture=async suffix=>{

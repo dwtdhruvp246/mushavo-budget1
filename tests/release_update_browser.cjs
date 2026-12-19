@@ -71,7 +71,8 @@ function serve() {
         assert.notEqual(revised,contents.toString(),'Missing production cache build ID');
         contents=revised;
       }
-      if (path.extname(filename)==='.html') contents=contents.toString().replace('<html lang="en">','<html lang="en" data-test-release="'+release+'">');
+      if (path.extname(filename)==='.html') contents=contents.toString().replace(/<link rel="preconnect"[^>]*>/g,'')
+        .replace('<html lang="en">','<html lang="en" data-test-release="'+release+'">');
       send(contents,mime[path.extname(filename)] || 'application/octet-stream');
     } catch { send('','text/plain',404); }
   });

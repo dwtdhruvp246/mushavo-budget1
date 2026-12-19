@@ -183,6 +183,10 @@ async function refreshSession() {
     }
     if (session?.user?.id !== previous.user?.id) throw sessionError('The signed-in account changed.', 'session_changed');
     if (session?.refresh_token !== previous.refresh_token) return;
+    if (!refreshed?.access_token || !refreshed.refresh_token || !refreshed.user?.id ||
+        refreshed.user.id !== previous.user.id) {
+      throw sessionError('Please sign in again.', 'session_expired');
+    }
     setSession({...refreshed, appAccess:previous.appAccess});
   })();
   try { return await refreshRequest; } finally { refreshRequest = null; }
@@ -190,9 +194,19 @@ async function refreshSession() {
 async function api(path, opts = {}, retry = true) {
   const usesSession = !Object.hasOwn(opts, 'token');
   const subject = usesSession ? session?.user?.id : null;
+  // On return from an idle tab, share one renewal before sending any REST
+  // requests. Keep the existing 401 fallback for unknown or early expiry.
+  if (usesSession && retry && path.startsWith('/rest/v1/') && session?.refresh_token &&
+      session.expires_at && Date.now() >= session.expires_at * 1000) {
+    await refreshSession();
+    if (session?.user?.id !== subject) throw sessionError('The signed-in account changed.', 'session_changed');
+    retry = false;
+  }
+  opts.signal?.throwIfAborted?.();
   const token = usesSession ? session?.access_token : opts.token;
   const res = await fetch(backendUrl(path), {
     method:opts.method || 'GET',
+    signal:opts.signal, priority:opts.priority,
     headers:{apikey:config.key, ...(token && {Authorization:'Bearer ' + token}), 'Content-Type':'application/json', ...opts.headers},
     ...(opts.body && {body:JSON.stringify(opts.body)})
   });
@@ -279,7 +293,7 @@ async function read(table, query='', embed='', allPages=false) {
   }
   return rows;
 }
-const rpc=(name,args)=>post(q('rpc/'+name),args);
+const rpc=(name,args,{signal,priority}={})=>api(q('rpc/'+name),{method:'POST',body:args,signal,priority});
 
 function staffIcon(name) {
   return `<i class="staff-symbol" data-icon="${safe(name.toLowerCase())}" aria-hidden="true"></i>`;

@@ -4,11 +4,27 @@ begin;
 set constraints all immediate;
 set local timezone to 'Pacific/Auckland';
 do $$
+declare controls regprocedure := 'public.staff_navigation(text,integer,text)'::regprocedure;
 begin
   if has_function_privilege('anon','public.staff_navigation(text,integer)','execute')
      or not has_function_privilege('authenticated','public.staff_navigation(text,integer)','execute')
      or (select prosecdef from pg_proc where oid='public.staff_navigation(text,integer)'::regprocedure) then
     raise exception 'Navigation must run with the authenticated caller privileges';
+  end if;
+  if has_function_privilege('anon',controls,'execute')
+     or has_function_privilege('service_role',controls,'execute')
+     or not has_function_privilege('authenticated',controls,'execute')
+     or not exists(select from pg_proc where oid=controls and not prosecdef and provolatile='s'
+       and pronargdefaults=0 and proargnames=array['p_tab','p_offset','p_country']) then
+    raise exception 'Invalid staff controls signature, execution privileges or volatility';
+  end if;
+end $$;
+
+create function pg_temp.check_hidden_controls(expected jsonb) returns void language plpgsql as $$
+begin
+  if public.staff_navigation('Plans',0,p_country=>null) is distinct from expected or
+     public.staff_navigation('Payment Methods',0,p_country=>'ZW') is distinct from expected then
+    raise exception 'Restricted staff controls returned more than the current role and customer flag';
   end if;
 end $$;
 
@@ -30,8 +46,8 @@ insert into public.tickets(workspace_id,subject,message)
 values ((select id from public.workspaces where owner_id='18000000-0000-4000-a000-000000000003' and kind='Personal'),
         'Navigation subject','Synthetic ticket message');
 insert into public.prices(plan,cycle,currency,amount,active)
-values ('Personal','Monthly','KWD',123.456,true)
-on conflict(plan,cycle,currency) do update set amount=excluded.amount,active=true;
+values ('Personal','Monthly','KWD',123.456,true),('Business','Annual','KWD',100,false)
+on conflict(plan,cycle,currency) do update set amount=excluded.amount,active=excluded.active;
 insert into public.invoices(id,user_id,price_id,plan,cycle,currency,amount,status,reference,proof_path,notes)
 select '18000000-0000-4000-a000-000000000010','18000000-0000-4000-a000-000000000003',id,
        plan,cycle,currency,amount,'In review','Navigation reference','private/proof','Private invoice notes'
@@ -41,6 +57,49 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','18000000-0000-4000-a000-000000000001',true);
 select set_config('request.path','/rpc/staff_navigation',true);
 select public.check_app_request();
+do $$
+declare data jsonb; expected jsonb; page_offset integer; market text;
+begin
+  select jsonb_agg(to_jsonb(s) order by array_position(array['Free','Personal','Family','Business'],s.plan))
+    into expected from (
+      select c.plan,c.available,coalesce(bool_or(p.active),false) as priced
+      from public.billing_catalog c left join public.prices p using(plan) group by c.plan,c.available
+    ) s;
+  foreach page_offset in array array[0,2147483647] loop
+    data := public.staff_navigation(p_tab=>'Plans',p_offset=>page_offset,p_country=>null);
+    if data-'plans' is distinct from public.staff_navigation('Plans',page_offset)
+       or data->'plans' is distinct from expected or jsonb_array_length(data->'plans')<>4 then
+      raise exception 'Plans controls changed the price page or missed catalogue-wide settings';
+    end if;
+  end loop;
+  foreach market in array array['ZW','ZA'] loop
+    data := public.staff_navigation('Payment Methods',0,p_country=>market);
+    select jsonb_agg(item-'details'-'revision' order by ord) into expected
+      from jsonb_array_elements(public.staff_payment_methods(market)) with ordinality m(item,ord);
+    if data is distinct from jsonb_build_object('role','Super Admin','customer',false,
+        'country',market,'methods',expected)
+       or exists(select from jsonb_array_elements(data->'methods') m(item)
+         where item-array['key','label','enabled','country']<>'{}'::jsonb
+            or not item ?& array['key','label','enabled','country']) then
+      raise exception 'Incorrect or overbroad payment controls for %',market;
+    end if;
+  end loop;
+  begin perform public.staff_navigation('Payment Methods',0,p_country=>'XX');
+    raise exception 'Unsupported payment country accepted';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.staff_navigation('Payment Methods',50,p_country=>'ZW');
+    raise exception 'Payment methods accepted a page offset';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.staff_navigation('Plans',0,p_country=>'ZW');
+    raise exception 'Plans accepted a payment country';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.staff_navigation('Plans',-1,p_country=>null);
+    raise exception 'Plans accepted a negative offset';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.staff_navigation('Users',0,p_country=>null);
+    raise exception 'Control endpoint accepted an unrelated tab';
+  exception when invalid_parameter_value then null; end;
+end $$;
 do $$
 declare first_page jsonb := public.staff_navigation('Enquiries'); next_page jsonb;
   data jsonb; service jsonb; overview jsonb; expected jsonb; total bigint;
@@ -108,6 +167,7 @@ end $$;
 
 -- This actor also has customer access. Its customer grants must never expand the staff section list.
 select set_config('request.jwt.claim.sub','18000000-0000-4000-a000-000000000002',true);
+select pg_temp.check_hidden_controls('{"role":"Support","customer":true}');
 do $$
 declare data jsonb; tab text;
 begin
@@ -128,6 +188,7 @@ end $$;
 reset role;
 update public.staff set role='Finance' where user_id='18000000-0000-4000-a000-000000000002';
 set local role authenticated;
+select pg_temp.check_hidden_controls('{"role":"Finance","customer":true}');
 do $$
 declare data jsonb; inv jsonb;
 begin
@@ -147,6 +208,7 @@ end $$;
 reset role;
 delete from public.staff where user_id='18000000-0000-4000-a000-000000000002';
 set local role authenticated;
+select pg_temp.check_hidden_controls('{"role":null,"customer":true}');
 do $$
 declare tab text;
 begin
@@ -163,5 +225,26 @@ begin
     raise exception 'Missing customer-owned invoice fixture'; end if;
   if public.staff_navigation('Finance') is distinct from '{"role":null,"customer":true,"rows":[],"total":0}'::jsonb then
     raise exception 'Customer invoice access expanded into staff finance access'; end if;
+end $$;
+
+-- A verified factor must block even a previously permitted staff session.
+reset role;
+insert into auth.mfa_factors(user_id,id,factor_type,status,created_at,updated_at)
+  values('18000000-0000-4000-a000-000000000001',gen_random_uuid(),'totp','verified',now(),now());
+set local role authenticated;
+select set_config('request.path','/rpc/staff_navigation',true);
+select set_config('request.jwt.claim.sub','18000000-0000-4000-a000-000000000001',true);
+select set_config('request.jwt.claims','{"sub":"18000000-0000-4000-a000-000000000001","aal":"aal1"}',true);
+select pg_temp.check_hidden_controls('{"role":null,"customer":false}');
+do $$ begin
+  begin perform public.check_app_request(); raise exception 'Staff controls bypassed MFA';
+  exception when sqlstate 'PT403' then null; end;
+end $$;
+select set_config('request.jwt.claims','{"sub":"18000000-0000-4000-a000-000000000001","aal":"aal2"}',true);
+select public.check_app_request();
+do $$ begin
+  if (public.staff_navigation('Payment Methods',0,p_country=>'ZW') ? 'methods') is not true then
+    raise exception 'Verified Super Admin lost payment access';
+  end if;
 end $$;
 rollback;

@@ -846,6 +846,16 @@ async function run() {
           apiTraffic.pending++;
           res.once('close', () => apiTraffic.pending--);
           await new Promise(resolve => setTimeout(resolve, 100));
+          if (req.headers.authorization==='Bearer fixture-expired')
+            return send('application/json',JSON.stringify({message:'Expired fixture token'}),401);
+          if (url.pathname==='/auth/v1/token' && url.searchParams.get('grant_type')==='refresh_token') {
+            const chunks=[];
+            for await(const chunk of req) chunks.push(chunk);
+            if (JSON.parse(Buffer.concat(chunks).toString()).refresh_token!=='fixture-refresh')
+              return send('application/json','{}',400);
+            return send('application/json',JSON.stringify({user:{id:'fixture-staff',email:'staff@example.invalid'},
+              access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600}));
+          }
         }
       }
       if (url.pathname === '/check') {
@@ -1009,7 +1019,7 @@ async function run() {
           forbiddenRequests.push(role+' /'+staffRpc);
           return send('application/json','{}',403);
         }
-        return methods(staffRpc,req,send);
+        return methods.request(staffRpc,req,send);
       }
       if (['staff_invoice_detail','staff_directory_detail','staff_price_detail'].includes(staffRpc) && req.method==='POST') {
         const chunks=[];
@@ -1039,6 +1049,26 @@ async function run() {
         const reporting=/finance_fixture=1/.test(req.headers.cookie||'');
         const rows=reporting?{...staffRowsFixture,invoices:finance.invoices}:staffRowsFixture;
         const searching=/staff_search_fixture=1/.test(req.headers.cookie||'');
+        // Keep the previous Plans endpoint available to the comparison build.
+        if (['Plans','Payment Methods'].includes(request.p_tab) && (!baseline || Object.hasOwn(request,'p_country'))) {
+          const {p_country:country,p_tab:tab,p_offset:offset}=request;
+          if(req.headers.authorization!=='Bearer fixture-access' ||
+              Object.keys(request).sort().join()!=='p_country,p_offset,p_tab' ||
+              !Number.isInteger(offset) || offset<0 || (tab==='Plans' ? country!==null : offset!==0))
+            return send('application/json',JSON.stringify({message:'Invalid staff navigation arguments'}),400);
+          const access={role,customer:dual};
+          if(role!=='Super Admin') return send('application/json',JSON.stringify(access));
+          if(tab==='Payment Methods') {
+            const list=methods.list(country);
+            if(!list) return send('application/json','{}',400);
+            const summaries=list.map(({country,key,label,enabled})=>({country,key,label,enabled}));
+            return send('application/json',JSON.stringify({...access,country,methods:summaries}));
+          }
+          const page=staffNavigation(rows,role,tab,offset);
+          const plans=rows.billing_catalog.map(row=>({...row,
+            priced:rows.prices.some(price=>price.plan===row.plan && price.active)}));
+          return send('application/json',JSON.stringify({...page,...access,plans}));
+        }
         const response=searching?search.page(request,role,req.headers.authorization):
           staffNavigation(rows,role,request.p_tab,request.p_offset || 0);
         response.customer=dual;
@@ -1090,7 +1120,9 @@ async function run() {
       const relative = ['/admin','/workspace','/contact'].includes(url.pathname) ? url.pathname.slice(1)+'/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
       const file = path.resolve(dist, relative);
       if (!file.startsWith(dist + path.sep)) return send('text/plain','',404);
-      return send(types[path.extname(file)] || 'application/octet-stream', await readFile(file));
+      let contents=await readFile(file);
+      if (file.endsWith('.html')) contents=contents.toString().replace(/<link rel="preconnect"[^>]*>/g,'');
+      return send(types[path.extname(file)] || 'application/octet-stream', contents);
     } catch { res.writeHead(404).end(); }
   });
   await new Promise((resolve, reject) => { server.once('error',reject); server.listen(0,'127.0.0.1',resolve); });

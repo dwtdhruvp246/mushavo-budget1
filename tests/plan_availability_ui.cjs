@@ -27,19 +27,18 @@ async function exercise(width) {
     if(pathname==='/rest/v1/rpc/staff_notifications' && options.method==='POST' && request?.p_filter==='Count')
       return Response.json({role,unread:0,total:0,watermark:'0',items:[],preferences:{}});
     if(pathname==='/rest/v1/rpc/staff_navigation' && request?.p_tab==='Plans') {
+      if(options.method!=='POST' || Object.keys(request).sort().join()!=='p_country,p_offset,p_tab' ||
+          request.p_offset!==0 || request.p_country!==null) unexpected.push('Invalid Plans request');
+      if(role!=='Super Admin') return Response.json({role,customer:false});
+      reads++;
       // Price rows are paged separately. An empty directory page must still
       // distinguish a configured plan from one with no active price.
-      return Response.json({role,customer:false,rows:[],total:0});
+      const plans=Object.entries(catalogue).map(([plan,available])=>({
+        plan,available,priced:prices.some(price=>price.plan===plan)
+      }));
+      return Response.json({role,customer:false,rows:[],total:0,plans});
     }
-    if(pathname==='/rest/v1/rpc/app_access') return Response.json({customer:false,staff_role:role});
     if(role!=='Super Admin') unexpected.push('Read or write outside the Super Admin role');
-    if(options.method==='GET' && pathname==='/rest/v1/prices' && params.get('active')==='eq.true') {
-      return Response.json(prices);
-    }
-    if(options.method==='GET' && pathname==='/rest/v1/billing_catalog') {
-      reads++;
-      return Response.json(Object.entries(catalogue).map(([plan,available])=>({plan,available})));
-    }
     if(options.method==='PATCH' && pathname==='/rest/v1/billing_catalog') {
       const plan=params.get('plan')?.slice(3), next=request.available;
       writes.push(plan);
@@ -74,6 +73,7 @@ async function exercise(width) {
   }
   await adminPage();
   verify();
+  check(reads===1,'Plans must load in one verified request');
   check(/coming soon/i.test(status('Business')),'Missing Business price must show Coming soon');
   check(!/coming soon/i.test(status('Free')+' '+status('Family')),'Free and priced Family mislabeled');
 
@@ -92,7 +92,7 @@ async function exercise(width) {
   const before=reads;
   find('[data-staff-refresh]').click();
   await flush();
-  check(reads>before && !/coming soon/i.test(status('Business')),'Refresh ignored a newly configured price');
+  check(reads===before+1 && !/coming soon/i.test(status('Business')),'Refresh must read new prices once');
   verify();
   for(const name of ['Business','Free','Family','Personal']) {
     const old={...catalogue};
@@ -102,7 +102,9 @@ async function exercise(width) {
     for(const other of Object.keys(old))if(other!==name)check(old[other]===catalogue[other],'Another plan changed');
     verify();
   }
+  const beforeReturn=reads;
   await adminPage('navigate');
+  check(reads===beforeReturn+1,'Returning to Plans must recheck the live catalogue once');
   verify();
   clearStaffView();
   await adminPage();
