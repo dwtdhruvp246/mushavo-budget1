@@ -221,6 +221,19 @@ module.exports = async function checkSitePerformance(compareOnly) {
   oneRequest(returnMethods,navigationPath);
   if(!compareOnly) check(find('[data-staff-method="ecocash"]'),'Returning to Zimbabwe did not restore its methods');
 
+  // Resume an idle console with an expired session and a cached directory.
+  // An expired bearer must never be sent before renewing and checking access.
+  const expiredSession={...JSON.parse(localStorage.getItem('mb.session')),access_token:'fixture-expired',expires_at:1};
+  const resumed=frame.contentWindow;
+  resumed.localStorage.setItem('mb.session',JSON.stringify(expiredSession));
+  resumed.dispatchEvent(new resumed.StorageEvent('storage',{key:'mb.session'}));
+  const afterIdle=await measure('Staff Dashboard after session expiry',()=>{
+    staffNav('Dashboard');
+    check(!find('.staff-metric'),'Dashboard was visible before live validation');
+  },readyFor('Dashboard'),true);
+  if(!compareOnly)check(afterIdle.paths.join(',')==='/auth/v1/token,'+accessPath,
+    'Renew once before validating a cached page. Observed '+afterIdle.paths.join(', '));
+
   // Exercise pointer and keyboard focus separately from the timed direct-click benchmark.
   const identity=doc();
   const firstLink=find('#staff-sections a[href$="tab=Users"]');

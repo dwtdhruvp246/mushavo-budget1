@@ -846,6 +846,16 @@ async function run() {
           apiTraffic.pending++;
           res.once('close', () => apiTraffic.pending--);
           await new Promise(resolve => setTimeout(resolve, 100));
+          if (req.headers.authorization==='Bearer fixture-expired')
+            return send('application/json',JSON.stringify({message:'Expired fixture token'}),401);
+          if (url.pathname==='/auth/v1/token' && url.searchParams.get('grant_type')==='refresh_token') {
+            const chunks=[];
+            for await(const chunk of req) chunks.push(chunk);
+            if (JSON.parse(Buffer.concat(chunks).toString()).refresh_token!=='fixture-refresh')
+              return send('application/json','{}',400);
+            return send('application/json',JSON.stringify({user:{id:'fixture-staff',email:'staff@example.invalid'},
+              access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600}));
+          }
         }
       }
       if (url.pathname === '/check') {
@@ -1110,7 +1120,9 @@ async function run() {
       const relative = ['/admin','/workspace','/contact'].includes(url.pathname) ? url.pathname.slice(1)+'/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
       const file = path.resolve(dist, relative);
       if (!file.startsWith(dist + path.sep)) return send('text/plain','',404);
-      return send(types[path.extname(file)] || 'application/octet-stream', await readFile(file));
+      let contents=await readFile(file);
+      if (file.endsWith('.html')) contents=contents.toString().replace(/<link rel="preconnect"[^>]*>/g,'');
+      return send(types[path.extname(file)] || 'application/octet-stream', contents);
     } catch { res.writeHead(404).end(); }
   });
   await new Promise((resolve, reject) => { server.once('error',reject); server.listen(0,'127.0.0.1',resolve); });

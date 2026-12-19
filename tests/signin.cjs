@@ -106,6 +106,12 @@ async function checkSessionRenewal() {
   await unknown.run("api('/rest/v1/workspaces')");
   assert.deepEqual(unknown.calls,[spaces,refresh,spaces],'Unknown expiry still needs the 401 retry');
 
+  const mismatch=harness('Super Admin',true,{...expired,user:{id:'different-fixture'}});
+  await assert.rejects(mismatch.run("api('/rest/v1/workspaces')"),{code:'session_expired'});
+  assert.equal(JSON.parse(mismatch.storage.get('mb.session')).user.id,'different-fixture',
+    'Renewal persisted an unrelated account');
+  assert.deepEqual(mismatch.calls,[refresh]);
+
   const signedOut=harness(null,true,expired);
   const resume=signedOut.hold(refresh);
   const pending=signedOut.run("api('/rest/v1/workspaces')");

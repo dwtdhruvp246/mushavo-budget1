@@ -183,6 +183,10 @@ async function refreshSession() {
     }
     if (session?.user?.id !== previous.user?.id) throw sessionError('The signed-in account changed.', 'session_changed');
     if (session?.refresh_token !== previous.refresh_token) return;
+    if (!refreshed?.access_token || !refreshed.refresh_token || !refreshed.user?.id ||
+        refreshed.user.id !== previous.user.id) {
+      throw sessionError('Please sign in again.', 'session_expired');
+    }
     setSession({...refreshed, appAccess:previous.appAccess});
   })();
   try { return await refreshRequest; } finally { refreshRequest = null; }
