@@ -18,9 +18,9 @@ const accounts=[
   {id:'old',currency:'USD',kind:'Other',name:'Archived balance',opening:'-12',balance_date:'2026-11-01',archived:true}
 ];
 const bill={id:'bill',name:'Water',currency:'USD',category:'Utilities'};
-const pay=(id,date,amount='40')=>({id,bill_id:'bill',paid_date:date,due_date:'2026-11-01',amount});
+const pay=(id,date,amount='40')=>({id,bill_id:'bill',currency:'USD',revision:0,can_link:true,paid_date:date,due_date:'2026-11-01',amount});
 const [first,second]=[pay('installment-1','2026-11-03'),pay('installment-2','2026-11-04','10')];
-const fixture={w:{id:'personal',kind:'Personal',name:'My home',currency:'USD'},spaces:[],accounts,bills:[bill],payments:[first,second],movements:[]};
+const fixture={w:{id:'personal',kind:'Personal',name:'My home',currency:'USD'},cashAccess:{allowed:true,reason:'personal'},spaces:[],accounts,bills:[bill],payments:[first,second],movements:[]};
 ctx.fixture=fixture;
 run("data=fixture;session={user:{id:'owner'}}");
 const balance=(id='wallet')=>run(`accountBalance(data.accounts.find(a=>a.id===${JSON.stringify(id)}),data.movements,'2026-11-30')`);
@@ -32,12 +32,12 @@ assert.equal(balance(),'550.00');
 const outgoing=movement('out','Water','-40','2026-11-03',{payment_id:first.id,source_name:'Water',source_due_date:first.due_date});
 fixture.movements=[incoming,outgoing];
 assert.equal(balance(),'510.00');
-assert.equal(run("paymentChoices(unlinkedPayments(),'USD').map(o=>o[0]).join(',')"),second.id);
+assert.equal(run("cashAvailableRows({paid:data.payments,unpaid:[]},data.accounts[0],data).paid.map(o=>o.id).join(',')"),second.id);
 assert.match(run('cashbook()'),/data-cb-history="installment-1"/);
 const reversed={...outgoing,reversal:'Wrong ledger'};
 fixture.movements=[incoming,reversed];
 assert.equal(balance(),'550.00');
-assert.equal(run("paymentChoices(unlinkedPayments(),'USD').map(o=>o[0]).join(',')"),[second.id,first.id].join(','));
+assert.equal(run("cashAvailableRows({paid:data.payments,unpaid:[]},data.accounts[0],data).paid.map(o=>o.id).join(',')"),[first.id,second.id].join(','));
 const transfer=movement('sent','Account transfer','-100','2026-11-06',{transfer_id:'pair'});
 fixture.movements=[incoming,reversed,transfer,{...transfer,id:'received',amount:'100',account_id:'bank'}];
 assert.equal(balance(),'450.00');
@@ -67,10 +67,10 @@ run("cashState().filter='All movements'");
 assert.match(run('cashbook()'),/Payment history unavailable/);
 const manual=movement('manual','Historic Water','-40','2026-11-03');
 fixture.movements=[manual];
-assert.match(run("cashFormPayment(data.accounts[0],'installment-1')"),/name="convert" value="manual"/);
+assert.match(run("cashDuplicate(data.accounts[0],data.payments[0].amount,data.payments[0].paid_date)"),/name="convert" value="manual"/);
 const secondManual={...manual,id:'manual-2'};
 fixture.movements=[manual,secondManual];
-assert.match(run("cashFormPayment(data.accounts[0],'installment-1')"),/select required name="convert"/);
+assert.match(run("cashDuplicate(data.accounts[0],data.payments[0].amount,data.payments[0].paid_date)"),/select required name="convert"/);
 run("selectCashAccount('old');cashView=null");
 assert.equal(run('cashAccount().id'),'old');
 fixture.accounts=[];
@@ -135,17 +135,25 @@ async function checkSubmission() {
   };
   run("config.url='https://fixture.invalid';config.key='fixture';cashSaved=async()=>{}");
   const values={kind:'Cash Out',key:'stable-request',account:'wallet',payment:first.id,convert:manual.id,notes:'Matched'};
-  ctx.submission=values;
-  const submit=()=>run("pageForms.get('cash-movement')('cash-movement',submission,{})");
+  ctx.submission={...values,workspace:'personal',cash_notes:values.notes};
+  const submit=()=>run("postCashPayment(submission,data.payments[0])");
   await assert.rejects(submit(),/Confirm conversion/);
   assert.equal(calls.length,0);
-  values.conversion='on';
+  ctx.submission.conversion='on';
   await assert.rejects(submit(),/Interrupted acknowledgement/);
   await submit();
-  assert.equal(calls[0].url,'https://fixture.invalid/rest/v1/rpc/save_cashbook_entry');
+  assert.equal(calls[0].url,'https://fixture.invalid/rest/v1/rpc/post_cashbook_payment');
   assert.deepEqual(calls[0],calls[1]);
-  assert.deepEqual(calls[0].body,{p_request_id:'stable-request',p_account:'wallet',p_kind:'Cash Out',
-    p_amount:null,p_date:null,p_label:null,p_payment:first.id,p_target:null,p_received:null,p_notes:'Matched',p_category:null,p_convert:manual.id});
+  assert.deepEqual(calls[0].body,{p_request:'stable-request',p_account:'wallet',p_workspace:'personal',p_bill:'bill',
+    p_due:first.due_date,p_revision:0,p_payment:first.id,p_amount:first.amount,p_date:first.paid_date,
+    p_method:null,p_reference:null,p_notes:null,p_cash_notes:'Matched',p_convert:manual.id,p_remaining:null});
+  await assert.rejects(run("postCashPayment(submission,{...data.payments[0],can_link:false})"),/Only your own/);
+  assert.equal(calls.length,2);
+  const incomingValues={kind:'Cash In',key:'deposit-request',account:'wallet',amount:'50.00',date:'2026-11-03',label:'Deposit'};
+  ctx.incomingValues=incomingValues;
+  await run("pageForms.get('cash-movement')('cash-movement',incomingValues,{})");
+  assert.equal(calls[2].url,'https://fixture.invalid/rest/v1/rpc/save_cashbook_entry');
+  assert.equal(calls[2].body.p_amount,'50.00');
 }
 checkDelayedNavigation().then(checkSubmission).then(()=>console.log('Cashbook balances, filters, reports, installments, delayed navigation and retry transport passed.'))
   .catch(err=>{console.error(err);process.exitCode=1;});

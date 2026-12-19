@@ -190,6 +190,10 @@ async function examples() {
   paint(home);
   check(select('[data-billing-root=personal]') && payButton(),'Owner should have billing controls.');
   const freeRows=[...choose('Free').closest('article').querySelectorAll('.bl-features li')];
+  check(freeRows.some(row=>row.textContent.includes('Personal Cashbook') && row.querySelector('small')?.textContent==='30-day trial from signup'),
+    'The plan comparison must show the Cashbook trial separately from the Free payment limit.');
+  check(select('.bl-catalog').textContent.includes('membership in an active Family workspace'),
+    'The subscription page must explain Family access to a Personal Cashbook.');
   for (const feature of ['CSV export','Print and PDF reports']) {
     const row=freeRows.find(li=>li.textContent.includes(feature));
     check(row?.querySelector('[aria-label=Included]') && row.querySelector('small')?.textContent==='Monthly bill breakdown only',

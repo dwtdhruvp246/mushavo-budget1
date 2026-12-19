@@ -93,7 +93,7 @@ function workspaceResources(section,kind) {
     case 'Dashboard': return kind==='Family'?['bills','payments','roster','role','commandPersonal']:['bills','payments'];
     case 'Reports': return ['bills','payments','movements',...(kind==='Personal'?['accounts']:['roster','role'])];
     case 'Payments': return kind==='Family'?['bills','payments','roster','role']:['bills','payments'];
-    case 'Cashbook': return ['bills','payments','accounts','movements'];
+    case 'Cashbook': return ['bills','payments','accounts','movements','cashAccess'];
     case 'Family & Members': return ['familyHub'];
     case 'Support': return ['tickets'];
     case 'Settings': return kind==='Family'?['role']:[];
@@ -105,6 +105,7 @@ function readWorkspaceResource(name, scope) {
   const id = scope.w.id;
   const scoped = '&workspace_id=eq.' + id;
   switch (name) {
+    case 'cashAccess': return rpc('cashbook_access',{p_workspace:id}).then(access=>({...access,checkedAt:Date.now()}));
     case 'commandPersonal': return ensureWorkspaceFeature('command-center').then(()=>readCommandPersonal(scope));
     case 'familyHub': return rpc('family_hub',{p_workspace:id});
     case 'businessBook': return ensureWorkspaceFeature('business-ledger').then(()=>businessLedger.read(name,scope));

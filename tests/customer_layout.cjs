@@ -554,6 +554,7 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       expect(q('form[data-form=cash-movement] [name=amount]') && q('#dialog[open]'),'Cash In dialog did not open');
       checkFit('Cashbook entry dialog',390);
       q('[data-cb-mode="Cash Out"]').click();
+      await until(()=>q('form[data-form=cash-payment] [name=payment]'),'Paid payment choices did not load');
       expect(q('[name=payment]') && ![...q('[name=payment]').options].some(o=>o.value==='electricity-1'),'Cash Out offered an already-linked payment');
       q('#dialog [data-close]').click();
       q('[data-cb-section=Accounts]').click();

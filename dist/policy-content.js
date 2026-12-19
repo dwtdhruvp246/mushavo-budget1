@@ -27,6 +27,7 @@ const policyContent = (() => {
         </dl>
         <p>Receipt files use private storage. Opening one in the app creates a temporary access link. Anyone you share that link with can use it until it expires. Downloaded receipts, CSV exports and printed reports stay wherever you save or share them.</p>`),
       section('planning', 'Statements, targets and reminders', `
+        <p>Your Cashbook accounts, balances and private notes stay in your Personal workspace. When you record a Family payment from Cashbook, people with access to that payment can see its payment details and receipt. You keep the Cashbook entry in your Personal history even if you leave the Family.</p>
         <p>Bank and mobile-money CSV files are processed to preview your import. Mushavo keeps the normalized rows and your posting decisions in your Personal workspace. The original file is discarded after processing. Unposted drafts are cleared after seven days. Posted matches support your Cashbook and corrections.</p>
         <p>Personal forecasts and account earmarks are visible to the account owner. Family targets share reported contributions with current workspace members. If you verify and enable bill reminders, Zoho Mail receives your email address to deliver them. You can turn reminders off in Settings or from a reminder email. Delivery diagnostics are cleared after thirty days.</p>`),
       section('services', 'How the service runs', `
@@ -40,7 +41,7 @@ const policyContent = (() => {
         <p>The team needs to confirm account ownership before acting on a request. A request involving a shared workspace also needs a review of its owner, other members’ payment history, and any billing or support records. You can ask which records and backup copies can be removed and how long they are kept.</p>
         <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>
         <p>For account deletion, sign in to see which workspaces are affected. You can confirm a request for review, check its status or cancel a pending request.</p>${review}`)
-    ], '2026-12-01', '1 December 2026');
+    ], '2026-12-19', '19 December 2026');
   }
   function terms() {
     return page('Terms of use', 'Using your workspace, recording payments and choosing a Mushavo Budget subscription.', [
@@ -52,6 +53,7 @@ const policyContent = (() => {
         <p>Workspace owners manage invitations and roles. Read the <a class="pub-link" href="/privacy#receipts">receipt privacy information</a> before uploading proof.</p>`),
       section('subscriptions', 'Plans, payment and renewal', `
         <p>You can start with Personal Free. The <a class="pub-link" href="/pricing">pricing page</a> shows the available plans, schedule limits and included people. Check the plan, workspace, term, currency and total on the quote in Subscription before paying.</p>
+        <p>Personal Free includes one 30-day Cashbook trial starting at signup. If you already had a Free account when the trial launched, your 30 days start at launch. After the trial, you can still see your balances and history. Adding or editing entries, managing accounts and running Cashbook reports require a paid Personal plan or membership in an active Family workspace. Your other Free features continue.</p>
         <p><strong>We do not charge you automatically.</strong> Until we accept payments on this website, the workspace owner must renew each paid subscription manually. To renew, choose your next term in Subscription.</p>
         <p>Pay outside Mushavo Budget using the instructions on your quote. If the quote has no instructions, use its enquiry link to request them before paying. After you pay, submit your payment reference in Subscription.</p>
         <p>A member of our Finance team or a Super Admin must verify and approve your payment. After approval, Mushavo Budget applies the purchase to the quoted workspace and generates a receipt. For renewals, it automatically extends your subscription for the term shown on your quote. You can check the review status, paid-through date and receipt in Subscription.</p>
@@ -60,7 +62,7 @@ const policyContent = (() => {
       section('support', 'Getting help', `
         <p>Use workspace Support for a question about a bill. Family tickets and replies are shared with everyone in that workspace. For sign-in trouble, a billing question or a question about these terms, you can contact Mushavo’s Support and Super Admin staff privately using the contact form.</p>
         <p><a class="pub-link" href="/contact?topic=Support">Contact the Mushavo Budget team</a></p>`)
-    ], '2026-12-12', '12 December 2026');
+    ], '2026-12-19', '19 December 2026');
   }
   return {privacy,terms};
 })();
