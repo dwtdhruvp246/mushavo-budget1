@@ -1057,6 +1057,10 @@ async function run() {
           forbiddenRequests.push(role+' /'+resource);
           return send('application/json',JSON.stringify({message:'Role does not have access to this resource'}),403);
         }
+        if (resource==='tickets' && req.method==='GET' && /staff_search_fixture=1/.test(req.headers.cookie || '')) {
+          const page=search.page({p_tab:'Support',p_offset:0},role,req.headers.authorization);
+          return sendStaffRows(req,res,url,page.rows.filter(row=>url.searchParams.get('id')==='eq.'+row.id));
+        }
         const rows=staffRowsFixture[resource];
         if(rows)return sendStaffRows(req,res,url,rows);
       }
