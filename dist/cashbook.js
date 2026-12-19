@@ -170,8 +170,7 @@ function cashLedger() {
 const cashIndexes=new WeakMap();
 function cashIndex(account) {
   const previous=cashIndexes.get(data.movements);
-  const enabled=cashEnabled();
-  if(previous?.account===account && previous?.paymentSource===data.payments && previous?.billSource===data.bills && previous?.enabled===enabled)return previous;
+  if(previous?.account===account && previous?.paymentSource===data.payments && previous?.billSource===data.bills)return previous;
   const rows=account?data.movements.filter(row=>row.account_id===account.id):[];
   rows.sort((a,b)=>a.value_date.localeCompare(b.value_date)||String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id)));
   const payments=new Map(data.payments.map(p=>[p.id,p])),bills=new Map(data.bills.map(b=>[b.id,b]));
@@ -189,12 +188,12 @@ function cashIndex(account) {
       <span class="cb-badge">${badge}</span> ${row.edit_revision>0?'<small>Edited</small>':''}${row.created_at?`<time datetime="${safe(row.created_at)}">${cashTimeFormat.format(new Date(row.created_at))}</time>`:''}
       ${row.category?`<small>${displayText(row.category)}</small>`:''}${row.notes?`<small>${displayText(row.notes)}</small>`:''}${note}
       ${note&&!bill?(row.payment_id?'<small>Linked payment</small>':'<small>Payment history unavailable</small>'):''}${row.reversal?`<small>Reason · ${displayText(row.reversal)}</small>`:''}
-      <div class="cb-row-actions">${bill?cashButton('Payment history','cb-history',payment.id):''}${row.reversal?'':cashButton('Reverse','reverse',row.id)}</div></div>
+      ${bill?'<div class="cb-row-actions">'+cashButton('Payment history','cb-history',payment.id)+'</div>':''}</div>
       <div class="cb-in"><span class="cb-amount-label">Cash In</span>${!row.reversal&&value>0n?cashFmt(value,account.currency):'—'}</div>
       <div class="cb-out"><span class="cb-amount-label">Cash Out</span>${!row.reversal&&value<0n?cashFmt(-value,account.currency):'—'}<small>Balance ${cashFmt(balance,account.currency)}</small></div></div>`;
     return {row,kind,html,search:[row.label,row.category,row.notes].filter(Boolean).join(' ').toLocaleLowerCase()};
   });
-  const index={rows,entries,account,enabled,paymentSource:data.payments,billSource:data.bills};
+  const index={rows,entries,account,paymentSource:data.payments,billSource:data.bills};
   cashIndexes.set(data.movements,index);
   return index;
 }
@@ -230,7 +229,7 @@ function cashAccounts() {
   const byAccount=groupRows(data.movements,m=>m.account_id||null);
   const legacy=byAccount.get(null)||[];
   const earlier=legacy.length?`<details class="cb-legacy"><summary>Earlier entries without an account (${legacy.length})</summary>
-    ${legacy.map(m=>line(m.label,m.value_date+' · '+money(m.amount,m.currency)+(m.reversal?' · Reversed · '+m.reversal:''),m.reversal?'':cashButton('Reverse','reverse',m.id))).join('')}</details>`:'';
+    ${legacy.map(m=>line(m.label,m.value_date+' · '+money(m.amount,m.currency)+(m.reversal?' · Reversed · '+m.reversal:''),cashButton('View details','cb-details',m.id,'aria-haspopup="dialog"'))).join('')}</details>`:'';
   return `<section class="cb-panel"><div class="cb-section-head"><div><span class="cb-kicker">Money locations</span><h2>Cashbook accounts</h2><p>Track the money you hold in each account manually.</p></div>${cashButton('Add account','account')}</div>
     <div class="cb-grid">${data.accounts.map(a=>`<article class="cb-card cb-account ${a.archived?'cb-archived':''}"><div><span class="cb-badge">${a.archived?'Archived':'Active'}</span><h3>${displayText(a.name)}</h3><p>${safe(a.kind)} · ${safe(a.currency)}</p><small>Starting ${money(a.opening,a.currency)} on ${safe(a.balance_date)}</small></div><div><small>Tracked balance</small><strong>${money(accountBalance(a,byAccount.get(a.id)||[]),a.currency)}</strong>${a.archived?'':cashButton('Archive','cb-archive',a.id)}</div></article>`).join('')||cashEmpty('No accounts created','Add an account to start tracking your money.')}</div>${earlier}</section>`;
 }
@@ -569,7 +568,8 @@ document.addEventListener('click',async e=>{
     if(account)cashDialog('Cashbook account','Archive Cashbook account?',form('cash-archive',hidden('account',account.id)+`<p>Archive <b>${displayText(account.name)}</b>? Its entries and balances will remain available in your ledger and reports.</p>`,'Archive account'));
   }
   if('reverse' in a) {
-    const m=data.movements.find(row=>row.id===a.reverse);
+    if(!cashCurrent(data) || !dlg.open || !dlg.contains(button))return;
+    const m=data.movements.find(row=>row.id===a.reverse && !row.reversal);
     if(m)cashDialog('Preserve history','Reverse Cashbook entry',form('cash-reverse',hidden('id',m.id)+`<p><b>${displayText(m.label)}</b><br>${minorUnits(m.amount,m.currency)>0n?'+':''}${money(m.amount,m.currency)} · ${safe(m.value_date)}</p>${m.transfer_id?'<p>Both sides of this transfer will be reversed.</p>':''}`
       +'<label>Reason <textarea name="reason" required minlength="3" maxlength="500"></textarea></label>','Reverse entry'));
   }
@@ -663,21 +663,23 @@ function cashCanEdit(row) {
 }
 function cashEntryDetails(row) {
   const account=data.accounts.find(a=>a.id===row.account_id);
-  if(!account)return;
+  if(row.account_id && !account)return;
   const payment=row.payment_id && data.payments.find(p=>p.id===row.payment_id);
   const bill=payment && data.bills.find(b=>b.id===payment.bill_id && b.workspace_id===data.w.id);
   const fact=(key,value)=>value?'<div><dt>'+key+'</dt><dd>'+displayText(value)+'</dd></div>':'';
-  const facts=fact('Account',account.name)+fact('Date',row.value_date)+fact('Category',row.category)+
+  const facts=fact('Account',account?.name||'No account assigned')+fact('Date',row.value_date)+fact('Category',row.category)+
     fact('Private notes',row.notes)+fact('Recorded',row.created_at && new Date(row.created_at).toLocaleString())+
     fact('Status',row.reversal?'Reversed':row.edit_revision>0?'Edited':'Recorded')+fact('Reversal reason',row.reversal);
   const source=fact('Payment',bill?.name||row.source_name)+fact('Due',bill?payment.effective_due||payment.due_date:row.source_due_date)+
     (bill?fact('Paid by',payment.payer_name)+fact('Payment date',payment.paid_date)+fact('Method',payment.method)+
       fact('Reference',payment.reference)+fact('Payment details',payment.notes)+fact('Receipt',payment.proof_path?'Attached':''):'');
   const edit=cashCanEdit(row)?cashButton('Edit','cb-edit',row.id,'class="dark"'):'';
+  const reverse=!row.reversal && cashEnabled()?cashButton('Reverse','reverse',row.id):'';
   cashDialog(cashEntryKind(row),'Entry details',
     '<div class="cb-preview"><strong>'+displayText(row.label)+'</strong><b>'+money(row.amount,row.currency)+'</b></div>'+
     '<dl class="cb-facts">'+facts+'</dl>'+(source?'<h3>Linked payment</h3><dl class="cb-facts">'+source+'</dl>':'')+
-    (edit?'<p role="status" data-cb-edit-status></p>'+edit:''));
+    (edit?'<p role="status" data-cb-edit-status></p>':'')+
+    (edit||reverse?'<div class="cb-detail-actions">'+edit+reverse+'</div>':''));
 }
 
 // Capture both the revision and request key outside the submitted values.

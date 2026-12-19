@@ -47,12 +47,15 @@ async function exercise() {
     return run("pageForms.get('cash-edit')('cash-edit',values,editor)");
   };
   assert.match(run("cashIndex(data.accounts[0]).entries[0].html"),/<button [^>]*data-cb-details="paycheck"[^>]*aria-haspopup="dialog"/);
+  assert.doesNotMatch(run('cashEntries(data.accounts[0]).html'),/data-reverse=/,'The main ledger must not expose reversal actions');
+  assert.match(run('cashEntries(data.accounts[0]).html'),/data-cb-history="first"/,'The payment history shortcut stays on the ledger');
   let focused=false;
   const title={dataset:{cbDetails:row.id},isConnected:true,focus(){focused=true;}};
   const cell={closest:selector=>selector==='#cash-entries .cb-row'?{querySelector:()=>title}:null};
   for(const listener of clicks)await listener({target:cell});
   assert.ok(focused,'Selecting an amount should return focus to the row after dismissal');
   assert.match(dialog.innerHTML,/data-cb-edit="paycheck"/);
+  assert.match(dialog.innerHTML,/data-reverse="paycheck"/);
   assert.match(dialog.innerHTML,/Salary &lt;bonus&gt;/);
   assert.doesNotMatch(dialog.innerHTML,/<private>/);
   assert.equal(requests.length,0,'Opening details needs no network read');
@@ -78,6 +81,7 @@ async function exercise() {
 
   await click({cbDetails:debit.id});
   assert.match(dialog.innerHTML,/REF 1/);
+  assert.match(dialog.innerHTML,/data-reverse="school"/);
   assert.doesNotMatch(dialog.innerHTML,/private\/path/);
   ctx.info={revision:2,locked:true,reason:'Linked payment',account_locked:true};
   await click({cbEdit:debit.id});
@@ -92,10 +96,28 @@ async function exercise() {
   for(const override of [{transfer_id:'transfer'},{reversal:'Correction'},{account_id:null}]) {
     assert.ok(!run('cashCanEdit({...fixture.movements[0],...'+JSON.stringify(override)+'})'));
   }
+  const legacy={...debit,id:'legacy',account_id:null,payment_id:null};
+  const transfer={...row,id:'pair',transfer_id:'transfer'};
+  const reversed={...row,id:'corrected',reversal:'Reconciled'};
+  data.movements=[row,debit,legacy,transfer,reversed];
+  assert.doesNotMatch(run('cashAccounts()'),/data-reverse=/);
+  assert.match(run('cashAccounts()'),/data-cb-details="legacy"/);
+  for(const entry of [legacy,transfer]) {
+    await click({cbDetails:entry.id});
+    assert.ok(dialog.innerHTML.includes('data-reverse="'+entry.id+'"'));
+    assert.doesNotMatch(dialog.innerHTML,/data-cb-edit=/);
+    await click({reverse:entry.id});
+    assert.match(dialog.innerHTML,/data-form="cash-reverse"/);
+    assert.ok(dialog.innerHTML.includes('name="id" value="'+entry.id+'"'));
+    if(entry.transfer_id)assert.match(dialog.innerHTML,/Both sides of this transfer/);
+  }
+  await click({cbDetails:reversed.id});
+  assert.match(dialog.innerHTML,/Reconciled/);
+  assert.doesNotMatch(dialog.innerHTML,/data-reverse=|data-cb-edit=/);
   data.cashAccess={allowed:false,reason:'expired'};
   await click({cbDetails:row.id});
   assert.match(dialog.innerHTML,/Entry details/);
-  assert.doesNotMatch(dialog.innerHTML,/data-cb-edit=/);
+  assert.doesNotMatch(dialog.innerHTML,/data-reverse=|data-cb-edit=/);
   const count=requests.length;
   await assert.rejects(save(changed));
   assert.equal(requests.length,count,'Expired access must stop a pending edit');

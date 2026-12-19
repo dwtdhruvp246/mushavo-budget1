@@ -66,7 +66,7 @@ async function exercise(width) {
   };
   workspace=async()=>{if(dlg.open)dlg.close();render();};
   cashSaved=async()=>workspace();
-  const writes=[],edits=[],uploads=[],proofs=[],unexpected=[];
+  const writes=[],edits=[],reversals=[],uploads=[],proofs=[],unexpected=[];
   let delayFamily=false,releaseFamily,serverAccess;
   window.fetch=async(url,options={})=>{
     const {pathname}=new URL(url);
@@ -77,6 +77,13 @@ async function exercise(width) {
     }
     const rpcName=pathname.split('/').pop(),request=JSON.parse(options.body||'{}');
     if(rpcName==='cashbook_access')return Response.json(serverAccess||data.cashAccess);
+    if(rpcName==='reverse_cash'){
+      reversals.push(request);
+      const entry=ledger.find(row=>row.id===request.p_id);
+      if(!entry || entry.reversal || !request.p_reason)return Response.json({message:'Invalid reversal'},{status:400});
+      entry.reversal=request.p_reason;
+      return Response.json(null);
+    }
     if(rpcName==='cashbook_edit_info'){
       const entry=ledger.find(row=>row.id===request.p_id);
       return Response.json({revision:entry.edit_revision,locked:!!entry.payment_id,
@@ -116,9 +123,12 @@ async function exercise(width) {
 
   render();
   fits('Ledger');
+  check(!q('#cashbook-ledger [data-reverse]'),'Reverse must only appear in entry details');
   const openEdit=async id=>{
     await click('[data-cb-details="'+id+'"]');
     check(dlg.open && dlg.textContent.includes(ledger.find(row=>row.id===id).label),'Entry details unavailable');
+    check(dlg.querySelectorAll('[data-reverse]').length===1 && q('dialog [data-reverse="'+id+'"]:enabled'),
+      'Expected one Reverse button for '+id+' in entry details');
     fits('Details');
     await click('[data-cb-edit="'+id+'"]');
     check(q('form[data-form=cash-edit]'),'Edit form unavailable');
@@ -219,12 +229,49 @@ async function exercise(width) {
   for(const selector of ['[data-account]','[data-cash="Cash In"]','[data-cash="Cash Out"]','[data-cash="Transfer"]'])
     check(q(selector)?.disabled,'Expired trial still allows '+selector);
   await click('[data-cb-details="income"]');
-  check(dlg.open && dlg.textContent.includes('Corrected earnings') && !q('[data-cb-edit]:enabled'),
-    'Expired trial must preserve history without allowing edits');
+  check(dlg.open && dlg.textContent.includes('Corrected earnings') && !q('[data-cb-edit]:enabled, [data-reverse]:enabled'),
+    'Expired trial must preserve history without allowing edits or reversals');
   await click('dialog [data-close]');
   serverAccess=access(true,'family',0);
   repaint(serverAccess);
   check(q('[data-cash="Cash Out"]:enabled'),'Active Family membership did not restore Cashbook');
+
+  // The details action opens a separate confirmation. Neither dismissing it
+  // nor attempting to submit without a reason may change the balance.
+  await click('[data-cb-details="income"]');
+  await click('dialog [data-reverse="income"]');
+  const confirmation=q('dialog[open] form[data-form=cash-reverse]');
+  check(confirmation && field('reason')?.validity.valueMissing,'A reversal requires a reason');
+  fits('Reversal confirmation');
+  confirmation.requestSubmit();
+  await flush();
+  check(dlg.open && !reversals.length,'An empty reversal reason was accepted');
+  await click('dialog [data-close]');
+  check(!dlg.open && !reversals.length && accountBalance(account,data.movements)==='56.10',
+    'Cancelling a reversal changed the ledger');
+  await click('[data-cb-details="debit"]');
+  await click('dialog [data-reverse="debit"]');
+  await change('reason','Incorrect account');
+  await submit();
+  check(!dlg.open && reversals.length===1 && reversals[0].p_id==='debit' &&
+    reversals[0].p_reason==='Incorrect account' && accountBalance(account,data.movements)==='71.10',
+    'Reversal did not restore the selected debit exactly once');
+  check(!q('#cashbook-ledger [data-reverse]'),'Refreshing the ledger restored row-level reversal buttons');
+  await click('[data-cb-details="debit"]');
+  check(dlg.textContent.includes('Incorrect account') && !q('dialog [data-reverse]:enabled'),
+    'A reversed debit lost its reason or allowed a second reversal');
+  await click('dialog [data-close]');
+
+  data.accounts.push({...account,id:'bank',name:'Bank'});
+  ledger.push({...deposit,id:'sent',amount:'-5.00',transfer_id:'pair',label:'Transfer'},
+    {...deposit,id:'received',amount:'5.00',transfer_id:'pair',account_id:'bank',label:'Transfer'});
+  render();
+  check(!q('#cashbook-ledger [data-reverse]'),'A transfer exposed a reversal on the ledger');
+  await click('[data-cb-details="sent"]');
+  await click('dialog [data-reverse="sent"]');
+  check(dlg.textContent.includes('Both sides of this transfer'),'Transfer reversal lost its paired warning');
+  await click('dialog [data-close]');
+  check(reversals.length===1,'Cancelling a transfer reversal sent a request');
   check(!unexpected.length,unexpected.join(', '));
 }
 
@@ -263,7 +310,7 @@ try {
     const output=new RegExp('<output id="result-'+width+'">([^<]*)</output>').exec(run.stdout)?.[1];
     assert.equal(output,'passed','Cashbook at '+width+' px. '+output);
   }
-  console.log('Chrome verified Cashbook edits, Family debits, receipt retries, trial expiry and layouts at 320 and 1366 px.');
+  console.log('Chrome verified Cashbook edits, reversal confirmation, Family debits, receipt retries, trial expiry and layouts at 320 and 1366 px.');
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }
