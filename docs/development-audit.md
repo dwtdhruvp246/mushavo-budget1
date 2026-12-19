@@ -224,7 +224,7 @@ Client `2aa3c686fd893ddb7b96` follows `9a56dde`. Keep that client as the rollbac
 
 ## Personal Cashbook entries, Family payments and Free access
 
-Client `2814a7a80869f974b77e` follows `549ff4f`. The pull request and Development audit identify each tested commit. Apply migrations 059–061 together after verification. Keep the previous frontend available and preserve movements, revisions and trial deadlines if reverting the client. The first 30 days start when 061 is applied for existing Personal workspaces and on creation for new workspaces. There is no automatic charge.
+Client `e422b8b123c4fb515c9e` follows `549ff4f`. The pull request and Development audit identify each tested commit. Apply migrations 059–061 together after verification. Keep the previous frontend available and preserve movements, revisions and trial deadlines if reverting the client. The first 30 days start when 061 is applied for existing Personal workspaces and on creation for new workspaces. There is no automatic charge.
 
 | Controls | Scope and severity | Expected and observed result | Evidence and next check |
 | --- | --- | --- | --- |
@@ -233,3 +233,5 @@ Client `2814a7a80869f974b77e` follows `549ff4f`. The pull request and Developmen
 | 29–32, 42–43, 75, 99–100, 104, 112, 120–121 | Proof and recovery, high | Receipt retry must retain the original payment ID. A Family payment never carries private Cashbook notes. The recovery list includes the new private correction table. | The release owner verifies the mobile and desktop Cashbook browser run and isolated restore before shipping. |
 | 5, 31, 51, 61–63, 72–76, 94, 98–100, 104, 107–108, 112–113 | Customer disclosures, medium | Signup, pricing, terms, privacy and plan comparison explain access and visibility. Offline public and subscription checks passed. | Check the built mobile and desktop comparisons whenever limits change. |
 | 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update tests passed. | Verify both workflow jobs, effective function grants, migration state, published routes and the app update after release. |
+
+The first narrow-screen run found that the new picker referenced a renamed view check. The picker and entry editor now share the same identity and workspace guard. A legacy posting test also covers payments already included in an opening balance.

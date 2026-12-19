@@ -702,7 +702,7 @@ function cashEditDialog(row,info) {
   cashEditors.set(editor,{scope:data,row,info,request:crypto.randomUUID()});
   editor.elements.label.focus();
 }
-function cashEditCurrent(scope) {
+function cashCurrent(scope) {
   if(!scope || data!==scope || scope.w.kind!=='Personal' || !session || session.user.id!==scope.userId || tab()!=='Cashbook')return false;
   const selected=wantedWorkspaceId();
   return !selected || selected===scope.w.id;
@@ -714,7 +714,7 @@ document.addEventListener('click',async event=>{
   const {cbDetails,cbEdit}=button.dataset;
   if(!cbDetails && !cbEdit)return;
   const scope=data;
-  if(!cashEditCurrent(scope))return;
+  if(!cashCurrent(scope))return;
   const row=scope.movements.find(item=>item.id===(cbDetails||cbEdit));
   if(!row)return;
   if(cbDetails) {
@@ -722,7 +722,7 @@ document.addEventListener('click',async event=>{
     return cashEntryDetails(row);
   }
   if(!cashCanEdit(row))return notify('This entry is read-only.');
-  const current=()=>dlg.open && button.isConnected && dlg.contains(button) && cashEditCurrent(scope);
+  const current=()=>dlg.open && button.isConnected && dlg.contains(button) && cashCurrent(scope);
   const message=dlg.querySelector('[data-cb-edit-status]');
   button.disabled=true;
   message.textContent='Checking entry…';
@@ -742,7 +742,7 @@ document.addEventListener('click',async event=>{
 });
 pageForms.set('cash-edit',async(_,v,f)=>{
   const editor=cashEditors.get(f);
-  if(!editor || !cashEditCurrent(editor.scope))throw Error('Reopen the entry in your Personal workspace.');
+  if(!editor || !cashCurrent(editor.scope))throw Error('Reopen the entry in your Personal workspace.');
   requireCashAccess();
   const {scope,row,info,request}=editor;
   if(!scope.movements.includes(row) || !cashCanEdit(row))throw Error('This entry changed. Refresh your Cashbook.');

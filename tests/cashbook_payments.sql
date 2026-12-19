@@ -181,6 +181,10 @@ begin
       pg_temp.k(54),1,due,null,null,null,null,null,null);
     raise exception 'Duplicated an opening balance';
   exception when raise_exception then if sqlerrm not like 'This payment is already accounted%' then raise; end if; end;
+  begin
+    perform public.save_cashbook_entry(gen_random_uuid(),wallet,'Cash Out',null,null,null,pg_temp.k(54),null,null,null,null,null);
+    raise exception 'The previous Cashbook client duplicated an opening balance';
+  exception when raise_exception then if sqlerrm not like 'This payment is already accounted%' then raise; end if; end;
   perform public.edit_personal_payment(pg_temp.k(53),0,gen_random_uuid(),1,due,'Cash','Updated',null,null,null);
   begin
     perform public.post_cashbook_payment(gen_random_uuid(),wallet,home,pg_temp.k(22),due,0,

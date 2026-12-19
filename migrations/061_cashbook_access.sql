@@ -70,6 +70,13 @@ begin
     -- Keep the row lock and writability check from migration 015.
     perform from public.workspaces where id=home_id for share;
     if not mushavo_internal.workspace_writable(home_id) then raise exception 'Workspace is read-only'; end if;
+    -- Legacy submissions and statement imports must respect the same
+    -- opening-balance decisions as the payment picker.
+    if new.payment_id is not null and new.reversal is null and
+       (tg_op='INSERT' or new.payment_id is distinct from old.payment_id) and
+       exists(select from public.payment_cash_treatments where payment_id=new.payment_id) then
+      raise exception 'This payment is already accounted for.';
+    end if;
   end if;
   -- Maintenance and fixture loads can run outside an end-user session.
   if auth.uid() is null and current_setting('role') not in ('anon','authenticated') then return new; end if;
