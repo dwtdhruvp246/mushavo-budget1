@@ -23,6 +23,7 @@ const workspaceBilling = (() => {
     try {return minorUnits(p.amount,p.currency)>0n;} catch {return false;}
   }
   const rowsFor = (b,plan,cycle,currency) => b.prices.filter(p=>(!plan || p.plan===plan) &&
+    (b.plan==='Business' || !annualOnly(p.plan,p.cycle)) &&
     (!cycle || p.cycle===cycle) && (!currency || p.currency===currency) && published(p));
   // Free upgrades use the same API action as renewals. Only an existing
   // paid plan, including an expired term, can renew while sales are off.
@@ -127,20 +128,25 @@ const workspaceBilling = (() => {
       (free || (target.id===d.w.id?b.cycle:target.next_seats_at && Date.parse(target.next_seats_at)<=Date.now()?target.next_cycle:target.billing_cycle)===choice.cycle);
     const awaiting=target?.id===d.w.id && (b.pending_plans || []).includes(plan.plan) || (target?.kind==='Personal' && plan.plan==='Family' && b.pending_new_family);
     const closed=free?!isCurrent && !plan.available:!canSubscribe(target,plan);
-    const notice=closed && (free || rowsFor(b,plan.plan).length)?'Unavailable':!free && !price?'Coming soon':'';
+    const showAnnual=!closed && annualOnly(plan.plan,choice.cycle);
+    const annualPrice=showAnnual && rowsFor(b,plan.plan,'Annual',choice.currency)[0];
+    const notice=showAnnual?planComparison.annualNotice.price:
+      closed && (free || rowsFor(b,plan.plan).length)?'Unavailable':!free && !price?'Coming soon':'';
     const tag=awaiting?'Awaiting approval':isCurrent?'Current plan':'';
     const canBuy=!free && !notice && target && !target.suspended && !awaiting;
     const purchaseLabel=firstPersonalUpgrade(target,plan.plan)?'Upgrade to Personal':target?.kind===plan.plan?'Renew plan':plan.plan==='Family'?'Start Family plan':'Choose plan';
     const label=awaiting?'Awaiting approval':notice || (free?isCurrent?'Current plan':'Included on Personal':purchaseLabel);
-    const included=(!closed?price?.included_seats:null) ?? plan.included_seats;
+    const included=(!closed?(annualPrice || price)?.included_seats:null) ?? plan.included_seats;
     const extraPrice=closed?null:business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
     const features=planComparison.featureRows(plan.plan,plan.features).map(({label,available,scope})=>
       '<li><span class="'+(available?'yes':'no')+'" role="img" aria-label="'+(available?'Included':'Not included')+'">'+
       (available?'✓':'×')+'</span> '+safe(label)+(scope?'<small class="bl-feature-scope">'+safe(scope)+'</small>':'')+'</li>').join('');
     const instructions=canBuy?'<p class="bl-plan-activation" id="billing-activation-'+safe(plan.plan)+'">'+safe(planComparison.paidActivation)+'</p>':'';
     const choiceAttrs='data-plan="'+safe(plan.plan)+'"'+(notice && !awaiting?' hidden':'')+(canBuy?' aria-describedby="billing-activation-'+safe(plan.plan)+'"':'');
-    const rate=notice?'<strong>'+notice+'</strong>':'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>';
-    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':notice?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+rate+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+features+'</ul><footer>'+instructions+button(label,'choose',choiceAttrs,!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
+    const rate=notice?'<strong>'+safe(notice)+'</strong>':'<strong>'+safe(money(free?0:price.amount,choice.currency))+'</strong><small> / '+(choice.cycle==='Annual'?'year':'month')+'</small>';
+    const explanation=showAnnual?'<p>'+safe(planComparison.annualNotice.term)+'</p>':'';
+    const switchPeriod=annualPrice?button(planComparison.annualNotice.action,'view-annual'):'';
+    return '<article class="bl-plan '+(awaiting?'waiting':isCurrent?'current':notice && !showAnnual?'closed':'')+'"><header>'+eyebrow(free?'Personal':plan.plan)+(tag?badge(tag,isCurrent):'')+'</header><h3>'+safe(plan.title)+'</h3><p>'+safe(plan.description)+'</p><div class="bl-price">'+rate+explanation+'</div><dl class="bl-plan-limits">'+fact('Included people',included??'Not configured')+fact('Payment items',plan.item_limit??'Unlimited')+(extraPrice?fact('Extra person',extraPrice):'')+'</dl><ul class="bl-features">'+features+'</ul><footer>'+instructions+switchPeriod+button(label,'choose',choiceAttrs,!canBuy,isCurrent && canBuy)+(business && activeBusinesses(d).length?button('Go to active business workspace','go-business'):'')+'</footer></article>';
   }
   function catalogue(d) {
     const options=optionsFor(d),b=d.billing,target=comparisonTarget(d);
@@ -613,8 +619,16 @@ const workspaceBilling = (() => {
       f.elements.payerName.focus();
       return;
     }
-    if(action==='cycle') {
-      optionsFor(d).cycle=a.dataset.cycle;redrawCatalog(d);
+    if(action==='cycle' || action==='view-annual') {
+      const annual=action==='view-annual';
+      optionsFor(d).cycle=annual?'Annual':a.dataset.cycle;
+      redrawCatalog(d);
+      if(annual) {
+        const card=document.querySelector('.bl-plan [data-billing-action="choose"][data-plan="Business"]')?.closest('article');
+        card?.scrollIntoView({block:'nearest'});
+        card?.querySelector('button:not([disabled]):not([hidden])')?.focus({preventScroll:true});
+        return;
+      }
       document.querySelector('.bl-toggle [aria-pressed="true"]')?.focus({preventScroll:true});return;
     }
     if(action==='remove-item' || action==='confirm-remove') {

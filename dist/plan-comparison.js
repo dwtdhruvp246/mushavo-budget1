@@ -31,7 +31,8 @@ const planComparison = (() => {
     return '/contact?' + params;
   }
   const paidActivation = 'Review your invoice summary and get payment instructions before you pay outside Mushavo. Submit your payment reference. Paid access starts when the team approves the payment.';
-  return {labels, plans, featureRows, paidActivation, paymentInstructionsUrl};
+  const annualNotice = {price:'Annual only',term:'Available with an annual subscription only.',action:'View annual pricing'};
+  return {labels, plans, featureRows, paidActivation, paymentInstructionsUrl, annualNotice};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = planComparison;

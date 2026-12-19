@@ -60,6 +60,9 @@ document.addEventListener('click', event => {
   window.scrollTo({top:0, behavior:reduced ? 'instant' : 'smooth'});
 });
 const names = ['Personal', 'Family', 'Business'];
+// Shared by public pricing, signup and new workspace offers. Existing invoices
+// and Business workspace billing retain the terms on their own records.
+const annualOnly = (plan,cycle) => plan==='Business' && cycle==='Monthly';
 let session = JSON.parse(localStorage.getItem('mb.session') || 'null'), data, adminData, loadGeneration = 0;
 const field=(label,name,type='text',extra='')=>`<label>${label}<input type="${type}" name="${name}" required ${extra}></label>`;
 const select=(label,name,opts,val='')=>`<label>${label}<select name="${name}">${opts.map(o=>`<option ${o===val?'selected':''}>${safe(o)}</option>`).join('')}</select></label>`;

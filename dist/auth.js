@@ -20,6 +20,9 @@ async function signupSelection() {
   const offer = id && catalog.prices.find(p=>p.id===id && p.active!==false && Number(p.decimal_value ?? p.amount)>0);
   const plan = params.get('plan') || offer?.plan || 'Free';
   const allowed = catalog.plans.some(p=>p.plan===plan && p.available===true);
+  if (allowed && (annualOnly(plan,params.get('cycle')) || annualOnly(plan,offer?.cycle))) {
+    throw Error('Business is available with an annual subscription only. Choose Annual on the pricing page.');
+  }
   if (!allowed || (plan==='Free' ? params.has('price') : !offer || offer.plan!==plan ||
       params.has('cycle') && offer.cycle!==params.get('cycle') ||
       params.has('currency') && offer.currency!==params.get('currency'))) {

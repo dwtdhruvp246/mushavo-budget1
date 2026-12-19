@@ -234,7 +234,7 @@ const publicSite = (() => {
       <header><h2 id="plan-title-${name}">${name}</h2><p class="plan-description">${description}</p></header>
       <div class="plan-quote"><div class="plan-amount" data-price>Check availability</div><p class="plan-term" data-term></p></div>
       <div class="plan-choice">${!free ? `<p id="activation-${name}" class="plan-activation" hidden>${comparisonData().paidActivation}</p>` : ''}
-        <a class="btn ${free ? 'dark' : ''}" data-plan-cta hidden aria-disabled="true"${!free ? ` aria-describedby="activation-${name}"` : ''}></a></div>
+        <a class="btn ${free ? 'dark' : ''}" data-plan-cta hidden aria-disabled="true"${!free ? ` aria-describedby="activation-${name}"` : ''}></a>${name==='Business' ? `<button type="button" class="btn" data-annual-pricing hidden>${comparisonData().annualNotice.action}</button>` : ''}</div>
       <dl class="plan-limits">
         <div><dt>Active schedules</dt><dd data-plan-limit>${planLimit(plan.item_limit)}</dd></div>
         <div><dt>Included people</dt><dd data-plan-seats>${plan.included_seats}</dd></div>
