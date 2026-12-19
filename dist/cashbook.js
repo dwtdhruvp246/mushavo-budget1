@@ -89,9 +89,52 @@ function cashSummary(account,rows,from='',to='') {
   return s;
 }
 const cashFmt=(units,code)=>money(decimalAmount(units,code),code);
+// Use the server's clock for the trial, including on a phone with an incorrect date.
+function cashTrialMs(access) {
+  const elapsed=Math.max(0,Date.now()-(access.checkedAt??Date.now()));
+  return Date.parse(access.expires_at)-Date.parse(access.server_time)-elapsed;
+}
+function cashEnabled() {
+  const access=data?.cashAccess;
+  return access?.allowed===true && !data.w.suspended && (access.reason!=='trial' || cashTrialMs(access)>0);
+}
+function requireCashAccess() {
+  if(!cashEnabled())throw Error('Cashbook is read-only. Check your plan or Family membership.');
+}
+let cashDeadline;
+function cashNotice() {
+  const access=data.cashAccess,scope=data;
+  if(cashDeadline)clearTimeout(cashDeadline);
+  if(!cashEnabled()) {
+    cashState().report=null;
+    const message=data.w.suspended?'Workspace suspended':access?.reason==='expired'||access?.reason==='trial'?'Cashbook trial ended':'Cashbook is read-only';
+    return '<aside class="cb-notice cb-trial"><b>'+message+'</b><span>You can still view entries and balances. A paid Personal plan or active Family membership unlocks Cashbook.</span>'+
+      '<a href="/workspace?workspace='+encodeURIComponent(data.w.id)+'&amp;tab=Subscription">View plans</a></aside>';
+  }
+  if(access.reason!=='trial')return '';
+  const ms=cashTrialMs(access),day=86400000,days=Math.max(1,Math.ceil(ms/day));
+  if(typeof setTimeout==='function')cashDeadline=setTimeout(()=>{
+    if(data===scope && tab()==='Cashbook' && data.cashAccess===access)cashShow();
+  },Math.max(25,ms-(days-1)*day+5));
+  return '<aside class="cb-notice cb-trial"><b>Cashbook trial · '+days+(days===1?' day':' days')+' left</b>'+
+    '<span>After 30 days you can still view your history and balances. Keep full access with Personal or an active Family membership.</span>'+
+    '<a href="/workspace?workspace='+encodeURIComponent(data.w.id)+'&amp;tab=Subscription">View plans</a></aside>';
+}
+async function checkCashAccess(scope) {
+  const next=await readWorkspaceResource('cashAccess',scope);
+  if(scope!==data || scope.userId!==session?.user?.id || tab()!=='Cashbook')return false;
+  scope.cashAccess=next;
+  return true;
+}
+// A user can accept a Family invitation or renew a plan in another tab.
+document.addEventListener('visibilitychange',async()=>{
+  if(document.hidden || !data?.cashAccess || !document.getElementById('cashbook-ledger'))return;
+  try { if(await checkCashAccess(data))cashShow(); }
+  catch(error) { if(!redirectSessionError(error))notify('Could not check Cashbook access. Refresh to try again.'); }
+});
 const cashEmpty=(title,message)=>`<div class="cb-empty"><h3>${safe(title)}</h3><p>${safe(message)}</p></div>`;
 function cashButton(label,attr,value='',extra='') {
-  const locked=data.w.suspended && ['account','cash','cb-archive','reverse'].includes(attr);
+  const locked=['account','cash','cb-archive','reverse','cb-edit'].includes(attr) && !cashEnabled();
   return `<button type="button" ${locked?'disabled title="Workspace is read-only" ':''}data-${attr}="${safe(value)}" ${extra}>${attr==='cb-step'?'<span aria-hidden="true">'+safe(label)+'</span>':safe(label)}</button>`;
 }
 function cashOptions(items,selected) {
@@ -99,10 +142,11 @@ function cashOptions(items,selected) {
 }
 function cashbook() {
   const state=cashState();
+  const planner=(label,action)=>cashEnabled()?installmentButton(label,action):'<button type="button" disabled>'+label+'</button>';
   return `<section class="cb-shell" id="cashbook-ledger"><header class="cb-bar"><div>
     <span class="cb-kicker">Personal money ledger</span><h1>Cashbook</h1><p>Personal · ${displayText(data.w.name?.trim()||'Personal budget')}</p>
-    </div><div class="cb-actions">${installmentButton('Import statement','imports')}${installmentButton('Payday forecast','forecast')}${cashButton('Transfer','cash','Transfer')}${cashButton('Add account','account')}</div></header>
-    <div class="cb-inner"><aside class="cb-notice"><b>Tracked balances</b><span>Balances update from Cash In, paid Payments, and transfers recorded in this Cashbook.</span></aside>
+    </div><div class="cb-actions">${planner('Import statement','imports')}${planner('Payday forecast','forecast')}${cashButton('Transfer','cash','Transfer')}${cashButton('Add account','account')}</div></header>
+    <div class="cb-inner">${cashNotice()}<aside class="cb-notice"><b>Tracked balances</b><span>Select an entry to see its details. Use Cash Out for Personal payments and Family bills assigned to you.</span></aside>
     <div class="cb-tabs" role="group" aria-label="Cashbook sections">${['Ledger','Accounts','Reports'].map(t=>cashButton(t,'cb-section',t,`aria-pressed="${state.section===t}"`)).join('')}</div>
     ${state.section==='Accounts'?cashAccounts():state.section==='Reports'?cashReports():cashLedger()}</div></section>`;
 }
@@ -126,7 +170,8 @@ function cashLedger() {
 const cashIndexes=new WeakMap();
 function cashIndex(account) {
   const previous=cashIndexes.get(data.movements);
-  if(previous?.account===account && previous?.paymentSource===data.payments && previous?.billSource===data.bills)return previous;
+  const enabled=cashEnabled();
+  if(previous?.account===account && previous?.paymentSource===data.payments && previous?.billSource===data.bills && previous?.enabled===enabled)return previous;
   const rows=account?data.movements.filter(row=>row.account_id===account.id):[];
   rows.sort((a,b)=>a.value_date.localeCompare(b.value_date)||String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id)));
   const payments=new Map(data.payments.map(p=>[p.id,p])),bills=new Map(data.bills.map(b=>[b.id,b]));
@@ -139,16 +184,17 @@ function cashIndex(account) {
     const payment=payments.get(row.payment_id),bill=payment&&bills.get(payment.bill_id);
     const note=(row.payment_id||row.source_name)?`<small>${displayText(bill?.name||row.source_name||'Payment')} · Due ${safe(payment?.due_date||row.source_due_date||'—')}</small>`:'';
     const badge=row.reversal?'Reversed':row.transfer_id?(value<0n?'Transfer Out':'Transfer In'):kind;
-    const html=`<div class="cb-row ${row.reversal?'cb-reversed':''}"><div class="cb-details"><b>${displayText(row.label)}</b>
-      <span class="cb-badge">${badge}</span> ${row.created_at?`<time datetime="${safe(row.created_at)}">${cashTimeFormat.format(new Date(row.created_at))}</time>`:''}
+    const html=`<div class="cb-row ${row.reversal?'cb-reversed':''}"><div class="cb-details">
+      <button type="button" data-cb-details="${safe(row.id)}" aria-haspopup="dialog" aria-label="View details for ${safe(row.label)}">${displayText(row.label)}</button>
+      <span class="cb-badge">${badge}</span> ${row.edit_revision>0?'<small>Edited</small>':''}${row.created_at?`<time datetime="${safe(row.created_at)}">${cashTimeFormat.format(new Date(row.created_at))}</time>`:''}
       ${row.category?`<small>${displayText(row.category)}</small>`:''}${row.notes?`<small>${displayText(row.notes)}</small>`:''}${note}
-      ${note&&!bill?'<small>Payment history unavailable</small>':''}${row.reversal?`<small>Reason · ${displayText(row.reversal)}</small>`:''}
+      ${note&&!bill?(row.payment_id?'<small>Linked payment</small>':'<small>Payment history unavailable</small>'):''}${row.reversal?`<small>Reason · ${displayText(row.reversal)}</small>`:''}
       <div class="cb-row-actions">${bill?cashButton('Payment history','cb-history',payment.id):''}${row.reversal?'':cashButton('Reverse','reverse',row.id)}</div></div>
       <div class="cb-in"><span class="cb-amount-label">Cash In</span>${!row.reversal&&value>0n?cashFmt(value,account.currency):'—'}</div>
       <div class="cb-out"><span class="cb-amount-label">Cash Out</span>${!row.reversal&&value<0n?cashFmt(-value,account.currency):'—'}<small>Balance ${cashFmt(balance,account.currency)}</small></div></div>`;
     return {row,kind,html,search:[row.label,row.category,row.notes].filter(Boolean).join(' ').toLocaleLowerCase()};
   });
-  const index={rows,entries,account,paymentSource:data.payments,billSource:data.bills};
+  const index={rows,entries,account,enabled,paymentSource:data.payments,billSource:data.bills};
   cashIndexes.set(data.movements,index);
   return index;
 }
@@ -190,6 +236,7 @@ function cashAccounts() {
 }
 function cashReports() {
   const state=cashState(),period=state.report;
+  if(!cashEnabled())return '<section class="cb-panel"><h2>Cash flow by account</h2><p>Report generation requires Cashbook access.</p><button type="button" disabled>Run report</button></section>';
   const byAccount=groupRows(data.movements,m=>m.account_id);
   return `<section class="cb-panel"><span class="cb-kicker">Period report</span><h2>Cash flow by account</h2><p>Each account is shown in its own currency. Transfers are listed separately.</p>
     ${form('cash-report',field('From','from','date',`value="${safe(state.from)}"`)+field('To','to','date',`value="${safe(state.to)}"`),'Run report',true)}
@@ -200,17 +247,6 @@ function cashReports() {
     }).join('')||cashEmpty('No accounts created','Add an account to start tracking your money.')}</div>`}</section>`;
 }
 
-function unlinkedPayments() {
-  const linked=new Set(data.movements.filter(m=>!m.reversal&&m.payment_id).map(m=>m.payment_id));
-  const bills=new Map(data.bills.map(b=>[b.id,b]));
-  return data.payments.filter(p=>!p.voided_at&&!linked.has(p.id)&&bills.has(p.bill_id))
-    .sort((a,b)=>b.paid_date.localeCompare(a.paid_date)||String(b.created_at||'').localeCompare(String(a.created_at||'')))
-    .map(payment=>({payment,bill:bills.get(payment.bill_id)}));
-}
-function paymentChoices(items,code) {
-  return items.filter(({bill})=>bill.currency===code).map(({bill,payment})=>[payment.id,
-    bill.name+' · '+payment.paid_date+' · '+money(payment.amount,code)+' · Due '+(payment.due_date||'—')]);
-}
 function cashDialog(eyebrow,title,body) {
   modal(`<span class="cb-kicker">${safe(eyebrow)}</span>${safe(title)}`,`<div class="cb-dialog">${body}</div>`);
   const close=dlg.querySelector?.('[data-close]');
@@ -233,24 +269,212 @@ function cashOpenAccount() {
 }
 const cashNotes='<label>Notes <textarea name="notes" maxlength="1000" rows="3"></textarea></label>';
 const cashSelect=(label,name,items,selected)=>`<label>${label}<select required name="${name}">${cashOptions(items,selected)}</select></label>`;
-function cashPaymentPreview(account,pair) {
-  if(!pair)return cashEmpty('No eligible paid payments','Record a payment in this currency or choose another account.');
-  const {bill,payment}=pair;
-  const debit=-minorUnits(payment.amount,account.currency);
-  const duplicates=data.movements.filter(m=>m.account_id===account.id && !m.payment_id && !m.source_name && !m.transfer_id && !m.reversal &&
-    m.currency===account.currency && m.value_date===payment.paid_date && minorUnits(m.amount,m.currency)===debit);
-  return `<aside class="cb-preview"><b>${displayText(bill.name)}</b><strong>${money(payment.amount,account.currency)}</strong>
-    <span>Paid ${safe(payment.paid_date)} · Due ${safe(payment.due_date)}</span><span>From ${displayText(account.name)}</span></aside>
-    ${duplicates.length?`<div class="cb-warning"><b>Matching manual Cash Out</b><p>A debit with this date, amount and currency already exists. Link it to this payment to avoid recording the expense twice.</p>
-    ${duplicates.length===1?hidden('convert',duplicates[0].id):cashSelect('Existing debit','convert',duplicates.map(m=>[m.id,m.label+' · '+m.value_date+' · '+money(m.amount,m.currency)]))}
-    <label><input type="checkbox" required name="conversion">Convert the existing Cash Out to a linked payment.</label></div>`:''}`;
+// Cash Out reads authorized payment choices only for the selected source.
+// Keep this short-lived snapshot with its dialog, outside the Personal workspace cache.
+const cashPickers=new WeakMap();
+function cashPaymentKey(item) {
+  return item.id || item.bill_id+'/'+item.due_date;
 }
-function cashFormPayment(account,selected) {
-  const payments=unlinkedPayments(),choices=paymentChoices(payments,account.currency);
-  const id=choices.some(([key])=>key===selected)?selected:choices[0]?.[0];
-  const pair=id&&payments.find(item=>item.payment.id===id);
-  return cashSelect('Paid payment','payment',choices.length?choices:[['','No paid payments in '+account.currency]],id)+`<div data-cb-preview>${cashPaymentPreview(account,pair)}</div>`;
+function cashDuplicate(account,amount,date) {
+  if(!amount || !date)return '';
+  let debit;
+  try {debit=-minorUnits(amount,account.currency);}catch{return '';}
+  const matches=data.movements.filter(m=>m.account_id===account.id && !m.payment_id && !m.source_name && !m.transfer_id &&
+    !m.reversal && m.currency===account.currency && m.value_date===date && minorUnits(m.amount,m.currency)===debit);
+  if(!matches.length)return '';
+  return '<aside class="cb-warning"><b>Matching manual Cash Out</b><p>This amount and date already appear in this account. Link the existing entry to avoid a second debit.</p>'+
+    (matches.length===1?hidden('convert',matches[0].id):cashSelect('Existing debit','convert',matches.map(m=>[m.id,m.label+' · '+m.value_date+' · '+money(m.amount,m.currency)])))+
+    '<label><input type="checkbox" required name="conversion">Convert the existing Cash Out to a linked payment.</label></aside>';
 }
+function cashPaymentDetails(row,space) {
+  const text=(title,value)=>value?'<div><dt>'+title+'</dt><dd>'+displayText(value)+'</dd></div>':'';
+  const title='<aside class="cb-preview"><b>'+displayText(row.name)+'</b><span>'+displayText(row.category)+' · Due '+safe(row.effective_due||row.due_date)+'</span>'+
+    (row.responsible_name?'<span>Responsible · '+displayText(row.responsible_name)+'</span>':'');
+  if(row.id)return title+'<strong>'+money(row.amount,row.currency)+'</strong></aside>'+
+    '<dl class="cb-facts">'+text('Paid by',row.payer_name||'Unknown')+text('Recorded by',row.recorder_name)+text('Payment date',row.paid_date)+
+    text('Method',row.method)+text('Reference',row.reference||'None')+text('Payment details',row.notes||'None')+
+    text('Receipt',row.has_receipt?'Attached':'None')+'</dl>'+
+    (row.can_link?'<p>Link this payment without recording it again.</p>':
+      '<p class="cb-warning">For reference only. Someone else paid this bill, so your balance will stay the same.</p>');
+  return title+'<span>Bill '+money(row.total,row.currency)+' · Paid '+money(row.paid_amount,row.currency)+'</span>'+
+    '<strong>'+money(row.amount,row.currency)+' remaining</strong></aside>'+
+    '<fieldset class="cb-pay-mode"><legend>Payment amount</legend><label><input type="radio" name="mode" value="full" checked>Pay in full</label>'+
+    '<label><input type="radio" name="mode" value="partial">Partial payment</label></fieldset>'+
+    amountInput('Amount paid','amount',row.currency,{value:row.amount,max:row.amount}).replace('data-money','readonly data-money')+
+    field('Currency','currency','text','readonly value="'+safe(row.currency)+'"')+
+    field('Paid by','payer_name','text','readonly value="'+safe(accountDisplayName(session.user))+'"')+
+    field('Payment date','date','date','value="'+today()+'" max="'+today()+'"')+
+    select('Method','method',['EFT','Cash','Card','Bank deposit','Other'])+
+    '<label>Reference<input name="reference" maxlength="160"></label>'+
+    '<label>Payment details'+(space.kind==='Family'?' · visible to the family':'')+'<textarea name="notes" maxlength="1000" rows="2"></textarea></label>'+
+    '<label>Receipt or proof (optional)<input type="file" name="file" accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="cash-proof"></label>'+
+    '<small id="cash-proof">JPG, PNG, WebP or PDF up to 10 MiB. '+receiptAudience(space)+'</small>';
+}
+function cashSelection(f) {
+  const picker=cashPickers.get(f);
+  if(!picker?.choices || !cashCurrent(picker.scope) || !f.isConnected || !dlg.open ||
+    picker.workspace.id!==f.elements.workspace.value || picker.account.id!==f.elements.account.value ||
+    picker.month!==f.elements.month.value)return;
+  return picker.choices[f.elements.status.value]?.find(row=>cashPaymentKey(row)===f.elements.payment?.value);
+}
+function cashMatchInput(f) {
+  const row=cashSelection(f),panel=f.querySelector('[data-cb-match]');
+  if(!row || !panel)return;
+  panel.innerHTML=cashDuplicate(cashPickers.get(f).account,row.id?row.amount:f.elements.amount.value,
+    row.id?row.paid_date:f.elements.date.value);
+}
+function cashPickRecord(f) {
+  const picker=cashPickers.get(f),row=cashSelection(f);
+  const canPost=row && (!row.id || row.can_link===true);
+  const submit=f.querySelector('button[type=submit]');
+  submit.disabled=!canPost;
+  submit.textContent=row?.id?'Link payment':'Record payment and Cash Out';
+  f.querySelector('.error').hidden=true;
+  const details=f.querySelector('[data-cb-preview]');
+  details.innerHTML=row?cashPaymentDetails(row,picker.workspace):'';
+  if(!canPost)return;
+  details.insertAdjacentHTML('beforeend','<div data-cb-match></div><label>Private Cashbook notes<textarea name="cash_notes" maxlength="1000" rows="2"></textarea></label>');
+  cashMatchInput(f);
+}
+function cashPickStatus(f) {
+  const picker=cashPickers.get(f),paid=f.elements.status.value==='paid';
+  f.elements.month.closest('label').hidden=paid;
+  f.elements.month.disabled=paid;
+  if(!picker?.choices)return;
+  const rows=paid?picker.choices.paid:picker.choices.unpaid;
+  const summary=paid?'Paid payment':'Unpaid or partly paid bill';
+  const items=rows.map(row=>[cashPaymentKey(row),row.name+' · '+money(row.amount,row.currency)+
+    (paid?' · Paid '+row.paid_date+(row.can_link?'':' · Reference only'):' · Due '+row.effective_due)]);
+  const message=paid?'All eligible payments are already linked or there are no payments in '+picker.account.currency+'.':
+    'No outstanding bills in '+picker.account.currency+' for this month. Choose another due month or account.';
+  f.querySelector('[data-cb-options]').innerHTML=items.length?cashSelect(summary,'payment',items):
+    cashEmpty(paid?'No unlinked payments':'No outstanding bills',message);
+  cashPickRecord(f);
+}
+function cashAvailableRows(result,account,scope) {
+  const linked=new Set(scope.movements.filter(m=>!m.reversal && m.payment_id).map(m=>m.payment_id));
+  return {paid:result.paid.filter(r=>r.currency===account.currency && !r.voided_at && !linked.has(r.id)),
+    unpaid:result.unpaid.filter(r=>r.currency===account.currency)};
+}
+async function cashLoadPayments(f) {
+  const scope=data,account=scope.accounts.find(a=>a.id===f.elements.account.value && !a.archived);
+  const workspace=[scope.w,...scope.spaces].find(w=>w.id===f.elements.workspace.value);
+  const month=f.elements.month.value;
+  const picker={scope,account,workspace,month};
+  cashPickers.set(f,picker);
+  f.querySelector('button[type=submit]').disabled=true;
+  f.querySelector('.error').hidden=true;
+  f.querySelector('[data-cb-preview]').replaceChildren();
+  const target=f.querySelector('[data-cb-options]');
+  const current=()=>cashPickers.get(f)===picker && dlg.open && f.isConnected && cashCurrent(scope);
+  if(!account || !workspace || !/^\d{4}-\d\d$/.test(month)) {
+    target.innerHTML='<p role="alert">Choose an active account, workspace and due month.</p>';
+    return;
+  }
+  target.innerHTML='<p role="status">Checking '+displayText(workspace.name)+' payments…</p>';
+  try {
+    const result=await rpc('cashbook_payments',{p_account:account.id,p_workspace:workspace.id,p_month:month+'-01'});
+    if(!current())return;
+    picker.choices=cashAvailableRows(result,account,scope);
+    cashPickStatus(f);
+  } catch(error) {
+    if(!current() || redirectSessionError(error))return;
+    target.innerHTML='<p role="alert">'+safe(error.message||'Could not load these payments.')+'</p>'+cashButton('Try again','cb-retry-payments');
+  }
+}
+function cashOutDialog(tabs,account,accounts) {
+  const spaces=[[data.w.id,'Personal · '+data.w.name],...data.spaces.filter(w=>w.kind==='Family' && workspaceAccessLabel(w)==='Active').map(w=>[w.id,'Family · '+w.name])];
+  const fields=hidden('key',crypto.randomUUID())+
+    cashSelect('From account','account',accountChoices(accounts),account.id)+
+    cashSelect('Payment workspace','workspace',spaces,data.w.id)+
+    cashSelect('Payment status','status',[['paid','Already paid'],['unpaid','Unpaid or partly paid']],'paid')+
+    '<label hidden>Due month<input type="month" name="month" required disabled value="'+today().slice(0,7)+'"></label>'+
+    '<div data-cb-options></div><div data-cb-preview></div>';
+  cashDialog('Cashbook movement','Add Cash Out',tabs+form('cash-payment',fields,'Link payment'));
+  void cashLoadPayments(dlg.querySelector('form'));
+}
+document.addEventListener('change',e=>{
+  const el=e.target,f=el.form;
+  if(f?.dataset.form!=='cash-payment')return;
+  if(['account','workspace','month'].includes(el.name))return void cashLoadPayments(f);
+  if(el.name==='status') {
+    if(el.value==='paid' && !f.elements.month.value) {
+      f.elements.month.value=today().slice(0,7);
+      cashPickStatus(f);
+      return void cashLoadPayments(f);
+    }
+    return cashPickStatus(f);
+  }
+  if(el.name==='payment')return cashPickRecord(f);
+  if(el.name==='mode') {
+    const amount=f.elements.amount,row=cashSelection(f);
+    if(!row)return;
+    amount.readOnly=el.value==='full';
+    amount.value=amount.readOnly?row.amount:'';
+    if(!amount.readOnly)amount.focus();
+    cashMatchInput(f);
+  }
+});
+document.addEventListener('input',e=>{
+  if(e.target.form?.dataset.form==='cash-payment' && ['amount','date'].includes(e.target.name))cashMatchInput(e.target.form);
+});
+async function postCashPayment(v,row) {
+  if(v.convert&&!v.conversion)throw Error('Confirm conversion of the existing Cash Out.');
+  const paid=Boolean(row.id);
+  if(paid && !row.can_link)throw Error('Only your own payments can reduce your balance.');
+  const amount=paid||v.mode==='full'?row.amount:v.amount;
+  if(!paid) {
+    const units=minorUnits(amount.replace(/^\./,'0.'),row.currency);
+    if(units<=0n || units>minorUnits(row.amount,row.currency))throw Error('Enter an amount up to the remaining balance.');
+  }
+  return rpc('post_cashbook_payment',{p_request:v.key,p_account:v.account,p_workspace:v.workspace,p_bill:row.bill_id,
+    p_due:row.due_date,p_revision:row.revision,p_payment:row.id||null,p_amount:amount,p_date:paid?row.paid_date:v.date,
+    p_method:paid?null:v.method,p_reference:paid?null:v.reference.trim()||null,p_notes:paid?null:v.notes.trim()||null,
+    p_cash_notes:v.cash_notes?.trim()||null,p_convert:v.convert||null,p_remaining:paid?null:row.amount});
+}
+pageForms.set('cash-payment',async(_,v,f)=>{
+  const picker=cashPickers.get(f);
+  if(!picker || !cashCurrent(picker.scope))throw Error('Reopen Cash Out in your Personal workspace.');
+  const {scope}=picker;
+  if(!picker.saved) {
+    requireCashAccess();
+    const row=cashSelection(f);
+    if(!row)throw Error('Choose an available payment or bill.');
+    const file=f.elements.file?.files[0];
+    if(file)validateReceipt(file);
+    const inputs=[...f.querySelectorAll('input,select,textarea'),...dlg.querySelectorAll('[data-cb-mode]')].filter(el=>!el.disabled);
+    for(const el of inputs)el.disabled=true;
+    try {
+      const id=await postCashPayment(v,row);
+      picker.saved={id,file};
+    } catch(error) {
+      for(const el of inputs)el.disabled=false;
+      throw error;
+    }
+  }
+  const {id,file}=picker.saved;
+  let message='Cash Out saved.';
+  if(file && session?.user?.id===scope.userId) {
+    try {await attachPaymentReceipt(f,id,file);}
+    catch(error) {
+      if(error.code==='MB409')message='Payment saved with its existing receipt.';
+      else if(dlg.open && f.isConnected && cashCurrent(scope)) {
+        f.querySelector('button[type=submit]').textContent='Retry receipt';
+        if(!picker.onClose) {
+          picker.onClose=()=>{if(!picker.complete && cashCurrent(scope))void workspace();};
+          dlg.addEventListener('close',picker.onClose,{once:true});
+        }
+        throw Error('Payment and Cash Out saved. Retry to attach the receipt.');
+      } else message='Payment saved. Open the payment to attach its receipt.';
+    }
+  }
+  picker.complete=true;
+  if(data!==scope || scope.userId!==session?.user?.id)return;
+  if(dlg.open && dlg.contains(f))dlg.close();
+  if(tab()==='Cashbook')selectCashAccount(picker.account.id);
+  await workspace();
+  notify(message);
+});
 function openCashForm(kind,selectedId) {
   const accounts=data.accounts.filter(a=>!a.archived),previous=cashAccount();
   const account=accounts.find(a=>a.id===(selectedId||previous?.id))||accounts[0];
@@ -276,8 +500,8 @@ function openCashForm(kind,selectedId) {
     return;
   }
   const tabs=`<div class="cb-modes" role="group" aria-label="Movement kind">${['Cash In','Cash Out'].map(t=>cashButton(t,'cb-mode',t,`aria-pressed="${t===kind}"`)).join('')}</div>`;
-  if(kind==='Cash Out')body+=`<div data-cb-paid>${cashFormPayment(account)}</div>`;
-  else body+=amountInput('Amount','amount',account.currency)+field('Date','date','date',`value="${today()}"`)
+  if(kind==='Cash Out')return cashOutDialog(tabs,account,accounts);
+  body+=amountInput('Amount','amount',account.currency)+field('Date','date','date',`value="${today()}"`)
     +field('Description','label','text','maxlength="160"')+'<label>Category <input name="category" maxlength="80"></label>';
   cashDialog('Cashbook movement','Add '+kind,tabs+form('cash-movement',body+cashNotes,'Save '+kind));
   const f=dlg.querySelector?.('form');
@@ -306,8 +530,6 @@ document.addEventListener('change',e=>{
   const account=data.accounts.find(a=>a.id===f.elements.account.value);
   if(!account)return;
   const kind=f.elements.kind.value;
-  if(kind==='Cash Out'&&el.name==='account')f.querySelector('[data-cb-paid]').innerHTML=cashFormPayment(account);
-  if(kind==='Cash Out'&&el.name==='payment')f.querySelector('[data-cb-preview]').innerHTML=cashPaymentPreview(account,unlinkedPayments().find(p=>p.payment.id===el.value));
   if(kind==='Cash In'&&el.name==='account')cashSetInPrecision(f.elements.amount,account.currency);
   if(kind==='Transfer'&&['account','target'].includes(el.name)) {
     if(el.name==='account') {
@@ -334,8 +556,10 @@ document.addEventListener('click',async e=>{
   const button=e.target.closest('button');
   if(!button)return;
   const a=button.dataset;
+  if(['account','cash','cbMode','cbArchive','reverse'].some(key=>key in a) && !cashEnabled())return notify('Cashbook is read-only.');
   if('account' in a)return cashOpenAccount();
   if('cash' in a)return openCashForm(a.cash);
+  if('cbRetryPayments' in a)return cashLoadPayments(button.form);
   if('cbMode' in a)return openCashForm(a.cbMode,dlg.querySelector('form').elements.account.value);
   if('cbSection' in a){cashState().section=a.cbSection;return cashShow();}
   if('cbPeriod' in a){Object.assign(cashState(),{period:a.cbPeriod,anchor:today()});return cashShow();}
@@ -361,7 +585,10 @@ document.addEventListener('click',async e=>{
   }
 });
 pageForms.set('cash-report',async(type,v)=>{
+  requireCashAccess();
   if(!v.from||!v.to||v.from>v.to)throw Error('Choose an end date on or after the start date.');
+  if(!await checkCashAccess(data))return;
+  if(!cashEnabled())return cashShow();
   Object.assign(cashState(),{from:v.from,to:v.to,report:{from:v.from,to:v.to}});
   cashShow();
 });
@@ -395,6 +622,7 @@ async function cashSaved(scope,currentForm,resource,message,selectedAccount,open
   }
 }
 pageForms.set('cash-account',async(type,v,f)=>{
+  requireCashAccess();
   const name=v.name.trim(),scope=data;
   if(!name)throw Error('Enter an account name.');
   if(!myBudgetingCurrencies().includes(v.currency))throw Error('Choose an enabled workspace currency.');
@@ -403,20 +631,128 @@ pageForms.set('cash-account',async(type,v,f)=>{
   await cashSaved(scope,f,'accounts','Cashbook account created.',id,true);
 });
 pageForms.set('cash-movement',async(type,v,f)=>{
+  requireCashAccess();
   const scope=data;
-  if(v.convert&&!v.conversion)throw Error('Confirm conversion of the existing Cash Out.');
+  if(!['Cash In','Transfer'].includes(v.kind))throw Error('Select a payment in Cash Out.');
   await rpc('save_cashbook_entry',{p_request_id:v.key,p_account:v.account,p_kind:v.kind,p_amount:v.amount||null,p_date:v.date||null,
     p_label:v.label?.trim()||null,p_payment:v.payment||null,p_target:v.target||null,p_received:v.received||null,
     p_notes:v.notes?.trim()||null,p_category:v.category?.trim()||null,p_convert:v.convert||null});
   await cashSaved(scope,f,'movements',v.kind+' saved.',v.account);
 });
 pageForms.set('cash-archive',async(type,v,f)=>{
+  requireCashAccess();
   const scope=data;
   await rpc('archive_cashbook_account',{p_account:v.account});
   await cashSaved(scope,f,'accounts','Cashbook account archived.');
 });
 pageForms.set('cash-reverse',async(type,v,f)=>{
+  requireCashAccess();
   const scope=data;
   await rpc('reverse_cash',{p_id:v.id,p_reason:v.reason.trim()});
   await cashSaved(scope,f,'movements','Cashbook entry reversed.');
+});
+
+// The ledger owns the movement. Only a payment already visible in this
+// Personal workspace can supply additional detail beyond the saved snapshot.
+function cashEntryKind(row) {
+  const incoming=minorUnits(row.amount,row.currency)>0n;
+  return row.transfer_id?(incoming?'Transfer In':'Transfer Out'):(incoming?'Cash In':'Cash Out');
+}
+function cashCanEdit(row) {
+  return !row.reversal && !row.transfer_id && !!row.account_id && cashEnabled();
+}
+function cashEntryDetails(row) {
+  const account=data.accounts.find(a=>a.id===row.account_id);
+  if(!account)return;
+  const payment=row.payment_id && data.payments.find(p=>p.id===row.payment_id);
+  const bill=payment && data.bills.find(b=>b.id===payment.bill_id && b.workspace_id===data.w.id);
+  const fact=(key,value)=>value?'<div><dt>'+key+'</dt><dd>'+displayText(value)+'</dd></div>':'';
+  const facts=fact('Account',account.name)+fact('Date',row.value_date)+fact('Category',row.category)+
+    fact('Private notes',row.notes)+fact('Recorded',row.created_at && new Date(row.created_at).toLocaleString())+
+    fact('Status',row.reversal?'Reversed':row.edit_revision>0?'Edited':'Recorded')+fact('Reversal reason',row.reversal);
+  const source=fact('Payment',bill?.name||row.source_name)+fact('Due',bill?payment.effective_due||payment.due_date:row.source_due_date)+
+    (bill?fact('Paid by',payment.payer_name)+fact('Payment date',payment.paid_date)+fact('Method',payment.method)+
+      fact('Reference',payment.reference)+fact('Payment details',payment.notes)+fact('Receipt',payment.proof_path?'Attached':''):'');
+  const edit=cashCanEdit(row)?cashButton('Edit','cb-edit',row.id,'class="dark"'):'';
+  cashDialog(cashEntryKind(row),'Entry details',
+    '<div class="cb-preview"><strong>'+displayText(row.label)+'</strong><b>'+money(row.amount,row.currency)+'</b></div>'+
+    '<dl class="cb-facts">'+facts+'</dl>'+(source?'<h3>Linked payment</h3><dl class="cb-facts">'+source+'</dl>':'')+
+    (edit?'<p role="status" data-cb-edit-status></p>'+edit:''));
+}
+
+// Capture both the revision and request key outside the submitted values.
+// A receipt, shared payment or other protected source has its own correction flow.
+const cashEditors=new WeakMap();
+function cashEditDialog(row,info) {
+  const units=minorUnits(row.amount,row.currency);
+  const amount=decimalAmount(units<0n?-units:units,row.currency);
+  const choices=data.accounts.filter(a=>a.id===row.account_id ||
+    (!info.account_locked && !a.archived && a.currency===row.currency));
+  const fields=cashSelect('Account','account',accountChoices(choices),row.account_id)+
+    field('Description','label','text','maxlength="160" value="'+safe(row.label)+'"')+
+    amountInput('Amount ('+safe(row.currency)+')','amount',row.currency,{value:amount})+
+    field('Date','date','date','value="'+safe(row.value_date)+'"')+
+    '<label>Category<input name="category" maxlength="80" value="'+safe(row.category)+'"></label>'+
+    '<label>Private Cashbook notes<textarea name="notes" maxlength="1000" rows="3">'+safe(row.notes)+'</textarea></label>';
+  cashDialog('Cashbook entry','Edit '+cashEntryKind(row),
+    (info.reason?'<p class="cb-warning">'+displayText(info.reason)+'</p>':'')+form('cash-edit',fields,'Save changes'));
+  const editor=dlg.querySelector('form');
+  editor.elements.account.disabled=info.account_locked;
+  editor.elements.amount.readOnly=editor.elements.date.readOnly=info.locked;
+  cashEditors.set(editor,{scope:data,row,info,request:crypto.randomUUID()});
+  editor.elements.label.focus();
+}
+function cashCurrent(scope) {
+  if(!scope || data!==scope || scope.w.kind!=='Personal' || !session || session.user.id!==scope.userId || tab()!=='Cashbook')return false;
+  const selected=wantedWorkspaceId();
+  return !selected || selected===scope.w.id;
+}
+document.addEventListener('click',async event=>{
+  const action=event.target.closest('button');
+  const button=action || event.target.closest('#cash-entries .cb-row')?.querySelector('[data-cb-details]');
+  if(!button?.isConnected || button.disabled)return;
+  const {cbDetails,cbEdit}=button.dataset;
+  if(!cbDetails && !cbEdit)return;
+  const scope=data;
+  if(!cashCurrent(scope))return;
+  const row=scope.movements.find(item=>item.id===(cbDetails||cbEdit));
+  if(!row)return;
+  if(cbDetails) {
+    if(!action)button.focus({preventScroll:true});
+    return cashEntryDetails(row);
+  }
+  if(!cashCanEdit(row))return notify('This entry is read-only.');
+  const current=()=>dlg.open && button.isConnected && dlg.contains(button) && cashCurrent(scope);
+  const message=dlg.querySelector('[data-cb-edit-status]');
+  button.disabled=true;
+  message.textContent='Checking entry…';
+  try {
+    const info=await rpc('cashbook_edit_info',{p_id:row.id});
+    if(!current())return;
+    if(!scope.movements.includes(row) || info.revision!==(row.edit_revision??0)) {
+      return await cashSaved(scope,button,'movements','This entry changed. Review the latest details and try again.');
+    }
+    requireCashAccess();
+    cashEditDialog(row,info);
+  } catch(error) {
+    if(current() && !redirectSessionError(error))message.textContent=error.message||'Could not load the entry. Try again.';
+  } finally {
+    button.disabled=false;
+  }
+});
+pageForms.set('cash-edit',async(_,v,f)=>{
+  const editor=cashEditors.get(f);
+  if(!editor || !cashCurrent(editor.scope))throw Error('Reopen the entry in your Personal workspace.');
+  requireCashAccess();
+  const {scope,row,info,request}=editor;
+  if(!scope.movements.includes(row) || !cashCanEdit(row))throw Error('This entry changed. Refresh your Cashbook.');
+  const label=v.label.trim();
+  if(!label)throw Error('Enter a description.');
+  const units=minorUnits(v.amount.replace(/^\./,'0.'),row.currency);
+  if(units<=0n)throw Error('Enter an amount greater than zero.');
+  const account=info.account_locked?row.account_id:v.account;
+  await rpc('edit_cashbook_entry',{p_id:row.id,p_revision:info.revision,p_request:request,
+    p_account:account,p_amount:decimalAmount(units,row.currency),p_date:v.date,p_label:label,
+    p_category:v.category.trim()||null,p_notes:v.notes.trim()||null});
+  await cashSaved(scope,f,'movements','Cashbook entry updated.',account);
 });

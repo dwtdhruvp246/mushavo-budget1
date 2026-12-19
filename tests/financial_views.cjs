@@ -36,7 +36,7 @@ const workspace = { id: 'fixture', kind: 'Personal', plan: 'Free', currency: 'US
 const bill = { id: 'interval', workspace_id:'fixture', name: 'Equipment', amount: 10, currency: 'USD', category: 'Other',
   due_date: '2026-06-05', recurrence: 'Every N days', interval_count: 10 };
 const fixture = {
-  w: workspace, userId:'owner', spaces: [workspace], bills: [bill], payments: [], tickets: [],
+  w: workspace, userId:'owner', cashAccess:{allowed:true,reason:'personal'}, spaces: [workspace], bills: [bill], payments: [], tickets: [],
   budgets: [{ month: '2026-06-01', currency: 'USD', amount: 100 }], role: 'Owner'
 };
 ctx.fixture = fixture;
@@ -266,9 +266,9 @@ async function test() {
   assert.notEqual(readKey(), firstKey, 'A newly opened entry starts a new request');
   fixture.accounts=[{id:'a',name:'Dinars',currency:'KWD'},{id:'b',name:'Yen',currency:'JPY'}];
   fixture.bills=[{id:'kw',currency:'KWD',name:'Fuel'},{id:'jp',currency:'JPY',name:'Ticket'}];
-  fixture.payments=[{id:'p1',bill_id:'kw',amount:'1.005',paid_date:'2026-06-01'},{id:'p2',bill_id:'jp',amount:'50',paid_date:'2026-06-01'}];
+  fixture.payments=[{id:'p1',bill_id:'kw',currency:'KWD',amount:'1.005',paid_date:'2026-06-01'},{id:'p2',bill_id:'jp',currency:'JPY',amount:'50',paid_date:'2026-06-01'}];
   fixture.movements=[];
-  assert.equal(run("paymentChoices(unlinkedPayments(),'KWD').map(k=>k[0]).join(',')"),'p1');
+  assert.equal(run("cashAvailableRows({paid:data.payments,unpaid:[]},data.accounts[0],data).paid.map(k=>k.id).join(',')"),'p1');
   await click('cash','Transfer');
   assert.match(dialog.innerHTML,/name="amount"[^>]+step="0\.001"/);
   assert.match(dialog.innerHTML,/name="received"[^>]+step="1"/);

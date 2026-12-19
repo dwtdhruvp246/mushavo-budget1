@@ -152,6 +152,7 @@ const workspaceBilling = (() => {
     const options=optionsFor(d),b=d.billing,target=comparisonTarget(d);
     const codes=uniq([options.currency,...rowsFor(b).map(p=>p.currency)]).sort();
     return '<section class="bl-section bl-catalog">'+heading('Compare plans','Subscription plans','Viewing your '+(target?.kind || d.w.kind).toLowerCase()+' workspace. Each workspace has its own subscription.')+
+      '<p>'+safe(planComparison.cashbookTrial)+'</p>'+
       '<div class="bl-controls"><div class="bl-toggle" role="group" aria-label="Billing period">'+['Monthly','Annual'].map(c=>button(c,'cycle','data-cycle="'+c+'" aria-pressed="'+(options.cycle===c)+'"')).join('')+'</div><label>Currency<select data-billing-currency>'+codes.map(c=>opt(c,options.currency)).join('')+'</select></label><p>Showing '+safe(options.cycle)+' prices in '+safe(options.currency)+'.</p></div><div class="bl-plan-grid">'+(b.catalog||[]).map(p=>planCard(d,p,options)).join('')+'</div></section>';
   }
   function ownerHistory(d) {

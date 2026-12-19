@@ -55,6 +55,15 @@ for (const [search, expected] of [['', 'USD'], ['?currency=unknown', 'USD'], ['?
 }
 ctx.location.search = '';
 const signupForm = evaluate("authPage('signup')").match(/<form[\s\S]*?<\/form>/)[0];
+assert.match(signupForm,/Personal Cashbook is free for 30 days from signup.*no automatic charge.*view balances and history/);
+assert.match(publicSite.render('/pricing'),/Existing Free users get 30 days.*run Cashbook reports.*active Family workspace/);
+assert.match(publicSite.render('/about'),/Family bill assigned to you.*someone else paid.*for reference/);
+assert.match(publicSite.render('/privacy'),/Cashbook accounts, balances and private notes stay in your Personal workspace/);
+for(const plan of ['Free','Personal','Family','Business']) {
+  const cashbook=evaluate(`planComparison.featureRows('${plan}',[]).find(row=>row.label==='Personal Cashbook')`);
+  assert.equal(cashbook.available,plan!=='Business');
+  assert.equal(cashbook.scope,({Free:'30-day trial from signup',Family:'Private for each member'})[plan]||'');
+}
 for (const route of ['/privacy','/terms']) {
   assert.ok(signupForm.indexOf('href="'+route+'"') >= 0 && signupForm.indexOf('href="'+route+'"') < signupForm.indexOf('type="submit"'));
 }
@@ -63,6 +72,7 @@ assert.match(evaluate("publicSite.render('/privacy', true)"), /href="\/contact\?
 const terms = evaluate("publicSite.render('/terms', false)");
 assert.match(terms, /href="\/privacy#receipts"/);
 const renewal = terms.match(/<section id="subscriptions"[^>]*>([\s\S]*?)<\/section>/)[1];
+assert.match(renewal,/one 30-day Cashbook trial.*your 30 days start at launch.*other Free features continue/);
 assert.match(renewal, /do not charge you automatically/);
 assert.match(renewal, /Until we accept payments on this website, the workspace owner must renew each paid subscription manually/);
 assert.match(renewal, /Pay outside Mushavo Budget[\s\S]*submit your payment reference/);

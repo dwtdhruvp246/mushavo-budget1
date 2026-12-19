@@ -16,12 +16,13 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
   for (const plan of plans) {
     const card = cards.find(el=>el.dataset.plan===plan.plan);
     const rows = [...(card?.querySelectorAll('[data-plan-features] [data-feature]') || [])];
-    const allFeatures = plans.find(p=>p.plan==='Business').features;
+    const allFeatures = [...plans.find(p=>p.plan==='Business').features,'Personal Cashbook'];
     expect(rows.length===allFeatures.length, plan.plan+' is missing its complete feature list');
     for (const name of allFeatures) {
       const row = rows.find(el=>el.dataset.feature===name);
       const monthlyOnly = plan.plan==='Free' && !plan.features.includes(name) && ['CSV export','Print and PDF reports'].includes(name);
-      const included = plan.features.includes(name) || monthlyOnly;
+      const cashbook = name==='Personal Cashbook';
+      const included = cashbook ? plan.plan!=='Business' : plan.features.includes(name) || monthlyOnly;
       expect(row?.dataset.included===String(included), 'Wrong public availability for '+name+' on '+plan.plan);
       const label = row.querySelector('.plan-feature-label');
       expect(label?.textContent.trim()===name, 'Missing visible feature label for '+name);
@@ -29,8 +30,11 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
       expect(status?.textContent.trim().replace(/^—\s*/,'')===(included?'Included':'Not included') &&
         !status.closest('[hidden],[aria-hidden=true]'), 'Missing accessible status for '+name);
       const scope = row.querySelector('.plan-scope');
-      expect(monthlyOnly ? scope?.textContent==='Monthly bill breakdown only' && !scope.closest('[hidden],[aria-hidden=true]') : !scope,
-        'Wrong export scope for '+name+' on '+plan.plan);
+      const expectedScope = monthlyOnly ? 'Monthly bill breakdown only' :
+        cashbook && plan.plan==='Free' ? '30-day trial from signup' :
+        cashbook && plan.plan==='Family' ? 'Private for each member' : '';
+      expect(expectedScope ? scope?.textContent===expectedScope && !scope.closest('[hidden],[aria-hidden=true]') : !scope,
+        'Wrong feature scope for '+name+' on '+plan.plan);
       if (measureLayout) {
         const range=page.createRange();
         const box=card.getBoundingClientRect();

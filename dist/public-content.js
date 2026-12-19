@@ -194,7 +194,7 @@ const publicSite = (() => {
     <section class="pub-section about-workspaces" aria-labelledby="people-heading" data-reveal>
       <div class="feature-copy"><p class="section-label">Workspace access</p><h2 id="people-heading">Who sees which bills?</h2><p>One account can open several workspaces. Each one has its own bills, people and payment history.</p></div>
       <dl class="detail-list">
-        <div><dt>Your Personal workspace</dt><dd>Keep your rent and purchases here. Joining a Family keeps your Personal bills separate. Your Cashbook can link an installment to money leaving a cash or bank account you track.</dd></div>
+        <div><dt>Your Personal workspace</dt><dd>Keep your rent and purchases here. In Cashbook you can record a payment for a Family bill assigned to you or link one you’ve already paid. If someone else paid it, you can see the payment for reference. Only your own payments reduce your balance.</dd></div>
         <div><dt>A shared Family bill</dt><dd>For example, Lebo looks after the school fee, Amina pays it and Joel enters the receipt. The bill has a responsible member. The payment records both the payer and the person who entered it.</dd></div>
         <div><dt>A Business workspace</dt><dd>A team member can request spending and an eligible colleague can review it. An approved request becomes a bill, so the company can follow the outstanding amount as it records settlements.</dd></div>
       </dl>
@@ -259,7 +259,7 @@ const publicSite = (() => {
       </div>
       <noscript>Enable JavaScript to check current plans and prices, or <a href="/contact?topic=Sales">ask the team</a>.</noscript>
       <div class="plan-grid" id="plans">
-        ${planCard('Free', 'Track rent and utilities, record payments and keep the receipts together in your Personal workspace.')}
+        ${planCard('Free', 'Track bills, record payments and keep receipts. Try Personal Cashbook for 30 days from signup.')}
         ${planCard('Personal', 'Track a longer list of bills, review spending in your Cashbook and prepare reports for your records.')}
         ${planCard('Family', 'Assign household bills to family members and record who paid. Each person keeps a separate Personal Cashbook.')}
         ${planCard('Business', 'Manage supplier bills, review team spending requests and follow each approval through to payment.')}
@@ -268,6 +268,7 @@ const publicSite = (() => {
     <section class="pub-section faq-layout" data-reveal><div><p class="section-label">Common questions</p><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
+        <details><summary>What happens after my Cashbook trial?</summary><p>${comparisonData().cashbookTrial}</p></details>
         <details><summary>When does a paid plan start?</summary><p>In <strong>Subscription</strong>, open your quote to see the amount due. Follow the payment instructions or use the link on the quote to request them. Paid access starts when the team approves your payment. Your receipt appears in invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
       </div>

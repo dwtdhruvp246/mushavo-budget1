@@ -1,0 +1,269 @@
+'use strict';
+
+// Exercise the shipped Cashbook form handlers against fictional, in-memory responses.
+// The separate database tests check the corresponding account and payment permissions.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const {spawnSync}=require('node:child_process');
+
+async function exercise(width) {
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const q=selector=>document.querySelector(selector);
+  const field=name=>q('dialog[open] [name="'+name+'"]');
+  const flush=()=>new Promise(done=>setTimeout(done,20));
+  const click=async selector=>{
+    const item=q(selector);
+    check(item&&!item.disabled,'Missing or disabled '+selector);
+    item.click();
+    await flush();
+  };
+  const change=async(name,value)=>{
+    const node=field(name);
+    check(node,'Missing '+name);
+    node.value=value;
+    check(node.value===value,'Unavailable '+name+' value '+value);
+    for(const type of ['input','change'])node.dispatchEvent(new Event(type,{bubbles:true}));
+    await flush();
+  };
+  const submit=async()=>{
+    const form=q('dialog[open] form'), button=form?.querySelector('button[type=submit]');
+    check(form?.checkValidity() && button && !button.disabled,'Cannot save '+form?.dataset.form+' '+form?.querySelector(':invalid')?.name);
+    form.requestSubmit();
+    await flush();
+  };
+  const fits=stage=>{
+    check(innerWidth===width && document.documentElement.scrollWidth<=width+1,stage+' overflows the page');
+    if(dlg.open)check(dlg.scrollWidth<=dlg.clientWidth+1,stage+' overflows the dialog');
+  };
+  const day=today(), due=day.slice(0,7)+'-01';
+  const personal={id:'personal',kind:'Personal',plan:'Free',owner_id:'user',name:'My ledger',currency:'USD'};
+  const family={id:'family',kind:'Family',plan:'Family',owner_id:'relative',name:'Our home',currency:'USD',
+    paid_through:'2099-12-31T00:00:00Z',suspended:false};
+  const spaces=[personal,family,{...family,id:'old',paid_through:'2020-01-01T00:00:00Z'},
+    {...family,id:'company',kind:'Business',plan:'Business'}];
+  const account={id:'wallet',kind:'Cash',name:'Wallet',opening:'50.00',currency:'USD',balance_date:due};
+  const deposit={id:'income',label:'Income',amount:'40.00',category:'Salary',value_date:day,
+    notes:'Cash tip',currency:'USD',account_id:account.id,edit_revision:2};
+  const ledger=[deposit,{...deposit,id:'debit',label:'Power',amount:'-15.00',
+    source_name:'Power',source_due_date:due,payment_id:'posted',notes:'Private',category:'Utilities'}];
+  const bill={bill_id:'water',name:'Water',category:'Household',currency:'USD',due_date:due,
+    effective_due:due,amount:'12.50',revision:0,responsible_name:'Sam'};
+  const paid={...bill,id:'water-1',paid_date:day,method:'EFT',reference:'REF-782',notes:'Meter payment',
+    payer_name:'Sam',recorder_name:'Lee',has_receipt:true,can_link:true};
+  const outstanding={...bill,bill_id:'school',name:'School fees',amount:'18.25',paid_amount:'5.00',total:'23.25',revision:4};
+  const access=(allowed,reason,days)=>{
+    const checkedAt=Date.now();
+    return {allowed,reason,days_left:days,checkedAt,server_time:new Date(checkedAt).toISOString(),
+      expires_at:new Date(checkedAt+days*86400000).toISOString()};
+  };
+  session={user:{id:'user',email:'sam@example.invalid',user_metadata:{full_name:'Sam'}},access_token:'fictional'};
+  data={w:personal,spaces,userId:'user',accounts:[account],payments:[],bills:[],pending:new Map(),
+    generation:loadGeneration,checkedAt:Date.now(),cashAccess:access(true,'family',15)};
+  const render=()=>{
+    data.movements=structuredClone(ledger);
+    q('main').innerHTML=cashbook();
+  };
+  workspace=async()=>{if(dlg.open)dlg.close();render();};
+  cashSaved=async()=>workspace();
+  const writes=[],edits=[],uploads=[],proofs=[],unexpected=[];
+  let delayFamily=false,releaseFamily,serverAccess;
+  window.fetch=async(url,options={})=>{
+    const {pathname}=new URL(url);
+    if(options.headers.Authorization!=='Bearer fictional') unexpected.push('Missing fixture session');
+    if(pathname.startsWith('/storage/v1/object/payment-proofs/')) {
+      uploads.push(pathname);
+      return Response.json({});
+    }
+    const rpcName=pathname.split('/').pop(),request=JSON.parse(options.body||'{}');
+    if(rpcName==='cashbook_access')return Response.json(serverAccess||data.cashAccess);
+    if(rpcName==='cashbook_edit_info'){
+      const entry=ledger.find(row=>row.id===request.p_id);
+      return Response.json({revision:entry.edit_revision,locked:!!entry.payment_id,
+        reason:entry.payment_id?'Linked payment':'',account_locked:false});
+    }
+    if(rpcName==='edit_cashbook_entry'){
+      edits.push(request);
+      if(edits.length===1)throw Error('Connection interrupted');
+      Object.assign(deposit,{amount:request.p_amount,label:request.p_label,edit_revision:3});
+      return Response.json(null);
+    }
+    if(rpcName==='cashbook_payments'){
+      if(request.p_account!==account.id || ![personal.id,family.id].includes(request.p_workspace) || request.p_month!==due)
+        unexpected.push('Wrong Cashbook or source workspace');
+      if(request.p_workspace===personal.id)
+        return Response.json({paid:[{...paid,id:'own',name:'Personal rent'}],unpaid:[]});
+      if(delayFamily)await new Promise(done=>{releaseFamily=done;});
+      // Return the same choices after posting to exercise the client's own duplicate filter.
+      const choices=[paid,{...paid,id:'other',name:'Other payer',payer_name:'Lee',can_link:false}];
+      return Response.json({paid:choices,unpaid:[outstanding]});
+    }
+    if(rpcName==='post_cashbook_payment'){
+      writes.push(request);
+      const id=request.p_payment||request.p_request;
+      ledger.push({...deposit,id:'debit-'+id,payment_id:id,label:request.p_bill,
+        amount:'-'+request.p_amount,value_date:request.p_date,notes:request.p_cash_notes});
+      return Response.json(id);
+    }
+    if(rpcName==='attach_proof'){
+      proofs.push(request);
+      if(proofs.length===1)throw Error('Receipt response lost');
+      return Response.json(null);
+    }
+    unexpected.push(pathname);
+    return Response.json({message:'Unexpected request'},{status:400});
+  };
+
+  render();
+  fits('Ledger');
+  const openEdit=async id=>{
+    await click('[data-cb-details="'+id+'"]');
+    check(dlg.open && dlg.textContent.includes(ledger.find(row=>row.id===id).label),'Entry details unavailable');
+    fits('Details');
+    await click('[data-cb-edit="'+id+'"]');
+    check(q('form[data-form=cash-edit]'),'Edit form unavailable');
+    fits('Edit');
+  };
+  await openEdit('income');
+  await change('label','Corrected earnings');
+  await change('amount','41.25');
+  await submit();
+  check(dlg.open && edits.length===1 && field('label').value==='Corrected earnings','Failed edit lost the draft');
+  await submit();
+  check(!dlg.open && edits.length===2 && edits[0].p_request && edits[0].p_request===edits[1].p_request &&
+    edits[1].p_revision===2 && edits[1].p_id==='income' && q('main').textContent.includes('Corrected earnings') &&
+    accountBalance(account,data.movements)==='76.25','Edit retry changed identity or ledger balance');
+  await openEdit('debit');
+  for(const name of ['date','amount']){
+    const control=field(name);
+    check(!control || control.readOnly || control.disabled || control.type==='hidden','Linked payment exposed '+name+' for editing');
+  }
+  check(!field('notes').disabled && !field('notes').readOnly,'Linked private notes must remain editable');
+  await click('dialog [data-close]');
+
+  const openOut=async()=>{
+    await click('[data-cash="Cash Out"]');
+    check(q('form[data-form=cash-payment]') && field('workspace').value===personal.id,'Missing Personal payment selector');
+    check(![...field('workspace').options].some(o=>['company','old'].includes(o.value)),'Ineligible workspace offered');
+  };
+  await openOut();
+  delayFamily=true;
+  await change('workspace',family.id);
+  check(releaseFamily,'Family selection did not read the source');
+  await change('workspace',personal.id);
+  delayFamily=false;
+  releaseFamily();
+  await flush();
+  check(field('payment').textContent.includes('Personal rent') && !field('payment').textContent.includes('Water'),
+    'A late Family response replaced Personal choices');
+  await change('workspace',family.id);
+  await change('payment','other');
+  check(q('dialog button[type=submit]')?.disabled,'Another payer could debit this account');
+  await change('payment',paid.id);
+  for(const value of [paid.reference,paid.notes,paid.method,paid.recorder_name,paid.payer_name,paid.paid_date])
+    check(q('[data-cb-preview]').textContent.includes(value),'Paid details missing '+value);
+  await change('cash_notes','My private note');
+  fits('Link a paid installment');
+  await submit();
+  const linked=writes[0];
+  check(!dlg.open && writes.length===1 && linked.p_workspace===family.id && linked.p_payment===paid.id &&
+    linked.p_amount===paid.amount && linked.p_date===day && linked.p_cash_notes==='My private note' &&
+    linked.p_notes===null && linked.p_remaining===null,'Incorrect link or private note sent to the Family payment');
+
+  await openOut();
+  await change('workspace',family.id);
+  check(![...field('payment').options].some(option=>option.value===paid.id),'A posted payment was offered again');
+  await change('status','unpaid');
+  await change('payment',outstanding.bill_id+'/'+due);
+  check(!field('month').disabled && field('month').value===due.slice(0,7),'Missing due month');
+  check(field('amount').readOnly && field('amount').value===outstanding.amount,'Full payment ignored the remaining balance');
+  await click('dialog input[name=mode][value=partial]');
+  await change('amount','7.65');
+  await change('method','Card');
+  await change('reference','PAY-52');
+  await change('notes','Shared details');
+  await change('cash_notes','Only in my ledger');
+  const files=new DataTransfer();
+  files.items.add(new File(['fictional receipt'],'receipt.pdf',{type:'application/pdf'}));
+  field('file').files=files.files;
+  fits('Record a partial payment');
+  await submit();
+  const created=writes[1];
+  check(dlg.open && writes.length===2 && created.p_workspace===family.id && created.p_bill==='school' &&
+    created.p_due===due && created.p_payment===null && created.p_revision===4 &&
+    created.p_remaining==='18.25' && created.p_amount==='7.65' && created.p_method==='Card' &&
+    created.p_reference==='PAY-52' && created.p_notes==='Shared details' && created.p_cash_notes==='Only in my ledger',
+    'Partial payment lost the installment, amount, reference or audience');
+  check(proofs.length===1 && uploads.length===1,'Receipt was not submitted for the new payment');
+  await submit();
+  check(!dlg.open && writes.length===2 && uploads.length===1 && proofs.length===2 &&
+    proofs[1].p_id===created.p_request && proofs[1].p_path===proofs[0].p_path &&
+    accountBalance(account,data.movements)==='56.10','Receipt retry duplicated an expense or changed its proof');
+
+  // Change entitlement on an open page. The movement snapshot stays the same.
+  const repaint=accessState=>{
+    data.cashAccess=accessState;
+    q('main').innerHTML=cashbook();
+  };
+  repaint(access(true,'trial',15));
+  check(q('.cb-trial')?.textContent.includes('15 days left'),'Trial countdown missing');
+  await click('[data-cb-section="Reports"]');
+  const report=q('[data-form=cash-report]');
+  check(report?.checkValidity(),'Expected enabled report during the trial');
+  serverAccess=access(false,'expired',0);
+  report.requestSubmit();
+  await flush();
+  check(!q('.cb-report') && !q('[data-form=cash-report] button[type=submit]:enabled'),
+    'Expired trial still runs reports');
+  await click('[data-cb-section="Ledger"]');
+  for(const selector of ['[data-account]','[data-cash="Cash In"]','[data-cash="Cash Out"]','[data-cash="Transfer"]'])
+    check(q(selector)?.disabled,'Expired trial still allows '+selector);
+  await click('[data-cb-details="income"]');
+  check(dlg.open && dlg.textContent.includes('Corrected earnings') && !q('[data-cb-edit]:enabled'),
+    'Expired trial must preserve history without allowing edits');
+  await click('dialog [data-close]');
+  serverAccess=access(true,'family',0);
+  repaint(serverAccess);
+  check(q('[data-cash="Cash Out"]:enabled'),'Active Family membership did not restore Cashbook');
+  check(!unexpected.length,unexpected.join(', '));
+}
+
+const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
+  .find(p=>p&&fs.existsSync(p));
+assert.ok(chrome,'Set CHROME_BIN to a locally installed Chrome executable.');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'cashbook-ui-'));
+try {
+  const widths=[320,1366];
+  const url=name=>pathToFileURL(path.join(tmp,name)).href;
+  const asset=name=>pathToFileURL(path.join(__dirname,'../dist',name)).href;
+  const styles=['style','exchange','workspace-content','workspace-nav','mushavo','cashbook']
+    .map(name=>'<link rel="stylesheet" href="'+asset(name+'.css')+'">').join('');
+  const scripts=['unsaved-work','runtime','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared','cashbook']
+    .map(name=>'<script src="'+asset(name+'.js')+'"></script>').join('');
+  const frame='<!doctype html><html lang="en"><head><meta charset="utf-8">'+styles+
+    '<script>window.MUSHAVO_CONFIG={url:"https://fixture.invalid",key:"fictional"}</script></head>'+
+    '<body data-surface="workspace"><div id="app"><main id="workspace-content" class="workspace-content"></main></div>'+
+    '<dialog id="dialog"></dialog><div id="toast"></div>'+scripts;
+  let parent='<!doctype html><html><body><script>window.addEventListener("message",event=>{'+
+    'document.getElementById("result-"+event.data.width).textContent=event.data.result;});</script>';
+  for(const width of widths) {
+    const name='frame-'+width+'.html';
+    const code='const done=result=>parent.postMessage({width:'+width+',result},"*");'+
+      '('+exercise.toString()+')('+width+').then(()=>done("passed")).catch(e=>done(e.stack||String(e)));';
+    fs.writeFileSync(path.join(tmp,name),frame+'<script>'+code+'</script></body></html>');
+    parent+='<output id="result-'+width+'">pending</output><iframe width="'+width+'" height="920" src="'+name+'?tab=Cashbook"></iframe>';
+  }
+  fs.writeFileSync(path.join(tmp,'index.html'),parent+'</body></html>');
+  const run=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
+    '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(tmp,'profile'),
+    '--window-size=1440,2100','--virtual-time-budget=9000','--dump-dom',url('index.html')],
+    {encoding:'utf8',timeout:35000,maxBuffer:2*1024*1024});
+  assert.equal(run.status,0,run.error?.message||run.stderr);
+  for(const width of widths){
+    const output=new RegExp('<output id="result-'+width+'">([^<]*)</output>').exec(run.stdout)?.[1];
+    assert.equal(output,'passed','Cashbook at '+width+' px. '+output);
+  }
+  console.log('Chrome verified Cashbook edits, Family debits, receipt retries, trial expiry and layouts at 320 and 1366 px.');
+} finally {
+  fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

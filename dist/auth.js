@@ -67,6 +67,7 @@ function authPage(mode,signupPlan='Free') {
       '</strong>. Your account starts with a Free Personal workspace. Complete your purchase under Subscription.</p>';
     fields = selection + `<div class="auth-pair">${name}${email}</div><div class="auth-pair">${newPassword}${confirm}</div>`
       + currencyPreferencesFields(currency, [])
+      + '<p>Personal Cashbook is free for 30 days from signup. There’s no automatic charge. After the trial, you can still view balances and history. A paid Personal plan or active Family membership lets you keep editing and running Cashbook reports.</p>'
       + '<p>Before you create an account, read our <a class="pub-link" href="/privacy" target="_blank" rel="noopener">Privacy policy<span class="pub-sr-only"> (opens in a new tab)</span></a> and <a class="pub-link" href="/terms" target="_blank" rel="noopener">Terms of use<span class="pub-sr-only"> (opens in a new tab)</span></a>.</p>';
     action = title;
   } else if (mode === 'login') {

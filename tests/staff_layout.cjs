@@ -931,6 +931,9 @@ async function run() {
           const owner=selected.owner_id===personal.owner_id;
           const role=owner?'Owner':leftFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
+            cashbook_access:{allowed:true,reason:'family',days_left:30,server_time:new Date().toISOString(),expires_at:null},
+            cashbook_payments:{paid:[{id:'rent-paid',bill_id:'rent',name:'Apartment rent',category:'Housing',currency:'USD',
+              amount:'50.00',due_date:'2026-11-01',paid_date:'2026-11-01',method:'EFT',payer_name:'Owner',can_link:true,revision:0}],unpaid:[]},
             reminder_sender_available:true,reminder_time_zones:['UTC','Africa/Johannesburg'],
             record_workspace_visit:null,member_role:role,
             free_payment_states:installmentFixture && selected.id===personal.id?[{id:'free-locked',active:false}]:[],
