@@ -363,6 +363,7 @@ async function exerciseConsole() {
       plan+' must show '+status+' with no purchase link');
   };
   noChoice('Business','Unavailable');
+  expect(!visible(q('#business [data-annual-pricing]')),'A disabled plan must not invite an annual purchase');
   noChoice('Personal','Coming soon');
   const billing=q('[data-billing-currency] select');
   expect([...billing.options].map(o=>o.value).join(',')==='KWD,USD','Billing offered an unpublished currency');
@@ -397,6 +398,9 @@ async function exerciseConsole() {
   expect(q('#free [data-plan-cta][href]'),'Free should work without a price row');
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
+  q('.price-controls input[value=Annual]').click();
+  await until(()=>q('[data-price-status]')?.textContent.includes('No annual prices are available.'),'Missing annual pricing state failed');
+  noChoice('Business','Coming soon');
   document.cookie='pricing_fixture=error; path=/';
   frame.src='/pricing/?currency=USD';
   await until(()=>visible(q('[data-retry-prices]')), 'Failed public catalogue must show the retry control');
@@ -413,25 +417,41 @@ async function exerciseConsole() {
   const restored=frame.contentWindow;
   restored.dispatchEvent(new restored.PageTransitionEvent('pageshow',{persisted:true}));
   expect(!q('[data-plan-cta][href]'),'Restoring a cached pricing page must immediately clear old links');
-  await until(()=>q('#business [data-plan-cta][href]'),'Restored pricing did not use the latest switches');
+  await until(()=>visible(q('#business [data-annual-pricing]')),'Restored pricing did not show annual Business availability');
+  const businessOnly=livePlans.map(row=>({...row,available:row.plan==='Business'}));
+  noChoice('Business','Annual only');
+  expect(q('#business [data-term]').textContent==='Available with an annual subscription only.' &&
+    q('#business [data-annual-pricing]').textContent.trim()==='View annual pricing',
+    'Monthly Business should explain the billing period and offer a way to switch');
+  expect(!visible(q('[data-billing-currency]')),'A legacy monthly Business price contributed a currency');
+  for (const width of [320,768,1440]) {
+    await resize(width);
+    checkPublicPlans(doc(),businessOnly,5,true);
+    expect(fits(width) && visible(q('#business [data-annual-pricing]')),'Annual Business notice overflows at '+width);
+  }
+  q('#business [data-annual-pricing]').click();
+  await until(()=>q('.price-controls input[value=Annual]').checked && q('#business [data-plan-cta][href]'),
+    'View annual pricing must switch billing period and show the annual purchase link');
+  expect(!visible(q('#business [data-annual-pricing]')),'Annual view retained the switch to annual pricing');
   const choice=q('[data-billing-currency] select');
   choice.value='GBP';
   choice.dispatchEvent(new restored.Event('change',{bubbles:true}));
-  await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in GBP'),'Business-only pricing did not load');
-  const businessOnly=livePlans.map(row=>({...row,available:row.plan==='Business'}));
+  await until(()=>q('[data-price-status]')?.textContent.includes('annual prices in GBP'),'Business-only pricing did not load');
   checkPublicPlans(doc(),businessOnly,5);
   for (const plan of ['Free','Personal','Family']) noChoice(plan,'Unavailable');
   expect([...q('[data-billing-currency] select').options].map(o=>o.value).join(',')==='GBP,USD',
     'Switched-off plans must not contribute currencies');
   const offer=new URL(q('#business [data-plan-cta]').href);
   expect(offer.pathname==='/signup.html' && offer.searchParams.get('price')==='business' &&
-    offer.searchParams.get('plan')==='Business' && offer.searchParams.get('currency')==='GBP',
+    offer.searchParams.get('plan')==='Business' && offer.searchParams.get('currency')==='GBP' &&
+    offer.searchParams.get('cycle')==='Annual',
     'Enabled Business must use its selected published price');
-  q('.price-controls input[value=Annual]').click();
-  await until(()=>q('[data-price-status]')?.textContent.includes('No annual prices are available.'),'Missing annual pricing state failed');
-  noChoice('Business','Coming soon');
+  q('.price-controls input[value=Monthly]').click();
+  await until(()=>visible(q('#business [data-annual-pricing]')),'Monthly did not restore the annual-only notice');
+  noChoice('Business','Annual only');
+  expect(!visible(q('#business .plan-activation')),'Monthly retained Business payment instructions');
   frame.src='/';
-  await until(()=>q('[data-home-prices]')?.textContent.includes('Business'),'Enabled Business price missing on home page');
+  await until(()=>q('[data-home-prices]')?.textContent.includes('Business $600 USD per year'),'Annual Business price missing on home page');
   expect(!q('[data-home-prices]').textContent.includes('Personal') && !q('a[href^="/signup.html"]') &&
     q('[data-create-account]').getAttribute('href')==='/pricing','Home page advertised a disabled plan');
   document.cookie='pricing_fixture=off; path=/';
@@ -1044,8 +1064,9 @@ async function run() {
           {plan:'Family',cycle:'Monthly',currency:'KWD',amount:9.995,decimal_value:'9.995',id:'dinar',included_seats:4},
           {plan:'Personal',cycle:'Monthly',currency:'USD',amount:textLayout?Number(specimens.amount):5,decimal_value:textLayout?specimens.amount:'5.00',id:'dollar'},
           {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen',included_seats:8},
-          {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'},
-          {plan:'Business',cycle:'Monthly',currency:'USD',amount:60,decimal_value:'60',id:'business-usd'}
+          {plan:'Business',cycle:'Monthly',currency:'USD',amount:60,decimal_value:'60',id:'legacy-business-monthly'},
+          {plan:'Business',cycle:'Annual',currency:'GBP',amount:500,decimal_value:'500',id:'business'},
+          {plan:'Business',cycle:'Annual',currency:'USD',amount:600,decimal_value:'600',id:'business-usd'}
         ]:[];
         return send('application/json',JSON.stringify(publicComparison?{plans,prices}:prices));
       }

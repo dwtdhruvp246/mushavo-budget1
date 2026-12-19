@@ -201,3 +201,13 @@ Client `8759a4f351c95afebf92` follows `0d1206b`. Apply migration 057 after 056 b
 | 10–24, 58–59, 79–80, 119 | Customer and staff access, high | Customers retain history. Only authorised staff can change status. A reply to a waiting ticket still returns it to Open. | Before release, the database reviewer checks Personal and Family permissions, staff-only sign-in, rollback on invalid input and stale submissions in the isolated `tests/support_ticket_visibility.sql` suite. |
 | 23–28, 44–47, 61–63 | Thread and draft handling, medium | The old thread showed a reply field on a closed ticket. The offline check reproduced this and passed with the new client. A rejected draft should remain available to copy. | The application reviewer repeats `tests/support_threads.cjs` and the Chrome Family support journey for each thread change. |
 | 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update checks passed. | The release owner checks both audit jobs before merge and verifies the published site and backend destination after deployment. |
+
+## Annual Business plan comparison
+
+Client `df7e47bf39fd6d2ed736` follows `36013b7`, the rollback point. No data migration, price change or subscription update is needed. The pull request and Development audit runs identify the candidate and published commits.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 23–28, 44–47, 61–63 | Pricing, signup and plan selection, medium | Monthly previously showed “Coming soon” with an annual price and could offer a historical monthly rate in a fixture. Offline tests now show “Annual only” and reject old monthly signup links. The shortcut should show the annual price without starting payment. | The application reviewer checks `tests/ui.cjs`, `tests/signin.cjs`, `tests/staff_layout.cjs` and `tests/workspace_billing_ui.cjs` before release and after any billing period change. |
+| 36, 38–40, 51–52, 83–84, 90–92, 97, 113 | Pricing and entitlements, high | Both comparisons should use the published annual seat allowance. Disabled plans stay closed. New Business purchases use Annual. Existing invoices and renewals keep their terms. | The billing reviewer checks the isolated comparison and quote fixtures, including a stale monthly price and an unavailable annual price. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update checks passed. | The release owner checks both audit jobs, then the production site, pricing HTML and backend destination. |

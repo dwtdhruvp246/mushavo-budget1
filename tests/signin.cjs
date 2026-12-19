@@ -312,6 +312,25 @@ async function test() {
   assert.equal(paid.requests.find(r=>r.url.pathname==='/auth/v1/signup').body.data.signup_price,'test-plan');
   assert.equal(paid.storage.get('mb.intent'),'test-plan');
 
+  const business=harness(null,true);
+  business.catalogue.plans.find(row=>row.plan==='Business').available=true;
+  business.catalogue.prices.push(
+    {id:'old-month',plan:'Business',cycle:'Monthly',currency:'USD',amount:'10'},
+    {id:'annual',plan:'Business',cycle:'Annual',currency:'USD',amount:'100'});
+  for(const query of ['?plan=Business&cycle=Monthly','?price=old-month','?plan=Business&price=annual&cycle=Monthly']) {
+    business.location.search=query;
+    await business.run('start()');
+    assert.match(business.app.innerHTML,/annual subscription only/);
+    assert.doesNotMatch(business.app.innerHTML,/<form/);
+    await business.submit('signup');
+    assert.ok(!business.calls.includes('/auth/v1/signup'));
+  }
+  business.location.search='?plan=Business&price=annual&cycle=Annual&currency=USD';
+  await business.run('start()');
+  assert.match(business.app.innerHTML,/You chose <strong>Business/);
+  await business.submit('signup');
+  assert.equal(business.storage.get('mb.intent'),'annual');
+
   const oldBookmark=harness(null,true);
   oldBookmark.location.pathname='/app.html';
   oldBookmark.location.search='?access=pending';

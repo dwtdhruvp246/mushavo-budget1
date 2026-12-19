@@ -456,7 +456,7 @@ function staffPlanSwitches(plans) {
           '<p role="status" data-plan-feedback="'+plan+'"></p></div>'+
           '<button type="button" role="switch" aria-label="'+plan+' plan" aria-describedby="plan-status-'+plan+'" aria-checked="'+available+
           '" data-staff-plan="'+plan+'">'+(available?'On':'Off')+'</button></li>';
-      }).join('')+'</ul><p>Customers see “Coming soon” when a paid plan has no price for their currency and billing period.</p>'
+      }).join('')+'</ul><p>When customers select Monthly, Business shows “Annual only”. Other missing prices appear as “Coming soon”.</p>'
     : '<p role="alert">Could not load plan availability. Refresh to try again.</p>';
   return '<section class="staff-panel staff-plan-switches">'+intro+content+'</section>';
 }
