@@ -105,7 +105,7 @@ const mobileTransport = (() => {
   // Keep it briefly in private cache. Sweep old exports on restart after process loss.
   const grace = 10 * 60 * 1000;
   const cache = 'CACHE';
-  const reportName = /^mushavo-(?:\d{4}-\d\d|business-\d{4}-\d\d-\d\d)-[a-f0-9-]{36}\.csv$/;
+  const reportName = /^mushavo-(?:\d{4}-\d\d|business-\d{4}-\d\d-\d\d|invoice-audit-\d{4}-\d\d-\d\d-to-\d{4}-\d\d-\d\d)-[a-f0-9-]{36}\.csv$/;
   async function discard(path) {
     try { await window.Capacitor.Plugins.Filesystem.deleteFile({path, directory:cache}); }
     catch { /* The OS may already have cleared its cache. */ }
@@ -145,14 +145,35 @@ const mobileTransport = (() => {
       }
     } else if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw Error('Choose a report month.');
     const path = (business ? 'mushavo-business-' : 'mushavo-') + period + '-' + crypto.randomUUID() + '.csv';
+    return shareCSV(path,csv,()=>requireCustomer(scope));
+  }
+
+  // The website checks each audit page and reconciles the totals before calling
+  // this handoff. Confirm the same verified operator and screen around the write.
+  async function shareAudit(report,csv,active) {
+    const view = adminData;
+    const date = /^\d{4}-\d{2}-\d{2}$/;
+    if (!date.test(report?.start) || !date.test(report?.end)) throw Error('Choose a valid report period.');
+    async function verify() {
+      await requireNativeBuild();
+      if (!active() || !view || adminData!==view || view.finance!==report || view.role!=='Super Admin' ||
+          !session?.access_token || session.user?.id!==view.userId || selectedTab()!=='Analytics' ||
+          session.appAccess?.staff_role!=='Super Admin' || session.appAccess.staff_mfa_required) throw Error(changed);
+    }
+    const path = 'mushavo-invoice-audit-'+report.start+'-to-'+report.end+'-'+crypto.randomUUID()+'.csv';
+    return shareCSV(path,csv,verify);
+  }
+
+  async function shareCSV(path,csv,verify) {
+    if (sharing) throw Error('Another report is being shared.');
     sharing = true;
     let started = false;
     try {
-      await requireCustomer(scope);
+      await verify();
       const {Filesystem, Share} = window.Capacitor.Plugins;
       started = true;
       const {uri} = await Filesystem.writeFile({path, directory:cache, data:csv, encoding:'utf8'});
-      await requireCustomer(scope);
+      await verify();
       const file = new URL(uri);
       if (file.protocol !== 'file:' || file.host || file.search || file.hash || !file.pathname.endsWith('/' + path)) throw Error();
       await Share.share({title:'Mushavo Budget report', dialogTitle:'Share CSV report', files:[file.href]});
@@ -165,5 +186,5 @@ const mobileTransport = (() => {
     }
   }
 
-  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, openBusinessProof, shareReport, printReport});
+  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, openBusinessProof, shareReport, shareAudit, printReport});
 })();

@@ -28,8 +28,9 @@ version=$(node -p 'require("./package.json").version')
 code=$(node -p 'require("./package.json").androidVersionCode')
 apk=out/Mushavo-Budget-${version}-Pilot.apk
 "$tools/zipalign" -f -P 16 4 "$unsigned" "$tmp/aligned.apk"
-# A fresh, disposable signing identity is generated for this single pilot.
+# Sign a disposable emulator copy. Only the unsigned aligned binary leaves CI.
 # It cannot sign a future install over this one or a production release.
+cp "$tmp/aligned.apk" out/release-unsigned.bin
 export PILOT_PASS=$(openssl rand -hex 30)
 keytool -genkeypair -keystore "$tmp/pilot.p12" -storetype PKCS12 -storepass:env PILOT_PASS \
   -alias pilot -keyalg RSA -keysize 3072 -sigalg SHA256withRSA -validity 365 \
@@ -41,15 +42,15 @@ unset PILOT_PASS
 "$tools/zipalign" -c -P 16 4 "$apk"
 "$tools/aapt" dump badging "$apk" > "$tmp/badging"
 grep -E '^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity):' "$tmp/badging"
-grep -q "^package: name='com.mushavobudget.pilot'" "$tmp/badging"
-grep -Fq "versionCode='$code' versionName='$version-pilot'" "$tmp/badging"
-grep -q "^launchable-activity: name='com.mushavobudget.pilot.MainActivity'" "$tmp/badging"
+grep -q "^package: name='com.mushavobudget.app'" "$tmp/badging"
+grep -Fq "versionCode='$code' versionName='$version'" "$tmp/badging"
+grep -q "^launchable-activity: name='com.mushavobudget.app.MainActivity'" "$tmp/badging"
 ! grep -q '^application-debuggable' "$tmp/badging" || exit 1
 python3 - "$apk" <<'PY'
 import json, sys, zipfile, pathlib
 with zipfile.ZipFile(sys.argv[1]) as apk:
     config=json.loads(apk.read('assets/capacitor.config.json'))
-    assert config['appId']=='com.mushavobudget.pilot' and not config.get('server')
+    assert config['appId']=='com.mushavobudget.app' and not config.get('server')
     assert config['loggingBehavior']=='none' and config['android']['webContentsDebuggingEnabled'] is False
     for path in pathlib.Path('www').rglob('*'):
         if path.is_file():

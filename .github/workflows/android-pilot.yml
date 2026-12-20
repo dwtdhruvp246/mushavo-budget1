@@ -1,4 +1,4 @@
-name: Mushavo Android pilot
+name: Mushavo Android build and validation
 on:
   push:
     branches: [mobile/android-pilot-131]
@@ -55,7 +55,7 @@ jobs:
           name: mock-phone-previews
           path: mobile/previews/*.png
           retention-days: 3
-      - name: Package and verify signed pilot
+      - name: Package and verify emulator build
         run: |
           # Shared runner addresses can exhaust Maven Central's request allowance.
           # Keep Google's Android repository first and use the Google-hosted
@@ -80,12 +80,14 @@ jobs:
           name: android-icon-preview
           path: ${{ runner.temp }}/budget-app-info.png
           retention-days: 3
-      - name: Downloadable Android app
+      - name: Check unsigned build for private release signing
+        run: cd out && sha256sum release-unsigned.bin > SHA256SUMS
+      - name: Verified unsigned Android build
         uses: actions/upload-artifact@v6
         with:
-          name: Mushavo-Budget-Android-Pilot
+          name: Mushavo-Budget-Unsigned
           path: |
-            mobile/out/*.apk
+            mobile/out/release-unsigned.bin
             mobile/out/SHA256SUMS
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3

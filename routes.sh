@@ -19,17 +19,20 @@ node tests/subscription_mail.mjs
 node tests/payment_notifications.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
+node tests/support_threads.cjs
 node tests/public_contact.cjs
 node tests/account_deletion.cjs
 node tests/signin.cjs
 node tests/staff_overview.cjs
 node tests/financial_views.cjs
+node tests/cashbook_edits.cjs
 for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links business_reports; do
   node "tests/$suite.cjs"
 done
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   node tests/business_daily_browser.cjs
   node tests/plan_availability_ui.cjs
+  node tests/cashbook_browser.cjs
 fi
 node tests/release_config.cjs
 node tests/service_worker.cjs

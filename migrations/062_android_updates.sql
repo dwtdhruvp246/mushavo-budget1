@@ -20,24 +20,22 @@ insert into mushavo_internal.android_release_history(revision,version,mode,messa
 
 -- Read only the newest row, including when it withdraws a previous notice.
 -- No login is needed. Do not expose history, the editor, or unpublished fields.
-create function public.android_release_notice() returns jsonb
+create function mushavo_internal.android_release_notice() returns jsonb
 language sql stable security definer set search_path='' as $$
   select case when mode<>'off' then
     jsonb_build_object('version',version,'mode',mode,'message',message,'url',url)
   end from mushavo_internal.android_release_history order by revision desc limit 1;
 $$;
 
-create function public.android_release_settings() returns jsonb
+create function mushavo_internal.android_release_settings() returns jsonb
 language plpgsql stable security definer set search_path='' as $$
 begin
-  if public.app_access()->>'staff_role' is distinct from 'Super Admin' then
-    raise insufficient_privilege using message='A verified Super Admin session is required.';
-  end if;
+  perform mushavo_internal.require_session_role(array['Super Admin']);
   return (select jsonb_build_object('revision',revision,'version',version,'mode',mode,'message',message,'url',url)
     from mushavo_internal.android_release_history order by revision desc limit 1);
 end $$;
 
-create function public.save_android_release(
+create function mushavo_internal.save_android_release(
   p_revision integer,p_version text,p_mode text,p_message text,p_url text
 ) returns jsonb language plpgsql security definer set search_path='' as $$
 declare
@@ -46,9 +44,7 @@ declare
   -- Include non-breaking spaces, Unicode line breaks, zero width space and BOM.
   whitespace constant text := U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\200B\2028\2029\202F\205F\3000\FEFF';
 begin
-  if public.app_access()->>'staff_role' is distinct from 'Super Admin' then
-    raise insufficient_privilege using message='A verified Super Admin session is required.';
-  end if;
+  perform mushavo_internal.require_session_role(array['Super Admin']);
   select * into strict previous from mushavo_internal.android_release_history order by revision desc limit 1;
   if p_revision is distinct from previous.revision then
     raise sqlstate '40001' using message='The Android notice changed. Refresh and review it before saving.';
@@ -88,14 +84,35 @@ begin
     'message',saved.message,'url',saved.url);
 end $$;
 
+-- The private schema stays closed to the API roles. SQL-standard RETURN
+-- binds each helper at creation time, without granting schema USAGE or
+-- exposing a privileged function directly in public.
+revoke all on function mushavo_internal.android_release_notice(),mushavo_internal.android_release_settings(),
+  mushavo_internal.save_android_release(integer,text,text,text,text) from public,anon,authenticated,service_role;
+grant execute on function mushavo_internal.android_release_notice() to anon,authenticated;
+grant execute on function mushavo_internal.android_release_settings(),
+  mushavo_internal.save_android_release(integer,text,text,text,text) to authenticated;
+
+create function public.android_release_notice() returns jsonb
+language sql stable security invoker set search_path=''
+return mushavo_internal.android_release_notice();
+create function public.android_release_settings() returns jsonb
+language sql stable security invoker set search_path=''
+return mushavo_internal.android_release_settings();
+create function public.save_android_release(
+  p_revision integer,p_version text,p_mode text,p_message text,p_url text
+) returns jsonb language sql security invoker set search_path=''
+return mushavo_internal.save_android_release(p_revision,p_version,p_mode,p_message,p_url);
+
 revoke all on function public.android_release_notice(),public.android_release_settings(),
   public.save_android_release(integer,text,text,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.android_release_notice() to anon,authenticated;
 grant execute on function public.android_release_settings(),
   public.save_android_release(integer,text,text,text,text) to authenticated;
 
--- Extend the staff-only request checks from 052. Role checks remain inside
--- both admin RPCs as well, including for accounts with a customer profile.
+-- Extend the staff-only and MFA route lists from migration 057. Preserve
+-- the Finance report and ticket reply checks. Both private admin functions
+-- enforce the current role independently, including for dual staff accounts.
 create or replace function public.check_app_request()
 returns void language plpgsql stable security invoker set search_path='' as $$
 declare access_record jsonb; endpoint text;
@@ -105,7 +122,7 @@ begin
   endpoint:=trim(both '/' from coalesce(current_setting('request.path',true),''));
   if (access_record->>'staff_mfa_required')::boolean then
     if endpoint='rpc/app_access' then return; end if;
-    if endpoint in ('rpc/staff_navigation','rpc/staff_finance_navigation','rpc/close_payment_request','rpc/staff_invoice_detail','rpc/staff_directory_detail','rpc/staff_price_detail','rpc/staff_payment_methods','rpc/save_payment_method',
+    if endpoint in ('rpc/staff_navigation','rpc/staff_ticket_reply','rpc/staff_finance_navigation','rpc/staff_finance_report','rpc/close_payment_request','rpc/staff_invoice_detail','rpc/staff_directory_detail','rpc/staff_price_detail','rpc/staff_payment_methods','rpc/save_payment_method',
       'rpc/staff_notifications','rpc/read_staff_notifications','rpc/save_staff_notification_preferences','rpc/staff_alert_detail',
       'rpc/android_release_settings','rpc/save_android_release')
        or (access_record->>'customer')::boolean is not true then
@@ -116,7 +133,7 @@ begin
   if access_record->>'staff_role' is null then
     raise sqlstate 'PT403' using message='Access to this account is unavailable.';
   end if;
-  if endpoint not in('rpc/app_access','rpc/staff_navigation','rpc/staff_finance_navigation','rpc/close_payment_request','staff','prices','billing_catalog','enquiries','tickets','ticket_messages',
+  if endpoint not in('rpc/app_access','rpc/staff_navigation','rpc/staff_ticket_reply','rpc/staff_finance_navigation','rpc/staff_finance_report','rpc/close_payment_request','staff','prices','billing_catalog','enquiries','tickets','ticket_messages',
      'invoices','rpc/platform_directory','rpc/staff_grant','rpc/review_invoice','rpc/billing_review','rpc/staff_family_allowance','rpc/customer_access_directory',
      'rpc/staff_invoice_detail','rpc/staff_directory_detail','rpc/staff_price_detail','rpc/staff_payment_methods','rpc/save_payment_method',
       'rpc/staff_notifications','rpc/read_staff_notifications','rpc/save_staff_notification_preferences','rpc/staff_alert_detail',

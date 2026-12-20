@@ -40,12 +40,12 @@ version=$(node -p 'require("./package.json").version')
 adb install --no-incremental "out/Mushavo-Budget-${version}-Pilot.apk"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-adb shell am start -W -n com.mushavobudget.pilot/.MainActivity
+adb shell am start -W -n com.mushavobudget.app/.MainActivity
 for i in {1..16}; do
   if [ "$i" -eq 5 ]; then
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
-    adb shell am start -W -n com.mushavobudget.pilot/.MainActivity
+    adb shell am start -W -n com.mushavobudget.app/.MainActivity
   fi
   sleep 2
   # During startup uiautomator can exit successfully with a null root and no
@@ -71,10 +71,10 @@ if any(s.startswith(('System UI ', 'Pixel Launcher ', 'Android System ', 'Google
             a,b,c,d = map(int, re.findall(r'\d+', n.get('bounds')))
             subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)],check=True)
 PYTHON
-  if grep -q 'package="com.mushavobudget.pilot"' "$RUNNER_TEMP/launch.xml" && grep -qi 'Welcome back'  "$RUNNER_TEMP/launch.xml" && grep -qi 'Sign in' "$RUNNER_TEMP/launch.xml" && grep -qi 'Email address' "$RUNNER_TEMP/launch.xml"; then
+  if grep -q 'package="com.mushavobudget.app"' "$RUNNER_TEMP/launch.xml" && grep -qi 'Welcome back'  "$RUNNER_TEMP/launch.xml" && grep -qi 'Sign in' "$RUNNER_TEMP/launch.xml" && grep -qi 'Email address' "$RUNNER_TEMP/launch.xml"; then
     echo "Confirmed the installed Android 15 app launches offline and displays its sign-in form."
     # Only the clean emulator's system App info view is used to inspect the installed icon.
-    adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.mushavobudget.pilot
+    adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.mushavobudget.app
     sleep 3
     adb exec-out screencap -p > "$RUNNER_TEMP/budget-app-info.png"
     bash vault-smoke.sh

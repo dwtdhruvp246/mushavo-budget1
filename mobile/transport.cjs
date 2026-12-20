@@ -99,6 +99,16 @@ module.exports = function installTransport(dir) {
         try {link.click();} finally {setTimeout(()=>URL.revokeObjectURL(url),1000);}`,
     '        await mobileTransport.shareReport(d.asOf,reportCSV(d),true);');
 
+  change('staff-finance.js', '>Export CSV</button>', '>Share CSV</button>');
+  change('staff-finance.js', `    const blob=new Blob(['\\uFEFF',csv(rows)],{type:'text/csv;charset=utf-8'});
+    const anchor=document.createElement('a');
+    anchor.href=URL.createObjectURL(blob);
+    anchor.download='Mushavo-invoice-audit-'+report.start+'-to-'+report.end+'.csv';
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(anchor.href),30000);`,
+    "    await mobileTransport.shareAudit(report,'\\uFEFF'+csv(rows),active);");
   files.set('transport.js', fs.readFileSync(path.join(__dirname,'transport.js'),'utf8'));
   change('transport.js', '__APPROVED_PROJECT__', production.url);
   change('transport.js', '__PUBLISHABLE_DIGEST__', createHash('sha256').update(production.key).digest('hex'));

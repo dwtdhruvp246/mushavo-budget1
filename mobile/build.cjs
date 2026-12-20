@@ -11,7 +11,7 @@ assert.equal(siteOrigin, 'https://mushavobudget.com');
 const version = require('./package.json').version;
 assert.match(version,/^\d+\.\d+\.\d+$/);
 const config = {
-  appId:'com.mushavobudget.pilot', appName:'Mushavo Budget', webDir:'www',
+  appId:'com.mushavobudget.app', appName:'Mushavo Budget', webDir:'www',
   backgroundColor:'#f8fafc', loggingBehavior:'none',
   android:{allowMixedContent:false,webContentsDebuggingEnabled:false,captureInput:false},
   plugins:{SystemBars:{insetsHandling:'native',initialViewportFitValueHint:'contain',style:'LIGHT'}}
@@ -25,8 +25,8 @@ const styles = ['style','exchange','workspace-content','workspace-nav'];
 const scripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared'];
 // Use separate pages as on the website. Customer event handlers must not react
 // to staff forms (e.g. a support ticket's status picker).
-const staffStyles = ['style','staff'];
-const staffScripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','plan-comparison','staff','shared'];
+const staffStyles = ['style','staff','staff-finance'];
+const staffScripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','plan-comparison','staff','staff-finance','shared'];
 const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'];
 for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])].map(s=>s+'.css')
   .concat([...new Set([...scripts,...staffScripts,...features,'business-receipts'])].map(s=>s+'.js'),
@@ -56,9 +56,9 @@ for(const file of ['runtime.js','app.js','cashbook.js','shared.js','staff.js']) 
 edit('runtime.js',[
   [/  session = next;\n/g,"  if (!next || next.user?.id !== session?.user?.id || next.refresh_token !== session?.refresh_token) savedSession.persist(next);\n  session = next;\n"],
   [/  location\.replace\(error\.code === 'account_unavailable' \?/g, "  void savedSession.leave(error.code === 'account_unavailable' ?"],
-  [/  const res = await fetch\(backendUrl\(path\), \{/g,"  const res = await fetch(backendUrl(path), {\n    cache:'no-store',credentials:'omit',redirect:'error',signal:opts.signal,"],
+  [/  const res = await fetch\(backendUrl\(path\), \{/g,"  const res = await fetch(backendUrl(path), {\n    cache:'no-store',credentials:'omit',redirect:'error',"],
   [/    setSession\(\{\.\.\.refreshed, appAccess:previous.appAccess\}\);/g,
-    "    if (!refreshed?.access_token || !refreshed.refresh_token || refreshed.user?.id !== previous.user.id) throw sessionError('Please sign in again.', 'session_expired');\n    setSession({...refreshed, appAccess:previous.appAccess});\n    await savedSession.flush();"],
+    "    setSession({...refreshed, appAccess:previous.appAccess});\n    await savedSession.flush();"],
   [/  if \(candidate\) opts.token = candidate.access_token;/g,
     "  if (candidate) { opts.token = candidate.access_token; if (typeof AbortSignal!=='undefined') opts.signal=AbortSignal.timeout(15000); }"],
   [/  setSession\(\{\.\.\.\(candidate \|\| session\), appAccess:access\}\);/g,

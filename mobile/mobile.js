@@ -43,9 +43,7 @@ function showPhoneLogin() {
     '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></form>'+
     '<a class="phone-confirm" href="/resend">Resend confirmation email</a></section>'+
     '<footer><a href="/privacy">Privacy</a><i aria-hidden="true"></i><a href="/terms">Terms of use</a>'+
-    '<small>Android pilot · '+safe(appVersion())+' · Live accounts</small>'+
-    '<button type="button" id="preview-android">Preview update notices</button></footer></main>';
-  document.getElementById('preview-android').onclick = () => window.androidUpdates.previewNotice();
+    '<small>Android · Version '+safe(appVersion())+'</small></footer></main>';
   const password = document.getElementById('password');
   document.getElementById('reveal').onclick = event => {
     const hidden = password.type==='password';

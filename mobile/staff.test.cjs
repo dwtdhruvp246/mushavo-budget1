@@ -27,6 +27,8 @@ const rows = {
   Support:[{id:'demo-ticket',subject:'Fixture ticket',status:'Open',message:'Fixture reply needed'}],
   Finance:[invoice]
 };
+const {financeFixture}=require('../tests/staff_finance_browser.cjs');
+const {report}=financeFixture({invoice:invoice.id});
 const helpers = {enquiries:'Enquiries',tickets:'Support',invoices:'Finance'};
 
 async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
@@ -38,10 +40,14 @@ async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
   const state={role,customer,mfa,token:'demo-access',reads:[],errors:[],logouts:0,checks:0,verified:0};
   const user={id:'demo-staff',email:'operator@example.invalid',user_metadata:{full_name:'Demo Operator'}};
   await context.addInitScript(()=>{
-    window.staffFixture={};
+    window.staffFixture={files:[],shared:[]};
     window.Capacitor={isNativePlatform:()=>true,Plugins:{
       App:{addListener:async (name,fn)=>{window.staffFixture[name]=fn;},minimizeApp:async()=>{}},
-      Filesystem:{readdir:async()=>({files:[]})},Browser:{open:async()=>{}}
+      Filesystem:{readdir:async()=>({files:[]}),writeFile:async file=>{
+        window.staffFixture.files.push(file);
+        return {uri:'file:///cache/'+file.path};
+      },deleteFile:async()=>{}},
+      Share:{share:async options=>window.staffFixture.shared.push(options)},Browser:{open:async()=>{}}
     }};
   });
   await context.route('**/*',async route=>{
@@ -103,16 +109,20 @@ async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
       const preferences=state.role==='Super Admin'?{changes:true,delivery:true,daily:false}:null;
       return send({...base,preferences,unread:1,total:1,items:p_filter==='Count'?[]:[item]});
     }
-    if(allowed.includes('Plans') && req.method()==='GET'){
-      if(endpoint==='/rest/v1/billing_catalog')return send(['Free','Personal','Family','Business'].map(plan=>({plan,available:true})));
-      if(endpoint==='/rest/v1/prices')return send([]);
-    }
+    if(endpoint==='/rest/v1/rpc/staff_finance_report' && state.role==='Super Admin' && req.method()==='POST')
+      return send(report(state.role,req.postDataJSON()));
+    if(endpoint==='/rest/v1/tickets' && req.method()==='GET' && allowed.includes('Support') &&
+        url.searchParams.get('id')==='eq.demo-ticket')return send([{status:'Open'}]);
     if(endpoint==='/rest/v1/rpc/staff_navigation'){
       const request=req.postDataJSON(),tab=request.p_tab;
       if(!state.role)return send(base);
       if(!allowed.includes(tab))return reject('Unexpected restricted read of '+tab);
       state.reads.push(tab);
       if(request.p_query)state.search=request;
+      if(tab==='Plans')return send({...base,rows:[],total:0,
+        plans:['Free','Personal','Family','Business'].map(plan=>({plan,available:true,priced:true}))});
+      if(request.p_finance && tab==='Analytics')return send({...base,finance:report(state.role,{p_detail:true})});
+      if(request.p_finance && tab==='Finance')return send({...base,rows:rows.Finance,total:1,finance:report(state.role,{p_detail:false})});
       if(tab==='Dashboard'||tab==='Analytics'){
         const services=Object.keys(helpers).filter(key=>allowed.includes(helpers[key]))
           .map(key=>({key,count:1,buckets:[],recent:[]}));
@@ -197,6 +207,17 @@ test('Staff • Super Admin has the complete website menu and can open managemen
   }
   await openTab(page,'Analytics');
   await page.locator('.staff-table').waitFor({state:'attached'});
+  await page.locator('[data-finance-link]').click();
+  const audit=page.locator('[data-finance-audit]');
+  await audit.waitFor();
+  await audit.locator('[data-finance-export]').click();
+  await page.waitForFunction(()=>window.staffFixture.shared.length===1);
+  const exported=await page.evaluate(()=>({files:window.staffFixture.files,shared:window.staffFixture.shared}));
+  assert.equal(exported.files.length,1);
+  assert.equal(exported.files[0].directory,'CACHE');
+  assert.match(exported.files[0].data,/"'=1\+2"/);
+  assert.match(exported.files[0].data,/10\.005/);
+  assert.equal(exported.shared[0].files[0],'file:///cache/'+exported.files[0].path);
   await openTab(page,'Workspaces');
   const search=page.locator('[data-staff-search="Workspaces"]');
   await search.locator('input[name=query]').fill('household');
@@ -219,7 +240,8 @@ test('Staff • Super Admin has the complete website menu and can open managemen
   await page.locator('[data-android-manage]').click();
   const editor=page.locator('#dialog[open] [data-android-editor]');
   await editor.waitFor();
-  assert.equal(await editor.locator('[name=mode]').inputValue(),'off');
+  assert.equal(await editor.locator('[name=noticeEnabled]').isChecked(),false);
+  assert.equal(await editor.locator('[name=allowLater]').isChecked(),true);
   assert(await editor.locator('button[type=submit]').isDisabled());
   await page.locator('#dialog [data-close]').click();
   assert(state.reads.includes('Plans'));
@@ -231,6 +253,8 @@ test('Staff • Finance takes priority over a customer membership and preserves 
   const {page}=app;
   await dashboard(app);
   await openTab(page,'Finance');
+  await page.locator('[data-finance-totals]').waitFor();
+  assert.equal(await page.locator('[data-finance-link], [data-finance-export]').count(),0);
   await page.locator('[data-staff-invoice]').click();
   await page.locator('[data-staff-detail]').waitFor();
   assert.equal(await page.locator('[data-staff-detail] a[href*="tab=Users"],[data-staff-detail] a[href*="tab=Workspaces"]').count(),0);

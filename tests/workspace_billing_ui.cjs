@@ -13,7 +13,7 @@ async function examples() {
   const change = (node,value) => {node.value=value;node.dispatchEvent(new Event('change',{bubbles:true}));};
   const warnsOnLeave = () => !window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
   const flush = () => new Promise(r=>setTimeout(r,20));
-  const choose = plan => select('.bl-plan [data-plan="'+plan+'"]');
+  const choose = plan => select('.bl-plan [data-billing-action=choose][data-plan="'+plan+'"]');
   const country = () => select('dialog [name=paymentCountry]');
   const payFrom = async code => {change(country(),code);await flush();};
   const home={id:'personal',kind:'Personal',name:'My budget',plan:'Free',currency:'USD',owner_id:'alice'};
@@ -130,11 +130,36 @@ async function examples() {
     dlg.close();
   }
   businessPlan.available=true;
+  function checkAnnualOnly() {
+    const choice=choose('Business'),card=choice.closest('article');
+    check(choice.disabled && !choice.getClientRects().length &&
+      card.querySelector('.bl-price').textContent.includes('Annual only') &&
+      card.querySelector('.bl-plan-limits dd').textContent==='3' &&
+      card.textContent.includes('Available with an annual subscription only.') &&
+      !card.textContent.includes('Coming soon'),
+      'Monthly must explain annual-only Business billing without offering a monthly purchase.');
+    const view=card.querySelector('[data-billing-action=view-annual]');
+    check(view?.getClientRects().length && !view.disabled && view.textContent==='View annual pricing',
+      'The published annual price should be easy to find from Monthly.');
+    return view;
+  }
   paint(home);
-  check(choose('Business').disabled && !choose('Business').getClientRects().length && choose('Business').closest('article').querySelector('.bl-price').textContent==='Coming soon',
-    'A missing monthly price must say Coming soon.');
+  checkAnnualOnly();
+  // An older catalogue may still return a monthly row for Business.
+  prices.push({...prices[3],id:'retired-price',cycle:'Monthly',amount:'100.00'});
+  paint(home);
   await blocked('choose',home.id,'Business','retired-price');
-  select('[data-billing-action=cycle][data-cycle=Annual]').click();
+  await openWorkspaceBilling('pay',home.id);
+  check(select('dialog [name=plan]')?.value==='Business' && select('dialog [name=cycle]')?.value==='Annual' &&
+    select('dialog [name=cycle]').options.length===1,
+    'Submit payment from Monthly must only offer annual billing for a new Business workspace.');
+  dlg.close();
+  const viewAnnual=checkAnnualOnly();
+  const before=calls.length;
+  viewAnnual.click();await flush();
+  check(select('[data-billing-action=cycle][data-cycle=Annual]').getAttribute('aria-pressed')==='true' &&
+    !dlg.open && calls.length===before && !select('[data-billing-action=view-annual]'),
+    'View annual pricing should switch the catalogue to Annual without opening a payment.');
   check(!choose('Business').disabled && !payButton().disabled,'An enabled Business price must be purchasable.');
   choose('Business').click();await flush();
   check(select('dialog [name=plan]')?.value==='Business' && select('dialog [name=plan]').options.length===1,
@@ -145,6 +170,7 @@ async function examples() {
   await openWorkspaceBilling('pay',home.id);
   check(select('dialog [name=plan]')?.value==='Business','Submit payment opened a disabled Personal upgrade.');
   dlg.close();
+  prices.pop();
   prices[3].active=false;
   paint(home);
   check(choose('Business').disabled && choose('Business').textContent==='Coming soon' && payButton().disabled,
@@ -164,6 +190,10 @@ async function examples() {
   paint(home);
   check(select('[data-billing-root=personal]') && payButton(),'Owner should have billing controls.');
   const freeRows=[...choose('Free').closest('article').querySelectorAll('.bl-features li')];
+  check(freeRows.some(row=>row.textContent.includes('Personal Cashbook') && row.querySelector('small')?.textContent==='30-day trial from signup'),
+    'The plan comparison must show the Cashbook trial separately from the Free payment limit.');
+  check(select('.bl-catalog').textContent.includes('membership in an active Family workspace'),
+    'The subscription page must explain Family access to a Personal Cashbook.');
   for (const feature of ['CSV export','Print and PDF reports']) {
     const row=freeRows.find(li=>li.textContent.includes(feature));
     check(row?.querySelector('[aria-label=Included]') && row.querySelector('small')?.textContent==='Monthly bill breakdown only',

@@ -182,4 +182,67 @@ Client `fa7edec62efd19d7376c` follows `b537a0b`, the rollback point. The Develop
 | 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Amounts and bill access, medium | The separate Family targets panel stretched the next-bill row. Moving the action beside Bill schedule brought the heading from 929 to 493 at 1536 px wide and 838 to 614 at 390 px. Mixed-currency totals retained KWD precision. With three company accounts and two currencies, recent Business transactions moved from 1144 to 695 at 1440 px and 1533 to 1137 at 390 px. | Repeat `tests/command_center.cjs`, financial views and the Business daily browser checks with balance breakdowns and role restrictions. |
 | 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Layout and release, medium | Focused Chrome checks covered widths from 320 to 1920 px, including 44 px controls, phone layouts and desktop charts. A two-tab update preserved the open payment draft. | Run both Development audit jobs and verify the deployed assets and account routes against this build. |
 
-Android release notices cover controls 10–24, 23–28, 41–47, 65–73, 79–80 and 101–105. Engineering and QA use the candidate commit and the isolated workflow logs for evidence. The SQL suite checks guest access, Super Admin verification, revoked roles, rejected inputs, simultaneous revision protection and withdrawal. The Android job checks fictional notifications, version ordering, both approved APK destinations, postponement, reconnects, draft safety and a required update on a phone. Repeat on changes to login, update handling, signing or distribution. An isolated pass leaves production untouched. Verify the actual download, certificate continuity, on-device installation and withdrawal before enabling a notice.
+## Admin subscription sales and invoice audit
+
+Client `6307d33e0dc59bc4ce56` follows `5e41e2c`. Use migration 056 after 055 before rolling out the new client. The previous client uses the unchanged navigation signatures and can be restored independently. The Development audit runs identify the exact candidate and published commits.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Staff report access, high | The summary is available to verified Finance and Super Admin staff. Detailed Analytics and CSV are restricted to Super Admin. Direct calls from Support, customers and revoked staff failed. The request gate still requires staff verification for dual accounts. | Repeat `tests/staff_finance_report.sql`, staff navigation and MFA suites. Compare the installed request gate with 052 before rollout. |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Sales and audit amounts, high | Only positive approved invoices count as sales, on the UTC review date as in 053. Current open invoices are separate. In PostgreSQL 17 the 56-decision fixture reconciled KWD and USD separately across leap day and page boundaries. A second 732-sale fixture reconciled 15 pages to the daily, plan and currency totals. | Recheck totals, zero-charge approvals, declines and date filters in the isolated backend. CSV has separate invoice amount and approved income columns. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Layout and release, medium | The previous client lacked the summary. Chrome checked widths from 320 to 1920 px, staff roles, filters, chart selection, drill-down and Back. The 51-decision export contained every ID once and escaped a formula-like reference. All 42 local SQL suites passed with simulated provider integrations. | Repeat `tests/staff_layout.cjs`, both hosted jobs and deployed asset verification. Check anonymous execute privileges and migration definitions on release. |
+
+## Closed support tickets
+
+Client `8759a4f351c95afebf92` follows `0d1206b`. Apply migration 057 after 056 before deploying the client. An earlier client can still read the thread and use the existing ticket routes. Keep the database rule in place if the client is rolled back. The Development audit and pull request record the candidate, results and production commit.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Customer and staff access, high | Customers retain history. Only authorised staff can change status. A reply to a waiting ticket still returns it to Open. | Before release, the database reviewer checks Personal and Family permissions, staff-only sign-in, rollback on invalid input and stale submissions in the isolated `tests/support_ticket_visibility.sql` suite. |
+| 23–28, 44–47, 61–63 | Thread and draft handling, medium | The old thread showed a reply field on a closed ticket. The offline check reproduced this and passed with the new client. A rejected draft should remain available to copy. | The application reviewer repeats `tests/support_threads.cjs` and the Chrome Family support journey for each thread change. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update checks passed. | The release owner checks both audit jobs before merge and verifies the published site and backend destination after deployment. |
+
+## Annual Business plan comparison
+
+Client `df7e47bf39fd6d2ed736` follows `36013b7`, the rollback point. No data migration, price change or subscription update is needed. The pull request and Development audit runs identify the candidate and published commits.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 23–28, 44–47, 61–63 | Pricing, signup and plan selection, medium | Monthly previously showed “Coming soon” with an annual price and could offer a historical monthly rate in a fixture. Offline tests now show “Annual only” and reject old monthly signup links. The shortcut should show the annual price without starting payment. | The application reviewer checks `tests/ui.cjs`, `tests/signin.cjs`, `tests/staff_layout.cjs` and `tests/workspace_billing_ui.cjs` before release and after any billing period change. |
+| 36, 38–40, 51–52, 83–84, 90–92, 97, 113 | Pricing and entitlements, high | Both comparisons should use the published annual seat allowance. Disabled plans stay closed. New Business purchases use Annual. Existing invoices and renewals keep their terms. | The billing reviewer checks the isolated comparison and quote fixtures, including a stale monthly price and an unavailable annual price. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update checks passed. | The release owner checks both audit jobs, then the production site, pricing HTML and backend destination. |
+
+## Admin navigation and session renewal
+
+Client `2aa3c686fd893ddb7b96` follows `9a56dde`. Keep that client as the rollback point. Migration 058 adds a read-only overload alongside the existing staff calls, so older clients continue to work. The Development audit runs identify the candidate and release commits. Compare identical journeys at 100 ms per simulated API response.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Identity and navigation, high | The previous client sent two expired reads before renewal and waited for access before starting a known dual member’s workspace read. The offline sign-in suite now verifies one shared renewal, identity matching before saving the session, parallel reads, a fresh permission check before display, revocation and sign-out. Staff-only accounts skip workspace reads. | The application reviewer checks `tests/signin.cjs` and `tests/site_performance.cjs` for every session or navigation change, including rapid clicks, role removal and history. |
+| 15, 18, 24, 36, 51–52, 79–80, 83–84 | Staff controls, high | Plans previously needed three API requests and Payment Methods needed two. Each should take one fresh request and retain the same role and MFA checks. Opening a payment editor still requires its own authorized read. | The database reviewer checks `tests/staff_navigation.sql` and `tests/account_admission.cjs` on the disposable backend before applying 058. Compare the Chrome journeys for both countries and all plan switches. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | Offline build, target configuration and update checks passed. Only the selected backend can receive a connection hint. | The release owner checks both audit jobs, verifies the new function and compares the served app assets with the release after deployment. |
+
+## Personal Cashbook entries, Family payments and Free access
+
+Client `e422b8b123c4fb515c9e` follows `549ff4f`. The pull request and Development audit identify each tested commit. Apply migrations 059–061 together after verification. Keep the previous frontend available and preserve movements, revisions and trial deadlines if reverting the client. The first 30 days start when 061 is applied for existing Personal workspaces and on creation for new workspaces. There is no automatic charge.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 10–24, 58–59, 79–80, 119 | Identity and access, high | The original ledger offered only recorded Personal payments and had no trial. Verify current assignment, actual payer, active Family seats, expiry and loss of access. History remains private and readable. | The database reviewer runs `cashbook_access.sql` and `cashbook_payments.sql` in the isolated audit before releasing or changing roles or billing rules. |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Posting and balance integrity, high | The former row had no edit control. Offline tests now pass for corrections, precision, stale edits, protected amounts, retries and movement totals. An unpaid installment and its debit must commit together. A second request cannot duplicate the posting. | Check `cashbook_edits.cjs`, `cashbook_ledger.cjs`, all three Cashbook SQL suites, report totals and the earlier client on every related write change. |
+| 29–32, 42–43, 75, 99–100, 104, 112, 120–121 | Proof and recovery, high | Receipt retry must retain the original payment ID. A Family payment never carries private Cashbook notes. The recovery list includes the new private correction table. | The release owner verifies the mobile and desktop Cashbook browser run and isolated restore before shipping. |
+| 5, 31, 51, 61–63, 72–76, 94, 98–100, 104, 107–108, 112–113 | Customer disclosures, medium | Signup, pricing, terms, privacy and plan comparison explain access and visibility. Offline public and subscription checks passed. | Check the built mobile and desktop comparisons whenever limits change. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update tests passed. | Verify both workflow jobs, effective function grants, migration state, published routes and the app update after release. |
+
+The first narrow-screen run found that the new picker referenced a renamed view check. The picker and entry editor now share the same identity and workspace guard. A legacy posting test also covers payments already included in an opening balance.
+
+## Reverse from Cashbook entry details
+
+Client `5a1a85ec9ebc21d9995f` follows `46da301`, the rollback point. The pull request and Development audit record the candidate and release commits. No data migration is required.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 36, 38–40, 51–52, 60, 83–84, 90–92, 97, 113 | Cashbook reversal, high | The original ledger failed the check for a row-level Reverse button. The offline suite now finds the action only in eligible entry details. Earlier entries and paired transfers keep the confirmation step. Reversed items and expired accounts remain read-only. | The application reviewer checks `cashbook_edits.cjs` and `cashbook_browser.cjs` on each action change. Test cancellation, the required reason and the resulting balance after a single confirmed reversal. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update checks passed. | The release owner checks the mobile and desktop journeys, isolated ledger tests and published assets. |
+
+Android release notices cover controls 10–24, 41–47, 58–59, 65–73, 79–80, 101–105 and 119. Engineering and QA use the commit and the isolated workflow logs to check private history, approved URLs, disabled initial state, role removal, verified staff access, both reminder modes on a single version, competing edits and withdrawal. Browser tests open Super Admin Settings on desktop and mobile. The Android suite checks foreground notices, restart behavior, draft safety and the required update across outages. Repeat when editing authentication, announcements, signing or delivery. Confirm the public download matches the signed release and the live initial announcement is off. Never upload signing keys or their passwords to the repository or its runners.

@@ -14,6 +14,7 @@ const {ids:recordIds,staffRecordLists,staffRecordReply,checkStaffRecordDetails}=
 const {methodFixture,checkStaffMethods}=require('./staff_payment_methods.cjs');
 const {notificationFixture,checkStaffNotifications}=require('./staff_notifications_browser.cjs');
 const {searchFixture,checkStaffSearch}=require('./staff_search_browser.cjs');
+const {financeFixture,checkStaffFinance}=require('./staff_finance_browser.cjs');
 const {specimens,checkTextLayout} = require('./text_layout.cjs');
 const {publishedPlans,livePlans,checkPublicPlans} = require('./public_pricing.cjs');
 
@@ -240,6 +241,25 @@ async function exerciseConsole() {
   document.cookie = 'analytics_fixture=single; path=/';
   await go('/admin?tab=Settings','Settings');
   checkCanvas(1920,'Settings');
+  await until(()=>q('.staff-android [role=status]')?.textContent==='Update notices are off.',
+    'The Super Admin could not check Android update status');
+  q('[data-android-manage]').click();
+  await until(()=>q('[data-android-editor]'),'Missing Android update settings');
+  const androidSwitch=q('[data-android-editor] [name=noticeEnabled]');
+  expect(!androidSwitch.checked,'An initial Android notice must be off');
+  androidSwitch.click();
+  const later=q('[data-android-editor] [name=allowLater]');
+  expect(later.checked,'A newly enabled Android notice should be optional');
+  later.click();
+  expect(q('.android-preview span').textContent==='Update now','Required preview must only offer Update now');
+  expect(q('[data-android-editor] [type=submit]').disabled,'Unverified APK can be posted');
+  await preview('android-updates-desktop',1440,1080);
+  await resize(320);
+  const editor=q('[data-android-editor]');
+  expect(editor.scrollWidth<=editor.clientWidth+1,'Android notice editor overflows at 320px');
+  await preview('android-updates-mobile',375,920);
+  q('#dialog').close();
+  await until(()=>!q('[data-android-editor]'),'The Android notice draft did not close');
   const releaseRow=[...doc().querySelectorAll('main .entry')].find(row=>row.querySelector('b')?.textContent==='Version');
   expect(releaseRow?.querySelector('.muted')?.textContent===q('meta[name="application-version"]')?.content,
     'Platform settings and the staff menu must identify the same release');
@@ -258,6 +278,7 @@ async function exerciseConsole() {
   await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
   await checkStaffNotifications({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
   await checkStaffSearch({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
+  await checkStaffFinance({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
   await go('/admin?tab=Plans','Plans');
   for (const width of [320,1440]) {
     await resize(width);
@@ -361,6 +382,7 @@ async function exerciseConsole() {
       plan+' must show '+status+' with no purchase link');
   };
   noChoice('Business','Unavailable');
+  expect(!visible(q('#business [data-annual-pricing]')),'A disabled plan must not invite an annual purchase');
   noChoice('Personal','Coming soon');
   const billing=q('[data-billing-currency] select');
   expect([...billing.options].map(o=>o.value).join(',')==='KWD,USD','Billing offered an unpublished currency');
@@ -395,6 +417,9 @@ async function exerciseConsole() {
   expect(q('#free [data-plan-cta][href]'),'Free should work without a price row');
   expect(!visible(q('[data-billing-currency]')),'Unpublished billing picker should be hidden');
   expect(q('a[href="/about"]') && q('a[href="/contact"]'),'Public navigation lost ordinary links');
+  q('.price-controls input[value=Annual]').click();
+  await until(()=>q('[data-price-status]')?.textContent.includes('No annual prices are available.'),'Missing annual pricing state failed');
+  noChoice('Business','Coming soon');
   document.cookie='pricing_fixture=error; path=/';
   frame.src='/pricing/?currency=USD';
   await until(()=>visible(q('[data-retry-prices]')), 'Failed public catalogue must show the retry control');
@@ -411,25 +436,41 @@ async function exerciseConsole() {
   const restored=frame.contentWindow;
   restored.dispatchEvent(new restored.PageTransitionEvent('pageshow',{persisted:true}));
   expect(!q('[data-plan-cta][href]'),'Restoring a cached pricing page must immediately clear old links');
-  await until(()=>q('#business [data-plan-cta][href]'),'Restored pricing did not use the latest switches');
+  await until(()=>visible(q('#business [data-annual-pricing]')),'Restored pricing did not show annual Business availability');
+  const businessOnly=livePlans.map(row=>({...row,available:row.plan==='Business'}));
+  noChoice('Business','Annual only');
+  expect(q('#business [data-term]').textContent==='Available with an annual subscription only.' &&
+    q('#business [data-annual-pricing]').textContent.trim()==='View annual pricing',
+    'Monthly Business should explain the billing period and offer a way to switch');
+  expect(!visible(q('[data-billing-currency]')),'A legacy monthly Business price contributed a currency');
+  for (const width of [320,768,1440]) {
+    await resize(width);
+    checkPublicPlans(doc(),businessOnly,5,true);
+    expect(fits(width) && visible(q('#business [data-annual-pricing]')),'Annual Business notice overflows at '+width);
+  }
+  q('#business [data-annual-pricing]').click();
+  await until(()=>q('.price-controls input[value=Annual]').checked && q('#business [data-plan-cta][href]'),
+    'View annual pricing must switch billing period and show the annual purchase link');
+  expect(!visible(q('#business [data-annual-pricing]')),'Annual view retained the switch to annual pricing');
   const choice=q('[data-billing-currency] select');
   choice.value='GBP';
   choice.dispatchEvent(new restored.Event('change',{bubbles:true}));
-  await until(()=>q('[data-price-status]')?.textContent.includes('monthly prices in GBP'),'Business-only pricing did not load');
-  const businessOnly=livePlans.map(row=>({...row,available:row.plan==='Business'}));
+  await until(()=>q('[data-price-status]')?.textContent.includes('annual prices in GBP'),'Business-only pricing did not load');
   checkPublicPlans(doc(),businessOnly,5);
   for (const plan of ['Free','Personal','Family']) noChoice(plan,'Unavailable');
   expect([...q('[data-billing-currency] select').options].map(o=>o.value).join(',')==='GBP,USD',
     'Switched-off plans must not contribute currencies');
   const offer=new URL(q('#business [data-plan-cta]').href);
   expect(offer.pathname==='/signup.html' && offer.searchParams.get('price')==='business' &&
-    offer.searchParams.get('plan')==='Business' && offer.searchParams.get('currency')==='GBP',
+    offer.searchParams.get('plan')==='Business' && offer.searchParams.get('currency')==='GBP' &&
+    offer.searchParams.get('cycle')==='Annual',
     'Enabled Business must use its selected published price');
-  q('.price-controls input[value=Annual]').click();
-  await until(()=>q('[data-price-status]')?.textContent.includes('No annual prices are available.'),'Missing annual pricing state failed');
-  noChoice('Business','Coming soon');
+  q('.price-controls input[value=Monthly]').click();
+  await until(()=>visible(q('#business [data-annual-pricing]')),'Monthly did not restore the annual-only notice');
+  noChoice('Business','Annual only');
+  expect(!visible(q('#business .plan-activation')),'Monthly retained Business payment instructions');
   frame.src='/';
-  await until(()=>q('[data-home-prices]')?.textContent.includes('Business'),'Enabled Business price missing on home page');
+  await until(()=>q('[data-home-prices]')?.textContent.includes('Business $600 USD per year'),'Annual Business price missing on home page');
   expect(!q('[data-home-prices]').textContent.includes('Personal') && !q('a[href^="/signup.html"]') &&
     q('[data-create-account]').getAttribute('href')==='/pricing','Home page advertised a disabled plan');
   document.cookie='pricing_fixture=off; path=/';
@@ -527,7 +568,7 @@ async function exerciseConsole() {
   expect(!q('#staff-sections, [data-staff-bell], .staff-dashboard-body'),'Private staff content shown before verification');
   const blockedRequests=await (await fetch('/fixture/unauthorized-requests')).json();
   expect(blockedRequests.length===0,'A limited role requested private data outside its sections: '+blockedRequests.join(', '));
-  return 'Customer and staff layouts, notifications, long names, addresses, references and prices, admin and workspace switching, public and account forms, currency selections, schedule help, Personal payment edits, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
+  return 'Customer and staff layouts, Finance reports and audit CSV, notifications, long names, addresses, references and prices, admin and workspace switching, public and account forms, currency selections, schedule help, Personal payment edits, monthly estimates and conversion passed. Layout checked at '+widths.join(', ')+'px.';
 }
 
 function staffFixtures(mixed) {
@@ -647,6 +688,7 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'android-updates-desktop':[1440,1080], 'android-updates-mobile':[375,920],
   'personal-payment-details-desktop':[1440,1050], 'personal-payment-details-mobile':[375,1280],
   'personal-edit-desktop':[1440,950], 'personal-edit-mobile':[375,900],
   'personal-schedule-desktop':[1440,950], 'personal-schedule-mobile':[375,900],
@@ -656,6 +698,7 @@ const previewSizes = {
   'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
   'staff-requests-desktop':[1440,920], 'staff-requests-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
+  'finance-desktop':[1536,924], 'finance-mobile':[390,930], 'finance-analytics-desktop':[1536,1160],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
   'company-overview-desktop':[1440,924], 'company-overview-mobile':[390,900],
@@ -707,6 +750,7 @@ async function run() {
   const methods=methodFixture();
   const notifications=notificationFixture(recordIds,forbiddenRequests);
   const search=searchFixture(recordIds,forbiddenRequests);
+  const finance=financeFixture(recordIds);
   const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
     cycle:'Annual',currency:'USD',created_at:'2026-12-07T09:14:00Z'}];
   const apiTraffic={paths:[],pending:0};
@@ -784,6 +828,11 @@ async function run() {
     try {
       const url = new URL(req.url, origin);
       const familyHistory=/\bhistory_fixture=1\b/.test(req.headers.cookie || '');
+      const ticketClosed=familyHistory && /\bticket_closed=1\b/.test(req.headers.cookie || '');
+      if (ticketClosed && req.method==='POST' && url.pathname==='/rest/v1/ticket_messages') {
+        res.writeHead(400,{'Content-Type':'application/json'});
+        return res.end(JSON.stringify({code:'MB410',message:'This ticket is closed.'}));
+      }
       const reminderFixture=/\breminder_fixture=1\b/.test(req.headers.cookie || '');
       const reminderAccess=reminderFixture && !/\breminder_access=revoked\b/.test(req.headers.cookie || '');
       const editing=/\bpersonal_edit_fixture=1\b/.test(req.headers.cookie || '');
@@ -817,6 +866,16 @@ async function run() {
           apiTraffic.pending++;
           res.once('close', () => apiTraffic.pending--);
           await new Promise(resolve => setTimeout(resolve, 100));
+          if (req.headers.authorization==='Bearer fixture-expired')
+            return send('application/json',JSON.stringify({message:'Expired fixture token'}),401);
+          if (url.pathname==='/auth/v1/token' && url.searchParams.get('grant_type')==='refresh_token') {
+            const chunks=[];
+            for await(const chunk of req) chunks.push(chunk);
+            if (JSON.parse(Buffer.concat(chunks).toString()).refresh_token!=='fixture-refresh')
+              return send('application/json','{}',400);
+            return send('application/json',JSON.stringify({user:{id:'fixture-staff',email:'staff@example.invalid'},
+              access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600}));
+          }
         }
       }
       if (url.pathname === '/check') {
@@ -832,6 +891,7 @@ async function run() {
           ';const checkStaffMethods='+checkStaffMethods.toString()+
           ';const checkStaffNotifications='+checkStaffNotifications.toString()+
           ';const checkStaffSearch='+checkStaffSearch.toString()+
+          ';const checkStaffFinance='+checkStaffFinance.toString()+
           ';const checkTextLayout='+checkTextLayout.toString()+';const specimens='+JSON.stringify(specimens)+
           ';const checkPublicPlans='+checkPublicPlans.toString()+';const publishedPlans='+JSON.stringify(publishedPlans)+
           ';const livePlans='+JSON.stringify(livePlans)+';('+
@@ -891,6 +951,9 @@ async function run() {
           const owner=selected.owner_id===personal.owner_id;
           const role=owner?'Owner':leftFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
+            cashbook_access:{allowed:true,reason:'family',days_left:30,server_time:new Date().toISOString(),expires_at:null},
+            cashbook_payments:{paid:[{id:'rent-paid',bill_id:'rent',name:'Apartment rent',category:'Housing',currency:'USD',
+              amount:'50.00',due_date:'2026-11-01',paid_date:'2026-11-01',method:'EFT',payer_name:'Owner',can_link:true,revision:0}],unpaid:[]},
             reminder_sender_available:true,reminder_time_zones:['UTC','Africa/Johannesburg'],
             record_workspace_visit:null,member_role:role,
             free_payment_states:installmentFixture && selected.id===personal.id?[{id:'free-locked',active:false}]:[],
@@ -947,6 +1010,8 @@ async function run() {
           if (installmentFixture && scope==='eq.'+personal.id && installmentRows[table]) rows=installmentRows[table];
           if(reminderAccess && scope==='eq.'+reminder.workspace.id)rows=reminder.rows(table);
           if (familyHistory && !leftFamily && scope==='eq.'+family.id) rows=familyHistoryRows[table] || [];
+          if (ticketClosed && table==='tickets' && url.searchParams.get('id')==='eq.'+familyTicket.id)
+            rows=rows.map(row=>({...row,status:'Closed'}));
           if (familyHistory && !leftFamily && table==='ticket_messages' && url.searchParams.get('ticket_id')==='eq.'+familyTicket.id)
             rows=[{id:'reminder-reply',body:'The reminder is shared with this household.',created_at:'2026-11-28T12:00:00Z'}];
           if (textLayout && table==='accounts') rows=rows.map(row=>row.id==='ledger-savings'
@@ -956,6 +1021,13 @@ async function run() {
       }
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (staffRpc==='android_release_settings' && req.method==='POST') {
+        if (role!=='Super Admin') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        return send('application/json',JSON.stringify({revision:0,version:'',mode:'off',message:'',url:''}));
+      }
       if (['staff_notifications','read_staff_notifications','save_staff_notification_preferences','staff_alert_detail'].includes(staffRpc) && req.method==='POST')
         return notifications(staffRpc,req,role,send);
       if (staffRpc==='close_payment_request' && req.method==='POST') {
@@ -977,7 +1049,7 @@ async function run() {
           forbiddenRequests.push(role+' /'+staffRpc);
           return send('application/json','{}',403);
         }
-        return methods(staffRpc,req,send);
+        return methods.request(staffRpc,req,send);
       }
       if (['staff_invoice_detail','staff_directory_detail','staff_price_detail'].includes(staffRpc) && req.method==='POST') {
         const chunks=[];
@@ -989,15 +1061,51 @@ async function run() {
         return payload?send('application/json',JSON.stringify(payload)):
           send('application/json',JSON.stringify({message:'Invoice unavailable'}),404);
       }
+      if (staffRpc==='staff_finance_report' && req.method==='POST') {
+        const chunks=[];
+        for await(const chunk of req)chunks.push(chunk);
+        const request=JSON.parse(Buffer.concat(chunks).toString());
+        if(req.headers.authorization!=='Bearer fixture-access' || !['Super Admin','Finance'].includes(role) ||
+           request.p_detail && role!=='Super Admin') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        return send('application/json',JSON.stringify(finance.report(role,request)));
+      }
       if (url.pathname === '/rest/v1/rpc/staff_navigation' && req.method==='POST') {
         const chunks=[];
         for await (const chunk of req)chunks.push(chunk);
         const request=JSON.parse(Buffer.concat(chunks).toString());
-        if (/staff_search_fixture=1/.test(req.headers.cookie || ''))
-          return send('application/json',JSON.stringify(search.page(request,role,req.headers.authorization)));
-        const response=staffNavigation(staffRowsFixture,role,request.p_tab,request.p_offset || 0);
+        const reporting=/finance_fixture=1/.test(req.headers.cookie||'');
+        const rows=reporting?{...staffRowsFixture,invoices:finance.invoices}:staffRowsFixture;
+        const searching=/staff_search_fixture=1/.test(req.headers.cookie||'');
+        // Keep the previous Plans endpoint available to the comparison build.
+        if (['Plans','Payment Methods'].includes(request.p_tab) && (!baseline || Object.hasOwn(request,'p_country'))) {
+          const {p_country:country,p_tab:tab,p_offset:offset}=request;
+          if(req.headers.authorization!=='Bearer fixture-access' ||
+              Object.keys(request).sort().join()!=='p_country,p_offset,p_tab' ||
+              !Number.isInteger(offset) || offset<0 || (tab==='Plans' ? country!==null : offset!==0))
+            return send('application/json',JSON.stringify({message:'Invalid staff navigation arguments'}),400);
+          const access={role,customer:dual};
+          if(role!=='Super Admin') return send('application/json',JSON.stringify(access));
+          if(tab==='Payment Methods') {
+            const list=methods.list(country);
+            if(!list) return send('application/json','{}',400);
+            const summaries=list.map(({country,key,label,enabled})=>({country,key,label,enabled}));
+            return send('application/json',JSON.stringify({...access,country,methods:summaries}));
+          }
+          const page=staffNavigation(rows,role,tab,offset);
+          const plans=rows.billing_catalog.map(row=>({...row,
+            priced:rows.prices.some(price=>price.plan===row.plan && price.active)}));
+          return send('application/json',JSON.stringify({...page,...access,plans}));
+        }
+        const response=searching?search.page(request,role,req.headers.authorization):
+          staffNavigation(rows,role,request.p_tab,request.p_offset || 0);
         response.customer=dual;
-        if (request.p_tab==='Finance' && !request.p_offset && ['Super Admin','Finance'].includes(role))
+        if (request.p_finance && !request.p_offset && (request.p_tab==='Finance' && ['Super Admin','Finance'].includes(role)
+            || request.p_tab==='Analytics' && role==='Super Admin'))
+          response.finance=finance.report(role,{p_detail:request.p_tab==='Analytics'},reporting);
+        if (!searching && request.p_tab==='Finance' && !request.p_offset && ['Super Admin','Finance'].includes(role))
           Object.assign(response,{payment_requests:paymentRequests,payment_request_count:paymentRequests.length});
         return send('application/json',JSON.stringify(response));
       }
@@ -1016,8 +1124,9 @@ async function run() {
           {plan:'Family',cycle:'Monthly',currency:'KWD',amount:9.995,decimal_value:'9.995',id:'dinar',included_seats:4},
           {plan:'Personal',cycle:'Monthly',currency:'USD',amount:textLayout?Number(specimens.amount):5,decimal_value:textLayout?specimens.amount:'5.00',id:'dollar'},
           {plan:'Family',cycle:'Annual',currency:'JPY',amount:500,decimal_value:'500',id:'yen',included_seats:8},
-          {plan:'Business',cycle:'Monthly',currency:'GBP',amount:50,decimal_value:'50',id:'business'},
-          {plan:'Business',cycle:'Monthly',currency:'USD',amount:60,decimal_value:'60',id:'business-usd'}
+          {plan:'Business',cycle:'Monthly',currency:'USD',amount:60,decimal_value:'60',id:'legacy-business-monthly'},
+          {plan:'Business',cycle:'Annual',currency:'GBP',amount:500,decimal_value:'500',id:'business'},
+          {plan:'Business',cycle:'Annual',currency:'USD',amount:600,decimal_value:'600',id:'business-usd'}
         ]:[];
         return send('application/json',JSON.stringify(publicComparison?{plans,prices}:prices));
       }
@@ -1029,6 +1138,10 @@ async function run() {
           forbiddenRequests.push(role+' /'+resource);
           return send('application/json',JSON.stringify({message:'Role does not have access to this resource'}),403);
         }
+        if (resource==='tickets' && req.method==='GET' && /staff_search_fixture=1/.test(req.headers.cookie || '')) {
+          const page=search.page({p_tab:'Support',p_offset:0},role,req.headers.authorization);
+          return sendStaffRows(req,res,url,page.rows.filter(row=>url.searchParams.get('id')==='eq.'+row.id));
+        }
         const rows=staffRowsFixture[resource];
         if(rows)return sendStaffRows(req,res,url,rows);
       }
@@ -1037,7 +1150,9 @@ async function run() {
       const relative = ['/admin','/workspace','/contact'].includes(url.pathname) ? url.pathname.slice(1)+'/index.html' : url.pathname.slice(1) + (url.pathname.endsWith('/')?'index.html':'');
       const file = path.resolve(dist, relative);
       if (!file.startsWith(dist + path.sep)) return send('text/plain','',404);
-      return send(types[path.extname(file)] || 'application/octet-stream', await readFile(file));
+      let contents=await readFile(file);
+      if (file.endsWith('.html')) contents=contents.toString().replace(/<link rel="preconnect"[^>]*>/g,'');
+      return send(types[path.extname(file)] || 'application/octet-stream', contents);
     } catch { res.writeHead(404).end(); }
   });
   await new Promise((resolve, reject) => { server.once('error',reject); server.listen(0,'127.0.0.1',resolve); });

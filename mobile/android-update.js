@@ -5,34 +5,58 @@
 window.androidUpdates = (() => {
   const release = window.BudgetRelease;
   const installed = appVersion();
-  const day = 24 * 60 * 60 * 1000;
-  const maxAge = 30 * 60 * 1000;
-  const reminders = new Map();
-  let offer, expires, deferTimer, expiryTimer, inFlight;
+  const pollInterval = 15 * 60 * 1000;
+  const reminderKey = 'mb.android.later';
+  let offer, deferTimer, inFlight, loaded = false, savedGate;
+  const reminders = new Set();
 
-  // Persist only the release number and snooze deadline. Restricted storage
-  // should never stop the app from starting or prevent a required update.
-  function reminder(version, deadline) {
+  // Later lasts for the current WebView, including sign-in and page switches.
+  // A new launch checks again. A required update overrides any reminder.
+  function postponed(version) {
+    if (reminders.has(version)) return true;
+    try { return sessionStorage.getItem(reminderKey) === version; }
+    catch { return false; }
+  }
+
+  // Only an authenticated TLS response with a fully validated, newer required
+  // notice may create this lock. No session or account data is stored here.
+  // The database survives signing out, closing the app and network outages.
+  function gateStore(value) {
+    const write = value !== undefined;
     return new Promise(resolve => {
-      const timer = setTimeout(resolve, 1000);
-      const done = value => { clearTimeout(timer); resolve(value); };
+      const timer = setTimeout(() => resolve(false), 2000);
+      const done = result => { clearTimeout(timer); resolve(result); };
       try {
-        const request = indexedDB.open('mushavo-android-updates', 1);
-        request.onupgradeneeded = () => request.result.createObjectStore('later');
-        request.onerror = () => done();
+        const request = indexedDB.open('mushavo-android-notices', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('state');
+        request.onerror = () => done(false);
         request.onsuccess = () => {
           const db = request.result;
           try {
-            const tx = db.transaction('later', deadline ? 'readwrite' : 'readonly');
-            const store = tx.objectStore('later');
-            const result = deadline ? store.put(deadline, version) : store.get(version);
-            tx.oncomplete = () => done(result.result);
-            tx.onabort = () => done();
-          } catch { done(); }
+            const tx = db.transaction('state', write ? 'readwrite' : 'readonly');
+            const store = tx.objectStore('state');
+            const result = !write ? store.get('required') :
+              value ? store.put(value, 'required') : store.delete('required');
+            tx.oncomplete = () => done(write ? true : (result.result ?? null));
+            tx.onabort = () => done(false);
+          } catch { done(false); }
           finally { db.close(); }
         };
-      } catch { done(); }
+      } catch { done(false); }
     });
+  }
+
+  function valid(notice) {
+    return !!notice && release.validVersion(notice.version) &&
+      release.validUrl(notice.url,notice.version) && ['optional','required'].includes(notice.mode) &&
+      typeof notice.message === 'string' && /[^\s\u0085\u200b]/u.test(notice.message) &&
+      [...notice.message].length <= 400;
+  }
+
+  async function saveGate(value) {
+    if (JSON.stringify(savedGate) !== JSON.stringify(value) && await gateStore(value)) {
+      savedGate = value;
+    }
   }
 
   const dialog = document.createElement('dialog');
@@ -62,7 +86,6 @@ window.androidUpdates = (() => {
 
   function clear() {
     clearTimeout(deferTimer);
-    clearTimeout(expiryTimer);
     offer = null;
     if (dialog.open) dialog.close();
     dialog.remove();
@@ -72,7 +95,6 @@ window.androidUpdates = (() => {
   function present() {
     clearTimeout(deferTimer);
     if (!offer || document.hidden) return;
-    if (Date.now() >= expires) return clear();
     if (!dialog.open && (window.unsavedWork?.hasPending() ||
         document.querySelector('dialog[open], [data-staff-code-gate]'))) {
       // Wait for the current form, operation or staff challenge to finish.
@@ -88,77 +110,27 @@ window.androidUpdates = (() => {
     dialog.querySelector('#android-update-message').textContent = offer.message;
     dialog.querySelector('#android-update-help').textContent = required
       ? 'Download and install this update to continue using Mushavo Budget.'
-      : 'Download the Android update now or get a reminder in 24 hours.';
+      : 'You can keep using this version and get a reminder next time you open the app.';
     secondary.toggleAttribute('data-update-later', !required);
-    secondary.toggleAttribute('data-update-retry', required);
-    secondary.textContent = required ? 'Check again' : 'Remind me later';
+    secondary.hidden = required;
+    secondary.textContent = 'Remind me later';
+    if (required && document.activeElement === secondary) download.focus();
     if (!dialog.open) {
       document.body.append(dialog);
       dialog.showModal();
     }
   }
 
-  async function later() {
-    if (offer?.mode !== 'optional' || secondary.disabled) return;
-    const {version} = offer;
-    const deadline = Date.now() + day;
-    reminders.set(version, deadline);
-    secondary.disabled = true;
-    await reminder(version, deadline);
-    secondary.disabled = false;
-    if (offer?.mode === 'optional' && offer.version === version) clear();
-  }
-
-  // This pilot-only preview is detached from the release state. It can never
-  // download a file, write a reminder or change a real update decision.
-  let preview;
-  function previewNotice() {
-    if (offer || preview?.open || document.querySelector('dialog[open]') || !release.validVersion(installed)) return;
-    const example = dialog.cloneNode(true);
-    preview = example;
-    example.dataset.preview = 'true';
-    example.querySelector('.update-heading strong').textContent = 'Mushavo Budget · Preview';
-    const parts = installed.split('.').map(Number);
-    parts[2]++;
-    const versions = example.querySelectorAll('#android-update-versions b');
-    versions[0].textContent = installed;
-    versions[1].textContent = parts.join('.');
-    const now = example.querySelector('[data-update-now]');
-    const second = example.querySelector('#android-update-secondary');
-    const feedback = example.querySelector('#android-update-status');
-    const footer = document.createElement('div');
-    footer.className = 'update-preview-actions';
-    footer.innerHTML = '<button type="button" data-switch-example></button><button type="button" data-end-example>Close preview</button>';
-    example.append(footer);
-    const toggle = footer.querySelector('[data-switch-example]');
-    function render(required) {
-      example.dataset.mode = required ? 'required' : 'optional';
-      example.querySelector('#android-update-title').textContent = required ? 'Update required' : 'Update available';
-      example.querySelector('#android-update-message').textContent = 'This is a sample notice. No update will be downloaded.';
-      example.querySelector('#android-update-help').textContent = required
-        ? 'Download and install this update to continue using Mushavo Budget.'
-        : 'Download the Android update now or get a reminder in 24 hours.';
-      toggle.textContent = required ? 'View optional' : 'View required';
-      now.disabled = second.disabled = false;
-      second.textContent = required ? 'Check again' : 'Remind me later';
-      feedback.textContent = '';
-      second.onclick = () => { feedback.textContent = required
-        ? 'The app would check whether the update is still required.'
-        : 'The app would remind you in 24 hours.'; };
-    }
-    render(false);
-    now.onclick = () => { feedback.textContent = 'The download would open in your browser.'; };
-    toggle.onclick = () => render(example.dataset.mode !== 'required');
-    footer.querySelector('[data-end-example]').onclick = () => example.close();
-    example.addEventListener('close', () => { example.remove(); preview = null; }, {once:true});
-    document.body.append(example);
-    example.showModal();
+  function later() {
+    if (offer?.mode !== 'optional') return;
+    reminders.add(offer.version);
+    try { sessionStorage.setItem(reminderKey,offer.version); } catch {}
+    clear();
   }
 
   function back() {
-    if (preview?.open) { preview.close(); return true; }
     if (!dialog.open) return false;
-    void later();
+    later();
     return true;
   }
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); });
@@ -174,18 +146,23 @@ window.androidUpdates = (() => {
       if (current === offer) status.textContent = 'Could not open the download. Check your browser and try again.';
     } finally { download.disabled = false; }
   });
-  secondary.addEventListener('click', async () => {
-    if (offer?.mode !== 'required') return later();
-    status.textContent = 'Checking for updates…';
-    secondary.disabled = true;
-    await check();
-    secondary.disabled = false;
-    if (status.textContent === 'Checking for updates…') status.textContent = 'This update is still required.';
+  secondary.addEventListener('click', later);
+  dialog.addEventListener('close', () => {
+    if (offer?.mode === 'required' && !dialog.open) present();
   });
 
   async function refresh() {
     if (!release?.validVersion(installed)) return;
     try {
+      if (!loaded) {
+        const cached = await gateStore();
+        loaded = true;
+        savedGate = cached;
+        if (valid(cached) && cached.mode === 'required' && release.compare(cached.version, installed) > 0) {
+          offer = cached;
+          present();
+        } else if (cached) await saveGate(null);
+      }
       if (!navigator.onLine) throw Error();
       await mobileTransport.requireNativeBuild();
       const {url, key} = window.MUSHAVO_CONFIG;
@@ -195,32 +172,26 @@ window.androidUpdates = (() => {
         signal: AbortSignal.timeout(6500)
       });
       if (!response.ok) throw Error();
-      const notice = await response.json();
-      if (!notice || !release.validVersion(notice.version) || release.compare(notice.version, installed) <= 0 ||
-          !release.validUrl(notice.url, notice.version) || !['optional', 'required'].includes(notice.mode) ||
-          typeof notice.message !== 'string' || !/[^\s\u0085\u200b]/u.test(notice.message) ||
-          [...notice.message].length > 400) {
+      const notice = response.status === 204 ? null : await response.json();
+      // A failed or malformed response is not a withdrawal. The RPC returns
+      // null (or HTTP 204) when a Super Admin turns the notice off.
+      if (notice !== null && !valid(notice)) throw Error();
+      if (!notice || release.compare(notice.version, installed) <= 0) {
+        await saveGate(null);
         return clear();
       }
-      if (notice.mode === 'optional') {
-        const saved = await reminder(notice.version);
-        const deadline = reminders.get(notice.version) ?? saved;
-        if (Number.isSafeInteger(deadline) && deadline > Date.now() && deadline <= Date.now() + day) return clear();
-      }
-      clearTimeout(deferTimer);
-      clearTimeout(expiryTimer);
-      if (offer?.version !== notice.version || offer.mode !== notice.mode || offer.url !== notice.url) {
-        status.textContent = '';
-      }
-      offer = notice;
-      expires = Date.now() + maxAge;
-      expiryTimer = setTimeout(clear, maxAge);
+      const {version,mode,url:destination,message} = notice;
+      const next = {version,mode,url:destination,message};
+      await saveGate(mode === 'required' ? next : null);
+      if (mode === 'optional' && postponed(version)) return clear();
+      status.textContent = '';
+      offer = next;
       present();
     } catch {
-      // Fail open on startup. A previously confirmed gate survives a brief
-      // outage but expires even if the service stays down or a timer was paused.
-      if (offer?.mode !== 'required' || Date.now() >= expires) return clear();
-      status.textContent = 'Could not check for updates. Reconnect and try again.';
+      // A first launch without a confirmed requirement can continue. A
+      // confirmed requirement survives restarts and cannot time out offline.
+      if (offer?.mode !== 'required') return clear();
+      status.textContent = 'Could not check for updates. The app will check again when you reconnect.';
       present();
     }
   }
@@ -233,7 +204,7 @@ window.androidUpdates = (() => {
   document.addEventListener('visibilitychange', resume);
   window.addEventListener('online', resume);
   window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
-  setInterval(resume, maxAge / 2);
+  setInterval(resume, pollInterval);
   resume();
-  return Object.freeze({back, check, resume, previewNotice});
+  return Object.freeze({back, check, resume});
 })();

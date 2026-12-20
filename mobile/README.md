@@ -1,10 +1,10 @@
-# Mushavo Budget • Android pilot 1.3.6
+# Mushavo Budget • Android 1.3.7
 
-This is a signed test application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
 
 ## Scope
 
-The pilot adds Android navigation, an app icon, a phone sign-in screen, the shared Inter typeface and mobile layouts, Android print and CSV sharing for reports and browser handoff for short-lived receipt links including Business records. It bundles the customer and staff interfaces and uses the existing Supabase public client configuration. Private storage and server access checks stay in force. No customer data or signing keys are packaged.
+The app adds Android navigation, an app icon, a phone sign-in screen, the shared Inter typeface and mobile layouts, Android print and CSV sharing for reports and browser handoff for short-lived receipt links including Business records. It bundles the customer and staff interfaces and uses the existing Supabase public client configuration. Private storage and server access checks stay in force. No customer data or signing keys are packaged.
 
 - Use the website for account creation, customer renewals and subscription purchases. The phone shows plan status and keeps the free-plan schedule selection.
 - Complete password recovery, email confirmation and invitation verification in the browser. Then return to the app to sign in.
@@ -21,13 +21,11 @@ In 1.3.5, closing the app discarded the session, and an open workspace could ret
 
 ## Android update notices
 
-This pilot bundles the website at `5e41e2c`, including compact dashboards, staff notifications and search, and Personal payment edits. Use **Preview update notices** below sign-in to see optional and required examples. Both work offline. Preview actions have no effect on reminders, downloads or accounts.
+Version 1.3.7 includes the latest website Finance reports, closed support conversations, Cashbook payment links, trial access and reversals in Entry details. It is the first release in the permanent `com.mushavobudget.app` application. Earlier pilots were signed for testing and installed under a different identity. Sign in once in the new app and remove the old pilot after confirming your workspace is available.
 
-Live notices need the separately prepared migration 056 and staff console. The initial setting is off. A verified Super Admin can go to Settings → Android updates → Manage notice, select a mode and an exact three-part version, open and verify the official APK destination, add a public message and confirm. Turn off the notice there to withdraw it. Never include private account details in the message.
+With migration 062, a Super Admin can open Settings → Android updates → Manage notice. The notice is off by default. To announce a newer APK, choose the version, open and verify the exact download and enter a public message. Keep Allow “Remind me later” on to offer a choice. Turn it off to require installation and confirm the warning. The old pilots use their original layout. Never include customer information in a notice.
 
-The app checks anonymously at startup, on return, when the connection returns and every 15 minutes while visible. Only newer versions appear. Optional notices can wait 24 hours. A required notice blocks the interface after a successful check, allowing time to finish drafts and verification. A fresh offline launch or a 30-minute outage cannot permanently lock users out. This is an in-app reminder, with no background push, silent installation or server-side minimum version enforcement. Only builds from 1.3.5 onward include the notice client.
-
-Use disposable signing for testing only. Do not require an upgrade to a disposable build. Before a general rollout, verify the new APK, durable signing identity, app ID, increasing Android version code, hosted download and actual in-place update on a test device.
+The app checks anonymously when opened, resumed, reconnected and every 15 minutes in the foreground. Only older versions are prompted. Optional postponement lasts for the current app session. A verified required notice has only an Update now button and persists during a network outage until the user updates or the next successful check confirms the restriction was changed or withdrawn. Drafts and staff verification can finish first. A first launch without connectivity cannot receive new instructions. This is an interface restriction. It cannot silently install packages or enforce an API version across other clients.
 
 ## Staff access
 
@@ -41,13 +39,13 @@ Use the same email address, password and authenticator as on the website. The se
 
 Staff screens reuse the website role checks, authenticator setup and verification, server requests and action handlers. Finance and Super Admin can open a signed proof only from the matching invoice. Closing or changing an invoice during a request cancels the handoff. Staff screens revalidate on return unless an authenticator challenge, dialog or unsaved change needs to be preserved.
 
-The previous pilot used a one-time signing key. Save open work and uninstall earlier Android pilots before installing this build. No changes to server data are required.
+Access checks follow the live website. The Android update settings are independent of plan grants and workspace records.
 
 ## Android icon
 
-Pilot 1.3.6 uses the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
+Version 1.3.7 uses the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
 
-The earlier pilot used the full image as an adaptive foreground, which could crop the lettering. For release controls 41–47, 65–73 and 101–105, the release owner checks the original artwork, insets, generated resources, signed APK and Android 15 launch in the pilot run for each icon change. The previous release is `a4b05c7`.
+The earlier pilot used the full image as an adaptive foreground, which could crop the lettering. For release controls 41–47, 65–73 and 101–105, the release owner checks the original artwork, insets, generated resources, signed APK and Android 15 launch in the pilot run for each icon change. The previous pilot is `70b6936`.
 
 ## Build and checks
 
@@ -66,7 +64,7 @@ npm run android
 
 The files under `mobile/www` and `mobile/android` are generated. Use a fresh checkout for another Android build. Review the explicit mobile integration checks when a web feature changes. A changed billing, account or report integration can stop the build so it can be reviewed before packaging.
 
-The generated package name is `com.mushavobudget.pilot`. Every run generates a disposable test signing identity and deletes its key. Verify the APK with the matching SHA256SUMS. Replacing a previous pilot signed with a different key requires uninstalling that pilot first, which removes local app state. Keep a separate production application ID and owner-controlled release signing process for store builds.
+The public build uses a one-time emulator certificate for installation checks and exports only an aligned unsigned file. Sign that file offline using the owner’s existing PKCS12 signing key. Never send its contents or the password to a repository, build runner or log. The release certificate SHA-256 is `4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd`. Preserve the package name and increase the Android version code above 7 for the next build. Verify the release certificate, package contents, installation and final download checksum before advertising any version.
 
 ## Release evidence
 
@@ -79,4 +77,4 @@ The workflow links each candidate commit to its test results and APK. The signed
 | 29–32, 42–43, 75, 99–100 | Receipt ownership, short-lived signed URLs, changed-account guards and private report cache. Native printing, sharing and HTTP use test doubles | Mobile |
 | 44–47, 61–63, 65–73, 101–105 | Phone viewports, no checkout, public configuration only, source and APK checks, offline launch | Release |
 
-Migration 056 and the web controls are staged for isolated tests only. The Android build does not deploy them. Before wider distribution verify real-device keyboard and navigation, receipt selection and opening, report printing and sharing, recovery links and cross-device refresh with an authorized test account. Repeat the checks on every candidate. Stop distribution if access, balances, proof handling or duplicate submissions fail. Removing the pilot leaves the website and server records intact.
+Migration 062 activates the configuration API with no published notice. Publish only the privately signed APK under its immutable versioned name. Recheck upgrades from the prior permanently signed version on future releases, including staff access, drafts, plan refresh, sign-out, printing and shared reports. Verify that withdrawal unblocks an older connected device. The Android build never deploys server changes itself.

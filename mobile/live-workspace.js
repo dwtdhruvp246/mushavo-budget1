@@ -8,6 +8,10 @@ window.liveWorkspace = (() => {
   let paused = false, epoch = 0, pending, deferred, needsFull = false;
   let lastFull = 0, lastPlan = 0;
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  // The Cashbook clock advances on every read. Only changes to actual
+  // access, expiry or trial days should replace a user's current view.
+  const resourceEqual = (name,a,b) => name === 'cashAccess' && a && b
+    ? ['allowed','reason','expires_at','days_left'].every(key=>a[key]===b[key]) : same(a,b);
   const byId = rows => [...rows].sort((a,b)=>a.id.localeCompare(b.id));
   const planScreen = () => ['Subscription','Subscription & Billing'].includes(tab());
   const active = () => !paused && !document.hidden && navigator.onLine &&
@@ -81,7 +85,7 @@ window.liveWorkspace = (() => {
       if (planScreen()) lastPlan = lastFull;
       if (!changed && target === section && same(scope.staff,next.staff) &&
           (w.kind !== 'Business' || scope.role === next.role && scope.businessReadRole === next.businessReadRole) &&
-          resources.every(key=>same(scope[key],next[key]))) return;
+          resources.every(key=>resourceEqual(key,scope[key],next[key]))) return;
 
       // Publish only a complete, still-current snapshot. Discard cached tabs
       // from the previous plan, including free-plan restrictions on schedules.

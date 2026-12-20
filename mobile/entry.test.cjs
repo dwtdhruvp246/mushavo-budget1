@@ -57,7 +57,7 @@ function fixture(role,customer=false) {
       querySelector:q=>q==='#app'?app:q==='#dialog'?{open:false}:null
     };
     const context=vm.createContext({
-      sessionStorage,document,URL,URLSearchParams,location,fetch,navigator:{onLine:true,language:'en-ZA'},
+      sessionStorage,document,URL,URLSearchParams,location,fetch,AbortController,navigator:{onLine:true,language:'en-ZA'},
       addEventListener(){},removeEventListener(){},setInterval(){},clearTimeout(){},
       history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location);}}
     });
@@ -77,10 +77,20 @@ function fixture(role,customer=false) {
 }
 
 test('Android bundles the current dashboard styles, history and currency code from the website',()=>{
-  for(const file of ['command-center.css','business-ledger.css','staff.css','payment-history.css',
+  for(const file of ['command-center.css','business-ledger.css','staff.css','staff-finance.css','cashbook.css','payment-history.css',
     'style.css','payment-history.js','currencies.js']) {
     assert.equal(asset(file),fs.readFileSync(path.join(__dirname,'../dist',file),'utf8'),file);
   }
+});
+
+test('Finance is confined to staff pages and the app keeps the current Cashbook and support controls',()=>{
+  assert.match(asset('admin.html'),/src="\/staff-finance\.js"/);
+  assert.match(asset('admin.html'),/href="\/staff-finance\.css"/);
+  for(const file of ['app.html','index.html'])assert.doesNotMatch(asset(file),/staff-finance/);
+  assert.equal(asset('cashbook.js'),fs.readFileSync(path.join(__dirname,'../dist/cashbook.js'),'utf8').replaceAll('localStorage','sessionStorage'));
+  assert.match(asset('shared.js'),/rpc\('cashbook_access'/);
+  assert.match(asset('shared.js'),/rpc\('staff_ticket_reply'/);
+  assert.match(asset('shared.js'),/!staff && current.status==='Closed'/);
 });
 
 test('Payment editing requires an active Personal bill in the signed-in owner’s workspace',async()=>{

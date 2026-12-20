@@ -39,6 +39,7 @@ function fixture(url,role) {
   switch(url.pathname.split('/').pop()) {
     case 'token': return {access_token:'demo',refresh_token:'demo-refresh',expires_at:4102444800,
       user:{id:'owner',email:'sam@example.invalid',user_metadata:{full_name:'Sam Example'}}};
+    case 'cashbook_access':return {allowed:true,reason:'personal',days_left:0};
     case 'app_access':return role?{customer:false,staff_role:role}:{customer:true};
     case 'workspaces':return spaces;
     case 'bills':return bills(id);
@@ -144,6 +145,8 @@ async function run(browser,device,width,height) {
       issue('Missing local asset '+name);
       return route.fulfill({status:404,body:'Missing asset'});
     }
+    if(file.endsWith('.html'))return route.fulfill({contentType:'text/html',
+      body:fs.readFileSync(file,'utf8').replace(/<link rel="preconnect"[^>]*>/g,'')});
     return route.fulfill({path:file});
   });
   const capture=async suffix=>{

@@ -9,7 +9,7 @@ serial=$(adb get-serialno)
 device() { adb -s "$serial" "$@"; }
 device emu avd name | tr -d '\r' | grep -Fx mushavo
 test -f "${ANDROID_AVD_HOME:?}/mushavo.avd/config.ini"
-package=com.mushavobudget.pilot
+package=com.mushavobudget.app
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 tools=$(find "${ANDROID_HOME:?}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)

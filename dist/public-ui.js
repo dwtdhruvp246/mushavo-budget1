@@ -12,7 +12,7 @@ function publicPlanOpen(name) {
 }
 
 function hasPublishedPrice(row) {
-  if (!row.id || !row.plan || row.plan==='Free' || row.active===false || !currencies.has(row.currency)) return false;
+  if (!row.id || !row.plan || row.plan==='Free' || annualOnly(row.plan,row.cycle) || row.active===false || !currencies.has(row.currency)) return false;
   try { return minorUnits(row.amount,row.currency)>0n; }
   catch { return false; }
 }
@@ -46,6 +46,14 @@ function planOffer(plan, selection, catalogue, signedIn) {
     return plan !== 'Free' && !prices.length ? unavailable('Coming soon')
       : unavailable('Unavailable','Closed to new signups.');
   }
+  if (annualOnly(plan,selection.cycle)) {
+    const {price,term} = planComparison.annualNotice;
+    const annual = prices.filter(row=>row.cycle==='Annual');
+    const currency = selection.billingFallback ? preferredBillingCurrency : selection.currency;
+    const annualPrice = annual.find(row=>row.currency===currency) ||
+      annual.find(row=>row.currency===selection.currency) || annual[0];
+    return {...unavailable(price,term),annualPrice};
+  }
   const signupParams = new URLSearchParams({plan, cycle:selection.cycle});
   if (selection.available!==false && !selection.billingFallback) signupParams.set('currency',selection.currency);
   if (plan === 'Free') {
@@ -76,11 +84,16 @@ function updatePricingView() {
   document.querySelectorAll('[data-plan]').forEach(card => {
     const name = card.dataset.plan;
     const detail = publicPlanDetails.get(name);
+    const offer = planOffer(name, selection, rows, Boolean(session));
     if (detail) {
-      const price = rows.find(p=>p.plan===name && p.cycle===selection.cycle && p.currency===selection.currency);
+      const price = offer.annualPrice || rows.find(p=>p.plan===name && p.cycle===selection.cycle && p.currency===selection.currency);
       card.querySelector('[data-plan-seats]').textContent = String(price?.included_seats ?? detail.included_seats);
     }
-    const offer = planOffer(name, selection, rows, Boolean(session));
+    const annual = card.querySelector('[data-annual-pricing]');
+    if (annual) {
+      annual.hidden = !offer.annualPrice;
+      annual.dataset.currency = offer.annualPrice?.currency || '';
+    }
     const price = card.querySelector('[data-price]');
     price.textContent = offer.price;
     price.style.setProperty('--price-characters', String(offer.price.length));
@@ -255,6 +268,12 @@ document.addEventListener('click', event => {
   if (!button) return;
   if (button.hasAttribute('data-demo-next')) setDemoStep((demoStep + 1) % publicSite.demoSteps.length);
   if (button.hasAttribute('data-retry-prices')) loadPublicCatalogue();
+  if (button.hasAttribute('data-annual-pricing') && !button.hidden) {
+    preferredBillingCurrency = button.dataset.currency;
+    document.querySelector('.price-controls input[value="Annual"]').checked = true;
+    updatePricingView();
+    document.querySelector('#business [data-plan-cta][href]')?.focus({preventScroll:true});
+  }
 });
 
 document.addEventListener('change', event => {

@@ -105,6 +105,22 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
     if (endpoint==='/rest/v1/rpc/family_notifications') return send([]);
     if (endpoint==='/rest/v1/rpc/member_role') return send('Owner');
     if (endpoint==='/rest/v1/rpc/command_roster') return send([{id:user.id,role:'Owner',name:'Test Customer'}]);
+    if (endpoint==='/rest/v1/rpc/cashbook_access' && req.postDataJSON().p_workspace==='home')
+      return send({allowed:true,reason:'family',days_left:0});
+    if (req.method()==='GET' && url.searchParams.get('workspace_id')==='eq.home') {
+      if (endpoint==='/rest/v1/accounts'||endpoint==='/rest/v1/movements') {
+        headers['Content-Range']='0-0/1';
+        return send(endpoint.endsWith('accounts')
+          ? [{id:'wallet',name:'Wallet',currency:'USD',kind:'Cash',balance_date:'2026-12-01',decimal_value:'50.00'}]
+          : [{id:'income',label:'Income',category:'Salary',currency:'USD',value_date:'2026-12-07',account_id:'wallet',decimal_value:'40.00'}]);
+      }
+      if (endpoint==='/rest/v1/tickets') {
+        if (url.searchParams.get('id')==='eq.closed-1')return send([{status:'Closed'}]);
+        return send([{id:'closed-1',subject:'Test ticket',status:'Open',message:'Help with reports'}]);
+      }
+    }
+    if (endpoint==='/rest/v1/ticket_messages' && req.method()==='GET' && url.searchParams.get('ticket_id')==='eq.closed-1')
+      return send([{created_at:'2026-12-10T10:00:00Z',body:'Your report is available.'}]);
     if (endpoint==='/rest/v1/rpc/free_payment_states') return send([{id:'bill-0',active:true}]);
     if (endpoint==='/rest/v1/rpc/billing_summary') {
       const w=spaces.find(space=>space.id===req.postDataJSON().p_workspace);
@@ -361,4 +377,24 @@ test('Phone • a subscription grant updates the open menu without closing it',a
   await drawer.locator('[data-section=Subscription]').click();
   await page.locator('.bl-plan-tag strong').filter({hasText:'Personal'}).waitFor();
   await verify();
+});
+
+
+test('Phone • Cashbook actions stay in entry details and closed customer tickets are read-only',async t=>{
+  const {page,errors}=await phone(t,{customer:true},375,{live:true});
+  await page.locator('#cc-next-title').waitFor();
+  await page.locator('[data-shortcut=Cashbook]').click();
+  await page.locator('#cashbook-ledger [data-cb-details=income]').click();
+  const dialog=page.locator('#dialog[open]');
+  assert.equal(await page.locator('#cashbook-ledger [data-reverse]').count(),0);
+  assert(await dialog.locator('[data-reverse=income]').isEnabled());
+  assert(await dialog.locator('[data-cb-edit=income]').isEnabled());
+  await dialog.locator('[data-close]').click();
+  await page.locator('[data-workspace-menu]:visible').first().click();
+  await page.locator('#workspace-navigation footer a').click();
+  await page.locator('[data-thread=closed-1]').click();
+  await dialog.getByText('This ticket is closed.').waitFor();
+  assert.match(await dialog.innerText(),/Your report is available/);
+  assert.equal(await dialog.locator('[data-form=reply]').count(),0);
+  assert.deepEqual(errors,[]);
 });

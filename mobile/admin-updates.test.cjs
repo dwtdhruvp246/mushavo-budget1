@@ -94,7 +94,8 @@ test('Only Super Admin can open Android settings, even on a direct link',async t
 test('Super Admin validates the version, checks the exact APK, previews text and can withdraw without a valid draft',async t=>{
   const {page,state,open,editor,field,submit,manage,check}=await settings(t);
   await manage.waitFor();
-  assert.equal(state.reads,0);
+  await page.locator('.staff-android [role=status]').filter({hasText:'Update notices are off.'}).waitFor();
+  assert.equal(state.reads,1);
   state.notInstalled=true;
   await manage.click();
   await page.getByText(/not enabled on this server/).waitFor();
@@ -105,9 +106,23 @@ test('Super Admin validates the version, checks the exact APK, previews text and
   await page.getByText(/Could not load the notice/).waitFor();
   state.unavailable=false;
   await open();
-  assert.equal(await field('mode').inputValue(),'off');
+  const enabled=editor.getByRole('switch',{name:'Enable update notice'});
+  const remind=editor.getByRole('switch',{name:/Allow .*Remind me later/});
+  assert(!await enabled.isChecked());
+  const defaultVersion=await field('version').inputValue();
+  assert.match(defaultVersion,/^\d+\.\d+\.\d+$/);
+  const defaultLink='https://mushavobudget.com/downloads/Mushavo-Budget-'+defaultVersion+'.apk';
+  assert.equal(await editor.locator('[data-android-first-link]').innerText(),defaultLink);
+  assert(!await field('allowLater').isVisible());
   assert(await submit.isDisabled());
-  await field('mode').selectOption('optional');
+  await enabled.focus();
+  await page.keyboard.press('Space');
+  assert(await enabled.isChecked());
+  assert(await remind.isChecked());
+  assert.equal(await editor.locator('[data-android-url]').innerText(),defaultLink);
+  assert(!await editor.locator('[data-android-first-link]').isVisible());
+  assert.equal(await editor.locator('.android-preview span').textContent(),'Update now · Remind me later');
+  assert.equal(state.writes.length,0);
   for (const version of ['01.2.3','1.2','1.3.10000','1.4.0/other']) {
     await field('version').fill(version);
     assert(await check.isDisabled());
@@ -139,9 +154,12 @@ test('Super Admin validates the version, checks the exact APK, previews text and
   assert.deepEqual(state.writes,[post]);
   await open();
   assert.equal(await field('source').inputValue(),'1');
+  assert(await field('noticeEnabled').isChecked());
+  assert(await field('allowLater').isChecked());
+  assert.match(await editor.locator('[data-android-status]').innerText(),/Optional update to 1.4.0 is live/);
   await field('version').fill('invalid');
   await field('message').fill('');
-  await field('mode').selectOption('off');
+  await field('noticeEnabled').uncheck();
   await submit.click();
   await editor.waitFor({state:'hidden'});
   assert.deepEqual(state.writes[1],{...post,p_revision:1,p_mode:'off'});
@@ -151,7 +169,11 @@ test('Required update needs explicit confirmation and stale edits stay available
   const {page,state,open,editor,field,submit,check}=await settings(t);
   state.saved={revision:2,mode:'optional',version:'1.4.0',message:'Fixes',url:official};
   await open();
-  await field('mode').selectOption('required');
+  assert(await field('noticeEnabled').isChecked());
+  assert(await field('allowLater').isChecked());
+  await field('allowLater').uncheck();
+  assert.equal(await editor.locator('.android-preview span').textContent(),'Update now');
+  assert.equal(await submit.textContent(),'Require update');
   await check.click();
   await field('verified').check();
   let prompt;
@@ -164,7 +186,10 @@ test('Required update needs explicit confirmation and stale edits stay available
   await editor.waitFor({state:'hidden'});
   assert.equal(state.saved.mode,'required');
   await open();
-  await field('mode').selectOption('optional');
+  assert(await field('noticeEnabled').isChecked());
+  assert(!await field('allowLater').isChecked());
+  await field('allowLater').check();
+  assert.equal(await editor.locator('.android-preview span').textContent(),'Update now · Remind me later');
   await field('message').fill('Unsaved changes');
   await check.click();
   await field('verified').check();
@@ -183,7 +208,7 @@ test('Revoked role on save removes the draft and controls',async t=>{
   const {page,state,open,editor,field,submit,manage}=await settings(t);
   state.saved={revision:1,mode:'optional',version:'1.4.0',message:'Fixes',url:official};
   await open();
-  await field('mode').selectOption('off');
+  await field('noticeEnabled').uncheck();
   state.role='Support';
   await submit.click();
   await page.getByText(/does not have access/).waitFor();

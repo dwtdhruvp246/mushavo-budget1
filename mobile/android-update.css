@@ -80,6 +80,7 @@
   font: 700 1rem/1.35 var(--mb-font);
   white-space: normal;
 }
+#android-update button[hidden] { display: none !important; }
 #android-update button.primary { margin-top: 1.2rem; }
 #android-update-secondary {
   color: var(--mb-dark);
@@ -90,23 +91,4 @@
   #android-update { padding: 1rem; }
   #android-update img { width: 42px; height: 42px; }
   #android-update-versions { margin: .7rem 0; padding: .35rem; }
-}
-
-.mobile-login footer #preview-android,
-#android-update .update-preview-actions button {
-  color: var(--mb-green);
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  text-decoration: underline;
-  text-underline-offset: .2em;
-  font: 600 .835rem/1.35 var(--mb-font);
-  min-height: 44px;
-  padding: .45rem .1rem;
-}
-#android-update .update-preview-actions {
-  display: flex;
-  gap: .6rem;
-  border-top: 1px solid var(--mb-line);
-  margin-top: 1rem;
 }

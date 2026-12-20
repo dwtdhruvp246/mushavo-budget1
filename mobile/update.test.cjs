@@ -88,6 +88,7 @@ async function phone(t,{notice=null,status=200,staff=false}={}) {
           sent.authorization||sent.cookie)return reject('Release check must be public and anonymous');
       state.calls++;
       if(state.status===0)return route.abort('failed');
+      if(state.status===204)return route.fulfill({status:204,headers});
       if(state.status===302)return route.fulfill({status:302,headers:{...headers,Location:local+'/unexpected-redirect'}});
       return send(state.notice,state.status);
     }
@@ -152,9 +153,9 @@ test('failed startup, withdrawn, current, older and unsafe releases leave sign-i
   await page.locator('#email').fill('demo@example.invalid');
 });
 
-test('optional update uses the official APK and remembers Later across restarts for 24 hours',async t=>{
+test('optional update pauses through page changes and returns on the next app launch',async t=>{
   const notice=release();
-  const {page,state,dialog,check,at}=await phone(t,{notice});
+  const {page,state,dialog,check}=await phone(t,{notice});
   await dialog.waitFor();
   assert.equal(await dialog.getAttribute('data-mode'),'optional');
   assert.equal(await dialog.locator('#android-update-title').textContent(),'Update available');
@@ -164,24 +165,24 @@ test('optional update uses the official APK and remembers Later across restarts 
   await capture(page,'07-update-optional');
   await dialog.locator('[data-update-later]').click();
   await dialog.waitFor({state:'hidden'});
-  // The optional check reads IndexedDB after the preceding reminder write.
   await check();
   assert.equal(await dialog.count(),0);
-  await at(24*60-1);
-  await page.reload();
+  await page.goto(local+'/app.html');
   await check();
   assert.equal(await dialog.count(),0);
-  await at(24*60+1);
-  await page.evaluate(()=>{
-    for(const fn of fixture.listeners.appStateChange)fn({isActive:false});
-    for(const fn of fixture.listeners.appStateChange)fn({isActive:true});
-  });
-  await dialog.waitFor();
-  await dialog.locator('[data-update-now]').click();
-  assert.deepEqual(await page.evaluate(()=>fixture.links),[notice.url]);
+  const cold=await page.context().newPage();
+  cold.setDefaultTimeout(8500);
+  cold.on('pageerror',e=>state.errors.push(e.message));
+  await page.close();
+  await cold.goto(local);
+  const prompt=cold.locator('#android-update[open]');
+  await prompt.waitFor();
+  assert.deepEqual(await prompt.getByRole('button').allTextContents(),['Update now','Remind me later']);
+  await prompt.locator('[data-update-now]').click();
+  assert.deepEqual(await cold.evaluate(()=>fixture.links),[notice.url]);
   state.notice=null;
-  await check();
-  assert.equal(await dialog.count(),0);
+  await cold.evaluate(()=>window.androidUpdates.check());
+  assert.equal(await prompt.count(),0);
 });
 
 test('optional dismissal applies only to that version and cannot silence a required update',async t=>{
@@ -213,6 +214,8 @@ test('staff must update until withdrawal, Back and Escape cannot dismiss or leav
   assert.equal(await dialog.locator('#android-update-title').textContent(),'Update required');
   assert.equal(await dialog.locator('[data-update-later]').isVisible(),false);
   assert.equal(await dialog.evaluate(el=>el.matches(':modal')),true);
+  assert.deepEqual(await dialog.getByRole('button').allTextContents(),['Update now']);
+  assert.equal(await dialog.locator('[data-update-retry]').count(),0);
   await capture(page,'08-update-required');
   await page.keyboard.press('Escape');
   await page.evaluate(()=>fixture.listeners.backButton.forEach(fn=>fn({canGoBack:false})));
@@ -223,15 +226,18 @@ test('staff must update until withdrawal, Back and Escape cannot dismiss or leav
   state.status=0;
   await check();
   assert.equal(await dialog.count(),1);
-  state.status=200;
+  state.status=204;
   state.notice=null;
-  await dialog.locator('[data-update-retry]').click();
+  await page.evaluate(()=>{
+    for(const fn of fixture.listeners.appStateChange)fn({isActive:false});
+    for(const fn of fixture.listeners.appStateChange)fn({isActive:true});
+  });
   await dialog.waitFor({state:'hidden'});
   assert.equal(await page.locator('.staff-role').textContent(),'Finance');
   assert.deepEqual(await page.locator('#staff-sections a span').allTextContents(),['Dashboard','Finance']);
 });
 
-test('check waits for drafts and open dialogs, and an outage cannot lock the phone indefinitely',async t=>{
+test('the requirement protects unsaved drafts, survives an outage and clears after withdrawal',async t=>{
   const {page,state,check,dialog,at}=await phone(t);
   await check();
   await page.locator('#email').fill('draft@example.invalid');
@@ -251,36 +257,48 @@ test('check waits for drafts and open dialogs, and an outage cannot lock the pho
   await at(29);
   await check();
   assert.equal(await dialog.count(),1);
-  await at(31);
+  await at(24*60);
   await check();
-  assert.equal(await dialog.count(),0);
+  assert.equal(await dialog.count(),1);
+  await page.reload();
+  await check();
+  assert.deepEqual(await dialog.getByRole('button').allTextContents(),['Update now']);
   state.status=200;
+  state.notice=release(next,'required','https://untrusted.invalid/not-an-apk');
+  await check();
+  assert.deepEqual(await dialog.getByRole('button').allTextContents(),['Update now']);
+  await dialog.locator('[data-update-now]').click();
+  assert.deepEqual(await page.evaluate(()=>fixture.links),[apk(next)]);
+  state.notice=null;
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await dialog.waitFor();
+  await dialog.waitFor({state:'hidden'});
   state.status=503;
   await page.reload();
   await check();
   assert.equal(await dialog.count(),0);
 });
 
-test('pilot preview shows both modes without opening a link or changing the real notice',async t=>{
-  const {page,state,check,dialog}=await phone(t,{status:404});
-  await check();
-  await page.locator('#preview-android').click();
+test('a required update survives a cold start, then a change to optional restores Later',async t=>{
+  const {page,state,dialog}=await phone(t,{notice:release(next,'required')});
   await dialog.waitFor();
-  assert.equal(await dialog.getAttribute('data-preview'),'true');
-  await dialog.locator('[data-update-now]').click();
-  await dialog.getByText(/would open in your browser/).waitFor();
-  await dialog.locator('#android-update-secondary').click();
-  await dialog.getByText(/would remind you/).waitFor();
-  await dialog.locator('[data-switch-example]').click();
-  assert.equal(await dialog.getAttribute('data-mode'),'required');
-  await dialog.locator('[data-end-example]').click();
-  await dialog.waitFor({state:'hidden'});
-  assert.deepEqual(await page.evaluate(()=>fixture.links),[]);
+  state.status=0;
+  const cold=await page.context().newPage();
+  cold.setDefaultTimeout(8500);
+  cold.on('pageerror',e=>state.errors.push(e.message));
+  await page.close();
+  await cold.goto(local);
+  const prompt=cold.locator('#android-update[open]');
+  await prompt.waitFor();
+  const check=()=>cold.evaluate(()=>window.androidUpdates.check());
+  await check();
+  assert.deepEqual(await prompt.getByRole('button').allTextContents(),['Update now']);
   state.status=200;
-  state.notice=release(installed.split('.').map((v,i)=>i===2?Number(v)+1:v).join('.'));
+  state.notice=release(next,'optional');
   await check();
-  await dialog.waitFor();
-  assert.equal(await dialog.getAttribute('data-preview'),null);
+  assert.deepEqual(await prompt.getByRole('button').allTextContents(),['Update now','Remind me later']);
+  await prompt.locator('[data-update-later]').click();
+  state.status=0;
+  await cold.reload();
+  await check();
+  assert.equal(await prompt.count(),0);
 });

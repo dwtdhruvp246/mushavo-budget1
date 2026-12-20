@@ -1,4 +1,4 @@
-"""Apply Android pilot settings to a fresh Capacitor project. No release credentials."""
+"""Apply Android release settings to a fresh Capacitor project. No release credentials."""
 from pathlib import Path
 import json
 import re
@@ -28,8 +28,8 @@ excludes = ''.join('<exclude domain="'+kind+'" path="."/>' for kind in
 (res/'xml/extraction_rules.xml').write_text('<data-extraction-rules><cloud-backup>'+excludes+
   '</cloud-backup><device-transfer>'+excludes+'</device-transfer></data-extraction-rules>\n')
 
-activity = main / 'java/com/mushavobudget/pilot/MainActivity.java'
-activity.write_text('''package com.mushavobudget.pilot;
+activity = main / 'java/com/mushavobudget/app/MainActivity.java'
+activity.write_text('''package com.mushavobudget.app;
 
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -94,7 +94,7 @@ package = json.loads(Path('package.json').read_text())
 version, code = package['version'], package['androidVersionCode']
 assert re.fullmatch(r'\d+\.\d+\.\d+',version) and isinstance(code,int) and code > 2
 gradle = Path('android/app/build.gradle')
-text, count = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"',rf'\g<1>"{version}-pilot"',gradle.read_text())
+text, count = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"',rf'\g<1>"{version}"',gradle.read_text())
 assert count == 1
 text, count = re.subn(r'(?m)^(\s*versionCode\s+)\d+',rf'\g<1>{code}',text)
 assert count == 1

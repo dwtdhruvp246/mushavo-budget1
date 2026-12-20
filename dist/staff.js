@@ -12,15 +12,15 @@ const serviceSources = [
   {key:'invoices',tab:'Finance',label:'Invoices',queue:'Invoices in review',tone:'amber'}
 ];
 const staffDescriptions = {
-  Analytics: 'Compare workspace types and service activity.',
+  Analytics: 'Compare workspace activity or review subscription sales.',
   Workspaces: 'Review workspace details, plans and members.',
   Users: 'Check account access and workspace memberships.',
   Plans: 'Manage plan availability and published prices.',
-  Finance: 'Review subscription invoices and payment requests.',
+  Finance: 'Track subscription income and review payments.',
   Enquiries: 'Review messages from the contact form.',
   Support: 'Read and respond to customer tickets.',
   'Payment Methods': 'Manage payment instructions by country.',
-  Settings: 'Check your access and the current platform version.'
+  Settings: 'Check platform access, manage Android updates and choose your alerts.'
 };
 const workspaceTones = {Personal:'var(--kind-personal)', Family:'var(--kind-family)', Business:'var(--kind-business)'};
 const utcDay = 86400000;
@@ -29,6 +29,7 @@ const staffUtcDate = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'sho
 const staffPageSize = 50;
 const staffCacheMs = 30000;
 let staffRequest = 0;
+let staffPageRead;
 
 function permittedStaffTabs(role) {
   if (role==='Super Admin') return staffGroups.flatMap(group=>group.tabs);
@@ -430,18 +431,6 @@ function staffPagination(tab, offset, count, total) {
     '<button type="button" data-staff-offset="'+next+'"'+(next>=total?' disabled':'')+'>Next</button></nav>';
 }
 
-// These settings apply to whole plans, including plans with no published
-// prices or whose prices are outside the current directory page.
-async function staffPlanSettings() {
-  const [catalog,prices]=await Promise.all([
-    api(q('billing_catalog?select=plan,available')),
-    api(q('prices?select=plan&active=eq.true'))
-  ]);
-  const plans=['Free','Personal','Family','Business'];
-  if (!Array.isArray(catalog) || !Array.isArray(prices) || catalog.length!==plans.length) return null;
-  const priced=new Set(prices.map(row=>row.plan));
-  return plans.map(plan=>({plan,available:catalog.find(row=>row.plan===plan)?.available,priced:priced.has(plan)}));
-}
 function staffPlanStatus({plan,available,priced}) {
   if (plan==='Free') return available?'Free signup is open.':'Free signup is closed.';
   if (!priced) return 'Coming soon · No active price';
@@ -449,14 +438,14 @@ function staffPlanStatus({plan,available,priced}) {
 }
 function staffPlanSwitches(plans) {
   const intro=staffPanelHead('Plan availability','Changes apply immediately to new signups and purchases. Existing subscriptions and renewals stay unchanged.');
-  const content=plans?.every(row=>typeof row.available==='boolean')
+  const content=plans?.length===4 && plans.every(row=>typeof row.available==='boolean' && typeof row.priced==='boolean')
     ? '<ul>'+plans.map(row=>{
         const {plan,available}=row;
         return '<li><div><h3>'+plan+'</h3><p id="plan-status-'+plan+'" data-plan-status="'+plan+'">'+staffPlanStatus(row)+'</p>'+
           '<p role="status" data-plan-feedback="'+plan+'"></p></div>'+
           '<button type="button" role="switch" aria-label="'+plan+' plan" aria-describedby="plan-status-'+plan+'" aria-checked="'+available+
           '" data-staff-plan="'+plan+'">'+(available?'On':'Off')+'</button></li>';
-      }).join('')+'</ul><p>Customers see “Coming soon” when a paid plan has no price for their currency and billing period.</p>'
+      }).join('')+'</ul><p>When customers select Monthly, Business shows “Annual only”. Other missing prices appear as “Coming soon”.</p>'
     : '<p role="alert">Could not load plan availability. Refresh to try again.</p>';
   return '<section class="staff-panel staff-plan-switches">'+intro+content+'</section>';
 }
@@ -733,17 +722,25 @@ function staffNoticeRecord(tab,role,kind,payload,record) {
 async function adminPage(mode = 'reload') {
   if (!session) { location.replace(workspaceSignInPath()); return; }
   const request = ++staffRequest;
+  // Supersede only this view's reads. Shared token renewal, edits and saves
+  // keep their own lifetimes, and current() still guards late completions.
+  staffPageRead?.abort();
+  const controller = staffPageRead = new AbortController();
+  const readPage = (name,args) => rpc(name,args,{signal:controller.signal,priority:'high'});
   const userId = session.user.id;
   const tab = selectedTab() || 'Dashboard';
   const methods = tab==='Payment Methods';
   let offset = staffPageOffset();
   const params = new URLSearchParams(location.search);
+  const country = methods ? params.get('country') || 'ZW' : null;
   const notice = params.get('notice');
   const direct = Object.hasOwn(staffAlertTabs,notice) && staffAlertTabs[notice]===tab && !!params.get('record');
   const record = (direct || Object.hasOwn(staffDetailSections,tab)) && params.get('record');
   const paymentsOffset = staffPageOffset('payments',staffPaymentPageSize);
   const search = !record && activeStaffSearch(tab);
-  const key = tab + '/' + offset;
+  const financeDetail=tab==='Analytics' && params.get('section')==='finance';
+  const financeSummary=tab==='Finance' && !record && !search && !offset;
+  const key = tab + '/' + offset + (financeDetail?'/finance':'');
   const current = () => request === staffRequest && session?.user?.id === userId;
   const previous = adminData?.userId === userId ? adminData : null;
   const hasShell = previous && root.querySelector('.staff-layout');
@@ -758,10 +755,10 @@ async function adminPage(mode = 'reload') {
   let role, allowed, customer=false;
   try {
     const now = new Date();
-    let result = !search && !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
+    let result = !financeDetail && !search && !record && !methods && previous && cachedStaffSection(previous.pages,key,now);
     let access, payload;
-    if (result || methods) {
-      const live = await rpc('app_access',{});
+    if (result) {
+      const live = await readPage('app_access',{});
       if (!current()) return;
       if (live.staff_mfa_required) { await staffCodeGate(current); return; }
       access = live;
@@ -770,10 +767,12 @@ async function adminPage(mode = 'reload') {
         result = null;
       }
     }
-    if (!methods && !result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
+    if (!result && (!access || permittedStaffTabs(access.staff_role).includes(tab))) {
       // The server verifies the current role before it selects this page.
-      if (search) {
-        const load=()=>rpc('staff_navigation',{p_tab:tab,p_offset:offset,p_query:search.query,
+      if (methods || (tab==='Plans' && !record)) {
+        payload = await readPage('staff_navigation',{p_tab:tab,p_offset:methods?0:offset,p_country:country});
+      } else if (search) {
+        const load=()=>readPage('staff_navigation',{p_tab:tab,p_offset:offset,p_query:search.query,
           p_filter:search.filter,p_plan:search.plan});
         payload=await load();
         if (!current()) return;
@@ -785,11 +784,12 @@ async function adminPage(mode = 'reload') {
           payload=await load();
         }
       }
-      else if (!record) payload = await rpc('staff_navigation',{p_tab:tab,p_offset:offset});
-      else if (direct) payload = await rpc('staff_alert_detail',{p_kind:notice,p_id:record});
-      else if (tab==='Finance') payload = await rpc('staff_invoice_detail',{p_id:record});
-      else if (tab==='Plans') payload = await rpc('staff_price_detail',{p_id:record});
-      else payload = await rpc('staff_directory_detail',{p_kind:tab==='Users'?'user':'workspace',p_id:record,p_offset:paymentsOffset});
+      else if (!record) payload = await readPage('staff_navigation',{p_tab:tab,p_offset:financeDetail?0:offset,
+        ...(financeDetail || financeSummary ? {p_finance:true} : {})});
+      else if (direct) payload = await readPage('staff_alert_detail',{p_kind:notice,p_id:record});
+      else if (tab==='Finance') payload = await readPage('staff_invoice_detail',{p_id:record});
+      else if (tab==='Plans') payload = await readPage('staff_price_detail',{p_id:record});
+      else payload = await readPage('staff_directory_detail',{p_kind:tab==='Users'?'user':'workspace',p_id:record,p_offset:paymentsOffset});
       if (!current()) return;
       access = {customer:payload.customer,staff_role:payload.role};
     }
@@ -808,27 +808,23 @@ async function adminPage(mode = 'reload') {
     const pages = previous?.role === role ? previous.pages : new Map();
     if (methods) {
       // Keep payment details out of the navigation cache and the list markup.
-      const country=new URLSearchParams(location.search).get('country') || 'ZW';
-      if (!paymentCountryName(country)) throw Error('Select a valid payment country from Payment Methods.');
-      payload={country,methods:await rpc('staff_payment_methods',{p_country:country})};
-      if (!current()) return;
+      if (payload.country!==country || !paymentCountryName(country)) throw Error('Select a valid payment country from Payment Methods.');
       result=renderStaffPage(tab,role,payload);
     } else if (direct) {
       result=staffNoticeRecord(tab,role,notice,payload,record);
     } else if (record) {
       result=renderStaffRecord(tab,role,payload,record,offset,paymentsOffset);
     } else if (!result) {
-      if (tab==='Plans') {
-        payload.plans=await staffPlanSettings();
-        if (!current()) return;
-      }
-      result = renderStaffPage(tab,role,payload,offset,search);
+      result = financeDetail ? {} : renderStaffPage(tab,role,payload,offset,search);
+      if (financeDetail || financeSummary) result.finance=payload.finance;
       // Discard expired pages as the operator moves through long directories.
       for (const pageKey of pages.keys()) if (!cachedStaffSection(pages,pageKey,now)) pages.delete(pageKey);
-      if (!search && tab!=='Plans') pages.set(key,{result,fetchedAt:now});
+      if (!financeDetail && !search && tab!=='Plans') pages.set(key,{result,fetchedAt:now});
     }
     adminData = {...result,userId,role,customer,pages};
-    const body = result.overview ? renderStaffOverview(result.overview) : result.body;
+    const body = (tab==='Analytics'?staffFinance.tabs(financeDetail):'')+
+      (financeDetail || financeSummary?staffFinance.render(result.finance,financeDetail):'')+
+      (result.overview ? renderStaffOverview(result.overview) : result.body || '');
     if (hasShell && previous.role === role && previous.customer === customer) {
       const main = document.getElementById('staff-content');
       main.querySelector('.staff-dashboard-body').innerHTML = body;
@@ -837,6 +833,8 @@ async function adminPage(mode = 'reload') {
       root.innerHTML = staffLayout(role,allowed,tab,body,now,customer);
     }
     staffBell.mount();
+    if (tab==='Settings' && role==='Super Admin') void loadStaffAndroidNotice(root.querySelector('[data-android-manage]'));
+    if (financeDetail && result.finance) staffFinance.restore();
     if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();
     if (direct && notice==='ticket' && mode==='alert') root.querySelector('#staff-content [data-thread]')?.click();
     const detailName=root.querySelector('.staff-record-name');
@@ -853,9 +851,9 @@ async function adminPage(mode = 'reload') {
     if (error.code==='staff_mfa_required') { await staffCodeGate(current); return; }
     if (redirectSessionError(error)) { clearStaffView(); return; }
     // On missing or inaccessible deep links the server can reject before returning a role.
-    if ((record || search) && !allowed) {
+    if ((record || search || methods) && !allowed) {
       try {
-        const access=await rpc('app_access',{});
+        const access=await readPage('app_access',{});
         if (!current()) return;
         if (access.staff_mfa_required) { await staffCodeGate(current); return; }
         role=access.staff_role;
@@ -879,6 +877,8 @@ async function adminPage(mode = 'reload') {
       adminData = null;
       root.innerHTML = staffNotice(error);
     }
+  } finally {
+    if (staffPageRead === controller) staffPageRead = null;
   }
 }
 
@@ -905,6 +905,8 @@ function clearStaffView() {
   staffSearchHistory.clear();
   staffBell.reset();
   ++staffRequest;
+  staffPageRead?.abort();
+  staffPageRead = null;
   adminData = null;
   if (dlg.open) dlg.close();
   root.replaceChildren();
@@ -1525,7 +1527,8 @@ const staffBell=(()=>{
         let data;
         const pages=more||mode==='Count'?1:Math.max(1,Math.ceil(rows.length/25));
         for(let page=0;page<pages;page++){
-          const part=await rpc('staff_notifications',{p_filter:mode,p_offset:offset+page*25});
+          const part=await rpc('staff_notifications',{p_filter:mode,p_offset:offset+page*25},
+            {signal:controller.signal,priority:mode==='Count'?'low':'auto'});
           if(!valid()||request!==seq)return;
           if(!part?.role||!Number.isInteger(part.unread))throw Error('Invalid response');
           if(part.role!==role){reset();staffAlertAccessChanged();return;}
@@ -1667,11 +1670,14 @@ const staffBell=(()=>{
   return {header,preferences,mount,reset,refresh:()=>active?.refresh()};
 })();
 
-// Fetch the live notice only when requested. The staff page cache never
-// contains a revision, a download link or an unfinished announcement.
+// Bump this only after installing and checking the corresponding website APK.
+// It prefills the first draft, never overrides saved values or publishes a notice.
+const androidDownloadVersion='1.3.7';
+// Read on entry and again before editing. Never cache a revision or draft in
+// the staff navigation history.
 function staffAndroidPanel() {
   return '<section class="staff-panel staff-android">'+staffPanelHead('Android updates',
-    'Show a notice to people using an older Android app. Only apps with update checks can receive it.')+
+    'Show a message when people open an older version of the app. Update checks started in version 1.3.5.')+
     '<div><button class="primary" type="button" data-android-manage>Manage notice</button>'+
     '<span role="status"></span></div></section>';
 }
@@ -1687,13 +1693,18 @@ async function staffAndroidDenied(error) {
   }
   return false;
 }
-document.addEventListener('click',async event=>{
-  const button=event.target.closest?.('[data-android-manage]'),view=adminData;
+document.addEventListener('click',event=>{
+  const button=event.target.closest?.('[data-android-manage]');
+  if (!button) return;
+  event.stopImmediatePropagation();
+  void loadStaffAndroidNotice(button,true);
+});
+async function loadStaffAndroidNotice(button,edit=false) {
+  const view=adminData;
   const current=()=>button?.isConnected && view===adminData && view?.role==='Super Admin' &&
     session?.user?.id===view.userId && session.appAccess?.staff_role==='Super Admin' &&
     !session.appAccess.staff_mfa_required && selectedTab()==='Settings';
   if (!current() || button.disabled || dlg.open) return;
-  event.stopImmediatePropagation();
   const status=button.parentElement.querySelector('[role=status]');
   button.disabled=true;
   status.textContent='Checking the current notice…';
@@ -1703,34 +1714,43 @@ document.addEventListener('click',async event=>{
     if (!window.BudgetRelease || !Number.isSafeInteger(settings?.revision) || settings.revision<0 ||
         !['off','optional','required'].includes(settings.mode)) throw Error();
     status.textContent=staffAndroidStatus(settings);
-    if (!dlg.open) staffAndroidEditor(settings,current,status);
+    if (edit && !dlg.open) staffAndroidEditor(settings,current,status);
   } catch (error) {
-    if (current() && !(await staffAndroidDenied(error)) && current()) {
+    if (!current()) return;
+    // Avoid looping through the Settings mount if the API denies this read.
+    if (edit ? await staffAndroidDenied(error) : redirectSessionError(error)) return;
+    if (current()) {
       status.textContent=error.code==='PGRST202' || error.status===404
         ? 'Android update notices are not enabled on this server yet.'
         : 'Could not load the notice. Please try again.';
     }
   } finally { button.disabled=false; }
-});
+}
 function staffAndroidEditor(saved,current,status) {
   const release=window.BudgetRelease;
   modal('Android update notice',
     '<form class="fields" data-android-editor><fieldset>'+
     '<p data-android-status></p>'+
-    '<label>Notice type<select name="mode"><option value="off">Off</option>'+
-    '<option value="optional">Optional update</option><option value="required">Required update</option></select></label>'+
-    '<p data-android-help></p><div data-android-details>'+
-    '<label>New Android version<input name="version" placeholder="1.4.0" autocomplete="off" spellcheck="false"></label>'+
+    '<div class="android-setting"><label class="staff-method-publish">Enable update notice'+
+    '<input type="checkbox" role="switch" name="noticeEnabled" aria-controls="android-settings" aria-describedby="android-enabled-help"></label>'+
+    '<p id="android-enabled-help"></p><small data-android-first-link hidden></small></div>'+
+    '<div id="android-settings" data-android-details hidden>'+
+    '<div class="android-setting"><label class="staff-method-publish">Allow “Remind me later”'+
+    '<input type="checkbox" role="switch" name="allowLater" aria-describedby="android-later-help"></label>'+
+    '<p id="android-later-help" aria-live="polite"></p></div>'+
+    '<div class="android-destination"><label>New Android version<input name="version" placeholder="1.4.0" autocomplete="off" spellcheck="false" aria-describedby="android-url"></label>'+
     '<label>Download from<select name="source"><option value="0">Mushavo Budget website</option>'+
-    '<option value="1">GitHub Releases</option></select></label>'+
-    '<small data-android-url></small><button type="button" data-android-test-link>Open download link</button>'+
+    '<option value="1">GitHub Releases</option></select></label></div>'+
+    '<small id="android-url" data-android-url></small><button type="button" data-android-test-link>Open download link</button>'+
     '<label class="android-verified"><input type="checkbox" name="verified" disabled>I checked that this link downloads the correct APK.</label>'+
-    '<label>Message<textarea rows="3" name="message" aria-describedby="android-count" placeholder="Tell people what changed"></textarea></label>'+
+    '<label>Public message<textarea rows="3" name="message" aria-describedby="android-count" placeholder="Tell people what changed"></textarea></label>'+
     '<small id="android-count"></small>'+
-    '<section class="android-preview"><small>Notice preview</small><strong></strong><p></p><span></span></section></div>'+
+    '<section class="android-preview"><small>Notice preview</small><strong></strong><p></p><span></span></section>'+
+    '<small>Versions 1.3.5 and 1.3.6 use the earlier notice layout. They can delay an optional reminder for 24 hours or check again for a required update.</small></div>'+
     '<p class="error" role="alert" hidden></p><button type="submit" class="primary"></button></fieldset></form>');
   const form=dlg.querySelector('[data-android-editor]'),find=selector=>form.querySelector(selector);
-  const {mode,version,source,message,verified}=form.elements;
+  const {noticeEnabled,allowLater,version,source,message,verified}=form.elements;
+  const noticeMode=()=>!noticeEnabled.checked?'off':allowLater.checked?'optional':'required';
   const fieldset=find('fieldset'),test=find('[data-android-test-link]'),submit=find('button[type=submit]');
   const error=find('[role=alert]'),close=dlg.querySelector('[data-close]');
   const active=()=>current() && dlg.open && form.isConnected;
@@ -1738,27 +1758,39 @@ function staffAndroidEditor(saved,current,status) {
   const warn=text=>{ error.hidden=!text; error.textContent=text; };
   let checkedLink='',dirty=false,stale=false;
   find('[data-android-status]').textContent=staffAndroidStatus(saved);
-  mode.value=saved.mode;
-  version.value=saved.version;
+  find('[data-android-status]').dataset.mode=saved.mode;
+  noticeEnabled.checked=saved.mode!=='off';
+  // Always start a new notice as optional. A previous requirement must never
+  // silently carry over after withdrawal.
+  allowLater.checked=saved.mode!=='required';
+  const firstDraft=saved.revision===0 && saved.mode==='off' && !saved.version;
+  version.value=firstDraft?androidDownloadVersion:saved.version;
+  if (firstDraft) find('[data-android-first-link]').textContent=release.urls(androidDownloadVersion)[0];
   message.value=saved.message;
   source.value=release.validVersion(saved.version) && saved.url===release.urls(saved.version)[1]?'1':'0';
 
   function preview() {
-    const off=mode.value==='off',required=mode.value==='required',link=getLink();
+    const mode=noticeMode(),off=mode==='off',required=mode==='required',link=getLink();
     const length=Array.from(message.value).length;
     if (link!==checkedLink) { checkedLink=''; verified.checked=false; }
     verified.disabled=!checkedLink;
     find('[data-android-details]').hidden=off;
-    find('[data-android-help]').textContent=off?'Turning notices off keeps the last saved details.':
-      required?'People on older versions must update before they can continue.':'People can choose a reminder in 24 hours.';
+    find('[data-android-first-link]').hidden=!firstDraft || !off || version.value!==androidDownloadVersion || source.value!=='0';
+    find('#android-enabled-help').textContent=off
+      ? (saved.mode==='off'?'Turn this on to prepare a notice.':'Save to stop showing this notice. Your last published details will be kept.')
+      : 'Only people using a version below the one you enter will see this notice.';
+    find('#android-later-help').textContent=required
+      ? 'Updating is required. Confirm the APK installs before blocking older versions.'
+      : 'People can keep using the app and see the reminder again when they reopen it.';
+    find('#android-later-help').classList.toggle('android-required',required);
     find('[data-android-url]').textContent=link || 'Enter three numbers separated by dots, such as 1.4.0.';
     test.disabled=!link;
     find('#android-count').textContent=length+' / 400 characters';
     find('#android-count').classList.toggle('error',length>400);
     find('.android-preview strong').textContent=(required?'Update required':'Update available')+(link?' · '+version.value:'');
     find('.android-preview p').textContent=message.value.trim() || 'Your message will appear here.';
-    find('.android-preview span').textContent=required?'Update now · Check again':'Update now · Remind me later';
-    submit.textContent=off?'Turn off notice':required?'Require update':'Post optional update';
+    find('.android-preview span').textContent=required?'Update now':'Update now · Remind me later';
+    submit.textContent=off?(saved.mode==='off'?'No active notice':'Turn off notice'):required?'Require update':'Post optional update';
     submit.disabled=stale || (off?saved.mode==='off':!verified.checked);
   }
   preview();
@@ -1800,11 +1832,11 @@ function staffAndroidEditor(saved,current,status) {
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     if (!active() || fieldset.disabled || submit.disabled) return;
-    const off=mode.value==='off',url=getLink(),text=message.value.trim();
+    const mode=noticeMode(),off=mode==='off',url=getLink(),text=message.value.trim();
     if (!off) {
       if (!verified.checked || checkedLink!==url || !release.validUrl(url,version.value)) return warn('Check the download link first.');
       if (!/[^\s\u0085\u200b]/u.test(text) || Array.from(message.value).length>400) return warn('Enter a message of 1 to 400 characters.');
-      if (mode.value==='required' && !confirm('Require version '+version.value+'? People using older versions with update checks will be blocked until they install the APK.')) return;
+      if (mode==='required' && !confirm('Require version '+version.value+'? This blocks older supported versions, including staff accounts. You can turn it off on the website.')) return;
     }
     fieldset.disabled=close.disabled=true;
     const finish=globalThis.unsavedWork?.begin(form);
@@ -1812,10 +1844,10 @@ function staffAndroidEditor(saved,current,status) {
     submit.textContent='Saving…';
     warn('');
     try {
-      const result=await rpc('save_android_release',{p_revision:saved.revision,p_mode:mode.value,
+      const result=await rpc('save_android_release',{p_revision:saved.revision,p_mode:mode,
         p_version:off?saved.version:version.value,p_message:off?saved.message:text,p_url:off?saved.url:url});
       if (!active()) return;
-      if (result?.revision!==saved.revision+1 || result.mode!==mode.value ||
+      if (result?.revision!==saved.revision+1 || result.mode!==mode ||
           (!off && (result.version!==version.value || result.url!==url || result.message!==text))) throw Error();
       confirmed=true;
       status.textContent=staffAndroidStatus(result);

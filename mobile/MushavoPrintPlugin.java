@@ -1,4 +1,4 @@
-package com.mushavobudget.pilot;
+package com.mushavobudget.app;
 
 import android.content.Context;
 import android.net.Uri;

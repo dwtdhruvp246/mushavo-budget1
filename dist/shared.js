@@ -93,7 +93,7 @@ function workspaceResources(section,kind) {
     case 'Dashboard': return kind==='Family'?['bills','payments','roster','role','commandPersonal']:['bills','payments'];
     case 'Reports': return ['bills','payments','movements',...(kind==='Personal'?['accounts']:['roster','role'])];
     case 'Payments': return kind==='Family'?['bills','payments','roster','role']:['bills','payments'];
-    case 'Cashbook': return ['bills','payments','accounts','movements'];
+    case 'Cashbook': return ['bills','payments','accounts','movements','cashAccess'];
     case 'Family & Members': return ['familyHub'];
     case 'Support': return ['tickets'];
     case 'Settings': return kind==='Family'?['role']:[];
@@ -105,6 +105,7 @@ function readWorkspaceResource(name, scope) {
   const id = scope.w.id;
   const scoped = '&workspace_id=eq.' + id;
   switch (name) {
+    case 'cashAccess': return rpc('cashbook_access',{p_workspace:id}).then(access=>({...access,checkedAt:Date.now()}));
     case 'commandPersonal': return ensureWorkspaceFeature('command-center').then(()=>readCommandPersonal(scope));
     case 'familyHub': return rpc('family_hub',{p_workspace:id});
     case 'businessBook': return ensureWorkspaceFeature('business-ledger').then(()=>businessLedger.read(name,scope));
@@ -233,12 +234,20 @@ budget:()=>post(q('budgets'),{workspace_id:data.w.id,...v,month:v.month+'-01'}),
 invoice:()=>rpc('submit_invoice',{p_id:v.id,p_ref:v.reference,p_payer_name:v.payerName?.trim() || null}),
 grant:()=>rpc('staff_grant',{p_email:v.email,p_kind:v.kind,p_name:v.name,p_until:v.until,p_seats:v.seats}),
 price:()=>writeStaffPrice(v),
-reply:async()=>{await post(q('ticket_messages'),{ticket_id:v.id,body:v.body});if(v.status)await api(q('tickets?id=eq.'+v.id),{method:'PATCH',body:{status:v.status}})},
+reply:()=>loc()==='/admin'
+  ? rpc('staff_ticket_reply',{p_id:v.id,p_body:v.body,p_status:v.status,p_expected_status:v.expected_status})
+  : post(q('ticket_messages'),{ticket_id:v.id,body:v.body}),
 proof:()=>attachPaymentReceipt(f,v.id,f.elements.file.files[0])};
 if(!jobs[type])return false;
 let message='Saved successfully.';
 try { await jobs[type](); }
 catch(error) {
+  if(type==='reply' && error.code==='MB410') {
+    // A reply written before closure may still be useful in a new ticket.
+    f.elements.body.readOnly=true;
+    f.querySelector('button[type=submit]')?.remove();
+    throw Error('This ticket is closed. Your reply was not sent. You can copy it into a new ticket.');
+  }
   if(type!=='proof' || error.code!=='MB409')throw error;
   message='Another receipt is already attached. Open payment history to view it.';
 }
@@ -261,13 +270,26 @@ if ('thread' in a) {
   if (!ticket) return;
   const userId = session?.user?.id;
   const url = location.href;
-  const messages = await read('ticket_messages','&ticket_id=eq.' + ticket.id + '&order=created_at');
+  const scope = staff ? '' : '&workspace_id=eq.' + source.w.id;
+  const [[current],messages] = await Promise.all([
+    api(q('tickets?select=status&id=eq.' + ticket.id + scope)),
+    read('ticket_messages','&ticket_id=eq.' + ticket.id + '&order=created_at')
+  ]);
   if (session?.user?.id !== userId || location.href !== url || (staff ? adminData : data) !== source) return;
-  modal(displayText(ticket.subject), `<p>${displayText(ticket.message)}</p>` +
-    messages.map(m => line(m.created_at.slice(0,10),m.body)).join('') +
-    form('reply',hidden('id',ticket.id) + ticketAudienceNotice(staff ? null : source.w,'reply-audience') +
+  if (!current) throw Error('This ticket is no longer available. Refresh your ticket list.');
+  if (!staff && ticket.status !== current.status) {
+    ticket.status = current.status;
+    const label = b.closest?.('.entry')?.querySelector('.muted');
+    if (label) label.textContent = current.status;
+  }
+  const response = !staff && current.status==='Closed'
+    ? '<p role="status"><strong>This ticket is closed.</strong> If you still need help, open a new support ticket.</p>'
+    : form('reply',hidden('id',ticket.id) + ticketAudienceNotice(staff ? null : source.w,'reply-audience') +
       '<label>Reply<textarea name="body" required minlength="1" maxlength="5000" aria-describedby="reply-audience"></textarea></label>' +
-      (staff ? select('Status','status',['Open','Waiting for customer','Closed'],ticket.status) : ''),'Send reply'));
+      (staff ? hidden('expected_status',current.status) +
+        select('Status','status',['Open','Waiting for customer','Closed'],current.status) : ''),'Send reply');
+  modal(displayText(ticket.subject), `<p>${displayText(ticket.message)}</p>` +
+    messages.map(m => line(m.created_at.slice(0,10),m.body)).join('') + response);
 }
 let op='cancelInvite'in a||'declineInvite'in a?['manage_invite',{p_id:a.cancelInvite||a.declineInvite,p_status:a.cancelInvite?'Cancelled':'Declined'}]:'accept'in a?['accept_invite',{p_id:a.accept}]:'quote'in a?['quote',{p_price:a.quote,p_id:crypto.randomUUID()}]:'approveRequest'in a||'declineRequest'in a?['review_request',{p_id:a.approveRequest||a.declineRequest,p_approve:'approveRequest'in a}]:'approveInvoice'in a||'declineInvoice'in a?['review_invoice',{p_id:a.approveInvoice||a.declineInvoice,p_approve:'approveInvoice'in a}]:null;
 if(op||'closeEnquiry'in a){

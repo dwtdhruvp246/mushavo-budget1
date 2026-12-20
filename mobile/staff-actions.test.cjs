@@ -58,19 +58,23 @@ async function panel(t,role,tab) {
     const endpoint=url.pathname.slice('/rest/v1/'.length);
     if(!url.pathname.startsWith('/rest/v1/'))return fail();
     if(endpoint==='rpc/app_access')return send(appAccess);
-    if (role==='Super Admin' && req.method()==='GET') {
-      if(endpoint==='billing_catalog')return send(['Free','Personal','Family','Business'].map(plan=>({plan,available:true})));
-      if(endpoint==='prices')return send([{plan:'Personal'}]);
-    }
+    if (endpoint==='tickets' && req.method()==='GET' && url.searchParams.get('id')==='eq.case-1' && role==='Support')return send([{status:rows.Support[0].status}]);
     const body=req.postDataJSON();
     if(endpoint==='rpc/staff_notifications' && body?.p_filter==='Count')return send({role,unread:0});
-    if (role==='Super Admin' && endpoint==='rpc/staff_payment_methods') {
-      const country=body.p_country;
-      return send((country==='ZW'?['bank_transfer','ecocash','innbucks','cash','other']:['bank_transfer','cash','other'])
-        .map(key=>({key,country,enabled:false,revision:1,details:{},label:key})));
-    }
+    const methods=country=>(country==='ZW'?['bank_transfer','ecocash','innbucks','cash','other']:['bank_transfer','cash','other'])
+      .map(key=>({key,country,enabled:false,revision:1,details:{},label:key}));
+    if (role==='Super Admin' && endpoint==='rpc/staff_payment_methods')return send(methods(body.p_country));
     if(endpoint==='rpc/staff_navigation' && body?.p_tab===tab) {
-      return send({role,customer:false,rows:rows[tab],total:rows[tab].length});
+      const result={role,customer:false,rows:rows[tab]||[],total:rows[tab]?.length||0};
+      if(tab==='Payment Methods' && role==='Super Admin'){
+        result.country=body.p_country;
+        result.methods=methods(result.country);
+      }
+      if(tab==='Plans' && role==='Super Admin')
+        result.plans=['Free','Personal','Family','Business'].map(plan=>({plan,available:true,priced:true}));
+      if(tab==='Finance' && body.p_finance && role==='Finance')
+        result.finance={role,start:'2026-08-01',end:'2026-08-31',totals:[]};
+      return send(result);
     }
     if(endpoint==='rpc/staff_invoice_detail' && body?.p_id===invoice.id && role==='Finance') {
       return send({...invoice,role,customer:false});
@@ -81,7 +85,7 @@ async function panel(t,role,tab) {
       'Super Admin':['POST rpc/staff_grant','PATCH prices?id=eq.rate-1&select=id','POST rpc/save_payment_method',
         'PATCH billing_catalog?plan=eq.Personal&available=eq.true&select=plan,available'],
       Finance:['POST rpc/billing_review'],
-      Support:['POST ticket_messages','PATCH tickets?id=eq.case-1','PATCH enquiries?id=eq.query-1']
+      Support:['POST rpc/staff_ticket_reply','PATCH enquiries?id=eq.query-1']
     };
     if(!allowed[role].includes(op))return fail();
     writes.push([op,body]);
@@ -89,7 +93,7 @@ async function panel(t,role,tab) {
     if(endpoint==='billing_catalog')return send([{plan:'Personal',available:body.available}]);
     if(endpoint==='rpc/billing_review')invoice.status=body.p_approve?'Approved':'Declined';
     if(endpoint==='enquiries')rows.Enquiries[0].status=body.status;
-    if(endpoint==='tickets')rows.Support[0].status=body.status;
+    if(endpoint==='rpc/staff_ticket_reply')rows.Support[0].status=body.p_status;
     if(endpoint==='prices')Object.assign(price,body);
     return send(endpoint==='prices'?[{id:price.id}]:{});
   });
@@ -183,8 +187,7 @@ test('Support replies and changes ticket status without triggering customer filt
   await form.locator('[name=status]').selectOption('Waiting for customer');
   await save();
   assert.deepEqual(writes,[
-    ['POST ticket_messages',{ticket_id:'case-1',body:'Open Reports in the menu.'}],
-    ['PATCH tickets?id=eq.case-1',{status:'Waiting for customer'}]
+    ['POST rpc/staff_ticket_reply',{p_id:'case-1',p_body:'Open Reports in the menu.',p_expected_status:'Open',p_status:'Waiting for customer'}]
   ]);
   assert.deepEqual(errors,[]);
 });

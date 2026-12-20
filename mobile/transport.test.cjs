@@ -13,7 +13,7 @@ const adapt = require('./transport.cjs');
 function fixture(t, files = []) {
   const dir = fs.mkdtempSync(path.join(__dirname, 'test-transport-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
-  for (const file of ['app.js', 'shared.js', 'command-center.js', 'business-ledger.js', 'business-receipts.js', 'budget-planner.js']) {
+  for (const file of ['app.js', 'shared.js', 'command-center.js', 'business-ledger.js', 'business-receipts.js', 'budget-planner.js', 'staff-finance.js']) {
     fs.copyFileSync(path.join(__dirname, '../dist', file), path.join(dir, file));
   }
   const read = name => fs.readFileSync(path.join(dir, name), 'utf8');
@@ -59,6 +59,8 @@ test('Customer bundle routes only the intended worker calls and keeps the CSV fo
   assert.match(source,/mobileTransport\.openBusinessProof\(scope,key,path,current\)/);
   assert.match(source,/mobileTransport\.shareReport\(d.asOf,reportCSV\(d\),true\)/);
   assert.match(source, /const guarded =/);
+  assert.match(read('staff-finance.js'),/mobileTransport\.shareAudit\(/);
+  assert.doesNotMatch(read('staff-finance.js'),/anchor\.download/);
   assert.equal(source.match(/mobileTransport\.rates\(/g).length, 2);
   assert.equal(source.match(/mobileTransport\.openProof\(/g).length, 2);
   assert.match(source, /mobileTransport\.shareReport\(month, csv\)/);
@@ -232,4 +234,30 @@ test('Process restart cleans only Mushavo report files and respects the handoff 
   assert.equal(callbacks.length,1);
   await callbacks[0]();
   assert.equal(actions.at(-1).remove,current);
+});
+
+test('Audit exports require the same verified Super Admin and active report before and after writing',async t=>{
+  const {bridge,actions,context,plugins}=fixture(t);
+  const report={start:'2026-08-01',end:'2026-08-31'};
+  context.adminData={userId:'fixture',role:'Super Admin',finance:report};
+  context.selectedTab=()=> 'Analytics';
+  const share=()=>bridge.shareAudit(report,'sample',()=>true);
+  context.session.appAccess.staff_role='Finance';
+  await assert.rejects(share());
+  context.session.appAccess.staff_role='Super Admin';
+  context.session.appAccess.staff_mfa_required=true;
+  await assert.rejects(share());
+  context.session.appAccess.staff_mfa_required=false;
+  await assert.rejects(bridge.shareAudit(report,'sample',()=>false));
+  await assert.rejects(bridge.shareAudit({...report,end:'../2026-01-01'},'sample',()=>true));
+  assert.equal(actions.length,0);
+  await share();
+  assert.match(actions[0].path,/^mushavo-invoice-audit-2026-08-01-to-2026-08-31-[a-f0-9-]+\.csv$/);
+  assert.equal(actions[0].directory,'CACHE');
+  assert.equal(actions[1].files[0],'file:///cache/'+actions[0].path);
+  const write=plugins.Filesystem.writeFile;
+  plugins.Filesystem.writeFile=async file=>{context.adminData=null;return write(file);};
+  await assert.rejects(share());
+  assert.equal(actions.length,4);
+  assert.equal(actions[3].remove,actions[2].path);
 });

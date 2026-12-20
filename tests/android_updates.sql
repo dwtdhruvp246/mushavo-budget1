@@ -20,10 +20,17 @@ insert into auth.mfa_factors(user_id,id,factor_type,status,created_at,updated_at
 do $$
 declare client text;
 begin
+  if exists (select from pg_proc p where p.oid in (
+    'public.android_release_notice()'::regprocedure,
+    'public.android_release_settings()'::regprocedure,
+    'public.save_android_release(integer,text,text,text,text)'::regprocedure
+  ) and p.prosecdef) then raise exception 'Public Android RPC bypasses invoker checks'; end if;
   foreach client in array array['anon','authenticated','service_role'] loop
     if has_table_privilege(client,'mushavo_internal.android_release_history','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
       then raise exception '% can access private Android history',client; end if;
     if client<>'authenticated' and (
+      has_function_privilege(client,'mushavo_internal.android_release_settings()','EXECUTE') or
+      has_function_privilege(client,'mushavo_internal.save_android_release(integer,text,text,text,text)','EXECUTE') or
       has_function_privilege(client,'public.android_release_settings()','EXECUTE') or
       has_function_privilege(client,'public.save_android_release(integer,text,text,text,text)','EXECUTE'))
       then raise exception '% can invoke Android controls',client; end if;
@@ -50,9 +57,9 @@ do $$ begin
 end $$;
 
 set local role authenticated;
-select pg_temp.android_actor(2);
+select pg_temp.android_actor(2,'aal2');
 select pg_temp.android_denied();
-select pg_temp.android_actor(3);
+select pg_temp.android_actor(3,'aal2');
 select pg_temp.android_denied();
 select pg_temp.android_actor(4);
 select pg_temp.android_denied();
@@ -64,7 +71,7 @@ begin
   foreach actor in array array[1,5] loop
     perform pg_temp.android_actor(actor);
     perform pg_temp.android_denied();
-    foreach endpoint in array array['android_release_settings','save_android_release'] loop
+    foreach endpoint in array array['android_release_settings','save_android_release','staff_ticket_reply','staff_finance_report'] loop
       perform set_config('request.path','/rpc/'||endpoint,true);
       begin
         perform public.check_app_request();
@@ -86,7 +93,7 @@ declare
   expected jsonb;
   actual jsonb;
 begin
-  foreach endpoint in array array['android_release_notice','android_release_settings','save_android_release'] loop
+  foreach endpoint in array array['android_release_notice','android_release_settings','save_android_release','staff_ticket_reply','staff_finance_report'] loop
     perform set_config('request.path','/rpc/'||endpoint,true);
     perform public.check_app_request();
   end loop;
@@ -159,8 +166,17 @@ begin
   perform pg_temp.android_actor(4);
   if public.android_release_notice() is distinct from expected then raise exception 'Customer notice incorrect'; end if;
   perform pg_temp.android_actor(1,'aal2');
-  actual:=public.save_android_release(2,'invalid','off',null,'invalid');
-  if public.android_release_notice() is not null or actual is distinct from (expected||'{"revision":3,"mode":"off"}'::jsonb)
+  -- Both switches apply immediately, even with the same version and URL.
+  actual:=public.save_android_release(2,'9999.0.1','optional',repeat('🔔',400),link);
+  if actual is distinct from (expected||'{"revision":3,"mode":"optional"}'::jsonb)
+    or public.android_release_notice() is distinct from (expected||'{"mode":"optional"}'::jsonb)
+    then raise exception 'Reminder switch did not enable'; end if;
+  actual:=public.save_android_release(3,'9999.0.1','required',repeat('🔔',400),link);
+  if actual is distinct from (expected||'{"revision":4}'::jsonb)
+    or public.android_release_notice() is distinct from expected
+    then raise exception 'Reminder switch did not disable'; end if;
+  actual:=public.save_android_release(4,'invalid','off',null,'invalid');
+  if public.android_release_notice() is not null or actual is distinct from (expected||'{"revision":5,"mode":"off"}'::jsonb)
     or public.android_release_settings() is distinct from actual
     then raise exception 'Withdrawal published an old notice or lost the prior settings'; end if;
 end $$;
@@ -177,9 +193,9 @@ do $$ begin
 end $$;
 reset role;
 do $$ begin
-  if (select count(*) from mushavo_internal.android_release_history)<>4
+  if (select count(*) from mushavo_internal.android_release_history)<>6
     or (select array_agg(mode order by revision) from mushavo_internal.android_release_history
-        where changed_by=pg_temp.android_id(1)) is distinct from array['optional','required','off']
+        where changed_by=pg_temp.android_id(1)) is distinct from array['optional','required','optional','required','off']
     then raise exception 'Unexpected Android revision history'; end if;
 end $$;
 rollback;
