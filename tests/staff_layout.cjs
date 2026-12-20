@@ -241,10 +241,12 @@ async function exerciseConsole() {
   document.cookie = 'analytics_fixture=single; path=/';
   await go('/admin?tab=Settings','Settings');
   checkCanvas(1920,'Settings');
-  await until(()=>q('.staff-android [role=status]')?.textContent==='Update notices are off.',
-    'The Super Admin could not check Android update status');
+  await until(()=>q('[data-android-manage]') && q('.staff-android a[download]')?.getAttribute('href')?.endsWith('.apk'),
+    'The Super Admin needs access to both the Android release and its notice');
   q('[data-android-manage]').click();
   await until(()=>q('[data-android-editor]'),'Missing Android update settings');
+  expect(q('[data-android-status]')?.textContent==='Update notices are off.',
+    'The Super Admin could not check Android update status');
   const androidSwitch=q('[data-android-editor] [name=noticeEnabled]');
   expect(!androidSwitch.checked,'An initial Android notice must be off');
   androidSwitch.click();

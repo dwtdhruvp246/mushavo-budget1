@@ -28,3 +28,7 @@ for (const link of official) {
   }
 }
 console.log('Android versions and download destinations verified.');
+
+const apk = fs.readFileSync('dist/downloads/Mushavo-Budget-1.3.7.apk');
+assert.equal(require('node:crypto').createHash('sha256').update(apk).digest('hex'),
+  'e13eb1739c10e14a8f822acae355aa77cf32c227bc843b17ff362aa0de027d5d', 'The published APK must match the signed 1.3.7 release');

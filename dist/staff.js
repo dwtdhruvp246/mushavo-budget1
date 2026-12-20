@@ -833,7 +833,7 @@ async function adminPage(mode = 'reload') {
       root.innerHTML = staffLayout(role,allowed,tab,body,now,customer);
     }
     staffBell.mount();
-    if (tab==='Settings' && role==='Super Admin') void loadStaffAndroidNotice(root.querySelector('[data-android-manage]'));
+    if (tab==='Settings' && role==='Super Admin' && window.Capacitor?.isNativePlatform?.()) void loadStaffAndroidNotice(root.querySelector('[data-android-manage]'));
     if (financeDetail && result.finance) staffFinance.restore();
     if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();
     if (direct && notice==='ticket' && mode==='alert') root.querySelector('#staff-content [data-thread]')?.click();
@@ -1673,12 +1673,15 @@ const staffBell=(()=>{
 // Bump this only after installing and checking the corresponding website APK.
 // It prefills the first draft, never overrides saved values or publishes a notice.
 const androidDownloadVersion='1.3.7';
-// Read on entry and again before editing. Never cache a revision or draft in
-// the staff navigation history.
+// The website reads the latest revision on demand so opening Settings needs
+// only the navigation request. Never cache a draft in navigation history.
 function staffAndroidPanel() {
+  const download=window.BudgetRelease?.urls(androidDownloadVersion)?.[0];
+  const link=download && !window.Capacitor?.isNativePlatform?.()
+    ? '<a href="'+safe(download)+'" download>Download APK · '+safe(androidDownloadVersion)+'</a>' : '';
   return '<section class="staff-panel staff-android">'+staffPanelHead('Android updates',
     'Show a message when people open an older version of the app. Update checks started in version 1.3.5.')+
-    '<div><button class="primary" type="button" data-android-manage>Manage notice</button>'+
+    '<div><button class="primary" type="button" data-android-manage>Manage notice</button>'+link+
     '<span role="status"></span></div></section>';
 }
 function staffAndroidStatus(settings) {
