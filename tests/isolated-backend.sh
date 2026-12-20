@@ -76,6 +76,7 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 # activation, review markers, delivery queues, old sessions and verification codes.
 budget_tables=(
   auth.users auth.identities auth.mfa_factors public.users public.staff public.workspaces
+  mushavo_internal.android_release_history
   public.billing_catalog mushavo_internal.payment_methods mushavo_internal.payment_method_changes
   public.prices mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
   public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
@@ -117,6 +118,8 @@ restore_budget() {
 do $$begin
   if exists(select from auth.users) or exists(select from public.workspaces)
      or exists(select from public.prices) or exists(select from public.invoices)
+     or (select count(*) from mushavo_internal.android_release_history)<>1
+     or not exists(select from mushavo_internal.android_release_history where revision=0 and mode='off')
      or exists(select from mushavo_internal.payment_instruction_requests)
      or exists(select from mushavo_internal.payment_method_changes)
      or (select count(*) from mushavo_internal.payment_methods)<>5
@@ -128,8 +131,9 @@ do $$begin
      or exists(select from mushavo_internal.billing_history) then
     raise exception 'Recovery destination must be a newly migrated, empty fixture'; end if;
 end$$;
--- Migrations 015, 039 and 041 seed default plans and ZW payment methods. Replace these
--- defaults in the same transaction as the staff changes that reference them.
+-- Replace plans, ZW payment method defaults and the disabled Android
+-- revision with their backed-up histories in the same transaction.
+delete from mushavo_internal.android_release_history;
 delete from public.billing_catalog;
 delete from mushavo_internal.payment_methods;
 create temporary table budget_triggers on commit drop as
@@ -167,7 +171,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa public_contact account_deletion; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa android_updates public_contact account_deletion; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else

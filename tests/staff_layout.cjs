@@ -241,6 +241,27 @@ async function exerciseConsole() {
   document.cookie = 'analytics_fixture=single; path=/';
   await go('/admin?tab=Settings','Settings');
   checkCanvas(1920,'Settings');
+  await until(()=>q('[data-android-manage]') && q('.staff-android a[download]')?.getAttribute('href')?.endsWith('.apk'),
+    'The Super Admin needs access to both the Android release and its notice');
+  q('[data-android-manage]').click();
+  await until(()=>q('[data-android-editor]'),'Missing Android update settings');
+  expect(q('[data-android-status]')?.textContent==='Update notices are off.',
+    'The Super Admin could not check Android update status');
+  const androidSwitch=q('[data-android-editor] [name=noticeEnabled]');
+  expect(!androidSwitch.checked,'An initial Android notice must be off');
+  androidSwitch.click();
+  const later=q('[data-android-editor] [name=allowLater]');
+  expect(later.checked,'A newly enabled Android notice should be optional');
+  later.click();
+  expect(q('.android-preview span').textContent==='Update now','Required preview must only offer Update now');
+  expect(q('[data-android-editor] [type=submit]').disabled,'Unverified APK can be posted');
+  await preview('android-updates-desktop',1440,1080);
+  await resize(320);
+  const editor=q('[data-android-editor]');
+  expect(editor.scrollWidth<=editor.clientWidth+1,'Android notice editor overflows at 320px');
+  await preview('android-updates-mobile',375,920);
+  q('#dialog').close();
+  await until(()=>!q('[data-android-editor]'),'The Android notice draft did not close');
   const releaseRow=[...doc().querySelectorAll('main .entry')].find(row=>row.querySelector('b')?.textContent==='Version');
   expect(releaseRow?.querySelector('.muted')?.textContent===q('meta[name="application-version"]')?.content,
     'Platform settings and the staff menu must identify the same release');
@@ -669,6 +690,7 @@ function sendStaffRows(req,res,url,rows) {
 
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
+  'android-updates-desktop':[1440,1080], 'android-updates-mobile':[375,920],
   'personal-payment-details-desktop':[1440,1050], 'personal-payment-details-mobile':[375,1280],
   'personal-edit-desktop':[1440,950], 'personal-edit-mobile':[375,900],
   'personal-schedule-desktop':[1440,950], 'personal-schedule-mobile':[375,900],
@@ -1001,6 +1023,13 @@ async function run() {
       }
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (staffRpc==='android_release_settings' && req.method==='POST') {
+        if (role!=='Super Admin') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        return send('application/json',JSON.stringify({revision:0,version:'',mode:'off',message:'',url:''}));
+      }
       if (['staff_notifications','read_staff_notifications','save_staff_notification_preferences','staff_alert_detail'].includes(staffRpc) && req.method==='POST')
         return notifications(staffRpc,req,role,send);
       if (staffRpc==='close_payment_request' && req.method==='POST') {

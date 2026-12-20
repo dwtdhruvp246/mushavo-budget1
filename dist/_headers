@@ -30,3 +30,9 @@
   X-Robots-Tag: noindex
   X-Frame-Options: SAMEORIGIN
   Cache-Control: no-store
+
+/downloads/*
+  Content-Type: application/vnd.android.package-archive
+  Content-Disposition: attachment
+  Cache-Control: public, max-age=86400
+  X-Robots-Tag: noindex

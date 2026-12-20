@@ -47,6 +47,24 @@ async function verifyConfirmationRedirect() {
     'An invalid confirmation link must produce an error');
   console.log('Hosted Auth returns an invalid confirmation link to the production confirmation page.');
 }
+async function verifyAndroid(config) {
+  const admin = await get('/admin?tab=Settings');
+  assert.ok(admin.includes('<script src="/android-release.js"></script>'), 'Waiting for Android controls on Settings');
+  const response = await fetch(new URL('/rest/v1/rpc/android_release_notice',config.url),{
+    method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:'{}',
+    signal:AbortSignal.timeout(12000)
+  });
+  assert.ok(response.ok, 'Android must be able to check for updates before sign-in');
+  const notice = JSON.parse((await response.text()) || 'null');
+  assert.ok(notice===null || ['optional','required'].includes(notice.mode),'Invalid Android notice');
+  const path='/downloads/Mushavo-Budget-1.3.7.apk';
+  const apk=await fetch(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
+  assert.equal(apk.status,200,'Waiting for the signed APK');
+  assert.match(apk.headers.get('content-type') || '',/^application\/vnd\.android\.package-archive/i);
+  assert.match(apk.headers.get('content-disposition') || '',/^attachment/i);
+  assert.ok(Buffer.from(await apk.arrayBuffer()).equals(fs.readFileSync('dist'+path)),'Incorrect Android release');
+  console.log('Verified Android Settings, anonymous update check and exact signed 1.3.7 APK on production.');
+}
 async function verify() {
   await verifyStaticHeaders(origin);
   const sources = fs.readdirSync('dist').filter(name => /\.(css|js)$/.test(name) && name !== 'config.js');
@@ -115,6 +133,7 @@ async function verify() {
       'Waiting for the optimized ' + asset);
     assert.match(response.headers.get('cache-control') || '', /max-age=86400\b/);
   }
+  if (production) await verifyAndroid(config);
   console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell, Analytics direct link and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
 }
 (async () => {

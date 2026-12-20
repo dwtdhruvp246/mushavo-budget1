@@ -20,7 +20,7 @@ const staffDescriptions = {
   Enquiries: 'Review messages from the contact form.',
   Support: 'Read and respond to customer tickets.',
   'Payment Methods': 'Manage payment instructions by country.',
-  Settings: 'Check your access and the current platform version.'
+  Settings: 'Check platform access, manage Android updates and choose your alerts.'
 };
 const workspaceTones = {Personal:'var(--kind-personal)', Family:'var(--kind-family)', Business:'var(--kind-business)'};
 const utcDay = 86400000;
@@ -612,7 +612,7 @@ function renderStaffPage(tab, role, payload, offset=0, search) {
     case 'Settings': {
       const version=appVersion();
       return {body:box(heading('Platform settings')+line('Staff access',role)+(version?line('Version',version):'')+
-        line('Published prices',staffNumber.format(total)))+staffBell.preferences()};
+        line('Published prices',staffNumber.format(total)))+(role==='Super Admin'?staffAndroidPanel():'')+staffBell.preferences()};
     }
   }
 }
@@ -833,6 +833,7 @@ async function adminPage(mode = 'reload') {
       root.innerHTML = staffLayout(role,allowed,tab,body,now,customer);
     }
     staffBell.mount();
+    if (tab==='Settings' && role==='Super Admin' && window.Capacitor?.isNativePlatform?.()) void loadStaffAndroidNotice(root.querySelector('[data-android-manage]'));
     if (financeDetail && result.finance) staffFinance.restore();
     if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();
     if (direct && notice==='ticket' && mode==='alert') root.querySelector('#staff-content [data-thread]')?.click();
@@ -1668,3 +1669,201 @@ const staffBell=(()=>{
   }
   return {header,preferences,mount,reset,refresh:()=>active?.refresh()};
 })();
+
+// Bump this only after installing and checking the corresponding website APK.
+// It prefills the first draft, never overrides saved values or publishes a notice.
+const androidDownloadVersion='1.3.7';
+// The website reads the latest revision on demand so opening Settings needs
+// only the navigation request. Never cache a draft in navigation history.
+function staffAndroidPanel() {
+  const download=window.BudgetRelease?.urls(androidDownloadVersion)?.[0];
+  const link=download && !window.Capacitor?.isNativePlatform?.()
+    ? '<a href="'+safe(download)+'" download>Download APK · '+safe(androidDownloadVersion)+'</a>' : '';
+  return '<section class="staff-panel staff-android">'+staffPanelHead('Android updates',
+    'Show a message when people open an older version of the app. Update checks started in version 1.3.5.')+
+    '<div><button class="primary" type="button" data-android-manage>Manage notice</button>'+link+
+    '<span role="status"></span></div></section>';
+}
+function staffAndroidStatus(settings) {
+  if (settings.mode==='off') return 'Update notices are off.';
+  return (settings.mode==='required'?'Required':'Optional')+' update to '+settings.version+' is live.';
+}
+async function staffAndroidDenied(error) {
+  if (redirectSessionError(error)) { clearStaffView(); return true; }
+  if ([401,403].includes(error.status) || ['42501','staff_mfa_required'].includes(error.code)) {
+    await adminPage();
+    return true;
+  }
+  return false;
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest?.('[data-android-manage]');
+  if (!button) return;
+  event.stopImmediatePropagation();
+  void loadStaffAndroidNotice(button,true);
+});
+async function loadStaffAndroidNotice(button,edit=false) {
+  const view=adminData;
+  const current=()=>button?.isConnected && view===adminData && view?.role==='Super Admin' &&
+    session?.user?.id===view.userId && session.appAccess?.staff_role==='Super Admin' &&
+    !session.appAccess.staff_mfa_required && selectedTab()==='Settings';
+  if (!current() || button.disabled || dlg.open) return;
+  const status=button.parentElement.querySelector('[role=status]');
+  button.disabled=true;
+  status.textContent='Checking the current notice…';
+  try {
+    const settings=await rpc('android_release_settings',{});
+    if (!current()) return;
+    if (!window.BudgetRelease || !Number.isSafeInteger(settings?.revision) || settings.revision<0 ||
+        !['off','optional','required'].includes(settings.mode)) throw Error();
+    status.textContent=staffAndroidStatus(settings);
+    if (edit && !dlg.open) staffAndroidEditor(settings,current,status);
+  } catch (error) {
+    if (!current()) return;
+    // Avoid looping through the Settings mount if the API denies this read.
+    if (edit ? await staffAndroidDenied(error) : redirectSessionError(error)) return;
+    if (current()) {
+      status.textContent=error.code==='PGRST202' || error.status===404
+        ? 'Android update notices are not enabled on this server yet.'
+        : 'Could not load the notice. Please try again.';
+    }
+  } finally { button.disabled=false; }
+}
+function staffAndroidEditor(saved,current,status) {
+  const release=window.BudgetRelease;
+  modal('Android update notice',
+    '<form class="fields" data-android-editor><fieldset>'+
+    '<p data-android-status></p>'+
+    '<div class="android-setting"><label class="staff-method-publish">Enable update notice'+
+    '<input type="checkbox" role="switch" name="noticeEnabled" aria-controls="android-settings" aria-describedby="android-enabled-help"></label>'+
+    '<p id="android-enabled-help"></p><small data-android-first-link hidden></small></div>'+
+    '<div id="android-settings" data-android-details hidden>'+
+    '<div class="android-setting"><label class="staff-method-publish">Allow “Remind me later”'+
+    '<input type="checkbox" role="switch" name="allowLater" aria-describedby="android-later-help"></label>'+
+    '<p id="android-later-help" aria-live="polite"></p></div>'+
+    '<div class="android-destination"><label>New Android version<input name="version" placeholder="1.4.0" autocomplete="off" spellcheck="false" aria-describedby="android-url"></label>'+
+    '<label>Download from<select name="source"><option value="0">Mushavo Budget website</option>'+
+    '<option value="1">GitHub Releases</option></select></label></div>'+
+    '<small id="android-url" data-android-url></small><button type="button" data-android-test-link>Open download link</button>'+
+    '<label class="android-verified"><input type="checkbox" name="verified" disabled>I checked that this link downloads the correct APK.</label>'+
+    '<label>Public message<textarea rows="3" name="message" aria-describedby="android-count" placeholder="Tell people what changed"></textarea></label>'+
+    '<small id="android-count"></small>'+
+    '<section class="android-preview"><small>Notice preview</small><strong></strong><p></p><span></span></section>'+
+    '<small>Versions 1.3.5 and 1.3.6 use the earlier notice layout. They can delay an optional reminder for 24 hours or check again for a required update.</small></div>'+
+    '<p class="error" role="alert" hidden></p><button type="submit" class="primary"></button></fieldset></form>');
+  const form=dlg.querySelector('[data-android-editor]'),find=selector=>form.querySelector(selector);
+  const {noticeEnabled,allowLater,version,source,message,verified}=form.elements;
+  const noticeMode=()=>!noticeEnabled.checked?'off':allowLater.checked?'optional':'required';
+  const fieldset=find('fieldset'),test=find('[data-android-test-link]'),submit=find('button[type=submit]');
+  const error=find('[role=alert]'),close=dlg.querySelector('[data-close]');
+  const active=()=>current() && dlg.open && form.isConnected;
+  const getLink=()=>release.validVersion(version.value)?release.urls(version.value)[source.value]:'';
+  const warn=text=>{ error.hidden=!text; error.textContent=text; };
+  let checkedLink='',dirty=false,stale=false;
+  find('[data-android-status]').textContent=staffAndroidStatus(saved);
+  find('[data-android-status]').dataset.mode=saved.mode;
+  noticeEnabled.checked=saved.mode!=='off';
+  // Always start a new notice as optional. A previous requirement must never
+  // silently carry over after withdrawal.
+  allowLater.checked=saved.mode!=='required';
+  const firstDraft=saved.revision===0 && saved.mode==='off' && !saved.version;
+  version.value=firstDraft?androidDownloadVersion:saved.version;
+  if (firstDraft) find('[data-android-first-link]').textContent=release.urls(androidDownloadVersion)[0];
+  message.value=saved.message;
+  source.value=release.validVersion(saved.version) && saved.url===release.urls(saved.version)[1]?'1':'0';
+
+  function preview() {
+    const mode=noticeMode(),off=mode==='off',required=mode==='required',link=getLink();
+    const length=Array.from(message.value).length;
+    if (link!==checkedLink) { checkedLink=''; verified.checked=false; }
+    verified.disabled=!checkedLink;
+    find('[data-android-details]').hidden=off;
+    find('[data-android-first-link]').hidden=!firstDraft || !off || version.value!==androidDownloadVersion || source.value!=='0';
+    find('#android-enabled-help').textContent=off
+      ? (saved.mode==='off'?'Turn this on to prepare a notice.':'Save to stop showing this notice. Your last published details will be kept.')
+      : 'Only people using a version below the one you enter will see this notice.';
+    find('#android-later-help').textContent=required
+      ? 'Updating is required. Confirm the APK installs before blocking older versions.'
+      : 'People can keep using the app and see the reminder again when they reopen it.';
+    find('#android-later-help').classList.toggle('android-required',required);
+    find('[data-android-url]').textContent=link || 'Enter three numbers separated by dots, such as 1.4.0.';
+    test.disabled=!link;
+    find('#android-count').textContent=length+' / 400 characters';
+    find('#android-count').classList.toggle('error',length>400);
+    find('.android-preview strong').textContent=(required?'Update required':'Update available')+(link?' · '+version.value:'');
+    find('.android-preview p').textContent=message.value.trim() || 'Your message will appear here.';
+    find('.android-preview span').textContent=required?'Update now':'Update now · Remind me later';
+    submit.textContent=off?(saved.mode==='off'?'No active notice':'Turn off notice'):required?'Require update':'Post optional update';
+    submit.disabled=stale || (off?saved.mode==='off':!verified.checked);
+  }
+  preview();
+  function edit() {
+    dirty=true;
+    if (!stale) warn('');
+    preview();
+  }
+  form.addEventListener('input',edit);
+  form.addEventListener('change',edit);
+  function guard(event) {
+    if (fieldset.disabled || (dirty && !confirm('Discard changes to the Android notice?'))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+  close.addEventListener('click',guard);
+  dlg.addEventListener('cancel',guard);
+  dlg.addEventListener('close',()=>{
+    dlg.removeEventListener('cancel',guard);
+    form.remove();
+  },{once:true});
+
+  test.addEventListener('click',async()=>{
+    const url=getLink();
+    if (!active() || !release.validUrl(url,version.value)) return;
+    warn('');
+    try {
+      if (window.Capacitor?.isNativePlatform?.()) await window.Capacitor.Plugins.Browser.open({url});
+      else {
+        const link=document.createElement('a');
+        link.href=url; link.target='_blank'; link.rel='noopener noreferrer'; link.click();
+      }
+      if (active() && getLink()===url) { checkedLink=url; preview(); }
+    } catch {
+      if (active()) warn('Could not open the download. Check your connection and try again.');
+    }
+  });
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if (!active() || fieldset.disabled || submit.disabled) return;
+    const mode=noticeMode(),off=mode==='off',url=getLink(),text=message.value.trim();
+    if (!off) {
+      if (!verified.checked || checkedLink!==url || !release.validUrl(url,version.value)) return warn('Check the download link first.');
+      if (!/[^\s\u0085\u200b]/u.test(text) || Array.from(message.value).length>400) return warn('Enter a message of 1 to 400 characters.');
+      if (mode==='required' && !confirm('Require version '+version.value+'? This blocks older supported versions, including staff accounts. You can turn it off on the website.')) return;
+    }
+    fieldset.disabled=close.disabled=true;
+    const finish=globalThis.unsavedWork?.begin(form);
+    let confirmed=false;
+    submit.textContent='Saving…';
+    warn('');
+    try {
+      const result=await rpc('save_android_release',{p_revision:saved.revision,p_mode:mode,
+        p_version:off?saved.version:version.value,p_message:off?saved.message:text,p_url:off?saved.url:url});
+      if (!active()) return;
+      if (result?.revision!==saved.revision+1 || result.mode!==mode ||
+          (!off && (result.version!==version.value || result.url!==url || result.message!==text))) throw Error();
+      confirmed=true;
+      status.textContent=staffAndroidStatus(result);
+      dlg.close();
+      notify(status.textContent);
+    } catch (failure) {
+      if (!active() || await staffAndroidDenied(failure)) return;
+      stale=failure.code==='40001';
+      warn(stale?'Another administrator changed this notice. Copy your edits, then close and reopen to see the latest notice.':
+        'Could not confirm the change. Check the current notice before trying again.');
+    } finally {
+      finish?.(confirmed);
+      if (active()) { fieldset.disabled=close.disabled=false; preview(); }
+    }
+  });
+}
