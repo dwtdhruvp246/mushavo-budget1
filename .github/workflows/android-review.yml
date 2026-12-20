@@ -12,10 +12,19 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          ref: 9a8b748f6df2f84a3c40188eaf0234ec7de15fb1
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: 70b6936a62e6eee5b34855e1d0d4c61b9f5b9168
+          path: android-source
+          fetch-depth: 0
       - name: Collect the public web baseline and Android APK verification tool
         run: |
-          mkdir kit
-          git archive HEAD dist scripts tests | tar -x -C kit
+          mkdir -p kit/source kit/pilot kit/base
+          git archive HEAD AGENTS.md README.md config/production.json routes.sh docs/development-audit.md .github/workflows/development-audit.yml dist scripts tests migrations | tar -x -C kit/source
+          git -C android-source archive HEAD mobile .github/workflows/android-pilot.yml dist/staff.js dist/staff.css dist/android-release.js tests/android_release.cjs tests/android_updates.sql migrations/056_android_updates.sql | tar -x -C kit/pilot
+          git -C android-source archive 5e41e2c386a936537a6944e41a5c016518f0e003 dist/staff.js dist/staff.css | tar -x -C kit/base
           sdk="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)"
           cp "$sdk/lib/apksigner.jar" kit/
           cp "$sdk/NOTICE.txt" kit/NOTICE.txt
