@@ -126,6 +126,33 @@ async function connectTab(port, onDialog) {
   return {command, evaluate, wait, click, type, navigate:url=>command('Page.navigate',{url}), close:()=>socket.close()};
 }
 
+async function checkInstallOffer(tab,origin) {
+  const profiles = [
+    ['phone',390,'Linux; Android 15; Mobile','Linux armv8l'],
+    ['tablet',1280,'Linux; Android 14','Linux armv8l'],
+    ['ipad',1366,'Macintosh; Intel Mac OS X 10_15_7','MacIntel'],
+    ['desktop-site-tablet',1366,'X11; Linux x86_64','Linux x86_64'],
+    ['laptop',390,'Windows NT 10.0; Win64; x64','Win32']
+  ];
+  for (const [name,width,device,platform] of profiles) {
+    const desktop = name==='laptop';
+    await tab.command('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 ('+device+') AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',platform});
+    await tab.command('Emulation.setTouchEmulationEnabled',desktop ? {enabled:false} : {enabled:true,maxTouchPoints:5});
+    await tab.command('Emulation.setDeviceMetricsOverride',{width,height:840,deviceScaleFactor:1,mobile:!desktop});
+    const url = origin+'/about/?device='+name;
+    await tab.navigate(url);
+    await tab.wait('location.href==='+JSON.stringify(url)+' && document.readyState==="complete"',name+' installation check');
+    assert.equal(await tab.evaluate('document.querySelectorAll(\'link[rel="manifest"]\').length'),desktop?1:0,name+' manifest');
+    assert.equal(await tab.evaluate('window.dispatchEvent(new Event("beforeinstallprompt",{cancelable:true}))'),desktop,name+' browser prompt');
+    if (desktop) {
+      const manifest = await tab.command('Page.getAppManifest');
+      assert.equal(manifest.url,origin+'/manifest.webmanifest');
+      assert.equal(JSON.parse(manifest.data).id,'/workspace');
+    }
+  }
+  console.log('Chrome verified desktop PWA discovery and suppressed installation on phone, tablet, iPad and desktop-mode tablet profiles.');
+}
+
 async function run() {
   const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
     .find(bin=>bin && fs.existsSync(bin));
@@ -275,6 +302,7 @@ async function run() {
     console.log('Chrome discovered a new worker, preserved both signed-in tabs and an open payment draft, and refreshed each tab only on request.');
     await personal.command('Page.bringToFront');
     await require('./page_motion.cjs')(personal, origin);
+    await checkInstallOffer(personal,origin);
   } finally {
     for(const tab of tabs) tab.close();
     if (child.exitCode===null) child.kill();

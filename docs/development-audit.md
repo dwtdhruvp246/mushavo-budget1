@@ -250,3 +250,12 @@ Android release notices cover controls 10–24, 41–47, 58–59, 65–73, 79–
 Android 1.3.7 (version code 7) starts the permanent com.mushavobudget.app installation. The test application has a separate package name. Users sign in once in the new installation and can remove the test app after checking access. Pin each new signed release to the same package and signing certificate, with a higher version code. Keep the previous downloads available while older notices may be active.
 
 The first audit caught an extra read when opening Settings. The website now reads Android settings when the Super Admin opens the editor. Keep the one-request navigation checks in place. The isolated database checks and Android 15 launch passed. Verify each new download against the release digest and repeat the installation check before enabling its notice.
+
+## Desktop PWA installation
+
+Client `40f3aae15eaf25980f38` follows `d8197e8`, the rollback point. The pull request and Development audit track the release commits. No database or Android package change.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 44–47, 65–73, 101–105 | Installation offer, medium | The previous HTML exposed a manifest on all 17 pages. The offline regression first failed on the sign-in page. All generated pages now defer installation to a device check. Phones and tablets suppress prompts, including iPad and Android desktop mode. A narrow desktop keeps the original manifest. | Engineering runs `pwa_install.cjs` on each build. Use `release_update_browser.cjs` to verify Chrome manifest discovery and cancelable prompts on the device profiles. A browser can still offer manual shortcuts. Treat ambiguous touchscreen Linux devices as tablets. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | Offline build, service worker cache, refresh, draft protection and signed Android package checks passed. | Release owner checks the published pages, original manifest and signed APK in `deployed-site.cjs`. Repeat on shell, install or update changes. |
