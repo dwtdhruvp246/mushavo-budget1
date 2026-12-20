@@ -35,6 +35,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   node tests/cashbook_browser.cjs
 fi
 node tests/release_config.cjs
+node tests/pwa_install.cjs
 node tests/service_worker.cjs
 node tests/release_update.cjs
 node tests/android_release.cjs

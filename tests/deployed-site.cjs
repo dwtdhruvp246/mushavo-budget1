@@ -107,7 +107,8 @@ async function verify() {
     assert.deepEqual(catalogue.plans.map(plan=>plan.plan), ['Free','Personal','Family','Business']);
     assert.ok(catalogue.plans.every(p=>typeof p.available==='boolean'),'Public catalogue must report every plan switch');
   }
-  assert.match(await get('/app.html'), /id="app"/);
+  const signIn = await get('/app.html');
+  assert.match(signIn, /id="app"/);
   const fx = await fetch(origin+'/api/exchange-rates?currencies=USD', {redirect:'error'});
   assert.equal(fx.status,401,'Exchange rates require an authenticated customer');
   if (production) {
@@ -120,6 +121,12 @@ async function verify() {
   const analytics = await get('/admin?tab=Analytics');
   const versionTag = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="[\d.]+">/)[0];
   const workspaceShells = await Promise.all(['/workspace/','/v1/'].map(get));
+  for (const html of [homepage, pricing, signIn, analytics, ...workspaceShells]) {
+    assert.ok(html.includes('src="/pwa-install.js"') && !html.includes('rel="manifest"'),
+      'Waiting for the desktop-only install check on public, sign-in, staff and workspace pages');
+  }
+  assert.equal(await get('/manifest.webmanifest'),fs.readFileSync('dist/manifest.webmanifest','utf8'));
+  console.log('Verified desktop-only install check on the served pages and the original Mushavo manifest.');
   assert.ok([analytics, ...workspaceShells].every(html => html.includes(versionTag)), 'Waiting for the release number on the signed-in menus');
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
   assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
