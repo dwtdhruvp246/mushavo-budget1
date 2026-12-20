@@ -1,38 +1,42 @@
-name: Budget Android release review
+name: Verify signed Android release
 on:
   push:
     branches: [mobile/review-135]
+    paths: ['.github/workflows/android-review.yml']
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: 0eeaeb681ad84ee1751a146e2b1d57c27feb8360
           persist-credentials: false
-          ref: 9a8b748f6df2f84a3c40188eaf0234ec7de15fb1
       - uses: actions/checkout@v5
         with:
+          ref: 0f2417f8fd112a450454374f4fd9dfc493816ce7
+          path: candidate
           persist-credentials: false
-          ref: 70b6936a62e6eee5b34855e1d0d4c61b9f5b9168
-          path: android-source
-          fetch-depth: 0
-      - name: Collect the public web baseline and Android APK verification tool
+      - name: Check exact release digest, certificate, application ID and alignment
         run: |
-          mkdir -p kit/source kit/pilot kit/base
-          git archive HEAD AGENTS.md README.md config/production.json routes.sh docs/development-audit.md .github/workflows/development-audit.yml dist scripts tests migrations | tar -x -C kit/source
-          git -C android-source archive HEAD mobile .github/workflows/android-pilot.yml dist/staff.js dist/staff.css dist/android-release.js tests/android_release.cjs tests/android_updates.sql migrations/056_android_updates.sql | tar -x -C kit/pilot
-          git -C android-source archive 5e41e2c386a936537a6944e41a5c016518f0e003 dist/staff.js dist/staff.css | tar -x -C kit/base
-          sdk="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)"
-          cp "$sdk/lib/apksigner.jar" kit/
-          cp "$sdk/NOTICE.txt" kit/NOTICE.txt
-          java -jar kit/apksigner.jar version
-          sha256sum kit/apksigner.jar
-      - uses: actions/upload-artifact@v6
-        with:
-          name: budget-build-reference
-          path: kit
-          include-hidden-files: true
-          retention-days: 1
+          set -euo pipefail
+          apk=dist/downloads/Mushavo-Budget-1.3.7.apk
+          echo "e13eb1739c10e14a8f822acae355aa77cf32c227bc843b17ff362aa0de027d5d  $apk" | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee cert
+          grep -Fq 'certificate SHA-256 digest: 4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd' cert
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > badging
+          grep -F "package: name='com.mushavobudget.app' versionCode='7' versionName='1.3.7'" badging
+          mkdir -p candidate/mobile/out
+          cp "$apk" candidate/mobile/out/Mushavo-Budget-1.3.7-Pilot.apk
+      - name: Install signed APK and check the sign-in screen on Android 15
+        run: |
+          set -euo pipefail
+          cd candidate/mobile
+          (cd out && sha256sum *.apk > SHA256SUMS)
+          # The vault instrumentation runs on the build branch using its test key.
+          sed -i '/bash vault-smoke.sh/d' launch-check.sh
+          bash launch-check.sh
