@@ -1268,3 +1268,44 @@ body:has(.staff-inbox[open]) { overflow: hidden; }
   .staff-search:has([name=plan]) { grid-template-columns:minmax(0,1fr); }
 }
 @media print { .staff-search { display:none; } }
+
+.staff-android { margin-top: var(--admin-gap); }
+.staff-android > div { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding-top: 1rem; }
+.staff-android [role=status], #dialog [data-android-editor] :is(p,small) {
+  font-size: .9rem; line-height: 1.45; color: var(--mb-muted); margin: 0; overflow-wrap: anywhere;
+}
+#dialog [data-android-editor] :is(fieldset,[data-android-details],.android-preview) {
+  display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: .75rem;
+}
+#dialog [data-android-editor] fieldset { border: 0; margin: 0; padding: 0; width: 100%; }
+#dialog [data-android-editor] [hidden] { display: none; }
+#dialog [data-android-editor] .error { color: var(--mb-danger); }
+#dialog [data-android-editor] .android-verified { display: flex; gap: .65rem; align-items: center; cursor: pointer; }
+#dialog [data-android-editor] .android-verified input { flex: none; width: 1.2rem; height: 1.2rem; min-height: 0; margin: 0; accent-color: var(--mb-green); }
+#dialog [data-android-editor] .android-preview { background: var(--mb-mint); padding: 1rem; border-radius: var(--mb-control); gap: .4rem; }
+#dialog [data-android-editor] .android-preview p { white-space: pre-wrap; color: var(--mb-ink); }
+#dialog [data-android-editor] .android-preview span { color: var(--mb-dark); font-size: .9rem; font-weight: 700; }
+
+#dialog:has([data-android-editor]) { width:min(37rem,calc(100% - 1.25rem)); }
+#dialog [data-android-editor] [data-android-status] {
+  justify-self:start; background:var(--mb-mint); color:var(--mb-dark);
+  border-radius:1rem; padding:.3rem .75rem; font-size:.82rem; font-weight:700;
+}
+#dialog [data-android-editor] [data-mode="off"] { background:#eef2f7; color:#475569; }
+#dialog [data-android-editor] .android-setting { border-bottom:1px solid var(--mb-line); padding-bottom:.75rem; }
+#dialog [data-android-editor] .staff-method-publish { justify-content:space-between; font-size:1rem; }
+#dialog [data-android-editor] .android-setting p { padding-right:.35rem; }
+#dialog [data-android-editor] :is(.android-required,[data-mode="required"]) {
+  color:#854000; background:#fff6de; border-radius:.6rem; padding:.55rem .7rem;
+}
+#dialog [data-android-editor] .android-destination { display:grid; gap:.75rem; grid-template-columns:1fr 1.5fr; }
+#dialog [data-android-editor] .android-destination label { min-width:0; }
+#dialog [data-android-editor] [data-android-first-link] { display:block; margin-top:.6rem; }
+#dialog [data-android-editor] [data-android-first-link][hidden] { display:none; }
+#dialog [data-android-editor] :is([data-android-url],[data-android-first-link]) { background:#f1f5f9; padding:.6rem; border-radius:.5rem; }
+#dialog [data-android-editor] #android-count { text-align:right; font-variant-numeric:tabular-nums; margin-top:-.5rem; }
+#dialog [data-android-editor] button:disabled { opacity:.65; cursor:not-allowed; }
+#dialog [data-android-editor] :is(textarea,select,input[name=version]) { width:100%; font-size:1rem; }
+@media (max-width:36rem) {
+  #dialog [data-android-editor] .android-destination { grid-template-columns:minmax(0,1fr); }
+}
