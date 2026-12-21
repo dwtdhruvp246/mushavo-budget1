@@ -54,7 +54,7 @@ for(const file of ['runtime.js','app.js','cashbook.js','shared.js','staff.js']) 
   write(file,read(file).replaceAll('localStorage','sessionStorage'));
 }
 edit('runtime.js',[
-  [/function setSession\(next\) \{\n/g,"function setSession(next) {\n  if (next?.appAccess?.staff_mfa_required) window.androidInbox?.clear();\n  if (!next || session?.user?.id && next.user?.id !== session.user.id) window.androidPush?.unlink(session?.access_token);\n"],
+  [/function setSession\(next\) \{\n/g,"function setSession(next) {\n  if (!next?.appAccess?.customer || next.appAccess.staff_mfa_required || next.user?.id!==session?.user?.id) window.phoneLock?.protect?.();\n  if (next?.appAccess?.staff_mfa_required) window.androidInbox?.clear();\n  if (!next || session?.user?.id && next.user?.id !== session.user.id) window.androidPush?.unlink(session?.access_token);\n"],
   [/  session = next;\n/g,"  if (!next || next.user?.id !== session?.user?.id || next.refresh_token !== session?.refresh_token) savedSession.persist(next);\n  session = next;\n"],
   [/  location\.replace\(error\.code === 'account_unavailable' \?/g, "  void savedSession.leave(error.code === 'account_unavailable' ?"],
   [/  const res = await fetch\(backendUrl\(path\), \{/g,"  const res = await fetch(backendUrl(path), {\n    cache:'no-store',credentials:'omit',redirect:'error',"],
@@ -67,6 +67,10 @@ edit('runtime.js',[
   [/const nav = [^\n]+\nconst foot = [^\n]+\n/g,''],
   [/    try \{ await post\('\/auth\/v1\/logout', \{\}\); \} catch \{\}\n    setSession\(null\);\n    location.assign\('\/'\);/g,'    await mobileSignOut();'],
   [/if \(result\?\.redirectTo\) location.assign\(result.redirectTo\);/g,'if (result?.redirectTo) location.replace(result.redirectTo);']
+]);
+edit('account-links.js',[
+  [/    dialog\.showModal\(\);/g,"    window.phoneLock?.protect?.();\n    dialog.showModal();"],
+  [/    view\.dialog\.remove\(\);/g,"    view.dialog.remove();\n    void window.phoneLock?.capture?.();"]
 ]);
 edit('staff.js',[
   [/const androidDownloadVersion='[0-9.]+';/g,"const androidDownloadVersion='"+version+"';"],
@@ -87,7 +91,7 @@ edit('workspace-frame.js',[
   [/data-workspace-menu aria-expanded/g, 'data-workspace-menu aria-label="Menu" aria-expanded']
 ]);
 edit('app.js',[
-  [/    recordWorkspaceVisit\(scope\);/g,"    recordWorkspaceVisit(scope);\n    window.androidPush?.ready();"],
+  [/    recordWorkspaceVisit\(scope\);/g,"    recordWorkspaceVisit(scope);\n    void window.phoneLock?.capture?.();\n    window.androidPush?.ready();"],
   [/\+account\+reminders\+/g,"+account+(window.androidPush?.link('settings')||'')+(window.phoneLock?.link('settings')||'')+reminders+"],
   [/if \(!access.customer\) \{ data = null; location.replace\('\/admin'\); return; \}/g,
     "if (!access.customer || access.staff_mfa_required) { data = null; location.replace('/admin.html'); return; }"],

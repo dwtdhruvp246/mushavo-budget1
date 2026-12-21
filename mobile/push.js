@@ -20,6 +20,9 @@ window.androidPush = (() => {
   const crossPage='mb.push.open';
   let owner, busy=false, first=false, opening=false, tapBusy=false;
   let timer, pendingTap, cleanup=Promise.resolve(), lastSync=0, checkTest, testTimer;
+  let syncing, generation=0, confirmTest;
+  const valid=prefs=>prefs?.enabled===true && Object.keys(prefs).length===Object.keys(defaults).length &&
+    Object.keys(defaults).every(k=>typeof prefs[k]==='boolean');
   const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
   function inboxButton(place) {
     if (!window.androidInbox?.open) return '';
@@ -42,9 +45,9 @@ window.androidPush = (() => {
     return rpc('android_push_device',{p_action:action,p_device:device,p_token:token || null,
       p_version:appVersion(),p_zone:zone(),p_prefs:prefs},{signal:AbortSignal.timeout(12000)});
   }
-  async function remove(token) {
+  async function remove(token,forgetUser) {
     // Rotate the device id and suppress late deliveries locally, even offline.
-    const {device}=await phone.disable();
+    const {device}=await phone.disable(forgetUser?{userId:forgetUser,forget:true}:{});
     if (!device || !token || !navigator.onLine) return;
     try {
       await mobileTransport.requireNativeBuild();
@@ -56,6 +59,9 @@ window.androidPush = (() => {
     } catch { /* The local device was already unbound. */ }
   }
   function unlink(token) {
+    generation++;
+    syncing=null;
+    lastSync=0;
     clearTimeout(timer);
     stopTest();
     window.androidInbox?.clear?.();
@@ -81,7 +87,7 @@ window.androidPush = (() => {
   const find=selector=>panel.querySelector(selector);
   function stopTest() {
     clearTimeout(testTimer);
-    checkTest=null;
+    checkTest=confirmTest=null;
   }
   // Only the explicit button asks the server to send. Reading a test never
   // supplies a destination, payload, registration token or another account.
@@ -90,7 +96,7 @@ window.androidPush = (() => {
     const active=()=>current(id) && panel.open && form.isConnected && checkTest===refresh;
     const states={
       none:'Only this phone will receive the test.',
-      waiting:'Test queued. Delivery can take a minute.',
+      waiting:'Test queued. Waiting for this phone to confirm delivery…',
       sending:'Sending your test to Firebase…',
       accepted:'Firebase accepted the test. This phone has not confirmed it yet.',
       shown:'Test notification shown on this phone.',
@@ -99,13 +105,28 @@ window.androidPush = (() => {
       unavailable:'Testing is unavailable. Reopen your settings and try again.',
       limited:'Test limit reached. You can send up to five tests per hour.'
     };
-    let running=false,until=0;
+    let running=false,until=0,expected=null;
+    // Native display can precede the first poll or even the send response.
+    // Verify the exact requested test and binding without another network call.
+    async function displayed() {
+      if (!expected || !active() || busy || !form.elements.enabled.checked) return;
+      const test=expected;
+      const state=await phone.status({userId:id}).catch(()=>null);
+      if (active() && !busy && form.elements.enabled.checked && expected===test &&
+          state?.enabled && state.device===device && state.permission==='granted' && state.lastTest===test) {
+        clearTimeout(testTimer);
+        line.textContent=states.shown;
+        line.dataset.result='shown';
+        check.hidden=true;
+        send.disabled=running;
+      }
+    }
     async function read(requestSend) {
       if (!active() || running || busy || document.hidden || !form.elements.enabled.checked) return;
       clearTimeout(testTimer);
       running=true;
       send.disabled=check.disabled=true;
-      if (requestSend) line.textContent='Requesting your test…';
+      if (requestSend) { expected=null;line.textContent='Requesting your test…'; }
       try {
         if (!navigator.onLine) throw Error();
         await mobileTransport.requireNativeBuild();
@@ -128,9 +149,11 @@ window.androidPush = (() => {
         line.textContent=states[status];
         line.dataset.result=status;
         const pending=['waiting','sending','accepted'].includes(status);
+        expected=pending && uuid(result.id)?result.id:null;
         if (requestSend) until=Date.now()+100000;
         if (pending && Date.now()<until && !document.hidden) testTimer=setTimeout(refresh,8000);
         check.hidden=!pending && status!=='unavailable';
+        if (expected) void displayed();
       } catch {
         if (!active()) return;
         line.textContent='Could not confirm the test. Reconnect and check again.';
@@ -146,6 +169,7 @@ window.androidPush = (() => {
     }
     function refresh() {void read(false);}
     checkTest=refresh;
+    confirmTest=displayed;
     send.onclick=()=>void read(true);
     check.onclick=refresh;
     refresh();
@@ -166,7 +190,7 @@ window.androidPush = (() => {
       (prefs[key]?' checked':'')+'></label>';
     panel.innerHTML='<form><header><span>'+bell+'</span><h2 id="mb-push-heading">'+
       (intro?'Get phone alerts?':'Push notifications')+'</h2></header>'+
-      '<p>Choose alerts for this account on this phone. Email and the in-app bell stay separate.</p>'+
+      '<p>This phone remembers your choices for this account. Alerts pause when you sign out and resume when you sign back in. Email and the in-app bell stay separate.</p>'+
       '<fieldset>'+
       (intro?'':'<section class="mb-push-state"><strong data-registration>'+registration+'</strong>'+
         (connected?'<p role="status" data-test-result>Checking the last test…</p>'+
@@ -214,17 +238,17 @@ window.androidPush = (() => {
           if (!navigator.onLine || unavailable) throw Error();
           await mobileTransport.requireNativeBuild();
           if (!active()) return;
-          const binding=await phone.enable({userId:id});
-          activated=!settings?.enabled;
+          const binding=await phone.enable({userId:id,interactive:true});
+          activated=!device;
           if (!active()) return;
           const selected={...prefs,enabled:true};
           for (const k of options) selected[k]=form.elements[k].checked;
           const result=await request('save',binding,selected);
-          if (!result?.registered || !result.prefs?.enabled) throw Error();
-        } else {
-          await phone.decline({userId:id});
+          if (!result?.registered || !valid(result.prefs)) throw Error();
           if (!active()) return;
-          await remove(session.access_token);
+          await phone.remember({userId:id,device:binding.device,prefs:result.prefs});
+        } else {
+          await remove(session.access_token,id);
         }
         if (!active()) return;
         stopTest();
@@ -247,6 +271,7 @@ window.androidPush = (() => {
   }
 
   async function open(id) {
+    if (syncing) await syncing;
     if (!current(id) || opening || busy || document.querySelector('dialog[open]')) return;
     if (staffDocument) document.querySelector('.staff-menu-toggle[aria-expanded="true"]')?.click();
     else setWorkspaceDrawer(false);
@@ -256,8 +281,10 @@ window.androidPush = (() => {
     try {
       state=await phone.status({userId:id});
       if (!active()) return;
-      if (!state.enabled) return render(id,null,false,state.permission==='denied');
-      if (state.permission!=='granted') return render(id,null,false,true);
+      if (!state.enabled || state.permission!=='granted') {
+        const saved=valid(state.saved)?state.saved:null;
+        return render(id,saved,false,state.permission==='denied',!!saved && !navigator.onLine);
+      }
       if (!navigator.onLine) throw Error();
       await mobileTransport.requireNativeBuild();
       if (!active()) return;
@@ -365,30 +392,49 @@ window.androidPush = (() => {
       }
     }
   }
-  async function sync(id,initial=false) {
-    if (!current(id) || opening || busy || panel.open) return;
+  function sync(id,initial=false) {
+    if (syncing || !current(id) || opening || busy || panel.open) return;
+    const turn=generation;
+    syncing=refreshBinding(id,initial,turn).finally(()=>{ if (generation===turn) syncing=null; });
+  }
+  async function refreshBinding(id,initial,turn) {
+    const active=()=>turn===generation && current(id);
+    let restoring=false;
     try {
+      await cleanup;
+      if (!active()) return;
       const state=await phone.status({userId:id});
-      if (!current(id) || opening || busy || panel.open) return;
+      if (!active()) return;
       if (state.bound && !state.enabled) await phone.disable();
-      if (!current(id)) return;
+      if (!active()) return;
       if (state.enabled && state.permission!=='granted') return await remove(session.access_token);
-      if (!state.enabled) {
+      if (!state.enabled && !valid(state.saved)) {
         if (initial && !state.asked && !blocked() && !opening && !busy) render(id,null,true,state.permission==='denied');
         return;
       }
-      if (!navigator.onLine || !initial && Date.now()-lastSync<30000) return;
-      lastSync=Date.now();
+      if (state.permission!=='granted' || !navigator.onLine || !initial && Date.now()-lastSync<30000) return;
       await mobileTransport.requireNativeBuild();
-      if (!current(id) || busy || opening || panel.open) return;
+      if (!active()) return;
       const binding=await phone.enable({userId:id});
-      if (!current(id) || busy || opening || panel.open) return;
-      const result=await request('sync',binding);
-      if (current(id) && !busy && !opening && !panel.open && result?.registered===false) {
-        await phone.disable();
+      if (!active()) return;
+      restoring=!state.enabled;
+      const result=restoring?await request('save',binding,state.saved):await request('sync',binding);
+      if (!active()) return;
+      if (!result?.registered || !valid(result.prefs)) {
+        await remove(session.access_token,restoring?undefined:id);
+        if (!active()) return;
         notify('Open Push notifications in the menu to reconnect this phone.');
+        return;
       }
-    } catch { /* Retry on return or reconnect, never block sign-in. */ }
+      // Upgrade an existing approved installation from its server choices.
+      if (!valid(state.saved) || Object.keys(defaults).some(k=>state.saved[k]!==result.prefs[k])) {
+        await phone.remember({userId:id,device:binding.device,prefs:result.prefs});
+      }
+      if (active()) lastSync=Date.now();
+    } catch {
+      if (restoring && active()) await remove(session.access_token).catch(()=>{});
+      // Retry on return or reconnect, never block sign-in.
+    }
   }
   function ready() {
     if (!session?.user?.id || owner===session.user.id) return;
@@ -406,6 +452,7 @@ window.androidPush = (() => {
     if (!document.hidden) void tap(owner);
   });
   void phone.addListener('pushTap',()=>void tap(owner));
+  void phone.addListener('pushTestShown',()=>void confirmTest?.());
   void phone.addListener('pushToken',()=>{if (!busy) void sync(owner,true);});
   return Object.freeze({ready,resume,back,unlink,settled:()=>cleanup,link});
 })();

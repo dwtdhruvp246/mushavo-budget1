@@ -84,6 +84,32 @@ public final class MushavoPushPlugin extends Plugin {
 
     private SharedPreferences state() { return MushavoMessagingService.state(getContext()); }
 
+    // Only these booleans survive logout, scoped to this installation and the
+    // hashed account. Never persist registration credentials in this record.
+    private static final String[] CHOICES = {"enabled","bills","payments","subscription",
+        "grants","support","invitations","updates","admin","announcements"};
+    private static boolean valid(JSONObject choices) {
+        if (choices == null || choices.length() != CHOICES.length) return false;
+        for (String key : CHOICES) if (!(choices.opt(key) instanceof Boolean)) return false;
+        return Boolean.TRUE.equals(choices.opt("enabled"));
+    }
+
+    @PluginMethod public void remember(PluginCall call) {
+        local(call,true,account -> {
+            JSONObject choices = call.getObject("prefs");
+            String device = call.getString("device");
+            if (!valid(choices) || !account.equals(state().getString("active",null))
+                    || device == null || !device.equals(state().getString("device",null))) {
+                throw new IllegalArgumentException();
+            }
+            String key = "choices."+account;
+            String value = choices.toString();
+            if (!value.equals(state().getString(key,null)) &&
+                    !state().edit().putString(key,value).commit()) throw new IllegalStateException();
+            call.resolve();
+        });
+    }
+
     private boolean needsPermission() {
         return Build.VERSION.SDK_INT >= 33 &&
             getContext().checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
@@ -103,6 +129,15 @@ public final class MushavoPushPlugin extends Plugin {
             result.put("enabled",account.equals(bound));
             if (account.equals(bound)) result.put("lastTest",state().getString("lastTest",""));
             result.put("asked",state().getBoolean("asked."+account,false));
+            try {
+                String saved = state().getString("choices."+account,null);
+                if (saved != null) {
+                    JSONObject choices = new JSONObject(saved);
+                    if (valid(choices)) result.put("saved",choices);
+                }
+            } catch (org.json.JSONException | ClassCastException invalid) {
+                // Corrupt data cannot imply consent or prevent local revocation.
+            }
             result.put("permission",permission());
             call.resolve(result);
         });
@@ -139,7 +174,7 @@ public final class MushavoPushPlugin extends Plugin {
         });
     }
 
-    private void stop() {
+    private void stop(String forget) {
         ++generation;
         boolean erase = state().contains("active") || fetching;
         if (enabling != null) {
@@ -147,7 +182,7 @@ public final class MushavoPushPlugin extends Plugin {
             enabling = null;
         }
         fetching = false;
-        MushavoMessagingService.clearBinding(getContext());
+        MushavoMessagingService.clearBinding(getContext(),forget);
         if (!erase) return;
         // Local revocation and removal of displayed messages happen first and
         // require no connection. Old deliveries cannot match the new device ID.
@@ -159,9 +194,10 @@ public final class MushavoPushPlugin extends Plugin {
     }
 
     @PluginMethod public void disable(PluginCall call) {
-        local(call,false,ignored -> {
+        boolean forget = Boolean.TRUE.equals(call.getBoolean("forget"));
+        local(call,forget,account -> {
             String id = MushavoMessagingService.device(getContext());
-            stop();
+            stop(forget ? account : null);
             JSObject result = new JSObject();
             result.put("device",id);
             call.resolve(result);
@@ -171,8 +207,13 @@ public final class MushavoPushPlugin extends Plugin {
     @PluginMethod public void enable(PluginCall call) {
         local(call,true,account -> {
             String bound = state().getString("active",null);
-            if (bound != null && !bound.equals(account)) stop();
+            if (bound != null && !bound.equals(account)) stop(null);
             if (enabling != null) { call.reject(UNAVAILABLE); return; }
+            // Refresh and restore must never launch the OS permission dialog,
+            // even if permissions changed since the JavaScript status read.
+            if (!Boolean.TRUE.equals(call.getBoolean("interactive")) && !"granted".equals(permission())) {
+                call.reject(DENIED); return;
+            }
             enabling = call;
             request = ++generation;
             state().edit().putBoolean("asked."+account,true).apply();

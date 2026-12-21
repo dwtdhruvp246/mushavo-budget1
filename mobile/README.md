@@ -1,6 +1,16 @@
-# Mushavo Budget • Android 1.3.12
+# Mushavo Budget • Android 1.3.13
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.13
+
+Android version code 13 uses the permanent application ID. Verify the signed upgrade over 1.3.12 before replacing the latest download. The current release notice remains independent.
+
+- This installation remembers the signed-in account’s approved notification switches separately from the active delivery token. Signing out stops delivery, clears posted alerts and rotates the identifier. Signing back into the same account restores the choices after access and Android permission checks. Turning alerts off explicitly clears that account’s saved opt-in. Users who signed out before upgrading may need to enable alerts once.
+- Under Settings → Privacy & Security, Allow screenshots is off by default. The choice applies only to this account’s unlocked customer workspace on this phone. Screen sharing can also expose financial details. Sign-in, account-link, staff and lock screens stay protected.
+- The private test dialog listens for the matching local display confirmation. Provider acceptance alone does not establish delivery. Server migration 077 checks for due work between the normal minute runs and works independently of the APK.
+
+Audit controls 10–24, 44–49, 58–59, 61–73, 78–82, 85–89, 96 and 101–116 apply. The release baseline is `04fd3420`. Local controller and biometric regressions passed with isolated accounts. Run the full Chrome suite and Android 15 workflow at this candidate commit. Recheck offline sign-out, identity isolation, explicit refusal, revoked permissions, cold and warm unlock, foreground transitions, the protected staff view and the signed upgrade before promoting the download.
 
 ## Release 1.3.12
 

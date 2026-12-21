@@ -7,6 +7,8 @@ import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.util.Base64;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -23,6 +25,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Arrays;
 
 /**
@@ -67,6 +71,9 @@ public final class MushavoBiometricPlugin extends Plugin {
     @PluginMethod public void configure(PluginCall call) {
         local(call, gate -> gate.change(call, call.getBoolean("enabled")));
     }
+    @PluginMethod public void screenshots(PluginCall call) {
+        local(call, gate -> gate.screenshots(call));
+    }
 
     // Activity-owned, never static. A fresh Activity always starts locked when
     // enabled. Page navigation and warm resumes cannot reset the native gate.
@@ -80,6 +87,7 @@ public final class MushavoBiometricPlugin extends Plugin {
         private Button unlock;
         private PluginCall pending, setting;
         private boolean foreground, authenticating, enable, signingOut, autoPrompt;
+        private boolean captureAllowed, resumed, focused;
 
         Gate(MainActivity activity, WebView web) {
             this.activity = activity;
@@ -90,6 +98,52 @@ public final class MushavoBiometricPlugin extends Plugin {
         }
 
         boolean blocked() { return cover != null; }
+
+        // A stored opt-in is never sufficient by itself. Only a freshly verified
+        // customer workspace may request it for the current foreground document.
+        private boolean workspace() {
+            return trusted(web) && Arrays.asList("/workspace", "/workspace/", "/v1", "/v1/")
+                .contains(Uri.parse(web.getUrl()).getEncodedPath());
+        }
+
+        private void updateWindow() {
+            if (captureAllowed && focused && resumed && foreground && !blocked() &&
+                    !authenticating && !signingOut && workspace() && MushavoSessionPlugin.hasRecord(activity)) {
+                activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } else {
+                activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        }
+
+        void focus(boolean value) { focused = value; updateWindow(); }
+        void pause() { resumed = false; updateWindow(); }
+        void protect() { captureAllowed = false; updateWindow(); }
+
+        private void screenshots(PluginCall call) {
+            String id = call.getString("userId");
+            if (id == null) { protect(); call.resolve(); return; }
+            try {
+                if (!id.matches("[0-9a-fA-F-]{36}") || !workspace() || blocked() || !foreground ||
+                        signingOut || !MushavoSessionPlugin.hasRecord(activity)) throw new IOException();
+                byte[] hash = MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+                File optIn = new File(activity.getNoBackupFilesDir(), "mushavo.capture." +
+                    Base64.encodeToString(hash, Base64.NO_WRAP | Base64.URL_SAFE));
+                Boolean requested = call.getBoolean("enabled");
+                if (requested != null) {
+                    if (!resumed || !focused || authenticating) throw new IOException();
+                    if (requested) optIn.createNewFile();
+                    else if (optIn.exists() && !optIn.delete()) throw new IOException();
+                }
+                captureAllowed = optIn.isFile();
+                updateWindow();
+                JSObject state = new JSObject();
+                state.put("enabled", captureAllowed);
+                call.resolve(state);
+            } catch (Exception unavailable) {
+                protect();
+                call.reject("Screenshot settings unavailable.");
+            }
+        }
 
         private boolean available() {
             try {
@@ -121,6 +175,8 @@ public final class MushavoBiometricPlugin extends Plugin {
 
         void resume() {
             foreground = true;
+            resumed = true;
+            updateWindow();
             maybePrompt();
         }
 
@@ -132,6 +188,7 @@ public final class MushavoBiometricPlugin extends Plugin {
 
         void stop() {
             foreground = false;
+            protect();
             if (authenticating) {
                 cancelled();
                 prompt.cancelAuthentication();
@@ -155,6 +212,7 @@ public final class MushavoBiometricPlugin extends Plugin {
             if (!foreground || authenticating || signingOut) return;
             if (!available()) { cancelled(); return; }
             authenticating = true;
+            updateWindow();
             String title = setting == null ? "Unlock Mushavo Budget" :
                 enable ? "Turn on biometric unlock" : "Turn off biometric unlock";
             try {
@@ -166,6 +224,7 @@ public final class MushavoBiometricPlugin extends Plugin {
 
         private void cancelled() {
             authenticating = false;
+            updateWindow();
             if (setting != null) {
                 setting.reject("Biometric unlock was not changed.");
                 setting = null;
@@ -194,6 +253,7 @@ public final class MushavoBiometricPlugin extends Plugin {
                     } else forget(activity);
                     call.resolve(status());
                 } catch (IOException failed) { call.reject(ERROR); }
+                updateWindow();
             } else if (blocked() && flag.exists() && trusted(web)) {
                 reveal();
                 if (pending != null) pending.resolve();

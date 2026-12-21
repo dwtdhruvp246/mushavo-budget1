@@ -73,6 +73,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.view.WindowManager;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
     MushavoBiometricPlugin.Gate gate;
@@ -105,7 +106,21 @@ public class MainActivity extends BridgeActivity {
         MushavoMessagingService.capture(this, getIntent());
         super.onCreate(state);
         gate = new MushavoBiometricPlugin.Gate(this, getBridge().getWebView());
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override public void onPageStarted(android.webkit.WebView view) { gate.protect(); }
+        });
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         if (state == null && link != null) super.onNewIntent(link);
+    }
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (gate != null) gate.focus(focused);
+    }
+    @Override
+    public void onPause() {
+        if (gate != null) gate.pause();
+        super.onPause();
     }
     @Override
     public void onResume() {
@@ -120,6 +135,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onNewIntent(Intent intent) {
         Intent link = takeAccountLink(intent);
+        if (link != null && gate != null) gate.protect();
         super.onNewIntent(link == null ? intent : link);
         MushavoMessagingService.capture(this,intent);
     }

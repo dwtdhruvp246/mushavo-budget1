@@ -15,6 +15,8 @@ const paymentId='11000000-0000-4000-8000-000000000005';
 const announcementId='11000000-0000-4000-8000-000000000006';
 const grantId='11000000-0000-4000-8000-000000000007';
 const receiptId='11000000-0000-4000-8000-000000000008';
+const choices={enabled:true,bills:true,payments:true,subscription:true,grants:false,support:true,
+  invitations:true,updates:false,admin:true,announcements:false};
 let browser;
 before(async()=>{browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',
   args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});});
@@ -24,12 +26,16 @@ async function install(t,opts={}) {
   const context=await browser.newContext({viewport:{width:320,height:680},isMobile:true,hasTouch:true,
     timezoneId:'Africa/Johannesburg',serviceWorkers:'block'});
   const state={errors:[],requests:[],tests:[],inbox:[],disabled:0,enabled:0,asked:false,role:opts.role,
-    testState:'none',prefs:opts.enabled?{enabled:true,updates:false,subscription:true,announcements:false}:null};
+    testState:'none',prefs:opts.enabled?{...choices}:null,saved:opts.saved||null,permission:opts.permission||
+      (opts.enabled||opts.saved?'granted':'prompt')};
   const access={customer:!opts.role,staff_role:opts.role||null,staff_mfa_required:false};
   const session={user:{id:person,email:'push@example.invalid'},appAccess:access,
     access_token:'test-bearer',refresh_token:'test-refresh',expires_at:4102444800};
   t.after(async()=>{await context.close();assert.deepEqual(state.errors,[]);});
   await context.exposeFunction('nativeChange',k=>{state[k]++;});
+  await context.exposeFunction('readChoices',userId=>({saved:userId===person?state.saved:null,permission:state.permission}));
+  await context.exposeFunction('writeChoices',prefs=>{state.saved=prefs;});
+  await context.exposeFunction('grantPermission',()=>{state.permission='granted';});
   await context.addInitScript(({session,device,opts})=>{
     if (location.origin!=='https://localhost') return;
     // Signing out clears all session storage and lands on /app.html. Do not
@@ -37,20 +43,33 @@ async function install(t,opts={}) {
     if (location.pathname===(opts.role?'/admin.html':'/')) sessionStorage.setItem('mb.session',JSON.stringify(session));
     const listeners={};
     const n=window.handset={device,bound:!!(opts.enabled||opts.other),enabled:!!opts.enabled,
-      asked:!!opts.enabled,permission:opts.enabled?'granted':'prompt',listeners,tap:opts.tap};
+      asked:!!(opts.enabled||opts.saved||opts.asked),permission:null,listeners,tap:opts.tap};
     window.Capacitor={isNativePlatform:()=>true,Plugins:{
       App:{addListener:async(k,fn)=>{listeners[k]=fn;}},
       Browser:{open:async()=>{}},Filesystem:{readdir:async()=>({files:[]})},
       MushavoPush:{
         addListener:async(k,fn)=>{listeners[k]=fn;},
-        status:async()=>({...n}),
+        status:async({userId})=>{
+          const saved=await window.readChoices(userId);
+          return {...n,...saved,permission:n.permission||saved.permission};
+        },
+        remember:async({userId,device:id,prefs})=>{
+          if(!n.enabled || id!==device || userId!==session.user.id) throw Error();
+          await window.writeChoices(prefs);
+        },
         decline:async()=>{n.asked=true;},
-        disable:async()=>{n.bound=n.enabled=false;await window.nativeChange('disabled');return {device};},
-        enable:async({userId})=>{
+        disable:async({forget=false}={})=>{
+          n.bound=n.enabled=false;
+          if(forget){n.asked=true;await window.writeChoices(null);}
+          await window.nativeChange('disabled');return {device};
+        },
+        enable:async({userId,interactive=false})=>{
           if(userId!==session.user.id) throw Error();
           await window.nativeChange('enabled');
           n.asked=true;
+          if (!interactive && (await window.readChoices(userId)).permission!=='granted') throw Error();
           if(opts.deny){n.permission='denied';throw Error();}
+          await window.grantPermission();
           n.enabled=n.bound=true;
           n.permission='granted';
           return {device,token:'fictional-phone-registration-only'};
@@ -108,6 +127,7 @@ async function install(t,opts={}) {
       if(opts.fail)return send({message:'unavailable'},503);
       if(opts.unregistered && body.p_action==='get')return send({registered:false,prefs:{enabled:false}});
       if(body.p_action==='save')state.prefs=body.p_prefs;
+      if(body.p_action==='remove')state.prefs=null;
       return send({registered:body.p_action!=='remove',prefs:state.prefs});
     }
     if(opts.role) {
@@ -168,6 +188,42 @@ test('Phone alerts require consent, preserve opt-outs and unlink before sign-out
   await page.locator('#mobile-login').waitFor();
   assert.equal(state.disabled,1);
   assert.equal(state.requests.at(-1).p_action,'remove');
+  assert.equal(state.prefs,null);
+  assert.deepEqual(state.saved,state.requests[0].p_prefs);
+  await page.goto(origin+'/');
+  await menu();
+  await panel.getByText('Registered on this phone').waitFor();
+  assert.equal(await panel.locator('[name=payments]').isChecked(),false);
+  assert.equal(await panel.locator('[name=announcements]').isChecked(),false);
+  assert.deepEqual(state.requests.filter(r=>r.p_action==='save').map(r=>r.p_prefs),[state.saved,state.saved]);
+  await panel.locator('[name=enabled]').click();
+  await submit.click();
+  await panel.waitFor({state:'hidden'});
+  assert.equal(state.saved,null);
+  await page.evaluate(()=>androidPush.resume());
+  await menu();
+  await panel.getByText('Off on this phone').waitFor();
+  assert.equal(state.enabled,2,'Turning off must not restore the registration');
+});
+test('Upgrade backs up only confirmed choices on this installation',async t=>{
+  const {state,menu,panel}=await install(t,{enabled:true});
+  await menu();
+  await panel.getByText('Registered on this phone').waitFor();
+  assert.deepEqual(state.saved,choices);
+  assert.equal(state.requests.filter(r=>r.p_action==='save').length,0);
+});
+test('Staff sign-in restores explicit choices but blocked or malformed choices never activate',async t=>{
+  const staff=await install(t,{role:'Finance',saved:choices});
+  await staff.menu();
+  await staff.panel.getByText('Registered on this phone').waitFor();
+  assert.deepEqual(staff.state.requests[0].p_prefs,choices);
+  for (const opts of [{saved:choices,permission:'denied'},{saved:{...choices,announcements:'true'}}]) {
+    const {state,menu,panel}=await install(t,opts);
+    await menu();
+    await panel.waitFor();
+    assert.equal(state.enabled,0);
+    assert.equal(state.requests.length,0);
+  }
 });
 test('A different account cannot inherit another user’s opt-in, and declining does not fetch a token',async t=>{
   const {page,state,panel,menu}=await install(t,{other:true});
@@ -255,6 +311,16 @@ test('A missing device binding or changed Android permission blocks a test',asyn
   await panel.locator('[data-push-test]').click();
   await panel.getByText('Registration needs attention').waitFor();
   assert.equal(state.tests.some(row=>row.p_send),false);
+});
+test('A display event confirms only the current private test without an extra network request',async t=>{
+  const {page,panel,state,menu}=await install(t,{enabled:true});
+  await menu();
+  await panel.getByText('Only this phone will receive the test.').waitFor();
+  await panel.locator('[data-push-test]').click();
+  await panel.getByText(/Test queued/).waitFor();
+  await page.evaluate(id=>{handset.lastTest=id;handset.listeners.pushTestShown();},testId);
+  await panel.getByText('Test notification shown on this phone.').waitFor({timeout:2000});
+  assert.deepEqual(state.tests.map(r=>r.p_send),[false,true]);
 });
 test('Subscription grants are separate from expiry reminders and open current plan status',async t=>{
   const {page,panel,state,menu,submit}=await install(t,{enabled:true});

@@ -42,16 +42,33 @@ async function exercise() {
   if (info.device === (await push.status({userId})).device) throw Error();
   if (Object.keys(await push.takeTap({userId})).length) throw Error();
   const current = await vault.read();
+  // An auth document cannot enable captures, even with a remembered session.
+  let rejected=false;
+  try { await lock.screenshots({userId,enabled:true}); } catch { rejected=true; }
+  if (!rejected) throw Error();
+  if (!document.hasFocus()) await new Promise(resolve=>window.addEventListener('focus',resolve,{once:true}));
+  history.replaceState(null,'','/workspace');
   if (!Object.keys(current).length) {
     await vault.save({userId, refreshToken:'fixture-A'});
+    if ((await lock.screenshots({userId})).enabled!==false) throw Error();
+    if (!(await lock.screenshots({userId,enabled:true})).enabled) throw Error();
+    await lock.screenshots({});
     return 'VaultSaved';
   }
   if (current.userId !== userId) throw Error();
+  if ((await lock.screenshots({userId:other})).enabled!==false) throw Error();
+  if (!(await lock.screenshots({userId})).enabled) throw Error();
+  history.replaceState(null,'','/admin');
+  rejected=false;
+  try { await lock.screenshots({userId}); } catch { rejected=true; }
+  if (!rejected) throw Error();
+  history.replaceState(null,'','/workspace');
   if (current.refreshToken === 'fixture-A') {
     await vault.save({userId, refreshToken:'fixture-B'});
     return 'VaultRotated';
   }
   if (current.refreshToken !== 'fixture-B') throw Error();
+  if ((await lock.screenshots({userId,enabled:false})).enabled!==false) throw Error();
   await vault.clear();
   if (Object.keys(await vault.read()).length) throw Error();
   return 'VaultCleared';
@@ -116,7 +133,7 @@ device install --no-incremental android/app/build/outputs/apk/androidTest/debug/
 device shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 device shell am instrument -w -e class "$package.PushDeliveryTest" \
   "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$tmp/push-result.txt"
-grep -Fq 'OK (1 test)' "$tmp/push-result.txt"
+grep -Fq 'OK (2 tests)' "$tmp/push-result.txt"
 echo "Android push consent, local display, lock-screen privacy, duplicates, taps and sign-out checks passed."
 device uninstall "$package.test"
 

@@ -11,9 +11,51 @@ window.phoneLock = (() => {
   panel.setAttribute('aria-labelledby','mb-lock-title');
   document.body.append(panel);
   let waiting=true, background=false, starting=true, pending, busy=false;
+  let captureVersion=0;
+
+  function protect() {
+    ++captureVersion;
+    if (native.screenshots) void native.screenshots({}).catch(()=>{});
+  }
+  const eligible=id=>!!id && !staffDocument && !document.hidden &&
+    document.body.dataset.surface==='workspace' && isWorkspaceRoute() &&
+    current(id) && !panel.open && !document.querySelector('#mb-email[open]');
+  async function capture(enabled) {
+    if (!native.screenshots) return;
+    const id=session?.user?.id;
+    if (!eligible(id)) return protect();
+    const version=++captureVersion;
+    const toggle=document.querySelector('[data-phone-capture]');
+    if (toggle) toggle.disabled=true;
+    try {
+      const state=await native.screenshots(enabled===undefined?{userId:id}:{userId:id,enabled});
+      if (version!==captureVersion) return;
+      if (!eligible(id)) return protect();
+      if (typeof state?.enabled!=='boolean' || enabled!==undefined && state.enabled!==enabled) throw Error();
+      if (toggle) toggle.checked=state.enabled;
+    } catch {
+      if (version!==captureVersion) return;
+      protect();
+      if (toggle && eligible(id)) {
+        toggle.checked=false;
+        notify('Could not check screenshot settings. Reopen Settings to try again.');
+      }
+      return;
+    }
+    if (!toggle || !toggle.isConnected) return;
+    toggle.disabled=false;
+    toggle.onchange=()=>{
+      if (toggle.disabled || !toggle.isConnected || !eligible(id)) return;
+      return capture(toggle.checked);
+    };
+  }
+  window.addEventListener('pagehide',protect);
+  document.addEventListener('visibilitychange',()=>{if (document.hidden) protect(); else void capture();});
+  panel.addEventListener('close',()=>void capture());
 
   function pause() {
     background=waiting=true;
+    protect();
   }
 
   function enter() {
@@ -27,7 +69,7 @@ window.phoneLock = (() => {
       if (starting) {
         starting=false;
         savedSession.start();
-      }
+      } else void capture();
       return true;
     },()=>{
       pending=null;
@@ -52,7 +94,11 @@ window.phoneLock = (() => {
   function link(place) {
     const icon='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>';
     const button='<button type="button" data-phone-lock'+(place==='menu'?' class="rail-action"':'')+'>'+icon+'Biometric unlock</button>';
-    if (place==='settings') return settingsCard('App lock','settings',button);
+    if (place==='settings') return settingsCard('App lock','settings',button)+
+      (!staffDocument && native.screenshots ? settingsCard('Privacy & Security','settings',
+        '<label class="mb-capture"><span>Allow screenshots</span>'+
+        '<input type="checkbox" role="switch" data-phone-capture disabled aria-describedby="mb-capture-note"></label>'+
+        '<p id="mb-capture-note">Only for your account on this phone. Screenshots and screen sharing can expose balances and payment details. Sign-in, app lock and staff screens stay protected.</p>'):'');
     if (place==='panel') return '<section class="staff-panel"><h2>App lock</h2>'+button+'</section>';
     return button;
   }
@@ -102,10 +148,11 @@ window.phoneLock = (() => {
     try {
       const state=await native.status();
       if (!current(id)) return;
+      protect();
       render(id,state);
       panel.showModal();
     } catch { if (current(id)) notify('Could not check biometric unlock. Try again.'); }
     finally {busy=false;}
   });
-  return Object.freeze({link,enter,pause,password,back,blocked:()=>waiting});
+  return Object.freeze({link,enter,pause,password,back,protect,capture,blocked:()=>waiting});
 })();

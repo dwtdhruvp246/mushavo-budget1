@@ -28,6 +28,31 @@ public class PushDeliveryTest {
         throw new AssertionError("Incorrect number of visible Android alerts");
     }
 
+    @Test public void preferencesAreNotADeliveryBinding() throws Exception {
+        Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences prefs = MushavoMessagingService.state(ctx);
+        String owner = "fixture-owner";
+        String other = "fixture-guest";
+        try {
+            String original = MushavoMessagingService.device(ctx);
+            assertTrue(prefs.edit().putString("active",owner)
+                .putString("choices."+owner,"owner-settings")
+                .putString("choices."+other,"guest-settings").commit());
+            MushavoMessagingService.clearBinding(ctx);
+            assertFalse(prefs.contains("active"));
+            assertNotEquals(original,MushavoMessagingService.device(ctx));
+            assertEquals("owner-settings",prefs.getString("choices."+owner,""));
+            MushavoMessagingService.clearBinding(ctx,owner);
+            assertFalse(prefs.contains("choices."+owner));
+            assertTrue(prefs.getBoolean("asked."+owner,false));
+            assertEquals("guest-settings",prefs.getString("choices."+other,""));
+        } finally {
+            MushavoMessagingService.clearBinding(ctx);
+            assertTrue(prefs.edit().remove("choices."+owner).remove("asked."+owner)
+                .remove("choices."+other).commit());
+        }
+    }
+
     @Test public void accountSafeDelivery() throws Exception {
         Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
