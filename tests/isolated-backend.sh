@@ -2,6 +2,7 @@
 set -euo pipefail
 umask 077
 repo=$(cd "$(dirname "$0")/.." && pwd)
+node "$repo/tests/account_mail.mjs"
 sandbox=$(mktemp -d)
 suffix=$(basename "$sandbox" | tr -cd 'a-z0-9' | tail -c 12)
 source_project="mb-audit-src-$suffix"
