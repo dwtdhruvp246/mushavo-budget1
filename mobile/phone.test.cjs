@@ -102,6 +102,24 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
       return send(rows);
     }
     if (endpoint==='/rest/v1/rpc/record_workspace_visit') return send(null);
+    if (server.savings && req.method()==='POST' &&
+        ['/rest/v1/rpc/savings_goals','/rest/v1/rpc/save_savings_goal'].includes(endpoint)) {
+      const p=req.postDataJSON(), state=server.savings, goal=state.goals[0];
+      if (p.p_workspace!==state.workspace) return route.abort('blockedbyclient');
+      if (endpoint.endsWith('/savings_goals')) return send(state);
+      if (p.p_action==='create' && !goal && p.p_revision===0 && p.p_request && p.p_goal===p.p_request) {
+        state.goals.push({...p.p_values,id:p.p_goal,revision:1,archived:false,saved:'0.00',mine:'0.00',recent:[]});
+      } else if (p.p_action==='add' && goal && p.p_goal===goal.id && p.p_revision===1 &&
+          goal.revision===1 && p.p_request!==goal.id && p.p_values.currency===goal.currency) {
+        goal.revision++;
+        goal.mine=goal.saved=p.p_values.amount;
+        goal.recent.push({by_me:true,at:'2026-12-12T12:00:00Z',amount:goal.mine});
+      } else {
+        errors.push('Unexpected savings action or revision');
+        return route.abort('blockedbyclient');
+      }
+      return send(state);
+    }
     if (endpoint==='/rest/v1/rpc/family_notifications') return send([]);
     if (endpoint==='/rest/v1/rpc/member_role') return send('Owner');
     if (endpoint==='/rest/v1/rpc/command_roster') return send([{id:user.id,role:'Owner',name:'Test Customer'}]);
@@ -247,6 +265,65 @@ test('Phone • sign in, save and correct one installment, verify plan, switch w
   await page.goto(local+'/workspace');
   await page.locator('#mobile-login').waitFor();
   assert.equal(await page.locator('#command-center').count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+test('Phone • savings progress, monthly spending and paid payment history',async t=>{
+  const {page,paths,payments,errors,server}=await phone(t,{customer:true},390,{live:true});
+  await page.locator('#cc-next-title').waitFor();
+  server.savings={workspace:'home',role:'Owner',goals:[]};
+  await page.locator('[data-savings-goals]').click();
+  const dialog=page.locator('#dialog[open]');
+  const form=dialog.locator('[data-form=savings-goal]');
+  await dialog.locator('[data-savings=create]').click();
+  await form.locator('[name=name]').fill('Emergency fund');
+  await form.locator('[name=target]').fill('400.00');
+  await form.locator('[name=due_on]').fill('2027-04-30');
+  await form.locator('[type=submit]').click();
+  await dialog.locator('[data-savings=add]').click();
+  await form.locator('[name=amount]').fill('100.00');
+  await form.locator('[type=submit]').click();
+  await dialog.locator('.sg-card progress[aria-valuetext="25%"]').waitFor();
+  assert.match(await dialog.locator('.sg-card').innerText(),/300\.00 remaining/);
+  assert.equal(paths.filter(p=>p.endsWith('/save_savings_goal')).length,2);
+  assert.equal(payments.length,0,'Saving progress must not record a payment');
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Savings overflow the screen');
+  await capture(page,'09-goals');
+  await dialog.locator('[data-close]').click();
+  await page.locator('[data-shortcut=Reports]').click();
+  await page.locator('.spending-trends').waitFor();
+  assert.equal(await page.locator('[data-payment-export]').count(),0,'Paid payment export leaked into Free');
+
+  Object.assign(server.spaces[0],{plan:'Personal',paid_through:'2099-01-01T00:00:00Z',suspended:false});
+  Object.assign(server.charges[0],{due_date:'2026-11-15',recurrence:'Monthly'});
+  const row={bill_id:'bill-0',method:'Cash',payer_name:'Test Customer',due_date:'2026-12-15'};
+  payments.push({...row,id:'p1',paid_date:'2026-12-11',decimal_value:'20.00'},
+    {...row,id:'p2',paid_date:'2026-12-10',decimal_value:'30.00',voided_at:'2026-12-11T10:00:00Z'},
+    {...row,id:'p3',due_date:'2026-11-15',paid_date:'2026-11-11',decimal_value:'10.00'});
+  await page.evaluate(()=>switchToWorkspaceScreen('home','Reports',{refresh:true}));
+  const trends=page.locator('.spending-trends');
+  await trends.locator('[data-trend-month="2026-12"]').waitFor();
+  assert.equal(await trends.locator('[data-trend-month]').count(),6);
+  assert.match(await trends.locator('.trend-comparison').innerText(),/10\.00 more \(100%\)/);
+  assert.match(await trends.locator('[data-trend-month="2026-12"]').innerText(),/20\.00/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Reports overflow the phone');
+  await trends.evaluate(el=>el.scrollIntoView({block:'center'}));
+  await capture(page,'10-reports');
+
+  const report=page.locator('[data-payment-export]');
+  const preview=report.locator('[data-pe-preview]');
+  await preview.filter({hasText:'2 records · 1 reversed'}).waitFor();
+  assert.match(await preview.innerText(),/20\.00/);
+  await report.locator('[data-pe=status]').selectOption('Reversed');
+  assert.match(await preview.innerText(),/1 record · 1 reversed · Net paid USD\s*0\.00/);
+  await report.locator('[data-pe=status]').selectOption('Paid');
+  assert.match(await preview.innerText(),/1 record · Net paid USD\s*20\.00/);
+  const share=report.getByRole('button',{name:'Share payments CSV'});
+  assert(await share.isEnabled());
+  await report.locator('[data-pe=start]').fill('2026-12-12');
+  await report.locator('[data-pe=start]').blur();
+  await preview.filter({hasText:'No payments match these filters.'}).waitFor();
+  assert(await share.isDisabled());
   assert.deepEqual(errors,[]);
 });
 

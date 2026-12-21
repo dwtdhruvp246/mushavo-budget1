@@ -26,6 +26,11 @@ cat > "$tmp/index.html" <<'HTML'
 <script>
 async function exercise() {
   const vault = window.Capacitor.Plugins.MushavoSession;
+  // The biometric lock is opt-in. A new installation requires no sensor.
+  const lock = window.Capacitor.Plugins.MushavoBiometric;
+  const state = await lock.status();
+  if (state.enabled !== false || typeof state.available !== 'boolean') throw Error();
+  await lock.access({signedIn:false});
   const userId = '56000000-0000-4000-b000-000000000001';
   const push = window.Capacitor.Plugins.MushavoPush;
   const other = '56000000-0000-4000-b000-000000000002';
@@ -114,4 +119,53 @@ device shell am instrument -w -e class "$package.PushDeliveryTest" \
 grep -Fq 'OK (1 test)' "$tmp/push-result.txt"
 echo "Android push consent, local display, lock-screen privacy, duplicates, taps and sign-out checks passed."
 device uninstall "$package.test"
+
+# The remaining steps only touch that disposable, debuggable install. Simulate
+# opt-in on an empty device with no enrolled authenticator. Neither an Android
+# credential nor a biometric success is injected. The release has no test API.
+device shell am force-stop "$package"
+device shell run-as "$package" mkdir -p no_backup
+screen_matches() {
+  local label="$1" result="$tmp/lock.xml" ui="/sdcard/mb-lock.xml"
+  for attempt in {1..8}; do
+    sleep 1
+    device shell rm -f "$ui"
+    if device shell uiautomator dump "$ui" >/dev/null &&
+       device pull "$ui" "$result" >/dev/null &&
+       grep -q "package=\"$package\"" "$result" && grep -Fqi "$label" "$result"; then
+      return 0
+    fi
+  done
+  echo "Did not see expected state on the disposable Android lock check: $label"
+  return 1
+}
+for launch in cold warm; do
+  device shell run-as "$package" touch no_backup/mushavo.lock.v1
+  if [[ "$launch" == warm ]]; then
+    before=$(device shell pidof "$package")
+    device shell input keyevent KEYCODE_HOME
+    sleep 2
+  fi
+  device shell am start -W -n "$package/.MainActivity" >/dev/null
+  if [[ "$launch" == warm ]]; then
+    test "$before" = "$(device shell pidof "$package")"
+  fi
+  screen_matches "Sign out and use password"
+  if grep -Fqi 'Email address' "$tmp/lock.xml"; then exit 1; fi
+  coords=$(python3 - "$tmp/lock.xml" <<'PYTHON'
+import re, sys
+from xml.etree import ElementTree
+button = next(n for n in ElementTree.parse(sys.argv[1]).iter('node')
+              if n.get('text','').lower() == 'sign out and use password')
+a,b,c,d = map(int,re.findall(r'\d+',button.get('bounds')))
+print((a+c)//2,(b+d)//2)
+PYTHON
+)
+  read -r x y <<<"$coords"
+  device shell input tap "$x" "$y"
+  screen_matches "Email address"
+  contents=$(device shell run-as "$package" ls -a no_backup)
+  [[ "$contents" != *mushavo.lock.v1* ]]
+  echo "Offline Android $launch lock and password fallback passed without a biometric sensor."
+done
 device uninstall "$package"

@@ -21,7 +21,7 @@ before(async()=>{
 });
 after(()=>browser?.close());
 
-async function install(t,{fresh=false,staff=false,expired=false,disabled=false}={}) {
+async function install(t,{fresh=false,staff=false,expired=false,disabled=false,biometric=false}={}) {
   const context=await browser.newContext({viewport:{width:375,height:800},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   const state={saved:fresh?{}:credential(0),reads:0,errors:[],passwords:0,refreshes:0,logouts:0,checks:0,workspaces:0};
   let serial=0,verified=false;
@@ -35,10 +35,34 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false}=
         Object.keys(value).length!==2) state.errors.push('Unexpected vault payload');
     state.saved=value;
   });
-  await context.exposeFunction('vaultClear',()=>{state.saved={};});
+  await context.exposeFunction('vaultClear',()=>{
+    if (state.clearFails) throw Error('Test sign-out failure');
+    state.saved={};
+    state.lock=false;
+  });
+  if (biometric) {
+    state.lock=true;
+    await context.exposeFunction('lockEnabled',()=>state.lock);
+    await context.exposeFunction('needsUnlock',()=>state.lock && !state.unlocked);
+    await context.exposeFunction('recordUnlock',()=>{state.unlocked=true;});
+    await context.exposeFunction('lockChange',enabled=>{state.lock=enabled;});
+  }
   await context.addInitScript(()=>{
+    window.lifecycle={};
     window.Capacitor={isNativePlatform:()=>true,Plugins:{
-      App:{addListener:async()=>{},minimizeApp:async()=>{}},
+      App:{addListener:async(name,fn)=>{window.lifecycle[name]=fn;},minimizeApp:async()=>{}},
+      ...(window.lockEnabled ? {MushavoBiometric:{
+        status:async()=>({enabled:await window.lockEnabled(),available:!window.noSensor}),
+        access:async()=>{
+          if (!await window.needsUnlock()) return;
+          await new Promise(resolve=>{window.allowUnlock=async()=>{await window.recordUnlock();resolve();};});
+        },
+        configure:async({enabled})=>{
+          if (!window.confirmChange) throw Error('Cancelled');
+          await window.lockChange(enabled);
+          return {enabled,available:true};
+        }
+      }} : {}),
       Filesystem:{readdir:async()=>({files:[]})}, Browser:{open:async()=>{}},
       MushavoSession:{read:()=>window.vaultRead(),save:value=>window.vaultSave(value),clear:()=>window.vaultClear()}
     }};
@@ -116,6 +140,7 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false}=
       assert.equal(await page.evaluate(()=>localStorage.length),0);
       await page.close();
     }
+    state.unlocked=false;
     page=await context.newPage();
     page.setDefaultTimeout(9000);
     page.on('pageerror',e=>state.errors.push(e.message));
@@ -232,4 +257,89 @@ test('Signing out of the offline restore screen removes the saved sign-in before
   assert.deepEqual(state.saved,{});
   await (await reopen()).locator('#mobile-login').waitFor();
   assert.equal(state.refreshes,0);
+});
+
+// Controls 10–24, 58–59, 79–80. The OS lock is modelled by a pending native
+// call. Cancelling the Android prompt does not resolve that call.
+test('Biometric lock holds cold startup, settings require consent, and resume waits before handling alerts',async t=>{
+  const {state,reopen}=await install(t,{biometric:true});
+  const page=await reopen();
+  await page.waitForFunction(()=>!!window.allowUnlock);
+  assert.equal(state.reads,0);
+  assert.equal(state.refreshes,0);
+  assert.equal(await page.locator('#command-center,#mobile-login').count(),0);
+  await page.evaluate(()=>window.allowUnlock());
+  await page.locator('#command-center').waitFor();
+  assert.equal(state.refreshes,1);
+  await page.locator('[data-workspace-menu]:visible').first().click();
+  await page.locator('#workspace-navigation [data-phone-lock]').click();
+  const panel=page.locator('#mb-biometric');
+  await panel.getByRole('button',{name:'Turn off'}).click();
+  await panel.getByRole('alert').waitFor();
+  assert.equal(state.lock,true);
+  await page.evaluate(()=>{window.confirmChange=true;});
+  await panel.getByRole('button',{name:'Turn off'}).click();
+  await panel.getByRole('button',{name:'Turn on'}).waitFor();
+  assert.equal(state.lock,false);
+  await panel.getByRole('button',{name:'Turn on'}).click();
+  await panel.getByRole('button',{name:'Turn off'}).waitFor();
+  assert.equal(state.lock,true);
+  await page.evaluate(()=>window.lifecycle.backButton({canGoBack:true}));
+  await panel.waitFor({state:'hidden'});
+  state.unlocked=false;
+  await page.evaluate(async()=>{
+    window.resumes=0;
+    window.androidPush={ready(){},link:()=>'',resume(){window.resumes++;}};
+    await window.lifecycle.appStateChange({isActive:false});
+    window.allowUnlock=null;
+    void window.lifecycle.appStateChange({isActive:true});
+  });
+  await page.waitForFunction(()=>!!window.allowUnlock);
+  assert.deepEqual(await page.evaluate(()=>[window.phoneLock.blocked(),window.resumes]),[true,0]);
+  await page.evaluate(()=>window.allowUnlock());
+  await page.waitForFunction(()=>!window.phoneLock.blocked() && window.resumes===1);
+  assert.equal(state.reads,1);
+  assert.equal(state.passwords,0);
+});
+
+test('Biometric password fallback clears the saved account before login and retries failed removal',async t=>{
+  const {state,reopen}=await install(t,{biometric:true});
+  const page=await reopen();
+  await page.waitForFunction(()=>!!window.allowUnlock);
+  state.clearFails=true;
+  await page.evaluate(()=>window.phoneLock.password());
+  await page.locator('#retry-signout').waitFor();
+  assert.equal(state.lock,true);
+  assert.equal(state.reads,0);
+  assert.equal(await page.locator('#mobile-login').count(),0);
+  state.clearFails=false;
+  await page.evaluate(()=>window.phoneLock.password());
+  await page.locator('#mobile-login').waitFor();
+  assert.deepEqual(state.saved,{});
+  assert.equal(state.lock,false);
+  assert.equal(state.refreshes,0);
+  assert.equal(state.workspaces,0);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('mb.session')),null);
+});
+
+test('Biometric unlock still requires staff MFA and unavailable sensors cannot change the setting',async t=>{
+  const {state,reopen}=await install(t,{staff:true,biometric:true});
+  const page=await reopen();
+  await page.waitForFunction(()=>!!window.allowUnlock);
+  assert.equal(state.reads,0);
+  await page.evaluate(()=>window.allowUnlock());
+  // The staff document is a different page in the same unlocked Activity.
+  const gate=page.locator('[data-staff-code-gate] [data-staff-code]');
+  await gate.waitFor();
+  assert.equal(await page.locator('[data-phone-lock],#staff-sections,#command-center').count(),0);
+  await gate.locator('input[name=code]').fill('123456');
+  await gate.locator('[type=submit]').click();
+  await page.locator('[data-staff-chart]').waitFor();
+  await page.evaluate(()=>{window.noSensor=true;});
+  await page.locator('.staff-menu-toggle').click();
+  await page.locator('.staff-sidebar [data-phone-lock]').click();
+  await page.locator('#mb-biometric .mb-lock-warning').waitFor();
+  assert.equal(await page.locator('[data-change-lock]').count(),0);
+  assert.equal(state.lock,true);
+  assert.equal(state.workspaces,0);
 });

@@ -29,7 +29,8 @@ const savedSession = (() => {
       } catch {
         if (next) {
           savedId = savedToken = undefined;
-          try { await vault.clear(); } catch {}
+          // A failed rotation must not disable the app lock on the active session.
+          try { await vault.clear({keepLock:true}); } catch {}
           sessionStorage.setItem('mb.signin-warning','1');
         }
         return false;
@@ -74,7 +75,7 @@ const savedSession = (() => {
   }
 
   async function restore() {
-    if (opening || leaving) return;
+    if (opening || leaving || window.phoneLock?.blocked()) return;
     stop();
     opening = true;
     const id = attempt;

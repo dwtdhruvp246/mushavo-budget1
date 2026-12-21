@@ -1,0 +1,28 @@
+.workspace-content .payment-export .pe-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .9rem;
+}
+.payment-export :is(label, select, input) { min-width: 0; width: 100%; }
+.payment-export .pe-actions {
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--ws-divider);
+  gap: .9rem;
+  flex-wrap: wrap;
+  font-size: .925rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.payment-export .pe-actions > div { flex: 1 1 16rem; }
+.payment-export .pe-actions small { display: block; margin-top: .2rem; }
+@container (max-width: 42rem) {
+  .workspace-content .payment-export .pe-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 25rem) {
+  .workspace-content .payment-export .pe-fields { grid-template-columns: minmax(0, 1fr); }
+  .payment-export .pe-actions button { width: 100%; }
+}
+@media print {
+  .workspace-content .payment-export { display: none; }
+}

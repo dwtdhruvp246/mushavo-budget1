@@ -21,21 +21,21 @@ fs.rmSync(dir,{recursive:true,force:true});
 fs.mkdirSync(path.join(dir,'assets'), {recursive:true});
 const write = (file,value)=>fs.writeFileSync(path.join(dir,file),value);
 const read = file=>fs.readFileSync(path.join(dir,file),'utf8');
-const styles = ['style','exchange','workspace-content','workspace-nav'];
-const scripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared'];
+const styles = ['style','exchange','workspace-content','workspace-nav','spending-trends','payment-export'];
+const scripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared','spending-trends','payment-export'];
 // Use separate pages as on the website. Customer event handlers must not react
 // to staff forms (e.g. a support ticket's status picker).
 const staffStyles = ['style','staff','staff-finance'];
 const staffScripts = ['unsaved-work','runtime','android-release','currency-data','currency-core','currencies','plan-comparison','staff','staff-finance','shared'];
-const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub'];
-for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])].map(s=>s+'.css')
-  .concat([...new Set([...scripts,...staffScripts,...features,'business-receipts'])].map(s=>s+'.js'),
+const features = ['budget-planner','payment-history','command-center','business-ledger','workspace-billing','cashbook','family-hub','savings-goals'];
+for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo','theme'])].map(s=>s+'.css')
+  .concat([...new Set([...scripts,...staffScripts,...features,'business-receipts','theme'])].map(s=>s+'.js'),
     ['inter-latin.woff2','inter-OFL.txt','mushavo-budget-wb2.png','mushavo-m-budget.png','mushavo-budget.png'].map(s=>'assets/'+s))) {
   fs.copyFileSync(path.join(source,file),path.join(dir,file));
 }
 const icon = 'assets/pwa-icon-maskable-512.png';
 fs.copyFileSync(path.join(__dirname,icon),path.join(dir,icon));
-for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js','push.js','push.css','inbox.js','inbox.css']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js','push.js','push.css','inbox.js','inbox.css','biometric.js','biometric.css']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);
 require('./transport.cjs')(dir);
@@ -69,9 +69,10 @@ edit('runtime.js',[
   [/if \(result\?\.redirectTo\) location.assign\(result.redirectTo\);/g,'if (result?.redirectTo) location.replace(result.redirectTo);']
 ]);
 edit('staff.js',[
+  [/const androidDownloadVersion='[0-9.]+';/g,"const androidDownloadVersion='"+version+"';"],
   [/    staffBell\.mount\(\);\n    if \(tab==='Settings'/g, "    staffBell.mount();\n    window.androidPush?.ready();\n    if (tab==='Settings'"],
-  [/\+staffBell.preferences\(\)\}/g, "+(window.androidPush?.link('panel')||'')+staffBell.preferences()}"],
-  [/        <div class="staff-account">/g,"        \${window.androidPush?.link('staff')||''}<div class=\"staff-account\">"],
+  [/\+staffBell.preferences\(\)\}/g, "+(window.androidPush?.link('panel')||'')+(window.phoneLock?.link('panel')||'')+staffBell.preferences()}"],
+  [/        <div class="staff-account">/g,"        \${window.androidPush?.link('staff')||''}${window.phoneLock?.link('staff')||''}<div class=\"staff-account\">"],
   [/    setSession\(\{\.\.\.session,\.\.\.verified,user:verified.user\|\|session.user\}\);/g,
     "    setSession({...session,...verified,user:verified.user||session.user});\n    await savedSession.flush();"],
   [/    const popup=window\.open\('about:blank','_blank'\);[\s\S]*?    \} catch\(error\) \{ popup\.close\(\); notify\(error\.message\); \}/g,
@@ -80,14 +81,14 @@ edit('staff.js',[
     "\${session.appAccess?.customer===true && !session.appAccess?.staff_mfa_required ? '<a href=\"/workspace\">Open my budget</a>' : ''}<button type=\"button\" data-staff-authenticator>"]
 ]);
 edit('workspace-frame.js',[
-  [/    '<button type="button" class="rail-action" data-signout>/g, "    (window.androidPush?.link('menu')||'')+\n    '<button type=\"button\" class=\"rail-action\" data-signout>"],
+  [/    '<button type="button" class="rail-action" data-signout>/g, "    (window.androidPush?.link('menu')||'')+(window.phoneLock?.link('menu')||'')+\n    '<button type=\"button\" class=\"rail-action\" data-signout>"],
   [/displayText\(workspaceLabel\(w\)\)\+\n    '<\/strong><small>'/g,
     "displayText(w.kind==='Personal'?'Personal':workspaceLabel(w))+\n    '</strong><small>'"],
   [/data-workspace-menu aria-expanded/g, 'data-workspace-menu aria-label="Menu" aria-expanded']
 ]);
 edit('app.js',[
   [/    recordWorkspaceVisit\(scope\);/g,"    recordWorkspaceVisit(scope);\n    window.androidPush?.ready();"],
-  [/\+account\+reminders\+/g,"+account+(window.androidPush?.link('settings')||'')+reminders+"],
+  [/\+account\+reminders\+/g,"+account+(window.androidPush?.link('settings')||'')+(window.phoneLock?.link('settings')||'')+reminders+"],
   [/if \(!access.customer\) \{ data = null; location.replace\('\/admin'\); return; \}/g,
     "if (!access.customer || access.staff_mfa_required) { data = null; location.replace('/admin.html'); return; }"],
   [/ target="_blank" rel="noopener">Open email reminder settings \(new tab\)/g,'>Open email reminder settings'],
@@ -105,11 +106,12 @@ function documentShell(styles, scripts) {
   '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src '+url+'; font-src \'self\'; img-src \'self\' data: blob:; object-src \'none\'; frame-src \'none\'; base-uri \'none\'; form-action \'none\'">',
   '<meta name="application-version" content="'+version+'"><title>Mushavo Budget</title>',
   '<link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>',
-  ...[...styles,'mobile','mushavo','android-update','push','inbox'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
+  '<script src="/theme.js"></script>',
+  ...[...styles,'mobile','mushavo','android-update','push','inbox','biometric','theme'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
   '</head><body class="android-pilot"><div id="connection" role="status" hidden>Offline · Reconnect to continue</div>',
   '<div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
   '<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>',
-  ...['config',...scripts,'transport','android-update','saved-session',...(scripts.includes('app')?['live-workspace']:[]),'inbox','push','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
+  ...['config',...scripts,'transport','android-update','saved-session','biometric',...(scripts.includes('app')?['live-workspace']:[]),'inbox','push','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
   ].join('\n');
 }

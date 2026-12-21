@@ -54,7 +54,7 @@ function showPhoneLogin() {
     '<small id="phone-create-help">Sign up on the website, then return here to sign in.</small>'+
     '<a class="phone-confirm" href="/resend">Resend confirmation email</a></section>'+
     '<footer><a href="/privacy">Privacy</a><i aria-hidden="true"></i><a href="/terms">Terms of use</a>'+
-    '<small>Android · Version '+safe(appVersion())+'</small></footer></main>';
+    (window.mushavoTheme?.control()||'')+'<small>Android · Version '+safe(appVersion())+'</small></footer></main>';
   const password = document.getElementById('password');
   document.getElementById('reveal').onclick = event => {
     const hidden = password.type==='password';
@@ -141,7 +141,9 @@ document.addEventListener('click',async event=>{
 
 function phoneBack({canGoBack}) {
   if (leaving) return;
+  if (window.phoneLock?.blocked()) { void nativeApp?.minimizeApp(); return; }
   if (window.androidUpdates?.back()) return;
+  if (window.phoneLock?.back()) return;
   if (window.androidPush?.back()) return;
   if (dlg.open) {
     if (unsavedWork.canDismiss(dlg,true)) dlg.close();
@@ -168,8 +170,9 @@ showNetworkState();
 if (nativeApp) {
   void nativeApp.addListener('backButton',phoneBack);
   let backgroundAt;
-  void nativeApp.addListener('appStateChange',({isActive})=>{
-    if (!isActive) { backgroundAt=Date.now(); window.liveWorkspace?.pause(); return; }
+  void nativeApp.addListener('appStateChange',async ({isActive})=>{
+    if (!isActive) { backgroundAt=Date.now(); window.phoneLock?.pause(); window.liveWorkspace?.pause(); return; }
+    if (window.phoneLock && !await window.phoneLock.enter()) return;
     window.androidUpdates?.resume();
     window.androidPush?.resume();
     savedSession.resume();
@@ -212,4 +215,5 @@ function openPhone() {
     void workspace();
   }
 }
-savedSession.start();
+if (window.phoneLock) void window.phoneLock.enter();
+else savedSession.start();

@@ -1,5 +1,6 @@
 package com.mushavobudget.app;
 
+import android.content.Context;
 import android.net.Uri;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
@@ -49,14 +50,25 @@ public class MushavoSessionPlugin extends Plugin {
                 "/workspace", "/workspace/", "/v1", "/v1/").contains(page.getEncodedPath());
     }
 
-    private void run(PluginCall call, Callable<JSObject> action) {
+    static boolean hasRecord(Context context) {
+        return new File(context.getNoBackupFilesDir(), ALIAS).isFile();
+    }
+
+    private boolean allowed(boolean reading) {
+        if (getActivity().isDestroyed() || !localPage()) return false;
+        if (!reading) return true;
+        MushavoBiometricPlugin.Gate gate = ((MainActivity) getActivity()).gate;
+        return gate != null && !gate.blocked();
+    }
+
+    private void run(PluginCall call, boolean reading, Callable<JSObject> action) {
         getActivity().runOnUiThread(() -> {
-            if (!localPage()) { call.reject(ERROR); return; }
+            if (!allowed(reading)) { call.reject(ERROR); return; }
             QUEUE.execute(() -> {
                 try {
                     JSObject result = action.call();
                     getActivity().runOnUiThread(() -> {
-                        if (localPage()) call.resolve(result);
+                        if (allowed(reading)) call.resolve(result);
                         else call.reject(ERROR);
                     });
                 } catch (Exception unavailable) {
@@ -86,20 +98,21 @@ public class MushavoSessionPlugin extends Plugin {
         return generator.generateKey();
     }
 
-    private void erase() throws Exception {
+    private void erase(boolean keepLock) throws Exception {
         record().delete();
         KeyStore keys = store();
         if (keys.containsAlias(ALIAS)) keys.deleteEntry(ALIAS);
+        if (!keepLock) MushavoBiometricPlugin.forget(getContext());
     }
 
     @PluginMethod
     public void clear(PluginCall call) {
-        run(call, () -> { erase(); return new JSObject(); });
+        run(call, false, () -> { erase(Boolean.TRUE.equals(call.getBoolean("keepLock"))); return new JSObject(); });
     }
 
     @PluginMethod
     public void save(PluginCall call) {
-        run(call, () -> {
+        run(call, false, () -> {
             String user = call.getString("userId");
             String token = call.getString("refreshToken");
             if (user == null || user.trim().isEmpty() || user.length() > 128
@@ -133,18 +146,19 @@ public class MushavoSessionPlugin extends Plugin {
 
     @PluginMethod
     public void read(PluginCall call) {
-        run(call, () -> {
+        run(call, true, () -> {
             AtomicFile file = record();
             byte[] encoded;
             try {
                 encoded = file.readFully();
             } catch (FileNotFoundException missing) {
                 if (file.getBaseFile().exists()) throw missing;
+                MushavoBiometricPlugin.forget(getContext());
                 return new JSObject();
             }
             SecretKey key = (SecretKey) store().getKey(ALIAS, null);
             if (key == null || encoded.length <= IV_SIZE + 16) {
-                erase();
+                erase(false);
                 return new JSObject();
             }
             try {
@@ -159,7 +173,7 @@ public class MushavoSessionPlugin extends Plugin {
             } catch (BadPaddingException | KeyPermanentlyInvalidatedException | JSONException invalid) {
                 // Corrupt or irrecoverable data must lead to fresh sign-in. Temporary
                 // I/O and Keystore errors propagate to the retry screen without erasure.
-                erase();
+                erase(false);
                 return new JSObject();
             }
         });

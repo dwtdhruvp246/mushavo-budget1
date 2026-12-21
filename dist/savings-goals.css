@@ -1,0 +1,53 @@
+#dialog:has(.sg) {
+  width:min(40rem,calc(100% - 1.25rem));
+  overflow:auto;
+}
+.sg {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:1rem;
+  overflow-wrap:anywhere;
+  color:var(--mb-ink);
+  font-variant-numeric:tabular-nums;
+}
+.sg:focus {outline:0}
+.sg * {box-sizing:border-box;min-width:0}
+.sg :is(h3,p,ol) {margin:0}
+.sg h3 {font-size:1.1rem;line-height:1.35;letter-spacing:-.025em}
+.sg :is(.sg-line,.sg-actions,header,li) {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.5rem}
+.sg .sg-actions {justify-content:flex-start}
+.sg button {min-height:44px;max-width:100%;white-space:normal}
+.sg > button {justify-self:start}
+.sg label {display:grid;gap:.35rem}
+.sg input {width:100%}
+.sg :is(.sg-note,.sg-meta,li) {color:var(--mb-muted);font-size:.875rem;line-height:1.5}
+.sg .sg-note {padding:.8rem .9rem;background:var(--mb-canvas);border-radius:12px}
+.sg .sg-card {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  padding:1rem;
+  gap:.7rem;
+  border:1px solid var(--mb-border);
+  border-radius:16px;
+  background:var(--mb-glass,white);
+}
+.sg .sg-card h3 {flex:1 1 10rem}
+.sg .sg-status {font-size:.78rem;font-weight:650;background:var(--mb-canvas);padding:.3rem .6rem;border-radius:99px}
+.sg :is(.sg-status.done,.sg-success) {background:var(--mb-mint);color:var(--mb-dark)}
+.sg .sg-status.late {background:#fff1dc;color:#84400d}
+.sg .sg-success {padding:.7rem .9rem;border-radius:12px;font-weight:650}
+.sg .sg-line strong {font-size:1.15rem}
+.sg progress {width:100%;height:.65rem;appearance:none;overflow:hidden;border:0;border-radius:10px;background:var(--mb-border);accent-color:var(--mb-green)}
+.sg progress::-webkit-progress-bar {background:var(--mb-border)}
+.sg progress::-webkit-progress-value {background:var(--mb-green);border-radius:10px}
+.sg progress::-moz-progress-bar {background:var(--mb-green)}
+.sg summary {min-height:44px;padding:.65rem 0;font-weight:650;color:var(--mb-dark);cursor:pointer}
+.sg ol {padding:0}
+.sg li {border-top:1px solid var(--mb-border);padding:.5rem 0}
+.sg li b {color:var(--mb-ink)}
+.sg .sg-archived .sg-card {margin-top:.75rem}
+@media (max-width:480px) {
+  .sg .sg-card {padding:.8rem}
+  .sg .sg-actions {width:100%}
+  .sg .sg-actions button {flex:1 1 auto}
+}

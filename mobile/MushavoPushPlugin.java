@@ -128,6 +128,8 @@ public final class MushavoPushPlugin extends Plugin {
 
     @PluginMethod public void takeTap(PluginCall call) {
         local(call,true,account -> {
+            MushavoBiometricPlugin.Gate gate = ((MainActivity) getActivity()).gate;
+            if (gate == null || gate.blocked()) { call.resolve(new JSObject()); return; }
             JSONObject pending = MushavoMessagingService.take(getContext(),account);
             JSObject result = new JSObject();
             if (pending != null) {

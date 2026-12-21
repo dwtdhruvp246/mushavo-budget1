@@ -222,18 +222,60 @@ test('An account change while preparing an export discards the file without open
 
 test('Process restart cleans only Mushavo report files and respects the handoff delay',async t => {
   const past = 'mushavo-2026-06-' + webcrypto.randomUUID() + '.csv';
+  const payments = 'mushavo-payments-2026-06-01-to-2026-06-30-' + webcrypto.randomUUID() + '.csv';
   const current = 'mushavo-2026-07-' + webcrypto.randomUUID() + '.csv';
   const {actions,callbacks,swept} = fixture(t,[
     {type:'file',name:past,mtime:1},
+    {type:'file',name:payments,mtime:1},
     {type:'file',name:current,mtime:Date.now()},
     {type:'file',name:'foreign-file.csv',mtime:1},
     {type:'directory',name:current,mtime:1}
   ]);
   await swept;
-  assert.deepEqual(actions.filter(a=>a.remove).map(a=>a.remove),[past]);
+  assert.deepEqual(actions.filter(a=>a.remove).map(a=>a.remove),[past,payments]);
   assert.equal(callbacks.length,1);
   await callbacks[0]();
   assert.equal(actions.at(-1).remove,current);
+});
+
+test('Payment CSV shares only within the current paid report and clears failed handoffs',async t=>{
+  const {bridge,actions,context,plugins,callbacks}=fixture(t);
+  const w=context.data.w={kind:'Family',plan:'Family',name:'Private family',paid_through:'2099-12-31'};
+  const start='2026-08-01',end='2026-08-31',csv='"Paid date","Net paid"\r\n"2026-08-02","19.20"';
+  let active=true;
+  const share=()=>bridge.sharePayments(start,end,csv,()=>active);
+  for(const [a,b] of [[end,start],['../'+start,end],[start,'2026-09-31']])
+    await assert.rejects(bridge.sharePayments(a,b,csv,()=>true));
+  context.selectedTab=()=> 'Payments';
+  await assert.rejects(share());
+  context.selectedTab=()=> 'Reports';
+  w.suspended=true;
+  await assert.rejects(share());
+  w.suspended=false;
+  w.plan='Free';
+  await assert.rejects(share());
+  w.kind=w.plan='Personal';
+  active=false;
+  await assert.rejects(share());
+  assert.equal(actions.length,0);
+  active=true;
+  await share();
+  assert.match(actions[0].path,/^mushavo-payments-2026-08-01-to-2026-08-31-[a-f0-9-]{36}\.csv$/);
+  assert.equal(actions[0].directory,'CACHE');
+  assert.equal(actions[0].data,csv);
+  assert.deepEqual([...actions[1].files],['file:///cache/'+actions[0].path]);
+  await callbacks[0]();
+  assert.equal(actions[2].remove,actions[0].path);
+  const write=plugins.Filesystem.writeFile;
+  plugins.Filesystem.writeFile=async file=>{active=false;return write(file);};
+  await assert.rejects(share());
+  assert.equal(actions.length,5);
+  assert.equal(actions[4].remove,actions[3].path);
+  active=true;
+  plugins.Filesystem.writeFile=async file=>{context.session.user.id='other';return write(file);};
+  await assert.rejects(share());
+  assert.equal(actions.length,7);
+  assert.equal(actions[6].remove,actions[5].path);
 });
 
 test('Audit exports require the same verified Super Admin and active report before and after writing',async t=>{

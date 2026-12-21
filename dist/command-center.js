@@ -265,7 +265,8 @@ function commandCenter() {
   const view = commandView = commandData(data,session.user.id,month,filter,day);
   const family = data.w.kind === 'Family';
   const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
-  const targets = installmentButton('Set-aside targets','targets');
+  const targets = installmentButton('Set-aside targets','targets')+
+    '<button type="button" data-savings-goals>Savings goals</button>';
   const header = `<header class="cc-head"><div><p class="cc-eyebrow">${family?'Family':'Personal'} dashboard</p>
     <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${view.firstBill?targets:add}${commandScopeSwitch(view.familyScope)}</header>`;
   const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}`;

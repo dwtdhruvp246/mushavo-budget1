@@ -62,6 +62,8 @@ Receipt recovery, accounting retries, dashboard totals, signup and explicit refr
 
 For the budget recovery drill, run `bash tests/isolated-backend.sh`. It backs up fictional budgets and their proof files, rebuilds a separate database from the migrations, and compares restored data and file checksums before checking sign-in, membership and financial totals. The isolated-backend job records the elapsed restore time and the age of the fixture backup at verification. For a hosted rehearsal, use a dated database backup with its matching private Storage files in a separate, access-controlled destination. Disable outbound email and reminder jobs there before restoring. Keep customer data, credentials and signed links out of release evidence.
 
+The website and the latest signed Android download share one public release number. Keep the current number while preparing a new build. Publish the signed APK, its SHA-256 in `tests/android-releases.json`, the README heading and the Super Admin download version together. Run `sh routes.sh` and commit the generated workspace, v1 and admin pages with the updated service worker. An optional or mandatory update notice is a separate owner decision.
+
 The workspace and staff menus display the release number from the current document. The build takes that number from the README release heading. Release checks compare all three signed-in entry pages with that heading and check the published pages on mushavobudget.com. Mobile and desktop layout checks cover the displayed menu label.
 
 Admin record details cover controls 10–24, 29–32, 36, 44–47, 51–52, 74–76, 79–80 and 113. Use fictional payments with different payer, submitting account and reviewer identities. Check historical invoices without a payer name, original currency and amount, billing links, pagination and current role checks on direct links. Check that workspace details use recorded visit times and preserve unknown historical dates. Run the database suite before applying these migrations to production.
@@ -293,3 +295,18 @@ Engineering owns controls 10–24, 36, 41–49, 51–52, 58–60, 65–73, 78–
 - Matching staff grants by a typed name could create an unwanted workspace. Select a verified owner and exact workspace, or explicitly choose creation. Exercise preview, role loss, changed terms, retry, the private audit record and opt-in grant notices. Check existing workspaces and billing history during isolated recovery.
 
 Before publication repeat the database and browser suites and verify the signed installation over 1.3.9 on Android 15. Retain the existing customer notice and all prior hosted downloads. Recheck these controls when changing phone delivery, staff grants or access.
+
+## Shared release number from 1.3.10
+
+Engineering owns controls 41–47 and 65–73. The previous website heading displayed 1.3.2 while the signed download was 1.3.10. The new Android release test reproduced this discrepancy before the heading was corrected. Recheck on every release. Compare versions numerically, verify the published APK digests and check the newest app’s three packaged screens against the signed-in website pages. Production checks read the live version tags and download each signed file. The release runs record the tested commit and results.
+
+## Priority 3 release checks
+
+Engineering owns controls 10–24, 36, 38–47, 51–52, 58–60, 65–73, 78–84, 90–92, 96–97, 100–105 and 119–123. Record the commit tested for each platform. Use fictional records and isolated devices for all write tests.
+
+- Reopen and resume with App lock on. Check cancellation, sign-out, private session storage, staff verification and the unsupported hardware path. Verify fingerprint and face authentication separately on compatible phones.
+- Exercise Device default, Light and Dark. Check persistence, readable labels, narrow menus and unfinished forms.
+- Track Personal and Family savings without posting any financial movement. Check permissions, duplicate requests, corrections, stale revisions and restoration of goals and actions.
+- Compare actual payment dates across currencies and matching days. Reconcile reversed entries, filters, exports and Business permissions. Check spreadsheet escaping and Android sharing after account changes.
+- Restrict subscription history to verified Super Admin sessions. Check attribution, prior terms, older records, renewals and repeat requests. Preserve existing grant and payment rules.
+- Verify the signed upgrade over 1.3.10 and confirm the website version and download together. Keep prior downloads and the operator's saved update notice.

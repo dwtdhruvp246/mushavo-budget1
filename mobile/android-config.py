@@ -15,6 +15,7 @@ tree = ET.parse(manifest)
 app = tree.find('application')
 assert app is not None and app.find('activity') is not None
 ET.SubElement(tree.getroot(),'uses-permission',{A+'name':'android.permission.POST_NOTIFICATIONS'})
+ET.SubElement(tree.getroot(),'uses-permission',{A+'name':'android.permission.USE_BIOMETRIC'})
 # Only the four public Android resources required by FirebaseApp. Never copy
 # a server credential or service account into a mobile build.
 client = json.loads(Path('firebase-client.json').read_text())
@@ -63,14 +64,27 @@ import android.view.WindowManager;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    MushavoBiometricPlugin.Gate gate;
     @Override
     protected void onCreate(Bundle state) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         registerPlugin(MushavoPrintPlugin.class);
         registerPlugin(MushavoSessionPlugin.class);
+        registerPlugin(MushavoBiometricPlugin.class);
         registerPlugin(MushavoPushPlugin.class);
         MushavoMessagingService.capture(this, getIntent());
         super.onCreate(state);
+        gate = new MushavoBiometricPlugin.Gate(this, getBridge().getWebView());
+    }
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (gate != null) gate.resume();
+    }
+    @Override
+    public void onStop() {
+        if (gate != null) gate.stop();
+        super.onStop();
     }
     @Override
     public void onNewIntent(Intent intent) {
@@ -81,7 +95,7 @@ public class MainActivity extends BridgeActivity {
 ''')
 shutil.copy('MushavoPrintPlugin.java', activity.with_name('MushavoPrintPlugin.java'))
 shutil.copy('MushavoSessionPlugin.java', activity.with_name('MushavoSessionPlugin.java'))
-for name in ['MushavoPushPlugin.java','MushavoMessagingService.java']:
+for name in ['MushavoBiometricPlugin.java','MushavoPushPlugin.java','MushavoMessagingService.java']:
     shutil.copy(name, activity.with_name(name))
 tests = Path('android/app/src/androidTest/java/com/mushavobudget/app')
 tests.mkdir(parents=True,exist_ok=True)
@@ -139,6 +153,7 @@ text, count = re.subn(r'(?m)^(\s*versionCode\s+)\d+',rf'\g<1>{code}',text)
 assert count == 1
 gradle.write_text(text + """
 dependencies {
+    implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'com.google.firebase:firebase-messaging:25.1.3'
 }
 """)

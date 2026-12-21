@@ -26,7 +26,7 @@ after(async () => browser?.close());
 async function panel(t,role,tab) {
   const context = await browser.newContext({viewport:{width:390,height:840},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   t.after(async () => context.close());
-  const errors=[], writes=[], previews=[];
+  const errors=[], writes=[], previews=[], searches=[];
   let grantPreview;
   const user = {id:'fixture-operator',email:'operator@example.invalid'};
   const appAccess = {staff_role:role,customer:false,staff_mfa_required:false};
@@ -67,6 +67,16 @@ async function panel(t,role,tab) {
     const body=req.postDataJSON();
     if(endpoint==='rpc/staff_notifications' && body?.p_filter==='Count')return send({role,unread:0});
     if (role==='Super Admin' && tab==='Workspaces' && req.method()==='POST') {
+      if(endpoint==='rpc/staff_subscription_activity') {
+        if(writes.length!==1 || !grantPreview || body.p_offset!==0 || typeof body.p_query!=='string')return fail();
+        searches.push(body);
+        const grant={id:'grant:1',kind:'grant',occurred_at:'2029-01-01T12:00:00Z',owner_email:grantEmail,
+          owner_id:grantOwner,workspace_id:'14000000-0000-4000-8000-000000000004',workspace_name:grantPreview.name,
+          operator_id:user.id,operator_email:'<i>operator</i>@example.invalid',reason:grantPreview.reason,
+          before:null,after:grantPreview.after,invoice_id:null,receipt:null};
+        const rows=grant.workspace_name.includes(body.p_query)?[grant]:[];
+        return send({role,total:rows.length,offset:0,rows});
+      }
       if(endpoint==='rpc/staff_grant_options') {
         if (body.p_email!==grantEmail) return fail();
         return send({owner:grantOwner,email:grantEmail,can_create:true,workspaces:[
@@ -136,11 +146,11 @@ async function panel(t,role,tab) {
     await form.locator('button[type=submit]').click();
     await page.locator('#dialog[open]').waitFor({state:'hidden'});
   }
-  return {page,button,form,save,writes,errors,previews};
+  return {page,button,form,save,writes,errors,previews,searches};
 }
 
-test('Super Admin explicitly creates a new household and confirms only the reviewed grant',async t=>{
-  const {page,button,writes,errors,previews}=await panel(t,'Super Admin','Workspaces');
+test('Super Admin confirms one household grant and checks its private history',async t=>{
+  const {page,button,writes,errors,previews,searches}=await panel(t,'Super Admin','Workspaces');
   const dialog=page.locator('#dialog[open]');
   const field=name=>dialog.locator('[name="'+name+'"]');
   const action=name=>dialog.getByRole('button',{name,exact:true});
@@ -163,14 +173,59 @@ test('Super Admin explicitly creates a new household and confirms only the revie
     assert.ok((await dialog.innerText()).includes(detail),'Missing grant detail '+detail);
   assert.deepEqual(writes,[]);
   await action('Edit details').click();
-  await field('reason').fill('Revised household support');
+  const reason='Revised <i>household</i> support';
+  await field('reason').fill(reason);
   await action('Preview grant').click();
   await action('Confirm grant').waitFor();
-  assert.deepEqual(previews,[proposed,{...proposed,p_reason:'Revised household support'}]);
+  assert.deepEqual(previews,[proposed,{...proposed,p_reason:reason}]);
   assert.deepEqual(writes,[]);
+  const previous=await button('subscription-activity').elementHandle();
   await action('Confirm grant').click();
   await dialog.waitFor({state:'hidden'});
   assert.deepEqual(writes,[['POST rpc/staff_grant_apply',{p_request:grantTickets[1]}]]);
+  await page.waitForFunction(el=>!el.isConnected,previous);
+  await page.setViewportSize({width:320,height:760});
+  const url=page.url();
+  assert.deepEqual(searches,[]);
+  await button('subscription-activity').click();
+  const log=dialog.locator('[data-subscription-log]');
+  const entry=log.locator('details');
+  await entry.locator('summary').waitFor();
+  await field('query').fill('No match');
+  await action('Search').click();
+  await log.getByText('No matching changes.',{exact:true}).waitFor();
+  assert.equal(await entry.count(),0);
+  await field('query').fill(' Test household ');
+  await action('Search').click();
+  await entry.locator('summary').click();
+  for(const text of ['Manual grant','By <i>operator</i>@example.invalid',reason,grantEmail,'Test household',
+      'Before','No earlier record','After','Family','4 places']) {
+    assert.ok((await entry.textContent()).includes(text),'Missing subscription history detail '+text);
+  }
+  assert.equal(await entry.locator('i').count(),0);
+  assert.equal(await entry.locator('section time').getAttribute('datetime'),'2031-12-31');
+  assert.ok(await dialog.evaluate(el=>innerWidth===320 && document.documentElement.scrollWidth<=320 &&
+    [el,el.querySelector('[data-subscription-log]'),el.querySelector('details')].every(x=>x.scrollWidth<=x.clientWidth+1)));
+  await action('Close').click();
+  await page.locator('[data-subscription-log]').waitFor({state:'detached'});
+  assert.equal(page.url(),url);
+  assert.deepEqual(searches,['','No match','Test household'].map(p_query=>({p_query,p_offset:0})));
+  assert.deepEqual(writes,[['POST rpc/staff_grant_apply',{p_request:grantTickets[1]}]]);
+  assert.deepEqual(errors,[]);
+});
+
+for(const role of ['Finance','Support'])test(role+' cannot launch private subscription history',async t=>{
+  const {page,button,writes,errors}=await panel(t,role,role);
+  assert.equal(await button('subscription-activity').count(),0);
+  await page.evaluate(()=>{
+    const trigger=document.createElement('button');
+    trigger.dataset.subscriptionActivity='';
+    document.body.append(trigger);
+    trigger.click();
+    trigger.remove();
+  });
+  assert.equal(await page.locator('[data-subscription-log]').count(),0);
+  assert.deepEqual(writes,[]);
   assert.deepEqual(errors,[]);
 });
 

@@ -1,0 +1,38 @@
+.android-pilot button[data-phone-lock] {
+  display:flex;
+  gap:.65rem;
+  align-items:center;
+  min-height:2.75rem;
+  font-size:.87rem;
+  line-height:1.35;
+}
+.android-pilot .staff-sidebar [data-phone-lock] {
+  grid-column:1/-1;
+  justify-content:center;
+  color:var(--admin-mint);
+  border-color:var(--admin-line);
+  border-radius:.7rem;
+}
+#mb-biometric {
+  width:min(92vw,26rem);
+  max-width:none;
+  max-height:88dvh;
+  overflow:auto;
+  margin:auto;
+  padding:1.25rem;
+  border:1px solid #d8e2e7;
+  border-radius:1.25rem;
+  background:white;
+  color:#112139;
+  box-shadow:0 12px 48px #07172d26;
+  overscroll-behavior:contain;
+}
+#mb-biometric::backdrop { background:#0c1e3d66; }
+#mb-biometric header, #mb-biometric footer { display:flex; align-items:center; gap:.7rem; }
+#mb-biometric h2 { margin:0; font-size:1.15rem; letter-spacing:-.025em; color:inherit; }
+#mb-biometric header span { background:#ddf8ec; color:#045642; padding:.18rem .65rem; border-radius:2rem; font-size:.85rem; font-weight:700; }
+#mb-biometric p { font-size:.9rem; line-height:1.5; color:#44576a; margin:.85rem 0; }
+#mb-biometric [role=alert]:empty { display:none; }
+#mb-biometric p:is([role=alert],.mb-lock-warning) { color:#92400e; }
+#mb-biometric footer { justify-content:flex-end; margin-top:1.1rem; }
+#mb-biometric button { min-height:2.8rem; }

@@ -1,0 +1,202 @@
+/* The same accessible native control is available before and after sign-in. */
+.mb-appearance {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:.4rem .75rem;
+  grid-column:1/-1;
+  min-width:0;
+  color:var(--mb-muted);
+  font-size:.875rem;
+  font-weight:600;
+}
+.mb-appearance span {display:inline-flex;align-items:center;gap:.45rem}
+.mb-appearance svg {color:var(--mb-green);flex:none}
+.mb-appearance select[data-theme-picker] {
+  box-sizing:border-box;
+  flex:1 1 9.5rem;
+  max-width:100%;
+  width:auto;
+  min-width:0;
+  min-height:44px;
+  border:1px solid var(--mb-border);
+  border-radius:11px;
+  padding:.5rem;
+  background:var(--mb-white);
+  color:var(--mb-ink);
+  font:550 .9rem/1.4 var(--mb-font);
+  cursor:pointer;
+}
+.workspace-sidebar .mb-appearance {padding:8px 4px}
+.auth .mb-appearance {margin-top:1rem;padding-top:.9rem;border-top:1px solid var(--mb-line)}
+.mobile-login footer .mb-appearance {width:min(26rem,100%);margin:.25rem 0 .8rem}
+:is(.auth,.mobile-login footer) .mb-appearance select {flex:0 1 10.25rem}
+@media print {.mb-appearance {display:none!important}}
+
+/* Screen only. Keep financial printouts and user images in their original colours. */
+@media screen {
+  html[data-theme=dark] {
+    color-scheme:dark;
+    --mb-site:#0b171f;
+    --mb-canvas:#0e1b26;
+    --mb-ink:#e8f1f6;
+    --mb-title:#f8fcff;
+    --mb-muted:#b8c9d6;
+    --mb-slate:#aabfcd;
+    --mb-white:#203545;
+    --mb-glass:#162735;
+    --mb-glass-edge:#324b5b;
+    --mb-line:#354d5e;
+    --mb-border:#557183;
+    --mb-brand:#06725e;
+    --mb-teal:#50ddbc;
+    --mb-green:#69e3bd;
+    --mb-dark:#92efd4;
+    --mb-emerald:#3fd69f;
+    --mb-accent:#52e6c8;
+    --mb-mint:#103c36;
+    --mb-soft:#15453f;
+    --mb-focus:#86f5d0;
+    --mb-danger:#ffacb2;
+    --mb-warning:#ffda90;
+    --mb-red-bg:#47232e;
+    --mb-amber-bg:#44341e;
+    --mb-shadow:0 6px 24px #0002;
+    --mb-elevated:0 20px 48px #0005;
+    --mb-action-shadow:0 3px 12px #0003;
+    background:var(--mb-site);
+    color:var(--mb-ink);
+  }
+  html[data-theme=dark] body[data-surface] {
+    background:radial-gradient(ellipse 70rem 50rem at 80% -15%,#11363b,transparent 80%),var(--mb-site);
+    color:var(--mb-ink);
+  }
+  html[data-theme=dark] body::before {opacity:.14}
+  html[data-theme=dark] :is(.auth,.pub-header,.pub-footer,.pub-header .pub-menu,.workspace-screen .workspace-topbar,
+    .workspace-screen.drawer-open .workspace-sidebar,.business-bottom,.android-pilot .workspace-screen .phone-bar,
+    .staff-header,.staff-inbox,dialog,#dialog,#mb-inbox,#mb-push,#mb-biometric,#release-update-notice) {
+    background:var(--mb-glass);
+    border-color:var(--mb-glass-edge);
+    color:var(--mb-ink);
+  }
+  html[data-theme=dark] :is(.staff-identity img,.workspace-wordmark img,.mobile-brand img) {background:white;border-radius:.75rem}
+  html[data-theme=dark] :is(.pub-brand strong,.back-to-top,.currency-chips button,.currency-chips li,
+    .currency-options [role=option],.pagehead h1,.panel h2) {color:var(--mb-green)}
+  html[data-theme=dark] :is(.pub-menu .links a,.pub-footer .links a,.currency-hint,.currency-feedback,
+    .card p,#mb-push p,#mb-push small,#mb-biometric p,#release-update-notice p) {color:var(--mb-muted)}
+  html[data-theme=dark] #mb-biometric p:is([role=alert],.mb-lock-warning) {color:var(--mb-warning)}
+  html[data-theme=dark] :is(.cc-screen h1,#release-update-notice h2) {color:var(--mb-title)}
+  html[data-theme=dark] :is(#app,dialog) :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range]),select,textarea),
+  html[data-theme=dark] #dialog :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range]),select,textarea):focus-visible {
+    color:var(--mb-ink)!important;
+    background-color:#0c1a25!important;
+    border-color:#617e90!important;
+  }
+  html[data-theme=dark] input::placeholder,html[data-theme=dark] textarea::placeholder {color:#9bb0c3}
+  html[data-theme=dark] :is(input,textarea,select,button,a,summary):focus-visible {outline-color:var(--mb-focus)!important}
+  html[data-theme=dark] dialog::backdrop {background:rgb(2 9 16 / 70%)}
+  html[data-theme=dark] :is(.dialog-heading [data-close],.auth .currency-options,.currency-options,
+    .workspace-topbar button,.workspace-screen .drawer-close,.staff-header button,.staff-refresh,.back-to-top,
+    .cc-choices article,.fh-metrics>div,.history-group,.bl-toggle,.bl-destination,.cb-row,.cb-panel .cb-card,
+    .cb-tabs,.cb-modes,.cb-reversed .cb-badge,.cb-archived .cb-badge,.sf-tabs,.sf-totals dl>div,
+    .staff-plot .staff-empty-chart,.staff-ring>span,.workspace-content .month-metric,.staff-empty,
+    #mb-push .mb-push-state,#mb-push .mb-test-actions button,#mb-push [data-phone-inbox]) {
+    background:var(--mb-white);
+    color:var(--mb-ink);
+    border-color:var(--mb-line);
+  }
+  html[data-theme=dark] :is(.cc-screen,.staff-content) {background:transparent}
+  html[data-theme=dark] :is(.cc-group,.cc-group>header,.cc-group[open]>summary,.cc-date,.cc-tag,
+    .biz-steps span,.rail-pills span,.staff-method-state,.staff-invoice-status,.inbox-level,
+    :is(.chip,.mb-status)[data-state=inactive],.push-preview,.push-switch,.push-state,
+    #dialog .push-empty,#dialog [data-android-url],#dialog [data-android-first-link],
+    #dialog [data-android-editor] [data-mode=off]) {
+    background:var(--mb-canvas);
+    color:var(--mb-ink);
+    border-color:var(--mb-line);
+  }
+  html[data-theme=dark] :is(.cc-spotlight,.fh-summary,.bl-plan.current,.bl-plan.waiting) {
+    background:linear-gradient(115deg,#123a38,var(--mb-glass));
+    border-color:#265c54;
+  }
+  html[data-theme=dark] :is(.workspace-avatar,.workspace-sidebar nav a[aria-current=page],
+    .business-bottom a[aria-current],.workspace-content .month-metric-recorded,.cc-tag.cc-family,
+    .cc-tag.cc-paid,.cc-paid .cc-date,.cc-avatar:not([style]),.rail-pills [data-access],.currency-chips li,
+    .staff-invoice-status[data-status=Approved],.staff-method-state[data-enabled=true],.inbox-entry[data-unread],
+    .push-state[data-state=complete],.sf-totals dl>div:first-child,#mb-inbox .mi-tag,#dialog .grant-review section:last-child,
+    #dialog .bill-timing small,#dialog [data-bill-help],#mb-push header>span,#mb-biometric header span,
+    #mb-push .mb-push-master label) {
+    background:var(--mb-mint);
+    color:var(--mb-dark);
+    border-color:#34675d;
+  }
+  html[data-theme=dark] :is(.cc-item>summary:hover,.cc-group>summary:hover,.workspace-sidebar nav a:hover,
+    .workspace-sidebar .rail-action:hover,.workspace-sidebar .workspace-bell:hover,.drawer-close:hover,
+    .staff-inbox .inbox-entry:hover,.staff-inbox .inbox-item:enabled:hover,.currency-options [aria-selected=true],
+    .currency-chips button:hover,.back-to-top:hover,#dialog .push-switch button[aria-pressed=true]) {
+    background:var(--mb-soft);color:var(--mb-dark);
+  }
+  html[data-theme=dark] :is(.push-state[data-state=scheduled],.staff-invoice-status[data-status="Awaiting payment"]) {
+    color:#b7dfff;background:#173954;
+  }
+  html[data-theme=dark] :is(#dialog .push-switch button,#dialog .push-preview small,#mb-push [data-result=shown]) {color:var(--mb-green)}
+  html[data-theme=dark] .staff-app {--series-tickets:#89bcf9;--series-invoices:#f6b94b}
+  html[data-theme=dark] .staff-content .staff-metric[data-tone=amber] {--metric-wash:var(--mb-amber-bg)}
+  html[data-theme=dark] .staff-content .staff-metric[data-tone=navy] {--metric-wash:#1c526a}
+  html[data-theme=dark] :is(.cc-screen,.month-progress) progress {background:#304e5c}
+  html[data-theme=dark] :is(.cc-screen,.month-progress) progress::-webkit-progress-bar {background:#304e5c}
+  html[data-theme=dark] :is(.biz-account-totals>div,.biz-report-grid[data-report-section=totals] article,
+    .biz-steps li[aria-current] span,.company-mark,.staff-avatar,[data-notification-count]:not([hidden]),
+    .business-bottom [data-business-quick-add] b,#toast:not(:empty)) {background:#0b6656;color:white}
+
+  /* Keep foreground accents separate from the darker action fills. */
+  html[data-theme=dark] :is(button.primary,button.dark,.btn.primary,.btn.dark,.cc-add,[data-cc-record],.cc-choices button,
+    .phone-continue,.fh-green,.family-hub form button[type=submit],.biz-primary,.biz-dialog button[type=submit],
+    .biz-screen .fields button[type=submit],.biz-filter-form button,
+    .staff-alert-settings button,[data-staff-code-gate] [type=submit],[data-grant],[data-price=""],
+    [data-staff-start-payment-review],.staff-plan-switches [aria-checked=true],.sf-tabs a[aria-current],
+    .bl-toggle button[aria-pressed=true],#cashbook-ledger .cb-entry-actions button:first-child,
+    #cashbook-ledger button[data-account],#cashbook-ledger .cb-periods button[aria-pressed=true],
+    #cashbook-ledger form[data-form=cash-report] button,.cb-modes button[data-cb-mode="Cash In"][aria-pressed=true],
+    #release-update-notice button,#dialog .fields>button[type=submit]) {
+    color:white!important;background:#06725e!important;border-color:#249a80!important;
+  }
+  html[data-theme=dark] :is(.staff-plan-switches [aria-checked=false],#dialog .staff-method-publish input:not(:checked)) {background:#435e70}
+  html[data-theme=dark] #dialog .staff-method-publish input:checked {background:#06725e}
+  html[data-theme=dark] .trend-series li span {background:#294657}
+  html[data-theme=dark] .trend-series li:not(:last-child) i {background:#38b79c}
+  html[data-theme=dark] :is(.cc-attention .cc-date,.cc-tag.cc-attention,.chip.caution,.inbox-message:not(:empty),
+    :is(.chip,.mb-status)[data-state=warning],
+    .inbox-level[data-tone=medium],.staff-queue-icon[data-tone=amber],.staff-invoice-status[data-status="In review"],
+    .cb-dialog .cb-warning,.bl-notice,.bl-badge.attention,.bl-countdown.soon,.fh-chip.fh-pending,.biz-opening-issues,
+    .exchange-panel .exchange-missing,.sg .sg-status.late,#mb-inbox .mi-waiting,#connection:not([hidden]),
+    #dialog [data-android-editor] :is(.android-required,[data-mode=required])) {
+    background:var(--mb-amber-bg);color:var(--mb-warning);border-color:#78582b;
+  }
+  html[data-theme=dark] :is(.error,.cc-metric-alert>span svg,.cc-metric-alert>strong,
+    .cb-out,.cb-balance .cb-negative,.biz-cash-line>summary .biz-short,.bl-features .no,
+    .bl-workspace [role=alert],#mb-push [role=alert],#dialog [data-push-editor] [data-cancel]) {color:var(--mb-danger)}
+  html[data-theme=dark] :is(.error:not(:empty),.staff-app [role=alert]:not(:empty),.chip.alert,.cc-tag.cc-late,
+    .cc-late .cc-date,.biz-badge[data-tone=red],.rail-pills [data-access=Suspended],.inbox-level[data-tone=high],
+    .staff-invoice-status[data-status=Declined],.sf-status[data-decision=Declined],.bl-countdown.late,
+    :is(.chip,.mb-status)[data-state=error],.workspace-sidebar [data-signout]:hover,
+    .mi-declined,.mi-reason,.danger,.destructive,[data-danger],.fh-danger,[data-family-action=remove],
+    [data-family-action=cancel-invite],[data-family-action=reject],[data-company-remove],[data-cb-archive],
+    [data-billing-action=remove-item],[data-billing-action=confirm-remove],
+    .biz-btn:is([data-biz=decline],[data-biz=void],[data-biz=reverse_settlement],[data-biz=acct-remove],
+      [data-biz=acct-discard],[data-biz=acct-reverse],[data-biz=acct-archive]),
+    #dialog [data-plan-action=skip],#dialog [data-plan-action=close-target],#dialog button[value=decline],
+    #cashbook-ledger .cb-entry-actions button:last-child,#dialog .cb-detail-actions button[data-reverse]) {
+    color:var(--mb-danger)!important;background:var(--mb-red-bg)!important;border-color:#9b515a!important;
+  }
+  html[data-theme=dark] :is(#dialog .fields:is([data-form=cash-reverse],[data-form=cash-archive],
+    [data-form=bp-cancel],[data-form=bp-skip],[data-form=bp-close-target],[data-form=bp-reminder-off],[data-form=company-remove]) button[type=submit],
+    #dialog .biz-dialog .fields:has(input[name=operation]:is([value=void],[value=reverse_settlement],
+      [value=reverse],[value=reverse_funds],[value=archive],[value=acct-remove],[value=acct-discard]),
+      input[name=decision][value=Declined]) button[type=submit],
+    #dialog .fh-danger[type=submit],.cb-modes button[data-cb-mode="Cash Out"][aria-pressed=true]) {
+    color:white!important;background:#9e3144!important;border-color:#ba5165!important;
+  }
+  html[data-theme=dark] .rail-pills [data-access=Expired] {color:var(--mb-warning);background:var(--mb-amber-bg)}
+}

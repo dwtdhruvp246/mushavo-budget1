@@ -27,12 +27,40 @@ for (const link of official) {
     assert.equal(validUrl(unsafe,version),false);
   }
 }
-console.log('Android versions and download destinations verified.');
 
-const apk = fs.readFileSync('dist/downloads/Mushavo-Budget-1.3.7.apk');
-assert.equal(require('node:crypto').createHash('sha256').update(apk).digest('hex'),
-  'e13eb1739c10e14a8f822acae355aa77cf32c227bc843b17ff362aa0de027d5d', 'The published APK must match the signed 1.3.7 release');
-
-const upgrade=fs.readFileSync('dist/downloads/Mushavo-Budget-1.3.8.apk');
-assert.equal(require('node:crypto').createHash('sha256').update(upgrade).digest('hex'),
-  '4c6130cb6bc66c76ef70b9ee62c7165e6213cabc9a91e9a6009bc74cdef1fa9e', 'The published APK must match the signed 1.3.8 release');
+// Compare the website with the latest published, signed app. A phone build
+// can be ahead while it is being tested. Saved update notices are independent.
+const releases = require('./android-releases.json');
+const versions = Object.keys(releases);
+assert.ok(versions.length && versions.every(validVersion), 'Invalid published Android version');
+const newest = versions.sort(compare).at(-1);
+const filename = v => 'Mushavo-Budget-'+v+'.apk';
+const hosted = fs.readdirSync('dist/downloads').filter(name=>name.endsWith('.apk'));
+assert.deepEqual(hosted.sort(),versions.map(filename).sort(),
+  'Every hosted APK needs a matching signed release digest');
+for (const v of versions) {
+  const file='dist/downloads/'+filename(v);
+  const digest=require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  assert.equal(digest,releases[v],'The published APK must match the signed '+v+' release');
+}
+const heading = fs.readFileSync('README.md','utf8').split(/\r?\n/,1)[0];
+assert.equal(heading,'# Mushavo Budget '+newest,'Website version must match the newest signed Android download');
+const staff = fs.readFileSync('dist/staff.js','utf8');
+assert.equal(staff.match(/const androidDownloadVersion\s*=\s*'([^']+)'/)?.[1],newest,
+  'Super Admin download must match the newest signed Android release');
+const tag = '<meta name="application-version" content="'+newest+'">';
+for (const route of ['workspace','v1','admin']) {
+  assert.ok(fs.readFileSync('dist/'+route+'/index.html','utf8').includes(tag),
+    'Rebuild the website to publish '+newest+' on /'+route);
+}
+// The Linux release runner can read the actual packaged screens, including
+// the installed version used by the update prompt. Keep local builds Node-only.
+if (process.env.GITHUB_ACTIONS==='true') {
+  const {execFileSync}=require('node:child_process');
+  for (const screen of ['index','app','admin']) {
+    const html=execFileSync('unzip',['-p','dist/downloads/'+filename(newest),
+      'assets/public/'+screen+'.html'],{encoding:'utf8'});
+    assert.ok(html.includes(tag),'The signed Android '+screen+' screen must report '+newest);
+  }
+}
+console.log('Website menus and Super Admin download match signed Android '+newest+'.');

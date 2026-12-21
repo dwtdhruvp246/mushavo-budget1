@@ -5,8 +5,8 @@ node scripts/build-routes.cjs
 node scripts/build-worker.cjs
 # The production domain serves checked-in assets. Verify the update signal
 # against the same generated files used in the release tests.
-if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.js; then
-  echo "The browser update file is stale. Run sh routes.sh locally and commit dist/sw.js."
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.js dist/workspace/index.html dist/v1/index.html dist/admin/index.html; then
+  echo "The website pages or update file are stale. Run sh routes.sh locally and commit the generated changes."
   grep '^const cacheName =' dist/sw.js
   exit 1
 fi
@@ -38,6 +38,11 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   node tests/plan_availability_ui.cjs
   node tests/cashbook_browser.cjs
 fi
+node tests/savings_goals.cjs
+node tests/spending_trends.cjs
+node tests/payment_export.cjs
+node tests/theme.cjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/theme_browser.cjs; fi
 node tests/release_config.cjs
 node tests/pwa_install.cjs
 node tests/service_worker.cjs

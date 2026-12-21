@@ -105,7 +105,7 @@ const mobileTransport = (() => {
   // Keep it briefly in private cache. Sweep old exports on restart after process loss.
   const grace = 10 * 60 * 1000;
   const cache = 'CACHE';
-  const reportName = /^mushavo-(?:\d{4}-\d\d|business-\d{4}-\d\d-\d\d|invoice-audit-\d{4}-\d\d-\d\d-to-\d{4}-\d\d-\d\d)-[a-f0-9-]{36}\.csv$/;
+  const reportName = /^mushavo-(?:\d{4}-\d\d|business-\d{4}-\d\d-\d\d|(?:invoice-audit|payments)-\d{4}-\d\d-\d\d-to-\d{4}-\d\d-\d\d)-[a-f0-9-]{36}\.csv$/;
   async function discard(path) {
     try { await window.Capacitor.Plugins.Filesystem.deleteFile({path, directory:cache}); }
     catch { /* The OS may already have cleared its cache. */ }
@@ -148,6 +148,21 @@ const mobileTransport = (() => {
     return shareCSV(path,csv,()=>requireCustomer(scope));
   }
 
+  async function sharePayments(start,end,csv,active) {
+    const scope = data;
+    const date = value => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+    if (!date(start) || !date(end) || end < start) throw Error('Choose valid payment dates.');
+    async function verify() {
+      await requireCustomer(scope);
+      const w = scope.w;
+      if (selectedTab() !== 'Reports' || !['Personal','Family'].includes(w?.kind) || w.plan !== w.kind ||
+          w.suspended || !(Date.parse(w.paid_through) > Date.now()) || !active()) throw Error(changed);
+    }
+    const path = 'mushavo-payments-'+start+'-to-'+end+'-'+crypto.randomUUID()+'.csv';
+    return shareCSV(path,csv,verify);
+  }
+
   // The website checks each audit page and reconciles the totals before calling
   // this handoff. Confirm the same verified operator and screen around the write.
   async function shareAudit(report,csv,active) {
@@ -186,5 +201,5 @@ const mobileTransport = (() => {
     }
   }
 
-  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, openBusinessProof, shareReport, shareAudit, printReport});
+  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, openBusinessProof, shareReport, sharePayments, shareAudit, printReport});
 })();

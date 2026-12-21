@@ -1,6 +1,16 @@
-# Mushavo Budget • Android 1.3.10
+# Mushavo Budget • Android 1.3.11
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.11
+
+Version code 11 upgrades the signed 1.3.10 package. Use the existing signing certificate and verify installation over 1.3.10. Publish the website and service changes first, then promote the signed download and website version together. Preserve the configured notice.
+
+- App lock is optional. Android handles strong fingerprint or face recognition on supported phones. Anyone enrolled on the phone can unlock it. Cancelling keeps the screen covered. Sign out and use password clears the remembered account. Staff verification and server permissions still apply.
+- Choose Device default, Light or Dark in Appearance. This preference is stored on the device.
+- Use Savings goals in Personal or Family for manual progress. Entries leave the Cashbook and bills unchanged.
+- Reports compare spending by payment date. Paid Personal and Family workspaces can share filtered transaction CSVs. Existing monthly exports and Business settlement reports remain available.
+- Super Admin can open Subscription history under Workspaces to review who applied grants or approved purchases. Unknown historical details remain unavailable.
 
 ## Release 1.3.10
 

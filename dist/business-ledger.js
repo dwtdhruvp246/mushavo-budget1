@@ -491,7 +491,8 @@ const businessLedger = (() => {
     const d=reportData(m,filters('Reports'));
     const actions=button('Export CSV','report-csv')+button('Print / Save PDF','report-print');
     return `<div class="biz-report"><div class="biz-report-toolbar">${filterControls('Reports',rows)}${actions?`<div class="biz-dialog-actions">${actions}</div>`:''}</div>`+
-      reportSummary(d)+group('Report detail','Underlying records',pagedRows('Reports',d.rows))+'</div>';
+      reportSummary(d)+(typeof spendingTrends==='undefined'?'':spendingTrends.business(d))+
+      group('Report detail','Underlying records',pagedRows('Reports',d.rows))+'</div>';
   }
   function layoutDialog(ey,title,body) {
     if(dlg.open)dlg.close();

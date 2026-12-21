@@ -332,6 +332,101 @@ async function exerciseConsole() {
   expect(fits(320), 'A long customer email overflows on mobile');
   expect([...doc().querySelectorAll('.staff-content .panel')].every(hasBorder), 'Users panels lost their borders');
 
+  // Two households deliberately have the same name. The reviewed grant
+  // must target the selected UUID and must never create a new workspace.
+  {
+    await go('/admin?tab=Workspaces','Workspaces');
+    const dialog=()=>q('#dialog[open]');
+    const field=name=>dialog()?.querySelector('[name="'+name+'"]');
+    const submit=()=>dialog()?.querySelector('button[type=submit]');
+    const enter=(name,value)=>{
+      const input=field(name);
+      input.value=value;
+      for(const type of ['input','change'])input.dispatchEvent(new frame.contentWindow.Event(type,{bubbles:true}));
+    };
+    const writes=async()=> (await (await fetch('/fixture/grant-counts')).json()).writes;
+    const email='owner@example.invalid', target='24000003-0000-4000-8000-000000000003';
+    const reason='Approved household extension <em>verified</em>';
+    const oldHistory=q('button[data-subscription-activity]');
+    q('button[data-grant]').click();
+    await until(()=>visible(field('email')),'Missing verified owner lookup');
+    enter('email',email);
+    async function findWorkspaces(kind) {
+      enter('kind',kind);
+      expect(submit().textContent.trim()==='Find workspaces','Grant must begin with a lookup');
+      submit().click();
+      await until(()=>visible(field('workspace')),'Workspace lookup did not return');
+      expect(field('workspace').value==='' && submit().disabled,'Grant requires an explicit workspace selection');
+    }
+    await findWorkspaces('Personal');
+    expect(field('workspace').options.length===2 && !field('workspace').querySelector('[value=new]'),
+      'Personal must only offer the existing personal workspace');
+    dialog().querySelector('[data-grant-owner]').click();
+    expect(!field('workspace') && field('email').value===email,'Changing type must reset the workspace selection');
+    await findWorkspaces('Family');
+    const options=[...field('workspace').options];
+    expect(options.length===5 && options.filter(o=>o.textContent.includes('Home')).length===2 &&
+      options.some(o=>o.value===target && o.textContent.includes(target.slice(0,8))) &&
+      options.some(o=>o.disabled && o.textContent.includes('Suspended')),
+      'Show distinct IDs for duplicate household names and disable ineligible options');
+    enter('workspace',target);
+    expect(field('seats').value==='3' && !visible(field('name')),'Existing workspace details are incorrect');
+    enter('until','2031-12-31');
+    enter('seats','6');
+    enter('reason','  '+reason+'  ');
+    expect(submit().textContent.trim()==='Preview grant','Grant requires a preview before confirmation');
+    submit().click();
+    await until(()=>submit()?.textContent.trim()==='Confirm grant','Missing workspace grant review');
+    for (const detail of [email,target,'Home',reason,'Current access','Proposed access','3 places','6 places','2029-12-31','2031-12-31'])
+      expect(dialog().innerText.includes(detail),'Missing grant review detail '+detail);
+    expect(fits(320) && dialog().scrollWidth<=dialog().clientWidth+1,'Grant review overflows at 320px');
+    expect(await writes()===0,'Workspace access changed without confirmation');
+    const confirm=submit();
+    confirm.click(); confirm.click();
+    await until(()=>!dialog(),'Workspace grant confirmation did not finish');
+    expect(await writes()===1,'Double-clicking must apply exactly one reviewed grant');
+
+    // Wait for the refreshed Workspaces view before opening the private log.
+    const history=()=>q('button[data-subscription-activity]');
+    await until(()=>visible(history()) && history()!==oldHistory,'Missing subscription history after grant');
+    history().click();
+    const log=()=>q('#dialog[open] [data-subscription-log]');
+    const entries=()=>log()?.querySelectorAll('details') || [];
+    const url=doc().location.href;
+    await until(()=>entries().length===20,'Expected a first page of subscription changes');
+    log().querySelector('[data-older]').click();
+    await until(()=>entries().length===1 && entries()[0].textContent.includes('Operator not recorded'),
+      'Older approvals must not invent a staff operator');
+    entries()[0].querySelector('summary').click();
+    expect(entries()[0].innerText.includes('Payment approved') && entries()[0].innerText.includes('Receipt') &&
+      entries()[0].innerText.includes('No earlier record'),'Missing historical receipt or unknown prior access');
+    enter('query','  '+email+'  ');
+    submit().click();
+    await until(()=>entries().length===1 && entries()[0].textContent.includes('Manual grant'),
+      'Searching must restart on page one and return just the matching grant');
+    const entry=entries()[0];
+    entry.querySelector('summary').click();
+    for(const text of [email,target,'Home','By <em>reviewer</em>@example.invalid','Private reason',reason])
+      expect(entry.textContent.includes(text),'Missing literal subscription detail '+text);
+    expect(!entry.querySelector('em'),'Operator or reason rendered as markup');
+    const [before,after]=entry.querySelectorAll('section');
+    expect(before.innerText.includes('Before') && before.innerText.includes('3 places') &&
+      before.querySelector('time')?.dateTime==='2029-12-31' && after.innerText.includes('After') &&
+      after.innerText.includes('6 places') && after.querySelector('time')?.dateTime==='2031-12-31',
+      'Subscription history lost the prior or new inclusive term and places');
+    expect(fits(320) && [dialog(),log(),entry].every(el=>el.scrollWidth<=el.clientWidth+1),
+      'Expanded subscription history overflows at 320px');
+    enter('query','no such owner');
+    submit().click();
+    await until(()=>log()?.innerText.includes('No matching changes.'),'Missing empty history search state');
+    expect(!entries().length && !log().textContent.includes(reason),'Private details survived an empty search');
+    log().querySelector('[data-reset]').click();
+    await until(()=>entries().length===20 && field('query').value==='','Clearing search did not restore history');
+    expect(doc().location.href===url && await writes()===1,'History changed the address or repeated a grant');
+    dialog().close();
+    await until(()=>!q('[data-subscription-log]'),'Closing the dialog must clear private history');
+  }
+
   await checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,preview},recordIds);
   await checkStaffMethods({frame,doc,q,go,until,expect,resize,fits,widths,preview});
   await checkStaffNotifications({frame,doc,q,go,until,expect,resize,fits,widths,preview},recordIds);
@@ -371,6 +466,13 @@ async function exerciseConsole() {
     expect(q('.staff-role')?.textContent === role, 'Wrong role on ' + role + ' dashboard');
     const links = [...doc().querySelectorAll('#staff-sections a')].map(a => a.textContent.trim()).join(',');
     expect(links === sections, 'Incorrect sections for ' + role);
+    expect(!q('[data-subscription-activity]'),'Private history offered to '+role);
+    const denied=doc().createElement('button');
+    denied.dataset.subscriptionActivity='';
+    doc().body.append(denied);
+    denied.click();
+    denied.remove();
+    expect(!q('[data-subscription-log]'),'Subscription history opened for '+role);
     for (const width of [1440,320]) {
       await resize(width);
       await checkBrand('.staff-identity',role);
@@ -809,6 +911,7 @@ async function run() {
   const methods=methodFixture();
   const notifications=notificationFixture(recordIds,forbiddenRequests);
   const announcements=[];
+  let grantPreview, grantWrites=0;
   const search=searchFixture(recordIds,forbiddenRequests);
   const finance=financeFixture(recordIds);
   const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
@@ -971,6 +1074,7 @@ async function run() {
         return;
       }
       if (url.pathname==='/fixture/unauthorized-requests') return send('application/json',JSON.stringify(forbiddenRequests));
+      if (url.pathname==='/fixture/grant-counts') return send('application/json',JSON.stringify({writes:grantWrites}));
       if (reminderFixture && url.pathname==='/fixture/reminder-inbox') return send('application/json',JSON.stringify(await reminder.inbox()));
       if (url.pathname==='/fixture/signup-currencies') return send('application/json',JSON.stringify(signupCurrencies||{}));
       if (url.pathname === '/config.js') return send('text/javascript','window.MUSHAVO_CONFIG='+JSON.stringify({url:origin,key:'local-test'})+';');
@@ -1081,6 +1185,58 @@ async function run() {
       }
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (['staff_grant_options','staff_grant_preview','staff_grant_apply','staff_subscription_activity'].includes(staffRpc) && req.method==='POST') {
+        if (role!=='Super Admin'||req.headers.authorization!=='Bearer fixture-access') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        const chunks=[];
+        for await (const chunk of req) chunks.push(chunk);
+        const args=JSON.parse(Buffer.concat(chunks).toString());
+        const reply=payload=>send('application/json',JSON.stringify(payload));
+        const owner='24000001-0000-4000-8000-000000000001', email='owner@example.invalid';
+        const workspace='24000003-0000-4000-8000-000000000003', kind='Family', name='Home';
+        const before={plan:kind,paid_through:'2030-01-01T00:00:00Z',seats:3,currency:'USD'};
+        const row={...before,kind,name,eligible:true,blocked_reason:null};
+        if(staffRpc==='staff_subscription_activity') {
+          assert.equal(grantWrites,1);
+          const {p_query:query,p_offset:offset}=args;
+          assert.deepEqual(args,{p_query:query,p_offset:offset});
+          assert.ok(query===''?[0,20].includes(offset):[email,'no such owner'].includes(query) && offset===0);
+          const grant={id:'grant:1',kind:'grant',occurred_at:'2029-01-03T14:00:00Z',
+            owner_id:owner,owner_email:email,workspace_id:workspace,workspace_name:name,
+            operator_id:'24000008-0000-4000-8000-000000000008',operator_email:'<em>reviewer</em>@example.invalid',
+            before,after:grantPreview.after,reason:grantPreview.reason,invoice_id:null,receipt:null};
+          const approvals=Array.from({length:20},(_,i)=>({
+            id:'invoice:'+i,kind:'approval',operator_id:null,operator_email:null,before:null,
+            after:{plan:'Personal',seats:1},owner_email:'earlier@example.invalid',
+            workspace_name:'Earlier budget',invoice_id:'invoice-'+i,receipt:'receipt-'+i
+          }));
+          const rows=[grant,...approvals].filter(item=>item.owner_email.includes(query));
+          return reply({role,offset,total:rows.length,rows:rows.slice(offset,offset+20)});
+        }
+        if(staffRpc==='staff_grant_options') {
+          assert.deepEqual(args,{p_email:email});
+          return reply({owner,email,can_create:true,workspaces:[
+            {...row,id:'24000002-0000-4000-8000-000000000002',seats:2},
+            {...row,id:workspace},
+            {...row,id:'24000004-0000-4000-8000-000000000004',name:'Other',eligible:false,blocked_reason:'Suspended'},
+            {...row,id:'24000005-0000-4000-8000-000000000005',name:'My budget',kind:'Personal',plan:'Personal',seats:1}
+          ]});
+        }
+        if(staffRpc==='staff_grant_preview') {
+          const reason='Approved household extension <em>verified</em>',until='2031-12-31';
+          assert.deepEqual(args,{p_email:email,p_owner:owner,p_kind:kind,p_workspace:workspace,p_create:false,
+            p_name:name,p_reason:reason,p_until:until,p_seats:6});
+          grantPreview={request:'24000006-0000-4000-8000-000000000006',owner,email,workspace,kind,name,reason,
+            before,after:{...before,paid_through:'2032-01-01T00:00:00Z',seats:6},create:false,until,
+            expires_at:new Date(Date.now()+600000).toISOString()};
+          return reply(grantPreview);
+        }
+        ++grantWrites;
+        assert.deepEqual(args,{p_request:grantPreview.request});
+        return reply({...grantPreview,applied_at:new Date().toISOString()});
+      }
       if (['android_push_centre','preview_android_announcement','post_android_announcement','cancel_android_announcement'].includes(staffRpc) && req.method==='POST') {
         if (role!=='Super Admin'||req.headers.authorization!=='Bearer fixture-access') {
           forbiddenRequests.push(role+' /'+staffRpc);

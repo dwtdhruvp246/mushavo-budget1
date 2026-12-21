@@ -5,7 +5,9 @@ insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data,raw_app_me
  ('51000000-0000-4000-a000-000000000001','world-owner@example.invalid',now(),'{"currency":"KWD"}','{}'),
  ('51000000-0000-4000-a000-000000000002','world-other@example.invalid',now(),'{"currency":"JPY"}','{}'),
  ('51000000-0000-4000-a000-000000000003','world-admin@example.invalid',now(),'{}','{"staff_only":true}'),
- ('51000000-0000-4000-a000-000000000004','world-no-personal@example.invalid',now(),'{}','{"staff_only":true}');
+ ('51000000-0000-4000-a000-000000000004','world-no-personal@example.invalid',now(),'{}','{}');
+-- Preserve the legacy no-Personal-workspace case for an admitted customer.
+delete from public.workspaces where owner_id='51000000-0000-4000-a000-000000000004' and kind='Personal';
 insert into public.staff(user_id,role) values ('51000000-0000-4000-a000-000000000003','Super Admin');
 with price as (
   insert into public.prices(plan,cycle,currency,amount) values ('Business','Annual','ZAR',1200) returning *
@@ -78,7 +80,9 @@ begin
 end; $$;
 
 select set_config('request.jwt.claim.sub','51000000-0000-4000-a000-000000000003',true);
-select public.staff_grant('world-owner@example.invalid','Business','Finance team',current_date + 30,5);
+select public.staff_grant_apply((public.staff_grant_preview('world-owner@example.invalid',
+  '51000000-0000-4000-a000-000000000001',null,true,'Business','Finance team',current_date+30,5,
+  'Test preferred workspace currency')->>'request')::uuid);
 insert into public.prices(plan,cycle,currency,amount) values('Family','Monthly','USD',12.50);
 select set_config('request.jwt.claim.sub','51000000-0000-4000-a000-000000000001',true);
 select public.quote((select id from public.prices where plan='Family' and cycle='Monthly' and currency='USD'),'51000000-0000-4000-a000-000000000088');
@@ -93,7 +97,9 @@ do $$begin
   end if;
 end;$$;
 select set_config('request.jwt.claim.sub','51000000-0000-4000-a000-000000000003',true);
-select public.staff_grant('world-no-personal@example.invalid','Family','Family workspace',current_date+30,3);
+select public.staff_grant_apply((public.staff_grant_preview('world-no-personal@example.invalid',
+  '51000000-0000-4000-a000-000000000004',null,true,'Family','Family workspace',current_date+30,3,
+  'Test fallback workspace currency')->>'request')::uuid);
 select public.review_invoice('51000000-0000-4000-a000-000000000089',true);
 reset role;
 do $$begin

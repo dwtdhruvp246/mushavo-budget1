@@ -335,11 +335,11 @@ window.androidPush = (() => {
   function blocked() {
     // A hidden staff bell also refreshes its unread count during sign-in.
     // Its background read must not suppress the first permission prompt.
-    return document.hidden || document.querySelector('dialog[open],[data-staff-code-gate],main[aria-busy="true"]') ||
+    return window.phoneLock?.blocked?.() || document.hidden || document.querySelector('dialog[open],[data-staff-code-gate],main[aria-busy="true"]') ||
       window.unsavedWork?.hasPending() || document.activeElement?.matches('input,select,textarea,[contenteditable="true"]');
   }
   async function tap(id) {
-    if (!current(id) || tapBusy || document.hidden) return;
+    if (!current(id) || tapBusy || document.hidden || window.phoneLock?.blocked?.()) return;
     tapBusy=true;
     try {
       if (!pendingTap) {
@@ -352,7 +352,7 @@ window.androidPush = (() => {
       }
       if (!pendingTap) pendingTap=await phone.takeTap({userId:id});
       if (!current(id) || !pendingTap?.route) { pendingTap=null;return; }
-      if (blocked() && !(pendingTap.kind==='updates' && pendingTap.route==='test' && checkTest && !document.hidden)) return;
+      if (window.phoneLock?.blocked?.() || blocked() && !(pendingTap.kind==='updates' && pendingTap.route==='test' && checkTest && !document.hidden)) return;
       const next=pendingTap;
       pendingTap=null;
       await navigate(id,next);
