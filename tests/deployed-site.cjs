@@ -103,6 +103,11 @@ async function verify() {
   assert.equal(worker.status,200);
   assert.match(worker.headers.get('Cache-Control') || '', /\b(?:no-cache|no-store|max-age=0)\b/i,
     'The release worker must revalidate');
+  for (const route of ['create-account','sign-in']) {
+    const shell = await get('/'+route+'/');
+    assert.ok(shell===fs.readFileSync('dist/'+route+'/index.html','utf8'),'Waiting for Android website handoff to '+route);
+  }
+  console.log('Verified the Android signup and website sign-in destinations.');
   const pricing = await get('/pricing/');
   assert.equal(pricing, fs.readFileSync('dist/pricing/index.html', 'utf8'), 'Waiting for the current pricing comparison');
   if (production) {
