@@ -57,7 +57,8 @@ async function verifyAndroid(config) {
   assert.ok(response.ok, 'Android must be able to check for updates before sign-in');
   const notice = JSON.parse((await response.text()) || 'null');
   assert.ok(notice===null || ['optional','required'].includes(notice.mode),'Invalid Android notice');
-  for (const version of ['1.3.7','1.3.8','1.3.9','1.3.10']) {
+  const versions = Object.keys(require('./android-releases.json'));
+  for (const version of versions) {
     const path='/downloads/Mushavo-Budget-'+version+'.apk';
     const apk=await fetch(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
     assert.equal(apk.status,200,'Waiting for the signed APK '+version);
@@ -71,7 +72,7 @@ async function verifyAndroid(config) {
     signal:AbortSignal.timeout(12000)
   });
   assert.ok([401,403].includes(anonymous.status),'The announcement centre must reject signed-out visitors');
-  console.log('Verified Android update check, restricted announcement centre and exact signed 1.3.7, 1.3.8, 1.3.9 and 1.3.10 APKs on production.');
+  console.log('Verified Android update check, restricted announcement centre and exact signed APKs on production for '+versions.join(', ')+'.');
 }
 async function verify() {
   await verifyStaticHeaders(origin);
@@ -132,7 +133,7 @@ async function verify() {
   }
   assert.match(await get('/confirm-email/'), /id="app"/, 'The direct confirmation link must open the app');
   const analytics = await get('/admin?tab=Analytics');
-  const versionTag = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="[\d.]+">/)[0];
+  const [versionTag, releaseVersion] = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="([\d.]+)">/);
   const workspaceShells = await Promise.all(['/workspace/','/v1/'].map(get));
   for (const html of [homepage, pricing, signIn, analytics, ...workspaceShells]) {
     assert.ok(html.includes('src="/pwa-install.js"') && !html.includes('rel="manifest"'),
@@ -141,6 +142,7 @@ async function verify() {
   assert.equal(await get('/manifest.webmanifest'),fs.readFileSync('dist/manifest.webmanifest','utf8'));
   console.log('Verified desktop-only install check on the served pages and the original Mushavo manifest.');
   assert.ok([analytics, ...workspaceShells].every(html => html.includes(versionTag)), 'Waiting for the release number on the signed-in menus');
+  console.log('Verified '+(production?'production':'preview')+' version '+releaseVersion+' on /workspace/, /v1/ and /admin?tab=Analytics.');
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
   assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
     'Analytics must load the staff console from a direct link');
