@@ -101,6 +101,115 @@ const mobileTransport = (() => {
     }
   }
 
+  // The owner can inspect their own subscription proof without sending a
+  // private storage URL or a payment reference to any external application.
+  async function requireInvoice(scope,row,button) {
+    await requireCustomer(scope);
+    const owner=scope.userId;
+    const w=scope.w;
+    const b=scope.billing;
+    if (!w?.id || w.owner_id!==owner || b?.id!==w.id || b.role!=='Owner' ||
+        row?.user_id!==owner || (row.workspace_id || row.source_workspace_id)!==w.id ||
+        !b.invoices?.includes(row) || !button?.isConnected || button.dataset.id!==row.id ||
+        selectedTab()!==(w.kind==='Business'?'Subscription & Billing':'Subscription') ||
+        window.phoneLock?.blocked() || document.hidden) throw Error(changed);
+  }
+
+  function proofBytes(blob) {
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result.split(',')[1]);
+      reader.onerror=reader.onabort=()=>reject(Error(proofProblem));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  let loadingProof=false;
+  async function openBillingProof(scope,row,button) {
+    if (loadingProof) return;
+    loadingProof=true;
+    const finish=globalThis.unsavedWork?.begin();
+    let staging;
+    try {
+      const path=row?.proof_path;
+      const parts=typeof path==='string'?path.split('/'):[];
+      const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+      if (parts.length!==3 || parts[0]!==row.user_id || parts[1]!==row.id ||
+          !uuid.test(parts[0]) || !uuid.test(parts[1]) || !/^[\w-][\w. -]*$/.test(parts[2])) throw Error();
+      async function current() {
+        await requireInvoice(scope,row,button);
+        if (row.proof_path!==path || dlg.open) throw Error();
+      }
+      await current();
+      const route='/object/sign/billing-proofs/'+parts.map(encodeURIComponent).join('/');
+      const result=await post('/storage/v1'+route,{expiresIn:60});
+      const prefix=route+'?token=',signed=result?.signedURL;
+      if (typeof signed!=='string' || !signed.startsWith(prefix) ||
+          !/^[\w.-]+$/.test(signed.slice(prefix.length))) throw Error();
+      await current();
+      const response=await fetch(project+'/storage/v1'+signed,{cache:'no-store',redirect:'error',
+        credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(30000)});
+      if (!response.ok || Number(response.headers.get('Content-Length'))>10485760) throw Error();
+      const blob=await response.blob();
+      validateReceipt(blob);
+      await current();
+      if (blob.type==='application/pdf') {
+        const bytes=await proofBytes(blob);
+        await current();
+        staging='mushavo-proof-'+crypto.randomUUID()+'.pdf';
+        await window.Capacitor.Plugins.Filesystem.writeFile({path:staging,directory:cache,data:bytes});
+        await current();
+        await window.Capacitor.Plugins.MushavoProof.showPdf({path:staging});
+      } else {
+        const image=new Image();
+        image.className='phone-proof';
+        image.alt='Proof of subscription payment';
+        const url=URL.createObjectURL(blob);
+        try {
+          image.src=url;
+          await image.decode();
+          await current();
+          modal('Payment proof','');
+          dlg.append(image);
+          await new Promise(resolve=>dlg.addEventListener('close',resolve,{once:true}));
+        } finally {
+          image.remove();
+          URL.revokeObjectURL(url);
+        }
+      }
+    } catch {
+      throw Error('Could not display this proof. Reopen the invoice and try again.');
+    } finally {
+      if (staging) await discard(staging);
+      finish?.();
+      loadingProof=false;
+    }
+  }
+
+  async function printReceipt(scope,row,button,html) {
+    if (printing) return;
+    printing=true;
+    const finish=globalThis.unsavedWork?.begin();
+    let sheet;
+    try {
+      await requireInvoice(scope,row,button);
+      if (row.status!=='Approved' || !row.receipt || dlg.open) throw Error();
+      sheet=document.createElement('section');
+      sheet.className='bl-print phone-receipt';
+      sheet.innerHTML=html;
+      document.body.append(sheet);
+      document.body.classList.add('phone-print-receipt');
+      await window.Capacitor.Plugins.MushavoPrint.printReceipt();
+    } catch {
+      throw Error('Could not print this receipt. Reopen the invoice and try again.');
+    } finally {
+      sheet?.remove();
+      document.body.classList.remove('phone-print-receipt');
+      finish?.();
+      printing=false;
+    }
+  }
+
   // A selected app may read the report after the native chooser has returned.
   // Keep it briefly in private cache. Sweep old exports on restart after process loss.
   const grace = 10 * 60 * 1000;
@@ -201,5 +310,5 @@ const mobileTransport = (() => {
     }
   }
 
-  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, openBusinessProof, shareReport, sharePayments, shareAudit, printReport});
+  return Object.freeze({requireNativeBuild, rates, importStatement, openProof, openBusinessProof, openBillingProof, printReceipt, shareReport, sharePayments, shareAudit, printReport});
 })();

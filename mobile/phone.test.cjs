@@ -43,7 +43,16 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
     currency:'USD',decimal_value:i?'50.00':'120.00',due_date:'2026-12-15',recurrence:'Once-off'
   }));
   const errors=[], paths=[], payments=[];
-  const server={spaces,charges};
+  const catalog=['Free','Personal','Family','Business'].map(plan=>({
+    plan,title:plan,available:true,item_limit:plan==='Free'?5:null,
+    included_seats:['Free','Personal'].includes(plan)?1:5,description:'Fictional offer',features:['Finance analytics']
+  }));
+  const prices=[['Personal','Monthly','2.50'],['Personal','Annual','25.00'],['Family','Monthly','5.00'],
+    ['Family','Annual','50.00'],['Business','Annual','100.00']].map(([plan,cycle,amount])=>({
+      id:plan+'-'+cycle,plan,cycle,currency:'USD',amount,active:true,decimal_value:amount,
+      included_seats:plan==='Personal'?1:5
+    }));
+  const server={spaces,charges,catalog,prices,quotes:[],uploads:[],submissions:[]};
   await context.addInitScript(()=>{
     window.testBridge = {listeners:{},links:[]};
     window.Capacitor = {isNativePlatform:()=>true,Plugins:{
@@ -91,6 +100,8 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
       if (url.searchParams.get('scope')!=='local') errors.push('Logout would also affect website sessions');
       return send({});
     }
+    if(endpoint==='/rest/v1/rpc/policy_acceptance_status') return send({user_id:user.id,
+      terms_version:'2026-12-21.2',privacy_version:'2026-12-21.3',accepted_at:'2026-12-21T12:00:00Z'});
     if (endpoint==='/rest/v1/rpc/app_access') return send(role);
     if (endpoint==='/rest/v1/workspaces') {
       const rows=structuredClone(spaces);
@@ -140,10 +151,53 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
     if (endpoint==='/rest/v1/ticket_messages' && req.method()==='GET' && url.searchParams.get('ticket_id')==='eq.closed-1')
       return send([{created_at:'2026-12-10T10:00:00Z',body:'Your report is available.'}]);
     if (endpoint==='/rest/v1/rpc/free_payment_states') return send([{id:'bill-0',active:true}]);
+    if (endpoint==='/rest/v1/prices' && req.method()==='GET' && url.searchParams.get('active')==='eq.true') {
+      headers['Content-Range']='0-'+(prices.length-1)+'/'+prices.length;
+      return send(prices);
+    }
+    if (endpoint==='/rest/v1/invoices' && req.method()==='GET' && server.submitted &&
+        url.searchParams.get('user_id')==='eq.'+user.id && url.searchParams.get('or')?.includes('workspace_id.eq.home')) {
+      const payment=server.submitted;
+      headers['Content-Range']='0-0/1';
+      return send([{id:payment.p_id,status:'In review',user_id:user.id,workspace_id:'home',
+        plan:payment.p_quote.plan,cycle:payment.p_quote.cycle,amount:payment.p_quote.amount,currency:payment.p_quote.currency,
+        method:payment.p_method,proof_path:payment.p_proof,reference:payment.p_ref}]);
+    }
     if (endpoint==='/rest/v1/rpc/billing_summary') {
       const w=spaces.find(space=>space.id===req.postDataJSON().p_workspace);
-      return send({role:'Owner',status:'Active',plan:w.plan,paid_through:w.paid_through,
-        active_items:1,catalog:[{plan:'Free',item_limit:5}]});
+      return send({role:w.owner_id===user.id?'Owner':'Member',status:'Active',plan:w.plan,paid_through:w.paid_through,
+        active_items:1,catalog,currency:w.currency,used:1,seats:w.kind==='Personal'?1:5,active:1,pending:0,
+        pending_plans:server.submitted?[server.submitted.p_quote.plan]:[]});
+    }
+    if (endpoint==='/rest/v1/rpc/billing_quote' && req.method()==='POST') {
+      const p=req.postDataJSON();
+      server.quotes.push(p);
+      const price=prices.find(row=>row.id===p.p_price),space=spaces.find(row=>row.id===p.p_workspace);
+      if(!price || space?.owner_id!==user.id || !catalog.find(row=>row.plan===price.plan)?.available) {
+        errors.push('Quote for an unavailable plan or someone else’s workspace');
+        return route.abort('blockedbyclient');
+      }
+      return send({workspace_id:space.id,name:p.p_name||space.name,price_id:price.id,plan:price.plan,cycle:price.cycle,
+        currency:price.currency,purchase_type:p.p_purchase,amount:price.amount,base_amount:price.amount,
+        seats:p.p_seats,included_seats:price.included_seats,term_start:'2026-12-12',term_end:'2027-12-12',
+        expires_at:'2026-12-12T12:15:00Z',payment_country:p.p_country,
+        payment_methods:p.p_country==='ZW'?[{key:'ecocash',country:'ZW',label:'EcoCash',
+          details:{name:'Fictional wallet',number:'0000000000'}}]:[]});
+    }
+    if (endpoint.startsWith('/storage/v1/object/billing-proofs/'+user.id+'/') && req.method()==='POST') {
+      server.uploads.push({key:endpoint.slice('/storage/v1/object/billing-proofs/'.length),
+        body:req.postDataBuffer()?.toString(),type:req.headers()['content-type']});
+      return send({});
+    }
+    if (endpoint==='/rest/v1/rpc/billing_submit' && req.method()==='POST') {
+      const p=req.postDataJSON();
+      server.submissions.push(p);
+      if(server.loseReply) {
+        server.loseReply=false;
+        return route.fulfill({status:503,headers,json:{message:'Reply interrupted'}});
+      }
+      server.submitted=p;
+      return send(p.p_id);
     }
     if (endpoint==='/rest/v1/rpc/edit_installment' && server.estimated) {
       const payload=req.postDataJSON(),row=charges[0];
@@ -250,9 +304,10 @@ test('Phone • sign in, save and correct one installment, verify plan, switch w
   assert.equal(new URL(page.url()).searchParams.get('tab'),'Payments');
   await menu();
   await page.locator('#workspace-navigation [data-section=Subscription]').click();
-  await page.getByRole('heading',{name:'Plan status'}).waitFor();
+  await page.getByRole('heading',{name:'Plan and billing'}).waitFor();
   assert.match(await page.locator('.bl-workspace').innerText(),/Free/);
-  assert.equal(await page.locator('[data-billing-purchase], [href*="/pricing"]').count(),0);
+  assert.equal(await page.locator('.bl-catalog .bl-plan').count(),4);
+  assert.equal(await page.locator('[data-phone-web], [href*="/pricing"]').count(),0);
   await capture(page,'04-plan');
   await menu();
   await page.locator('[data-space]').selectOption('group');
@@ -552,5 +607,104 @@ test('Phone • confirm an estimate and review the final figure before payment',
   assert.equal(await payment.locator('[name=amount]').inputValue(),'87.25');
   assert.equal(await payment.locator('[name=revision]').inputValue(),'2');
   assert.equal(payments.length,0);
+  await verify();
+});
+
+// Audit controls 10–24, 29–32, 36, 44–47, 51–52, 79–80, 83–84 and 90–92.
+// Use the packaged app's real menu, checkout and receipt upload. Every request
+// above is intercepted, including failures and the private proof object.
+test('Phone • compare annual and monthly, request a quote and retry the same payment with its proof',async t=>{
+  const {page,server,openPlan,verify}=await livePhone(t);
+  await openPlan();
+  const choose=plan=>page.locator('.bl-catalog [data-billing-action=choose][data-plan='+plan+']');
+  const business=page.locator('.bl-plan:has([data-billing-action=choose][data-plan=Business])');
+  assert.equal(await page.locator('.bl-catalog select[data-billing-currency]').inputValue(),'USD');
+  assert.match(await business.innerText(),/Annual only/);
+  assert.ok(await choose('Business').isHidden());
+  assert.ok(await choose('Personal').isEnabled());
+  assert.ok(await choose('Family').isEnabled());
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await business.locator('[data-billing-action=view-annual]').click();
+  await page.locator('[data-cycle=Annual][aria-pressed=true]').waitFor();
+  assert.match(await business.innerText(),/100\.00/);
+  assert.ok(await choose('Business').isVisible());
+  assert.equal(server.quotes.length,0,'Toggling pricing should not request a payment');
+  await choose('Personal').click();
+  const form=page.locator('dialog[open] [data-billing-purchase]');
+  const field=name=>form.locator('[name='+name+']');
+  const submit=form.locator('button[type=submit]');
+  await field('paymentCountry').waitFor();
+  assert.equal(await field('cycle').inputValue(),'Annual');
+  assert.equal(server.quotes.at(-1).p_price,'Personal-Annual');
+  assert.equal(server.quotes.at(-1).p_country,null);
+  assert.equal(await field('method').count(),0);
+  assert.equal(await field('reference').count(),0);
+  assert.ok(await submit.isHidden());
+  await field('paymentCountry').selectOption('ZW');
+  await field('method').selectOption('EcoCash');
+  assert.match(await form.locator('[data-payment-destination]').innerText(),/Fictional wallet/);
+  assert.equal(server.quotes.at(-1).p_country,'ZW');
+  await field('payerName').fill('Fixture customer');
+  await field('reference').fill('REF-TEST-1');
+  await field('proof').setInputFiles({name:'fixture.pdf',mimeType:'application/pdf',buffer:Buffer.from('Test payment proof')});
+  server.loseReply=true;
+  await submit.click();
+  await form.locator('[data-billing-error]').filter({hasText:'Reply interrupted'}).waitFor();
+  assert.equal(server.submissions.length,1);
+  await submit.click();
+  await form.waitFor({state:'detached'});
+  await choose('Personal').filter({hasText:'Awaiting approval'}).waitFor();
+  assert.ok(await choose('Personal').isDisabled());
+  assert.equal(server.submissions.length,2);
+  assert.deepEqual(server.submissions[1],server.submissions[0],'Retry must reuse the complete payload');
+  const request=server.submissions[0];
+  assert.equal(request.p_workspace,'home');
+  assert.equal(request.p_price,'Personal-Annual');
+  assert.equal(request.p_purchase,'renew');
+  assert.equal(request.p_method,'EcoCash');
+  assert.equal(request.p_ref,'REF-TEST-1');
+  assert.equal(request.p_payer_name,'Fixture customer');
+  assert.equal(request.p_quote.amount,'25.00');
+  assert.ok(request.p_id && request.p_proof.startsWith('u1/'+request.p_id+'/'));
+  assert.deepEqual(server.uploads,[{key:request.p_proof,type:'application/pdf',body:'Test payment proof'}]);
+  const history=page.locator('[data-billing-history]');
+  await history.locator('summary').click();
+  const row=history.locator('.bl-invoice').filter({hasText:'REF-TEST-1'});
+  await row.waitFor();
+  assert.match(await row.innerText(),/In review/);
+  assert.ok(await row.locator('[data-billing-action=proof]').isVisible());
+  // A background update must not snap the user back to the top of billing
+  // merely because the current view has populated its invoice list.
+  await page.evaluate(()=>window.liveWorkspace.check());
+  assert.ok(await row.isVisible());
+  assert.equal(server.submissions.length,2);
+  assert.deepEqual(await page.evaluate(()=>window.testBridge.links),[]);
+  await verify();
+});
+
+test('Phone • unpublished plans and another owner’s Family subscription cannot be bought or renewed',async t=>{
+  const {page,server,menu,openPlan,verify}=await livePhone(t);
+  server.catalog.find(p=>p.plan==='Personal').available=false;
+  server.spaces[1].owner_id='other';
+  await openPlan();
+  const closed=page.locator('.bl-catalog [data-billing-action=choose][data-plan=Personal]');
+  assert.ok(await closed.isHidden());
+  assert.ok(await closed.isDisabled());
+  assert.match(await page.evaluate(async()=>{
+    try {await openWorkspaceBilling('choose','home','Personal','Personal-Monthly');}
+    catch(e){return e.message;}
+    return '';
+  }),/unavailable/i);
+  await menu();
+  await page.locator('[data-space]').selectOption('group');
+  const group=page.locator('[data-billing-root=group]');
+  await group.waitFor();
+  assert.match(await group.innerText(),/managed and paid for by the family owner/i);
+  assert.equal(await group.locator('[data-billing-action=pay],[data-billing-history],[data-invoice-list]').count(),0);
+  await page.evaluate(async()=>{await openWorkspaceBilling('renew','group');await openWorkspaceBilling('seats','group');});
+  assert.equal(await page.locator('[data-billing-purchase]').count(),0);
+  assert.deepEqual(server.quotes,[]);
+  assert.deepEqual(server.submissions,[]);
+  assert.deepEqual(await page.evaluate(()=>window.testBridge.links),[]);
   await verify();
 });

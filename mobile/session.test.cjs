@@ -135,6 +135,15 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false,b
       state.workspaces++;
       return send([{id:'home',name:'Fictional home',kind:'Personal',currency:'USD',plan:'Free',owner_id:user.id}]);
     }
+    if (p==='/rest/v1/rpc/policy_acceptance_status' || p==='/rest/v1/rpc/accept_policies') {
+      const pair={user_id:user.id,terms_version:'2026-12-21.2',privacy_version:'2026-12-21.3'};
+      if(p.endsWith('/accept_policies')) {
+        assert.deepEqual(req.postDataJSON(),{p_terms:pair.terms_version,p_privacy:pair.privacy_version});
+        state.agreements=(state.agreements||0)+1;
+        state.needsReview=false;
+      }
+      return send({...pair,accepted_at:state.needsReview?null:'2026-12-21T12:00:00Z'});
+    }
     if (p==='/rest/v1/rpc/record_workspace_visit') return send(null);
     if (p==='/rest/v1/rpc/family_notifications' || p==='/rest/v1/rpc/free_payment_states') return send([]);
     if (p==='/rest/v1/bills' || p==='/rest/v1/payments') {headers['Content-Range']='*/0';return send([]);}
@@ -373,4 +382,24 @@ test('Customer Settings exposes the opt-in and sign-out closes screenshot access
   await page.locator('#mobile-login').waitFor();
   assert.equal(await page.locator('[data-phone-capture]').count(),0);
   assert.equal(await page.evaluate(()=>!!window.capturing),false);
+});
+
+test('A missing policy pair needs an explicit review, an accepted pair does not prompt again',async t=>{
+  const {state,reopen}=await install(t);
+  state.needsReview=true;
+  let page=await reopen();
+  await page.locator('[data-policy-later]').click();
+  assert.equal(state.agreements,undefined);
+  page=await reopen();
+  await page.locator('[data-policy-check]').waitFor();
+  assert.equal(await page.locator('[data-policy-accept]').isDisabled(),true);
+  await page.locator('[data-policy-check]').check();
+  await page.locator('[data-policy-accept]').click();
+  await page.locator('[data-policy-check]').waitFor({state:'detached'});
+  assert.equal(state.agreements,1);
+  page=await reopen();
+  await page.locator('#command-center').waitFor();
+  await page.evaluate(()=>window.firstBellUpdate);
+  assert.equal(await page.locator('[data-policy-check]').count(),0);
+  assert.equal(state.agreements,1);
 });

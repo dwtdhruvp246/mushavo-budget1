@@ -29,7 +29,7 @@ window.phoneForms = (() => {
       (signup?currencyPreferencesFields(defaultBudgetingCurrency,[])+
         '<div class="pa-terms"><p>Personal Cashbook is free for 30 days. There’s no automatic charge. '+
         'After the trial, you can still view balances and history. Editing and reports require a paid Personal plan or active Family membership.</p>'+
-        '<p>Before you sign up, read our <a href="/privacy">Privacy policy</a> and <a href="/terms">Terms of use</a>.</p></div>':'');
+        '<p>By creating an account, you agree to our <a href="/terms">Terms of use</a> and acknowledge our <a href="/privacy">Privacy policy</a>.</p></div>':'');
   }
   function clear() {
     const previous=current;
@@ -147,7 +147,8 @@ window.phoneForms = (() => {
       await checkFree(view);
       if (!valid(view)) return;
       payload.password=values.password;
-      payload.data={full_name:name,currency:values.currency,currencies:budgetingCurrencyCodes(values.currency,values.selected_currencies)};
+      payload.data={full_name:name,currency:values.currency,currencies:budgetingCurrencyCodes(values.currency,values.selected_currencies),
+        signup_agreement:{action:'create_account',terms:'2026-12-21.2',privacy:'2026-12-21.3'}};
     } else if (mode==='resend') payload.type='signup';
     const recovery=mode==='forgot';
     const callback='https://mushavobudget.com'+(recovery?'/account-link/':'/confirm-email/');

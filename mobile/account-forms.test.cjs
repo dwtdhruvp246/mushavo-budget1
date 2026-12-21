@@ -133,6 +133,8 @@ test('In-app signup validates both passwords, honours currencies and links to th
   const {page,server,open,login,links,signedOut}=await device(t);
   const form=await open('signup');
   assert.match(await form.innerText(),/30 days/);
+  assert.match(await form.innerText(),/By creating an account, you agree to our Terms of use and acknowledge our Privacy policy\./);
+  assert.equal(await form.locator('input[type=checkbox]').count(),0);
   await preview(page,'11-create-account');
   await form.locator('[href="/privacy"]').click();
   await form.locator('[href="/terms"]').click();
@@ -151,7 +153,8 @@ test('In-app signup validates both passwords, honours currencies and links to th
   await inbox(page);
   assert.equal(server.checks,2);
   assert.deepEqual(server.requests,[request('signup',{email,password,
-    data:{full_name:'Test Customer',currency:'ZAR',currencies:['ZAR','EUR','USD']}})]);
+    data:{full_name:'Test Customer',currency:'ZAR',currencies:['ZAR','EUR','USD'],
+      signup_agreement:{action:'create_account',terms:'2026-12-21.2',privacy:'2026-12-21.3'}}})]);
   assert.equal(await page.locator('input[type=password]').count(),0);
   await page.locator('[data-phone-alternate=resend]').click();
   await page.locator('[data-form=phone-resend]').waitFor();

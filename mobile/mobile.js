@@ -3,12 +3,6 @@
 const nativeApp = window.Capacitor?.Plugins?.App;
 const staffDocument = typeof adminPage === 'function';
 const onCustomerPage = () => !staffDocument && isWorkspaceRoute();
-const plansPage = 'https://mushavobudget.com/pricing/';
-// These browser handoffs never include an account, workspace, token or quote.
-const phonePages = new Map([
-  ['plans',plansPage],
-  ['website','https://mushavobudget.com/sign-in/']
-]);
 const mobileLinks = new Set(['/privacy','/privacy#requests','/terms','/contact?topic=Support','/sign-in/?next=invitations']);
 let leaving = false;
 
@@ -117,18 +111,6 @@ document.addEventListener('click',async event=>{
     if (!leaving && !session?.user && !document.querySelector('#mobile-login[aria-busy=true]')) {
       await window.phoneForms.open(account.dataset.phoneAccount);
     }
-    return;
-  }
-  const button=event.target.closest?.('button[data-phone-web]');
-  if (button) {
-    event.preventDefault();
-    const destination=phonePages.get(button.dataset.phoneWeb);
-    if (!destination || button.disabled) return;
-    if (!navigator.onLine) return notify('Reconnect to open the Mushavo Budget website.');
-    button.disabled=true;
-    try { await window.Capacitor.Plugins.Browser.open({url:destination}); }
-    catch { notify('Open '+destination.slice(8)+' in your browser.'); }
-    finally { button.disabled=false; }
     return;
   }
   const link=event.target.closest?.('a[href]');

@@ -1,6 +1,15 @@
-# Mushavo Budget • Android 1.3.13
+# Mushavo Budget • Android 1.3.14
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.14
+
+Version code 14 upgrades the signed 1.3.13 app. Publish migration 078 and the website disclosure before promoting the signed APK. Keep the existing Android update notice.
+
+- The Create account button explains acceptance of the linked Terms of use and acknowledgment of the Privacy policy. Record only this action for a new verified customer. A later sign-in checks the current pair in the background. Earlier accounts without a receipt can choose Later or confirm after reviewing the two documents.
+- Use Subscription to compare prices and features and choose an eligible plan. Business is annual only. Owners can request instructions, submit their payment details and proof for review and access invoice history. Existing manual payments and approval rules apply. Business workspace owners use Subscription & Billing for renewal and additional seats.
+- The phone restricts a proof preview and receipt printout to the current owner and matching invoice. Never replay a purchase when refreshing. The tests use isolated checkouts with fictional proofs. Exercise retry after an interrupted reply, suspended and non-owner access, switching workspaces, an expired term, update prompts and offline restart.
+- Controls 5–28, 31, 36, 41–52, 61–76, 83–84, 90–92, 94, 98–105, 107–113 and 119–123 apply. Release baseline `d4827e41`. Run the Android suite and verify the signed installation over 1.3.13 before advertising this release.
 
 ## Release 1.3.13
 
@@ -47,7 +56,7 @@ Check local paid dates around midnight, the active month after resume, confirmat
 
 The app adds Android navigation, an app icon, a phone sign-in screen, the shared Inter typeface and mobile layouts, Android print and CSV sharing for reports and browser handoff for short-lived receipt links including Business records. It bundles the customer and staff interfaces and uses the existing Supabase public client configuration. Private storage and server access checks stay in force. No customer data or signing keys are packaged.
 
-- Use the website for privacy, terms, customer renewals and subscription purchases. The phone shows plan status and keeps the free-plan schedule selection.
+- Read the public notices using the links at signup. Customers manage subscriptions, renewals and Free schedule selection in the app.
 - Complete new account emails in the app or on the website. Workspace invitation verification still uses the browser.
 - Choose phone alerts separately from email reminders and the in-app bell. Offline payment submissions and app store distribution remain out of scope.
 - Web code changes require a fresh build. The app refreshes records on entry, after edits, on return to the foreground and when connectivity returns. The website may need a refresh to show mobile edits.
@@ -125,6 +134,6 @@ The workflow links each candidate commit to its test results and APK. The signed
 | 36, 38–40, 51–52, 83–84, 90–92 | One USD 35.25 installment against USD 120.00, USD 84.75 outstanding, payment history, plan status and report amounts | Payments |
 | 29–32, 42–43, 75, 99–100 | Receipt ownership, short-lived signed URLs, changed-account guards and private report cache. Native printing, sharing and HTTP use test doubles | Mobile |
 | 48–49, 78, 81–82, 85–89, 96, 106–116 | Offline Android bridge consent and isolated instrumentation tests for display, private lock-screen text, duplication, stale account rejection, sign-out and one-use taps. Check delivery separately with an opted-in test device and an approved test message. | Mobile and release |
-| 44–47, 61–63, 65–73, 101–105 | Phone viewports, no checkout, public configuration only, source and APK checks, offline launch | Release |
+| 44–47, 61–63, 65–73, 101–105 | Phone viewports, isolated checkout, public configuration only, source and APK checks, offline launch | Release |
 
 Migration 062 activates the configuration API with no published notice. Publish only the privately signed APK under its immutable versioned name. Recheck upgrades from the prior permanently signed version on future releases, including staff access, drafts, plan refresh, sign-out, printing and shared reports. Verify that withdrawal unblocks an older connected device. The Android build never deploys server changes itself.

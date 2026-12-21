@@ -10,8 +10,16 @@ window.liveWorkspace = (() => {
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
   // The Cashbook clock advances on every read. Only changes to actual
   // access, expiry or trial days should replace a user's current view.
-  const resourceEqual = (name,a,b) => name === 'cashAccess' && a && b
-    ? ['allowed','reason','expires_at','days_left'].every(key=>a[key]===b[key]) : same(a,b);
+  // A freshly read summary has no loaded invoice pages. Keep open receipts,
+  // history pagination and scroll position when the server state is unchanged.
+  const invoiceCache = new Set(['invoices','invoicePage','invoiceTotal','invoiceError','fetching','linkedReceipt','linkedReview']);
+  const planSnapshot = billing => Object.fromEntries(Object.entries(billing).filter(([key])=>!invoiceCache.has(key)));
+  function resourceEqual(name,a,b) {
+    if (name==='cashAccess' && a && b)
+      return ['allowed','reason','expires_at','days_left'].every(key=>a[key]===b[key]);
+    if (name==='billing' && a && b) return same(planSnapshot(a),planSnapshot(b));
+    return same(a,b);
+  }
   const byId = rows => [...rows].sort((a,b)=>a.id.localeCompare(b.id));
   const planScreen = () => ['Subscription','Subscription & Billing'].includes(tab());
   const active = () => !paused && !document.hidden && navigator.onLine &&

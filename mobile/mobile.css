@@ -145,24 +145,13 @@ body.android-pilot {
   line-height:1.4;
 }
 .mobile-login .phone-confirm {width:100%;margin:0 auto -6px}
-.android-pilot .phone-plan-guide ol {
-  margin:.65rem 0 1rem;
-  padding-left:1.2rem;
-  font-size:.9rem;
-  line-height:1.55;
-  color:var(--mb-muted);
-}
-.phone-plan-guide li+li {margin-top:.4rem}
-.phone-plan-guide li::marker {color:var(--mb-dark);font-weight:700}
-.phone-plan-actions {display:flex;flex-wrap:wrap;gap:.55rem;margin-top:.75rem}
-.phone-plan-actions button {flex:1 1 9rem}
-.android-pilot .cb-trial button[data-phone-web] {
-  flex:none;
-  min-height:var(--mb-target);
-  background:var(--mb-white);
-  color:var(--mb-dark);
-  font-weight:700;
-  border:1px solid var(--mb-brand);
+/* Keep the owner’s receipt separate from the workspace for Android printing. */
+.android-pilot #dialog .phone-proof {display:block;width:100%;max-height:76dvh;object-fit:contain}
+.android-pilot .phone-receipt {display:none}
+@media print {
+  body.android-pilot.phone-print-receipt > :not(.phone-receipt) {display:none!important}
+  body.android-pilot.phone-print-receipt > .phone-receipt {display:block!important}
+  body.android-pilot.phone-print-receipt {background:white!important;color:#0f172a!important;padding:0!important}
 }
 #mobile-login .error:not([hidden]) {
   margin:0 0 14px;

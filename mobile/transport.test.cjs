@@ -303,3 +303,123 @@ test('Audit exports require the same verified Super Admin and active report befo
   assert.equal(actions.length,4);
   assert.equal(actions[3].remove,actions[2].path);
 });
+
+// Isolated customer billing fixtures. Exercise private storage, ownership and
+// print cleanup without sending any upload or payment to a service.
+function billingFixture(t) {
+  const f=fixture(t);
+  const {actions,plugins,context}=f;
+  const buyer='11111111-1111-4111-8111-111111111111';
+  const id='22222222-2222-4222-8222-222222222222';
+  const workspace='33333333-3333-4333-8333-333333333333';
+  const row={id,user_id:buyer,workspace_id:workspace,status:'Approved',receipt:'receipt-1',
+    proof_path:buyer+'/'+id+'/44444444-4444-4444-8444-444444444444'};
+  const scope={userId:buyer,w:{id:workspace,owner_id:buyer,kind:'Personal'},
+    billing:{id:workspace,role:'Owner',invoices:[row]}};
+  const button={isConnected:true,dataset:{id}};
+  context.session.user.id=buyer;
+  context.data=scope;
+  context.selectedTab=()=> 'Subscription';
+  context.dlg={open:false};
+  context.document={hidden:false};
+  context.AbortSignal=AbortSignal;
+  context.FileReader=class {
+    readAsDataURL(blob) {
+      this.result='data:'+blob.type+';base64,YWJj';
+      this.onload();
+    }
+  };
+  context.validateReceipt=blob=>assert.equal(blob.type,'application/pdf');
+  context.fetch=async(url,opts)=>{
+    assert.equal(opts.credentials,'omit');
+    assert.equal(opts.cache,'no-store');
+    assert.equal(opts.redirect,'error');
+    assert.equal(opts.referrerPolicy,'no-referrer');
+    assert.equal(opts.headers,undefined);
+    assert.equal(url,production.url+'/storage/v1/object/sign/billing-proofs/'+row.proof_path+'?token=fake.token.only');
+    return new Response('abc',{headers:{'Content-Type':'application/pdf'}});
+  };
+  plugins.MushavoProof={showPdf:async (req)=>{actions.push({preview:req.path});}};
+  f.view=()=>f.bridge.openBillingProof(scope,row,button);
+  f.print=()=>f.bridge.printReceipt(scope,row,button,'<main>Only one invoice</main>');
+  return Object.assign(f,{row,scope,button});
+}
+
+test('Subscription proofs stay in a private preview, delete temporary files and redact errors',async t=>{
+  const f=billingFixture(t);
+  await f.view();
+  const [sign,write,preview,cleanup]=f.actions;
+  assert.equal(sign.url,'/storage/v1/object/sign/billing-proofs/'+f.row.proof_path);
+  assert.equal(sign.request.expiresIn,60);
+  assert.match(write.path,/^mushavo-proof-[a-f0-9-]{36}\.pdf$/);
+  assert.equal(write.directory,'CACHE');
+  assert.equal(write.data,'YWJj');
+  assert.equal(preview.preview,write.path);
+  assert.equal(cleanup.remove,write.path);
+  f.plugins.MushavoProof.showPdf=async()=>{throw Error('private details should stay hidden');};
+  await assert.rejects(f.view(),/^Error: Could not display this proof. Reopen the invoice and try again\.$/);
+  assert.equal(f.actions.at(-1).remove,f.actions.at(-2).path);
+});
+
+test('No subscription handoff on a stale account, foreign invoice, redirected object or changed workspace',async t=>{
+  for (const change of [
+    f=>{f.context.session=null;},
+    f=>{f.scope.billing.role='Member';},
+    f=>{f.scope.w.owner_id='other-owner';},
+    f=>{f.scope.billing.invoices=[];},
+    f=>{f.row.workspace_id='another-workspace';},
+    f=>{f.button.isConnected=false;},
+    f=>{f.context.selectedTab=()=> 'Reports';},
+    f=>{f.context.document.hidden=true;},
+    f=>{f.context.session.appAccess.staff_mfa_required=true;}
+  ]) {
+    const f=billingFixture(t);
+    f.context.document.body={classList:{remove(){}}};
+    change(f);
+    await assert.rejects(f.view(),/Could not display/);
+    await assert.rejects(f.print(),/Could not print/);
+    assert.equal(f.actions.length,0);
+  }
+  for (const change of [
+    f=>{f.row.proof_path+='/.pdf';},
+    f=>{f.row.proof_path=f.row.proof_path.replace(f.row.id,f.row.user_id);},
+    f=>{f.context.post=async()=>({signedURL:'https://example.invalid/?token=discard'});},
+    f=>{const post=f.context.post; f.context.post=async(...args)=>{f.context.data=null;return post(...args);};}
+  ]) {
+    const f=billingFixture(t);
+    change(f);
+    let fetched=false;
+    f.context.fetch=async()=>{fetched=true;};
+    await assert.rejects(f.view(),/Could not display/);
+    assert.equal(fetched,false);
+    assert.equal(f.actions.filter(a=>a.preview || a.directory).length,0);
+  }
+});
+
+test('Android receipt printing requires one approved owner invoice and cleans up even on cancellation',async t=>{
+  const f=billingFixture(t);
+  const state=new Set();
+  let sheet,printed=0;
+  f.context.document.createElement=()=>({remove(){sheet=null;}});
+  f.context.document.body={
+    append(s){sheet=s;},
+    classList:{add:name=>state.add(name),remove:name=>state.delete(name)}
+  };
+  f.plugins.MushavoPrint.printReceipt=async()=>{
+    assert.equal(sheet.innerHTML,'<main>Only one invoice</main>');
+    assert.equal(sheet.className,'bl-print phone-receipt');
+    assert.ok(state.has('phone-print-receipt'));
+    if(++printed===2)throw Error('canceled');
+  };
+  await f.print();
+  assert.equal(sheet,null);
+  assert.equal(state.size,0);
+  f.scope.w.kind='Business';
+  f.context.selectedTab=()=> 'Subscription & Billing';
+  await assert.rejects(f.print(),/Could not print/);
+  assert.equal(sheet,null);
+  assert.equal(state.size,0);
+  f.row.status='In review';
+  await assert.rejects(f.print(),/Could not print/);
+  assert.equal(printed,2);
+});

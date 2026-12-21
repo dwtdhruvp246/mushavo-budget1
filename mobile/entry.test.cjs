@@ -25,6 +25,8 @@ function fixture(role,customer=false) {
     if(endpoint==='/rest/v1/rpc/android_release_notice' && options.method==='POST')return reply(null);
     if(endpoint==='/auth/v1/token')return reply(tokens());
     assert.equal(options.headers.Authorization,'Bearer '+tokens().access_token);
+    if(endpoint==='/rest/v1/rpc/policy_acceptance_status') return reply({user_id:user.id,
+      terms_version:'2026-12-21.2',privacy_version:'2026-12-21.3',accepted_at:'2026-12-21T12:00:00Z'});
     if(endpoint==='/rest/v1/rpc/app_access')return reply({customer,staff_role:state.locked?null:role,staff_mfa_required:state.locked});
     if(endpoint==='/rest/v1/rpc/staff_navigation') {
       if(state.locked)return reply({message:'Verify sign-in',details:'staff_mfa_required'},403);
@@ -48,7 +50,7 @@ function fixture(role,customer=false) {
     const app={querySelector:q=>q==='[data-staff-code-gate]'?gate:null};
     const document={
       body:{dataset:{}},forms:[],addEventListener(name,fn,capture){
-        if(name==='click' && capture && String(fn).includes('button[data-phone-web]')) state.openPage=fn;
+        if(name==='click' && capture && String(fn).includes('button[data-phone-account]')) state.openPage=fn;
       },getElementById:()=>({}),
       // The update dialog is constructed at startup. These tests keep it
       // detached and exercise role entry only. The phone suite opens it.
@@ -78,37 +80,26 @@ function fixture(role,customer=false) {
   return {login,screen,state,context,app,session:()=>JSON.parse(sessionStorage.getItem('mb.session'))};
 }
 
-test('account forms stay in-app while subscription and sign-in handoffs use only approved website pages',async()=>{
+test('account and subscription actions stay in-app while public notices use approved destinations',async()=>{
   const {context,app,state,session}=fixture(null,true);
   for(const mode of ['signup','forgot','resend']) {
     assert.ok(app.innerHTML.includes('data-phone-account="'+mode+'"'),mode);
     assert.equal(typeof vm.runInContext("pageForms.get('phone-"+mode+"')",context),'function');
   }
   assert.doesNotMatch(app.innerHTML,/data-phone-web="signup"|Sign up on the website|href="\/(forgot-password|resend|create-account)/);
-  const opened=[],messages=[];
+  const opened=[];
   context.Capacitor={Plugins:{Browser:{open:async({url})=>opened.push(url)}}};
-  context.notify=message=>messages.push(message);
-  async function click(phoneWeb) {
+  async function click(href) {
     let prevented=false;
-    const button={disabled:false,dataset:{phoneWeb}};
-    await state.openPage({target:{closest:selector=>selector==='button[data-phone-web]'?button:null},preventDefault(){prevented=true;}});
-    assert.ok(prevented);
-    assert.equal(button.disabled,false);
+    const link={getAttribute:()=>href};
+    await state.openPage({target:{closest:selector=>selector==='a[href]'?link:null},preventDefault(){prevented=true;}});
+    return prevented;
   }
-  await click('signup');
-  await click('plans');
-  await click('website');
-  await click('https://example.invalid');
-  context.navigator.onLine=false;
-  await click('plans');
-  assert.match(messages.at(-1),/Reconnect/);
-  assert.deepEqual(opened,['https://mushavobudget.com/pricing/',
-    'https://mushavobudget.com/sign-in/']);
+  assert.equal(await click('/workspace?workspace=home&tab=Subscription'),false);
+  for(const href of ['/pricing/','https://example.invalid','/privacy','/terms'])assert.ok(await click(href));
+  assert.deepEqual(opened,['https://mushavobudget.com/privacy','https://mushavobudget.com/terms']);
+  assert.doesNotMatch(asset('mobile.js'),/data-phone-web|mushavobudget\.com\/pricing/);
   assert.equal(session(),null);
-  context.navigator.onLine=true;
-  context.Capacitor.Plugins.Browser.open=async()=>{throw Error('unavailable');};
-  await click('plans');
-  assert.match(messages.at(-1),/mushavobudget\.com\/pricing\//);
 });
 
 test('Android bundles the current dashboard styles, history and currency code from the website',()=>{
@@ -124,9 +115,8 @@ test('Finance is confined to staff pages and the app keeps the current Cashbook 
   for(const file of ['app.html','index.html'])assert.doesNotMatch(asset(file),/staff-finance/);
   const original = fs.readFileSync(path.join(__dirname,'../dist/cashbook.js'),'utf8').replaceAll('localStorage','sessionStorage');
   const phone = asset('cashbook.js');
-  assert.equal(phone.split('data-phone-web="plans"').length-1,2);
-  assert.equal(phone.replaceAll(/<button type="button" data-phone-web="plans"[^>]*>View plans <span aria-hidden="true">↗<\/span><\/button>/g,
-    `<a href="/workspace?workspace='+encodeURIComponent(data.w.id)+'&amp;tab=Subscription">View plans</a>`),original);
+  assert.equal(phone,original);
+  assert.equal(phone.split('&amp;tab=Subscription">View plans</a>').length-1,2);
   assert.match(asset('shared.js'),/rpc\('cashbook_access'/);
   assert.match(asset('shared.js'),/rpc\('staff_ticket_reply'/);
   assert.match(asset('shared.js'),/!staff && current.status==='Closed'/);

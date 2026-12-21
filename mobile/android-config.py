@@ -50,8 +50,8 @@ for key, value in {
 launcher = app.find('activity')
 launcher.set(A + 'windowSoftInputMode','adjustResize')
 launcher.set(A + 'launchMode','singleTask')
-# Only these two HTTPS destinations belong in the app. Keep purchases,
-# invitations, policies and old email links on their existing browser routes.
+# Only these two account email URLs route directly into the app.
+# Purchases use the authenticated subscription page inside the workspace.
 for path in ['/email/confirm/', '/email/reset/']:
     link = ET.SubElement(launcher,'intent-filter',{A+'autoVerify':'true'})
     ET.SubElement(link,'action',{A+'name':'android.intent.action.VIEW'})
@@ -77,6 +77,7 @@ import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
     MushavoBiometricPlugin.Gate gate;
+    MushavoProofPlugin proof;
 
     // An exported activity may also receive explicit, unverified intents.
     // Check the original encoded URL, never a partially decoded or rebuilt URL.
@@ -97,6 +98,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle state) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         registerPlugin(MushavoPrintPlugin.class);
+        registerPlugin(MushavoProofPlugin.class);
         registerPlugin(MushavoSessionPlugin.class);
         registerPlugin(MushavoBiometricPlugin.class);
         registerPlugin(MushavoPushPlugin.class);
@@ -107,7 +109,10 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(state);
         gate = new MushavoBiometricPlugin.Gate(this, getBridge().getWebView());
         getBridge().addWebViewListener(new WebViewListener() {
-            @Override public void onPageStarted(android.webkit.WebView view) { gate.protect(); }
+            @Override public void onPageStarted(android.webkit.WebView view) {
+                if (proof != null) proof.closePreview();
+                gate.protect();
+            }
         });
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         if (state == null && link != null) super.onNewIntent(link);
@@ -120,6 +125,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         if (gate != null) gate.pause();
+        if (proof != null) proof.closePreview();
         super.onPause();
     }
     @Override
@@ -134,6 +140,7 @@ public class MainActivity extends BridgeActivity {
     }
     @Override
     public void onNewIntent(Intent intent) {
+        if (proof != null) proof.closePreview();
         Intent link = takeAccountLink(intent);
         if (link != null && gate != null) gate.protect();
         super.onNewIntent(link == null ? intent : link);
@@ -143,7 +150,7 @@ public class MainActivity extends BridgeActivity {
 ''')
 shutil.copy('MushavoPrintPlugin.java', activity.with_name('MushavoPrintPlugin.java'))
 shutil.copy('MushavoSessionPlugin.java', activity.with_name('MushavoSessionPlugin.java'))
-for name in ['MushavoBiometricPlugin.java','MushavoPushPlugin.java','MushavoMessagingService.java']:
+for name in ['MushavoProofPlugin.java','MushavoBiometricPlugin.java','MushavoPushPlugin.java','MushavoMessagingService.java']:
     shutil.copy(name, activity.with_name(name))
 tests = Path('android/app/src/androidTest/java/com/mushavobudget/app')
 tests.mkdir(parents=True,exist_ok=True)

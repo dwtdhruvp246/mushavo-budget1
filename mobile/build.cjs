@@ -35,7 +35,7 @@ for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo','t
 }
 const icon = 'assets/pwa-icon-maskable-512.png';
 fs.copyFileSync(path.join(__dirname,icon),path.join(dir,icon));
-for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js','push.js','push.css','inbox.js','inbox.css','biometric.js','biometric.css','account-forms.js','account-forms.css','account-links.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js','push.js','push.css','inbox.js','inbox.css','biometric.js','biometric.css','account-forms.js','account-forms.css','account-links.js','phone-policy.css','phone-policy.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);
 require('./transport.cjs')(dir);
@@ -54,7 +54,7 @@ for(const file of ['runtime.js','app.js','cashbook.js','shared.js','staff.js']) 
   write(file,read(file).replaceAll('localStorage','sessionStorage'));
 }
 edit('runtime.js',[
-  [/function setSession\(next\) \{\n/g,"function setSession(next) {\n  if (!next?.appAccess?.customer || next.appAccess.staff_mfa_required || next.user?.id!==session?.user?.id) window.phoneLock?.protect?.();\n  if (next?.appAccess?.staff_mfa_required) window.androidInbox?.clear();\n  if (!next || session?.user?.id && next.user?.id !== session.user.id) window.androidPush?.unlink(session?.access_token);\n"],
+  [/function setSession\(next\) \{\n/g,"function setSession(next) {\n  if (!next?.appAccess?.customer || next.appAccess.staff_mfa_required || next.user?.id!==session?.user?.id) window.phoneLock?.protect?.();\n  if (next?.appAccess?.staff_mfa_required) window.androidInbox?.clear();\n  if (!next || session?.user?.id && next.user?.id !== session.user.id) { window.phonePolicy?.clear(); window.androidPush?.unlink(session?.access_token); void window.Capacitor?.Plugins?.MushavoProof?.closePdf?.().catch(()=>{}); }\n"],
   [/  session = next;\n/g,"  if (!next || next.user?.id !== session?.user?.id || next.refresh_token !== session?.refresh_token) savedSession.persist(next);\n  session = next;\n"],
   [/  location\.replace\(error\.code === 'account_unavailable' \?/g, "  void savedSession.leave(error.code === 'account_unavailable' ?"],
   [/  const res = await fetch\(backendUrl\(path\), \{/g,"  const res = await fetch(backendUrl(path), {\n    cache:'no-store',credentials:'omit',redirect:'error',"],
@@ -91,6 +91,9 @@ edit('workspace-frame.js',[
   [/data-workspace-menu aria-expanded/g, 'data-workspace-menu aria-label="Menu" aria-expanded']
 ]);
 edit('app.js',[
+  [/    main\.innerHTML = heading \+ body;/g,"    main.innerHTML = heading + body;\n    if(ready) window.phonePolicy?.mount(main);"],
+  [/    '<\/main><\/div>'\+\(business\?workspaceBottomBar\(section\):''\)\+'<\/div>';\n/g,
+    "    '</main></div>'+(business?workspaceBottomBar(section):'')+'</div>';\n  if(ready) window.phonePolicy?.mount(document.getElementById('workspace-content'));\n"],
   [/    recordWorkspaceVisit\(scope\);/g,"    recordWorkspaceVisit(scope);\n    void window.phoneLock?.capture?.();\n    window.androidPush?.ready();"],
   [/\+account\+reminders\+/g,"+account+(window.androidPush?.link('settings')||'')+(window.phoneLock?.link('settings')||'')+reminders+"],
   [/if \(!access.customer\) \{ data = null; location.replace\('\/admin'\); return; \}/g,
@@ -111,11 +114,11 @@ function documentShell(styles, scripts) {
   '<meta name="application-version" content="'+version+'"><title>Mushavo Budget</title>',
   '<link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>',
   '<script src="/theme.js"></script>',
-  ...[...styles,'mobile','mushavo','android-update','push','inbox','biometric','theme','account-forms'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
+  ...[...styles,'mobile','mushavo','android-update','push','inbox','biometric','theme','account-forms','phone-policy'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
   '</head><body class="android-pilot"><div id="connection" role="status" hidden>Offline · Reconnect to continue</div>',
   '<div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
   '<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>',
-  ...['config',...scripts,'transport','android-update','saved-session','biometric',...(scripts.includes('app')?['live-workspace']:[]),'inbox','push','account-forms','account-links','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
+  ...['config',...scripts,'transport','android-update','saved-session','biometric',...(scripts.includes('app')?['live-workspace','phone-policy']:[]),'inbox','push','account-forms','account-links','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
   ].join('\n');
 }
@@ -124,8 +127,8 @@ write('admin.html',documentShell(staffStyles,[...staffScripts,'staff-proof']));
 for(const file of fs.readdirSync(dir).filter(name=>name.endsWith('.js'))) {
   const code=read(file);
   new Script(code,{filename:file});
-  // Only this fixed address can open the external public plan comparison.
-  const checked=file==='mobile.js' ? code.replace("const plansPage = 'https://mushavobudget.com/pricing/';",'') : code;
-  assert.doesNotMatch(checked,/service_role|sb_secret_|localStorage|billing_submit|submit_invoice|billing_quote|plan-comparison\.js|\/pricing\b|serviceWorker\.register|window\.open\(/i,file);
+  assert.doesNotMatch(code,/service_role|sb_secret_|localStorage|\/pricing\b|data-phone-web|serviceWorker\.register|window\.open\(/i,file);
+  if (file!=='workspace-billing.js') assert.doesNotMatch(code,/billing_submit|billing_quote|request_payment_instructions/i,file);
+  if (file!=='shared.js') assert.doesNotMatch(code,/submit_invoice/i,file);
 }
 console.log('Built separate customer and staff screens with shared sign-in and the public Mushavo client configuration.');

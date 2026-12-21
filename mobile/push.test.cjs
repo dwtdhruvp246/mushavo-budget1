@@ -96,6 +96,8 @@ async function install(t,opts={}) {
     const send=(value,status=200)=>route.fulfill({headers,status,body:JSON.stringify(value),contentType:'application/json'});
     if(p==='/rest/v1/rpc/android_release_notice')return send(null);
     if((await req.allHeaders()).authorization!=='Bearer test-bearer')return reject();
+    if(p==='/rest/v1/rpc/policy_acceptance_status') return send({user_id:person,
+      terms_version:'2026-12-21.2',privacy_version:'2026-12-21.3',accepted_at:'2026-12-21T12:00:00Z'});
     if(p==='/rest/v1/rpc/app_access')return send(access);
     if(p==='/auth/v1/logout')return send({});
     if(p==='/rest/v1/rpc/android_push_test') {
@@ -116,10 +118,14 @@ async function install(t,opts={}) {
       ];
       return send({items:items.filter(item=>body.p_id===null || body.p_id===item.id),has_more:false});
     }
+    if(p==='/rest/v1/prices' && req.method()==='GET' && url.searchParams.get('active')==='eq.true') {
+      headers['Content-Range']='*/0';
+      return send([]);
+    }
     if(p==='/rest/v1/rpc/billing_summary') {
       if (req.postDataJSON().p_workspace!==place) return reject();
       state.planOpened=true;
-      return send({role:'Owner',status:'Active',plan:'Personal',cycle:'Monthly',started_at:'2026-10-01',paid_through:'2099-01-01'});
+      return send({role:'Owner',status:'Active',plan:'Personal',catalog:[],cycle:'Monthly',started_at:'2026-10-01',paid_through:'2099-01-01'});
     }
     if(p==='/rest/v1/rpc/android_push_device'){
       const body=req.postDataJSON();
@@ -325,7 +331,7 @@ test('A display event confirms only the current private test without an extra ne
   await panel.getByText('Test notification shown on this phone.').waitFor({timeout:2000});
   assert.deepEqual(state.tests.map(r=>r.p_send),[false,true]);
 });
-test('Subscription grants are separate from expiry reminders and open current plan status',async t=>{
+test('Subscription grants are separate from expiry reminders and open Plan and billing',async t=>{
   const {page,panel,state,menu,submit}=await install(t,{enabled:true});
   await menu();
   const grant=panel.locator('[name=grants]');
@@ -338,7 +344,7 @@ test('Subscription grants are separate from expiry reminders and open current pl
   assert.equal(state.prefs.subscription,false);
   await page.evaluate(tap=>{handset.tap=tap;handset.listeners.pushTap();},
     {id:grantId,kind:'subscription',route:'subscription_changed',reference:place});
-  await page.getByRole('heading',{name:'Plan status',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Plan and billing',exact:true}).waitFor();
   assert.equal(state.planOpened,true);
 });
 test('Payment and announcement taps use their own inbox records, and settings link to the list',async t=>{

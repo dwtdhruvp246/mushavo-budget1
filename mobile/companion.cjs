@@ -1,7 +1,7 @@
 'use strict';
 
-// Operate on a fresh mobile copy only. Leave the web checkout and its email
-// links intact on the website. No changes to account entitlements or SQL.
+// Operate on a fresh mobile copy only. Keep the shared pricing, quote, submission
+// and entitlement checks. A website link must never start an Android order.
 const fs = require('node:fs');
 const path = require('node:path');
 const {Script} = require('node:vm');
@@ -37,14 +37,16 @@ module.exports = function companion(directory) {
       source = source.slice(0, start) + next + source.slice(end);
     }
     source = transform({replace, span, unique}) ?? source;
-    assert.doesNotMatch(source, /billing_quote|billing_submit|billing-proofs|submit_invoice|review_invoice|data-invoice|openWorkspaceBilling|plan-comparison|data-billing-purchase|subscriptionLink|\/pricing|\b(?:buy|upgrade|new-family)\b|\brenew (?:the |your )?(?:business|subscription)|\bpayment instructions\b/i, name + ' contains a web purchase path');
+    if (name!=='workspace-billing.js') assert.doesNotMatch(source,/billing_quote|billing_submit|request_payment_instructions/i,
+      name + ' contains an unexpected billing mutation');
+    assert.doesNotMatch(source,/window\.open\(|data-phone-web|\/pricing\b/i,name);
     new Script(source, {filename:name});
     output.set(file, source);
   }
 
   edit('app.js', ({span, replace}) => {
     span("    : section==='Subscription'\n", "    : '<p role=\"status\">These workspace settings");
-    span('    const subscriptionLink=', '    const warm = !refresh', `    // Manual renewals and subscription receipts stay in the browser.
+    span('    const subscriptionLink=', '    const warm = !refresh', `    // Do not consume a web quote or an email link as an Android instruction.
     const webParams = ['renew','receipt','review','expires','price'];
     if (webParams.some(key => params.has(key))) {
       for (const key of webParams) params.delete(key);
@@ -61,205 +63,78 @@ module.exports = function companion(directory) {
       "  sessionStorage.removeItem('mb.intent');\n");
   });
 
-  edit('workspace-frame.js', ({span, replace}) => {
-    span("  if (feature==='workspace-billing' && typeof planComparison", "  if (feature==='business-ledger' && typeof businessReceipts");
-    // Keep the web route names and the full read-only access rules.
-    replace('function workspaceNavLink(name,current,label=name) {',
-      "function workspaceNavLink(name,current,label=name) {\n  if(name==='Subscription' || name==='Subscription & Billing')label='Plan status';");
-  });
-
-  // Both the active trial and the read-only notice should open the public
-  // comparison. The companion never passes a workspace ID to the browser.
-  edit('cashbook.js', ({replace}) => {
-    replace(`<a href="/workspace?workspace='+encodeURIComponent(data.w.id)+'&amp;tab=Subscription">View plans</a>`,
-      '<button type="button" data-phone-web="plans" aria-label="View plans on the website">View plans <span aria-hidden="true">↗</span></button>',2);
-  });
-
-  edit('family-hub.js', ({span, replace}) => {
-    span('  const seatLabel=', "  return '<section class=\"fh-summary");
-    replace("familyButton(seatLabel,'seats',{tone:'fh-green',disabled:!h.editable||h.pending_seats||h.paid>=100})+");
-    span('  if (!h.can_create) {', '  const options=[...currencies]', `  if (!h.can_create) {
-    return h.subscribed ? familyNotice('Family limit reached.',
-      'You own '+h.owned+' of '+h.limit+' allowed families.') : '';
-  }
-`);
-    replace('Buy additional places or cancel a pending invitation to free a place.',
-      'Cancel a pending invitation to free a place.');
-    replace(`      if (action==='seats' || action==='new-family') {
-        await ensureWorkspaceFeature('workspace-billing');
-        await openWorkspaceBilling(action,w.id);
-      } else if (action==='accept' || action==='reject') {`, "      if (action==='accept' || action==='reject') {");
-  });
-
-  edit('business-ledger.js', ({span, replace}) => {
-    span("      notice=group('Subscription expired','Read-only access'", "      if(data.w.business_setup_complete===false || tab==='Settings')", `      notice=group('Subscription expired','Read-only access',
-        '<p>You can still view your permitted records.</p>');
-`);
-    replace("'reset','renew','acct-open'", "'reset','acct-open'");
-    replace('Refresh after renewal to make changes.', 'You can still view your permitted records.');
-    replace("      if(op==='renew') {await ensureWorkspaceFeature('workspace-billing');await openWorkspaceBilling('renew',data.w.id);}\n");
-  });
-
-  edit('shared.js', ({span, replace}) => {
-    replace("    case 'invoices': return read(name,'&user_id=eq.'+scope.userId);\n");
-    replace("    case 'prices': return read(name);\n");
-    span("invoice:()=>rpc('submit_invoice'", "price:()=>writeStaffPrice");
-    span("if('invoice'in a)", "if('price'in a");
+  edit('shared.js', ({replace}) => {
     replace("'quote'in a?['quote',{p_price:a.quote,p_id:crypto.randomUUID()}]:");
     replace("'approveInvoice'in a||'declineInvoice'in a?['review_invoice',{p_id:a.approveInvoice||a.declineInvoice,p_approve:'approveInvoice'in a}]:");
   });
 
-  edit('workspace-billing.js', ({unique}) => {
-    for (const name of ['billing_summary','save_free_payments','remove_free_payment','billing_submit']) {
-      unique("rpc('" + name + "'");
-    }
-    return `'use strict';
-const mobilePlan = (${mobilePlanControls.toString()})();
-function readWorkspaceBilling(id) { return mobilePlan.read(id); }
-function renderWorkspaceBilling(scope) { return mobilePlan.render(scope); }
-`;
-  });
+  edit('workspace-billing.js', ({replace, span, unique}) => {
+    // The website owns the available plans, annual-only Business rule, payment
+    // instructions, retry payload and role checks. Keep those paths intact.
+    for (const anchor of ["rpc('billing_summary'", "read('prices'", "rpc('billing_quote',args)",
+      "rpc('billing_submit',payload)", "rpc('request_payment_instructions'", "await uploadReceipt(f,'billing-proofs'"]) unique(anchor);
+    replace('return {...summary,prices,invoices:null', 'return {...summary,id,prices,invoices:null');
+    replace('    if(!d?.billing || !d.w)return \'\';',
+      "    if(!d?.billing || !d.w || d.billing.id!==d.w.id || d.userId!==session?.user?.id)return '';");
+    replace('    d.billing=b;', `    if(b.id!==d.w.id || b.role!=='Owner' || d.userId!==subject || !owned(d.w))return;
+    d.billing=b;`);
+    replace('    owned(data.w) && dlg.open && f.isConnected;',
+      "    owned(data.w) && data.userId===i.userId && data.billing===i.billing && i.billing.role==='Owner' && dlg.open && f.isConnected;");
+    replace('    if(!i.quote || i.busy ||', '    if(!i || !current(i,f) || !i.quote || i.busy ||');
+    replace("    if(action==='refresh')return workspace();", `    if(action==='refresh') {
+      if(!navigator.onLine)return notify('Reconnect to refresh your plan.');
+      if(globalThis.unsavedWork?.hasPending())return notify('Save your changes before refreshing your plan.');
+      return workspace();
+    }`);
 
+    // Keep the mobile safeguards for a current owner selecting distinct active
+    // schedules. A detached form or a changed workspace cannot authorize a save.
+    replace('  function freePanel(d) {', `  const changingSchedules=new WeakSet();
+  function canSelect(d,limit) {
+    return d?.w?.kind==='Personal' && d.w.owner_id===d.userId && !d.w.suspended &&
+      d.userId===session?.user?.id && d.billing?.id===d.w.id && d.billing.role==='Owner' &&
+      (d.billing.status==='Expired' || d.billing.status==='Active' && d.billing.plan==='Free') &&
+      Number.isSafeInteger(limit) && limit>0 && limit===d.billing.catalog?.find(p=>p.plan==='Free')?.item_limit &&
+      d.billing.free_items?.length>limit && !changingSchedules.has(d);
+  }
+  function freePanel(d) {`);
+    span('    if(!owned(d.w) || d.w.kind!==\'Personal\' || !(b.plan===', '    const count=b.free_items.filter',
+      "    if(!canSelect(d,limit))return '';\n");
+    replace('Choose your five Free payments', "Choose '+limit+' active payments");
+    replace('Save my five payments', 'Save selection');
+    replace('<form data-billing-free data-limit="', `<form data-billing-free data-workspace="'+safe(d.w.id)+'" data-limit="`);
+    replace("      const bill=d.billing.free_items?.find",`      if(!a.isConnected || !canSelect(d,d.billing.catalog?.find(p=>p.plan==='Free')?.item_limit))return;
+      const bill=d.billing.free_items?.find`);
+    replace("        try {await rpc('remove_free_payment'", "        changingSchedules.add(d);\n        try {await rpc('remove_free_payment'");
+    replace("        finally {finish?.();a.disabled=false;}", "        finally {changingSchedules.delete(d);finish?.();a.disabled=false;}");
+    span("        const ids=new FormData(f).getAll('payment')", "      } else await submit(intent,f);", `        const d=data,limit=Number(f.dataset.limit),id=f.dataset.workspace;
+        if(!f.isConnected || !canSelect(d,limit) || d.w.id!==id)return;
+        const ids=new FormData(f).getAll('payment');
+        if(ids.length!==limit || new Set(ids).size!==limit || ids.some(id=>!d.billing.free_items.some(item=>item.id===id)))
+          throw Error('Choose '+limit+' different payments.');
+        const save=f.querySelector('[type=submit]');if(save.disabled)return;
+        save.disabled=true;
+        changingSchedules.add(d);
+        const finish=globalThis.unsavedWork?.begin(f);
+        try {
+          await rpc('save_free_payments',{p_workspace:id,p_bills:ids});
+          finish?.(true);
+          if(data===d && session?.user?.id===d.userId){notify('Active payments saved.');await workspace();}
+        } finally {changingSchedules.delete(d);finish?.();save.disabled=false;}
+`);
+
+    // Render only this verified invoice on Android. No popup, external URL,
+    // or native plugin receives invoice HTML or an authentication credential.
+    span("      if(action==='proof') {", "    if(action==='go-business') {", `      if(action==='proof')return mobileTransport.openBillingProof(d,row,a);
+      if(row.status==='Approved' && row.receipt) {
+        const html='<main><h1>Mushavo Budget</h1><h2>Payment receipt</h2><p>'+displayText(row.workspace_name||d.w.name)+
+          '</p><p>'+safe(row.plan)+' · '+safe(money(row.amount,row.currency))+' · Approved</p><dl>'+invoiceFacts(row)+'</dl></main>';
+        return mobileTransport.printReceipt(d,row,a,html);
+      }
+      return;
+    }
+`);
+  });
   // Validate the full set before updating even one file.
   for (const [file, body] of output) fs.writeFileSync(file, body);
 };
-
-// This function is shipped as a browser script. It uses the same runtime,
-// form submission guard, session and membership checks as the workspace.
-function mobilePlanControls() {
-  const dates = new Intl.DateTimeFormat(undefined, {year:'numeric', month:'short', day:'numeric', timeZone:'UTC'});
-  const date = value => value && Number.isFinite(Date.parse(value)) ? dates.format(new Date(value)) : '—';
-  const fact = (label,value) => '<div class="bl-fact"><dt>'+label+'</dt><dd>'+displayText(value)+'</dd></div>';
-  const pending = new WeakSet();
-
-  async function read(id) {
-    const b = await rpc('billing_summary', {p_workspace:id});
-    const {role, status, plan, cycle, started_at, paid_through, used, seats, active_items} = b;
-    const limit = Number(b.catalog?.find(row => row.plan === 'Free')?.item_limit);
-    const personal = role === 'Owner' && (plan === 'Free' || status === 'Expired');
-    return {id, role, status, plan, cycle, started_at, paid_through, used, seats, active_items,
-      review:role==='Owner' && b.has_pending===true, limit, items:personal && Array.isArray(b.free_items) ? b.free_items : []};
-  }
-
-  function canSelect(d) {
-    const {w, billing:b} = d;
-    return w.kind === 'Personal' && !w.suspended && b.id === w.id && b.role === 'Owner' &&
-      d.userId === session?.user?.id && w.owner_id === d.userId &&
-      (b.status === 'Expired' || (b.status === 'Active' && b.plan === 'Free')) &&
-      Number.isSafeInteger(b.limit) && b.limit > 0 && b.items.length > b.limit;
-  }
-
-  function schedules(d) {
-    if (!canSelect(d)) return '';
-    const {items, limit} = d.billing;
-    const count = items.filter(item => item.active).length;
-    return '<section class="bl-card"><h2>Choose '+limit+' active payments</h2>'+
-      '<p>Paused payments keep their history. You can only edit, record and receive reminders for active payments.</p>'+
-      '<form data-billing-free data-form="mobile-schedules" data-limit="'+limit+'">'+hidden('workspace',d.w.id)+
-      items.map(item => '<div class="bl-check"><label><input type="checkbox" name="payment" value="'+safe(item.id)+'"'+
-        (item.active?' checked':'')+'><span>'+displayText(item.name)+'</span></label><small>'+
-        (item.active?'Active':'Paused')+'</small>'+(!item.active?'<button type="button" data-remove-paused="'+
-          safe(item.id)+'">Remove</button>':'')+'</div>').join('')+
-      '<p role="alert" class="error" hidden></p><footer class="bl-split"><output aria-live="polite">'+
-      count+' of '+limit+' selected</output><button type="submit" class="primary"'+(count!==limit?' disabled':'')+
-      '>Save selection</button></footer></form></section>';
-  }
-
-  function guide(w,b) {
-    const owner=b.role==='Owner' && w.owner_id===session.user.id;
-    const suspended=w.suspended || b.status==='Suspended';
-    const destination=w.kind==='Business' ? 'Subscription &amp; Billing' : 'Subscription';
-    let instructions;
-    if (suspended) instructions='<p>Contact support to restore access before changing this plan.</p>';
-    else if (!owner) instructions='<p>Only the workspace owner can change this plan.</p>';
-    else if (b.review) instructions='<p>Your payment is under review. Check the existing request on the website before paying again.</p>';
-    else instructions='<ol><li>Compare plans and prices on the website.</li>'+
-      '<li>Sign in with the same account, select <strong>'+displayText(w.name)+'</strong> and open <strong>'+destination+'</strong>. Follow the payment steps there.</li>'+
-      '<li>Return to the app. Your plan refreshes automatically after approval.</li></ol>';
-    return '<section class="bl-card phone-plan-guide"><h2>'+
-      (owner && !suspended ? (b.review?'Payment under review':'Manage your plan on the website') : 'Plan access')+
-      '</h2>'+instructions+'<div class="phone-plan-actions">'+
-      (owner && !suspended ? '<button type="button" data-phone-web="plans">Compare plans <span aria-hidden="true">↗</span></button>'+
-        '<button type="button" class="primary" data-phone-web="website">Open website <span aria-hidden="true">↗</span></button>' : '')+
-      '<button type="button" data-phone-refresh-plan>Refresh status</button></div></section>';
-  }
-
-  function render(d) {
-    const {w, billing:b} = d;
-    if (!b || b.id !== w.id || d.userId !== session?.user?.id) return '';
-    const expired = b.status === 'Expired';
-    const notice = w.suspended || b.status === 'Suspended' ? 'Access to this workspace is suspended.' :
-      expired ? (w.kind === 'Personal' ? 'Your paid term has ended. Free plan limits apply.' :
-        'This workspace is read-only.') : '';
-    const usage = w.kind === 'Personal' ? fact('Active payments',b.active_items ?? '—') :
-      fact('Places in use',b.used == null || b.seats == null ? '—' : b.used+' of '+b.seats);
-    return '<div class="bl-workspace"><header><span class="bl-eyebrow">'+safe(w.kind)+
-      ' workspace</span><h1>Plan status</h1></header><section class="bl-card"><header class="bl-split"><h2>'+
-      displayText(w.name)+'</h2><div class="bl-plan-tag"><strong>'+safe(b.plan)+'</strong><span class="bl-badge '+
-      (b.status==='Active'?'good':'attention')+'">'+safe(b.status)+'</span></div></header>'+
-      '<dl class="bl-facts">'+fact('Start date',date(b.started_at))+fact('Paid through',date(b.paid_through))+
-      fact('Period',b.cycle || '—')+usage+'</dl></section>'+
-      (notice?'<aside class="bl-notice">'+notice+'</aside>':'')+guide(w,b)+schedules(d)+'</div>';
-  }
-
-  document.addEventListener('click', async event => {
-    const button=event.target.closest?.('[data-phone-refresh-plan]');
-    if (!button?.isConnected || button.disabled || !data?.billing || pending.has(data) ||
-        data.userId!==session?.user?.id || data.billing.id!==data.w.id) return;
-    if (!navigator.onLine) return notify('Reconnect to refresh your plan.');
-    if (globalThis.unsavedWork?.hasPending()) return notify('Save your changes before refreshing your plan.');
-    button.disabled=true;
-    try { await workspace(); }
-    finally { button.disabled=false; }
-  });
-
-  document.addEventListener('change', event => {
-    const f = event.target.closest?.('[data-billing-free]');
-    if (!f || pending.has(data)) return;
-    const count = f.querySelectorAll('input[name=payment]:checked').length;
-    f.querySelector('output').textContent = count+' of '+f.dataset.limit+' selected';
-    f.querySelector('[type=submit]').disabled = count !== Number(f.dataset.limit);
-  });
-
-  document.addEventListener('click', event => {
-    const button = event.target.closest?.('[data-remove-paused]');
-    if (!button || !data?.billing || !canSelect(data) || pending.has(data)) return;
-    const item = data.billing.items.find(p => !p.active && p.id === button.dataset.removePaused);
-    if (item) modal('Remove '+displayText(item.name)+'?',
-      '<p>This removes the schedule. Previous installments stay in your payment history.</p>'+
-      form('mobile-remove',hidden('workspace',data.w.id)+hidden('bill',item.id)+
-        '<button type="button" data-close>Cancel</button>', 'Remove schedule'));
-  });
-
-  async function update(action, values, f) {
-    const d = data;
-    if (!d?.billing || !canSelect(d) || values.workspace !== d.w.id || pending.has(d)) {
-      throw Error('Refresh the workspace and check the selected payments.');
-    }
-    const {items, limit} = d.billing;
-    pending.add(d);
-    try {
-      if (action === 'mobile-remove') {
-        if (!items.some(p => p.id === values.bill && !p.active)) throw Error('Choose a paused payment.');
-        await rpc('remove_free_payment', {p_workspace:d.w.id,p_bill:values.bill});
-      } else {
-        const ids = new FormData(f).getAll('payment');
-        if (ids.length !== limit || new Set(ids).size !== limit || ids.some(id => !items.some(p => p.id === id))) {
-          throw Error('Choose '+limit+' different payments.');
-        }
-        await rpc('save_free_payments', {p_workspace:d.w.id,p_bills:ids});
-      }
-      if (data !== d || session?.user?.id !== d.userId) return;
-      if (dlg.open && dlg.contains(f)) dlg.close();
-      await workspace();
-      if (data?.w.id === d.w.id && session?.user?.id === d.userId) {
-        notify(action === 'mobile-remove' ? 'Schedule removed.' : 'Active payments saved.');
-      }
-    } finally {
-      pending.delete(d);
-    }
-  }
-  pageForms.set('mobile-schedules',update);
-  pageForms.set('mobile-remove',update);
-  return {read,render};
-}
