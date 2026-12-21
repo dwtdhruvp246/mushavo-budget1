@@ -25,9 +25,10 @@ module.exports = function companion(directory) {
         name + ' changed. Review the companion build at ' + anchor);
       return start;
     }
-    function replace(target, next = '') {
-      const start = unique(target);
-      source = source.slice(0, start) + next + source.slice(start + target.length);
+    function replace(target, next = '', expected = 1) {
+      const parts = source.split(target);
+      assert.equal(parts.length - 1, expected, name + ' changed. Review the companion build at ' + target);
+      source = parts.join(next);
     }
     // Replace from the start marker up to (but excluding) the end marker.
     function span(first, after, next = '') {
@@ -67,6 +68,13 @@ module.exports = function companion(directory) {
       "function workspaceNavLink(name,current,label=name) {\n  if(name==='Subscription' || name==='Subscription & Billing')label='Plan status';");
   });
 
+  // Both the active trial and the read-only notice should open the public
+  // comparison. The companion never passes a workspace ID to the browser.
+  edit('cashbook.js', ({replace}) => {
+    replace(`<a href="/workspace?workspace='+encodeURIComponent(data.w.id)+'&amp;tab=Subscription">View plans</a>`,
+      '<button type="button" data-phone-web="plans" aria-label="View plans on the website">View plans <span aria-hidden="true">↗</span></button>',2);
+  });
+
   edit('family-hub.js', ({span, replace}) => {
     span('  const seatLabel=', "  return '<section class=\"fh-summary");
     replace("familyButton(seatLabel,'seats',{tone:'fh-green',disabled:!h.editable||h.pending_seats||h.paid>=100})+");
@@ -95,11 +103,8 @@ module.exports = function companion(directory) {
   edit('shared.js', ({span, replace}) => {
     replace("    case 'invoices': return read(name,'&user_id=eq.'+scope.userId);\n");
     replace("    case 'prices': return read(name);\n");
-    span("invoice:()=>rpc('submit_invoice'", "grant:()=>rpc('staff_grant'");
-    replace("grant:()=>rpc('staff_grant',", "grant:()=>{if(loc()!=='/admin'||adminData?.role!=='Super Admin')throw Error('Administrator access required.');return rpc('staff_grant',");
-    replace("p_until:v.until,p_seats:v.seats}),", "p_until:v.until,p_seats:v.seats})},");
-    span("if('invoice'in a)", "if('grant'in a)");
-    replace("if('grant'in a)modal(", "if('grant'in a && loc()==='/admin' && adminData?.role==='Super Admin')modal(");
+    span("invoice:()=>rpc('submit_invoice'", "price:()=>writeStaffPrice");
+    span("if('invoice'in a)", "if('price'in a");
     replace("'quote'in a?['quote',{p_price:a.quote,p_id:crypto.randomUUID()}]:");
     replace("'approveInvoice'in a||'declineInvoice'in a?['review_invoice',{p_id:a.approveInvoice||a.declineInvoice,p_approve:'approveInvoice'in a}]:");
   });
@@ -133,7 +138,7 @@ function mobilePlanControls() {
     const limit = Number(b.catalog?.find(row => row.plan === 'Free')?.item_limit);
     const personal = role === 'Owner' && (plan === 'Free' || status === 'Expired');
     return {id, role, status, plan, cycle, started_at, paid_through, used, seats, active_items,
-      limit, items:personal && Array.isArray(b.free_items) ? b.free_items : []};
+      review:role==='Owner' && b.has_pending===true, limit, items:personal && Array.isArray(b.free_items) ? b.free_items : []};
   }
 
   function canSelect(d) {
@@ -160,6 +165,25 @@ function mobilePlanControls() {
       '>Save selection</button></footer></form></section>';
   }
 
+  function guide(w,b) {
+    const owner=b.role==='Owner' && w.owner_id===session.user.id;
+    const suspended=w.suspended || b.status==='Suspended';
+    const destination=w.kind==='Business' ? 'Subscription &amp; Billing' : 'Subscription';
+    let instructions;
+    if (suspended) instructions='<p>Contact support to restore access before changing this plan.</p>';
+    else if (!owner) instructions='<p>Only the workspace owner can change this plan.</p>';
+    else if (b.review) instructions='<p>Your payment is under review. Check the existing request on the website before paying again.</p>';
+    else instructions='<ol><li>Compare plans and prices on the website.</li>'+
+      '<li>Sign in with the same account, select <strong>'+displayText(w.name)+'</strong> and open <strong>'+destination+'</strong>. Follow the payment steps there.</li>'+
+      '<li>Return to the app. Your plan refreshes automatically after approval.</li></ol>';
+    return '<section class="bl-card phone-plan-guide"><h2>'+
+      (owner && !suspended ? (b.review?'Payment under review':'Manage your plan on the website') : 'Plan access')+
+      '</h2>'+instructions+'<div class="phone-plan-actions">'+
+      (owner && !suspended ? '<button type="button" data-phone-web="plans">Compare plans <span aria-hidden="true">↗</span></button>'+
+        '<button type="button" class="primary" data-phone-web="website">Open website <span aria-hidden="true">↗</span></button>' : '')+
+      '<button type="button" data-phone-refresh-plan>Refresh status</button></div></section>';
+  }
+
   function render(d) {
     const {w, billing:b} = d;
     if (!b || b.id !== w.id || d.userId !== session?.user?.id) return '';
@@ -175,8 +199,19 @@ function mobilePlanControls() {
       (b.status==='Active'?'good':'attention')+'">'+safe(b.status)+'</span></div></header>'+
       '<dl class="bl-facts">'+fact('Start date',date(b.started_at))+fact('Paid through',date(b.paid_through))+
       fact('Period',b.cycle || '—')+usage+'</dl></section>'+
-      (notice?'<aside class="bl-notice">'+notice+'</aside>':'')+schedules(d)+'</div>';
+      (notice?'<aside class="bl-notice">'+notice+'</aside>':'')+guide(w,b)+schedules(d)+'</div>';
   }
+
+  document.addEventListener('click', async event => {
+    const button=event.target.closest?.('[data-phone-refresh-plan]');
+    if (!button?.isConnected || button.disabled || !data?.billing || pending.has(data) ||
+        data.userId!==session?.user?.id || data.billing.id!==data.w.id) return;
+    if (!navigator.onLine) return notify('Reconnect to refresh your plan.');
+    if (globalThis.unsavedWork?.hasPending()) return notify('Save your changes before refreshing your plan.');
+    button.disabled=true;
+    try { await workspace(); }
+    finally { button.disabled=false; }
+  });
 
   document.addEventListener('change', event => {
     const f = event.target.closest?.('[data-billing-free]');

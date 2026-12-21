@@ -101,6 +101,7 @@ public final class MushavoPushPlugin extends Plugin {
             result.put("device", MushavoMessagingService.device(getContext()));
             result.put("bound",bound != null);
             result.put("enabled",account.equals(bound));
+            if (account.equals(bound)) result.put("lastTest",state().getString("lastTest",""));
             result.put("asked",state().getBoolean("asked."+account,false));
             result.put("permission",permission());
             call.resolve(result);

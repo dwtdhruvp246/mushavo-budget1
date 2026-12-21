@@ -28,7 +28,7 @@ body.android-pilot {
 .mobile-brand img {
   display:block;
   margin:0 auto 12px;
-  width:clamp(88px,14dvh,118px);
+  width:clamp(74px,12dvh,104px);
   height:auto;
   border-radius:var(--mb-radius);
 }
@@ -42,7 +42,7 @@ body.android-pilot {
   letter-spacing:-.035em;
 }
 .mobile-login section > p {
-  margin:8px auto 22px;
+  margin:8px auto 16px;
   max-width:30ch;
   text-align:center;
   text-wrap:balance;
@@ -117,7 +117,53 @@ body.android-pilot {
 #mobile-login .phone-continue:active {background:var(--mb-dark);transform:scale(.985)}
 #mobile-login .phone-continue:disabled {opacity:.75;cursor:progress;box-shadow:none}
 #mobile-login[aria-busy] .phone-continue svg {display:none}
-.mobile-login .phone-confirm {width:100%;margin:8px auto -6px}
+.mobile-login .phone-create {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:.45rem;
+  width:100%;
+  min-height:46px;
+  margin:10px auto 0;
+  background:var(--mb-white);
+  color:var(--mb-dark);
+  border:1px solid var(--mb-brand);
+  border-radius:var(--mb-control);
+  font-size:.95rem;
+  font-weight:700;
+  box-shadow:none;
+}
+.mobile-login .phone-create:active {background:var(--mb-mint)}
+#phone-create-help {
+  display:block;
+  margin:8px auto 0;
+  max-width:33ch;
+  text-wrap:balance;
+  text-align:center;
+  color:var(--mb-muted);
+  font-size:.8125rem;
+  line-height:1.4;
+}
+.mobile-login .phone-confirm {width:100%;margin:0 auto -6px}
+.android-pilot .phone-plan-guide ol {
+  margin:.65rem 0 1rem;
+  padding-left:1.2rem;
+  font-size:.9rem;
+  line-height:1.55;
+  color:var(--mb-muted);
+}
+.phone-plan-guide li+li {margin-top:.4rem}
+.phone-plan-guide li::marker {color:var(--mb-dark);font-weight:700}
+.phone-plan-actions {display:flex;flex-wrap:wrap;gap:.55rem;margin-top:.75rem}
+.phone-plan-actions button {flex:1 1 9rem}
+.android-pilot .cb-trial button[data-phone-web] {
+  flex:none;
+  min-height:var(--mb-target);
+  background:var(--mb-white);
+  color:var(--mb-dark);
+  font-weight:700;
+  border:1px solid var(--mb-brand);
+}
 #mobile-login .error:not([hidden]) {
   margin:0 0 14px;
   padding:12px;

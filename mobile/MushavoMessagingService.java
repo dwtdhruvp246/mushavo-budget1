@@ -43,7 +43,7 @@ public final class MushavoMessagingService extends FirebaseMessagingService {
     static synchronized void clearBinding(Context context) {
         SharedPreferences prefs = state(context);
         SharedPreferences.Editor edit = prefs.edit().remove("active").remove("device")
-            .remove("pending").remove("seen");
+            .remove("pending").remove("seen").remove("lastTest");
         for (String key : prefs.getAll().keySet()) if (key.startsWith("tap.")) edit.remove(key);
         boolean stored = edit.commit();
         context.getSystemService(NotificationManager.class).cancelAll();
@@ -139,6 +139,10 @@ public final class MushavoMessagingService extends FirebaseMessagingService {
         if (!edit.putString("tap."+ticket,tap.toString()).commit()) return false;
         try {
             nm.notify(id,1,alert);
+            // Keep a local acknowledgement for this binding only. It never leaves the phone.
+            if ("test".equals(route) && "updates".equals(kind)) {
+                prefs.edit().putString("lastTest",id).apply();
+            }
             return true;
         } catch (RuntimeException declined) {
             prefs.edit().remove("tap."+ticket).putString("seen",seen).apply();

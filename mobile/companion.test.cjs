@@ -9,7 +9,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const companion = require('./companion.cjs');
 const dist = path.resolve(__dirname, '../dist');
-const assets = ['workspace-frame','app','shared','family-hub','business-ledger','workspace-billing'];
+const assets = ['workspace-frame','app','shared','family-hub','business-ledger','workspace-billing','cashbook'];
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(process.cwd(),'.companion-test-'));
@@ -28,11 +28,11 @@ function browser(t) {
     catalog:[{plan:'Free', item_limit:2}],instructions:'private billing text',
     free_items:['Water','Electricity','<Gas>'].map((name,i)=>({id:'bill'+i,name,active:i<2}))
   };
-  const calls = [];
+  const calls = [], clicks=[];
   const ctx = vm.createContext({
     safe,displayText:safe,pageForms:new Map(),URLSearchParams,
-    session:{user},data:{w,userId:user.id},summary,calls,
-    document:{addEventListener(){},getElementById(){return null;},querySelector(){return null;}},
+    session:{user},data:{w,userId:user.id},summary,calls,clicks,localStorage:{getItem:()=>null},
+    document:{addEventListener(name,fn){if(name==='click')clicks.push(fn);},getElementById(){return null;},querySelector(){return null;}},
     window:{},dlg:{open:false},today:()=> '2026-03-01',defaultBudgetingCurrency:'ZAR',
     location:new URL('https://localhost/workspace'),
     FormData: class {constructor(f){this.rows=f;} getAll(){return this.rows;}},
@@ -60,6 +60,58 @@ test('the bundle removes sales while retaining expense entry, payment proofs, in
   for (const text of ['record_purchase','record_payment','pay_installment','payment-proofs','review_request','accept_invite','free_payment_states','data-purchase','/business-receipts.js']) {
     assert.ok(output.includes(text),'missing '+text);
   }
+});
+
+test('Cashbook trial and read-only notices both open the public plan comparison',t=>{
+  const c=browser(t);
+  for(const allowed of [true,false]) {
+    c.data.cashAccess={allowed,reason:allowed?'trial':'expired',checkedAt:Date.now(),
+      server_time:'2026-12-01T00:00:00Z',expires_at:'2026-12-12T00:00:00Z'};
+    const markup=c.cashNotice();
+    assert.match(markup,allowed?/trial · 11 days left/:/trial ended/);
+    assert.match(markup,/data-phone-web="plans"/);
+    assert.doesNotMatch(markup,/tab=Subscription|workspace=|billing_quote/);
+  }
+  c.data.cashAccess={allowed:true,reason:'family'};
+  assert.equal(c.cashNotice(),'');
+});
+
+test('plan guidance reflects ownership and review, and a manual refresh respects drafts',async t=>{
+  const c=browser(t);
+  const display=async()=>{
+    c.data.billing=await c.readWorkspaceBilling(c.data.w.id);
+    return c.renderWorkspaceBilling(c.data);
+  };
+  const markup=await display();
+  assert.match(markup,/data-phone-web="plans"/);
+  assert.match(markup,/data-phone-web="website"/);
+  assert.match(markup,/Return to the app/);
+  assert.match(markup,/Alex &lt;Home&gt;/);
+  assert.doesNotMatch(markup,/private billing text|data-billing-purchase|href=|<Home>/);
+  c.summary.has_pending=true;
+  assert.match(await display(),/Payment under review/);
+  c.summary.role='Member';
+  assert.doesNotMatch(await display(),/data-phone-web|under review/);
+  c.summary.role='Owner';
+  c.data.w.suspended=true;
+  assert.doesNotMatch(await display(),/data-phone-web/);
+  let reads=0, draft=true;
+  c.workspace=async()=>{reads++;};
+  c.unsavedWork={hasPending:()=>draft};
+  c.navigator={onLine:true};
+  const button={isConnected:true};
+  const handler=c.clicks.find(fn=>String(fn).includes('[data-phone-refresh-plan]'));
+  const refresh=()=>handler({target:{closest:()=>button}});
+  await refresh();
+  draft=false;
+  c.navigator.onLine=false;
+  await refresh();
+  assert.equal(reads,0);
+  c.navigator.onLine=true;
+  await refresh();
+  assert.equal(reads,1);
+  assert.equal(button.disabled,false);
+  assert.ok(c.calls.every(([operation])=>operation==='billing_summary'));
 });
 
 test('free-plan choice follows the configured limit and permits only eligible owner actions',async t=>{

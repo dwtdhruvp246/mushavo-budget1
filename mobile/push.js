@@ -11,17 +11,23 @@ window.androidPush = (() => {
   panel.setAttribute('aria-labelledby','mb-push-heading');
   document.body.append(panel);
   const bell='<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M18 10a6 6 0 1 0-12 0c0 4-1.2 5.5-2 7h16c-.8-1.5-2-3-2-7M10 20a2.5 2.5 0 0 0 4 0M12 2v2"/></svg>';
-  const defaults={enabled:false,bills:true,payments:true,subscription:true,support:true,
+  const defaults={enabled:false,bills:true,payments:true,subscription:true,grants:false,support:true,
     invitations:true,updates:true,admin:true,announcements:false};
   const zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  const labels={bills:'Bill reminders',payments:'Payment updates',subscription:'Subscription reminders',
+  const labels={bills:'Bill reminders',payments:'Payment updates',subscription:'Subscription reminders',grants:'Subscription grants',
     support:'Support replies',invitations:'Workspace invitations',updates:'App updates',
     admin:'Staff alerts for my role',announcements:'Promotions and announcements'};
   const crossPage='mb.push.open';
   let owner, busy=false, first=false, opening=false, tapBusy=false;
-  let timer, pendingTap, cleanup=Promise.resolve(), lastSync=0;
+  let timer, pendingTap, cleanup=Promise.resolve(), lastSync=0, checkTest, testTimer;
+  const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+  function inboxButton(place) {
+    if (!window.androidInbox?.open) return '';
+    const icon='<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4h12l4 10v6H2v-6L6 4ZM2 14h6l2 3h4l2-3h6"/></svg>';
+    return '<button type="button" data-phone-inbox'+(place==='menu'?' class="rail-action"':'')+'>'+icon+'Notification inbox</button>';
+  }
   function link(place) {
-    const button='<button type="button" data-phone-push'+(place==='menu'?' class="rail-action"':'')+'>'+bell+'Push notifications</button>';
+    const button=inboxButton(place)+'<button type="button" data-phone-push'+(place==='menu'?' class="rail-action"':'')+'>'+bell+'Push notifications</button>';
     if (place==='settings') return settingsCard('Phone alerts','settings',button);
     if (place==='panel') return '<section class="staff-panel push-personal"><h2>This phone</h2>'+button+'</section>';
     return button;
@@ -51,6 +57,8 @@ window.androidPush = (() => {
   }
   function unlink(token) {
     clearTimeout(timer);
+    stopTest();
+    window.androidInbox?.clear?.();
     pendingTap=null;
     owner=null;
     first=false;
@@ -59,8 +67,10 @@ window.androidPush = (() => {
     cleanup=remove(token).catch(()=>{});
   }
   function back() {
+    if (window.androidInbox?.back?.()) return true;
     if (!panel.open) return false;
     if (!busy) {
+      stopTest();
       if (first && current(owner)) void phone.decline({userId:owner}).catch(()=>{});
       first=false;
       panel.close();
@@ -69,20 +79,101 @@ window.androidPush = (() => {
   }
   panel.addEventListener('cancel',event=>{event.preventDefault(); back();});
   const find=selector=>panel.querySelector(selector);
+  function stopTest() {
+    clearTimeout(testTimer);
+    checkTest=null;
+  }
+  // Only the explicit button asks the server to send. Reading a test never
+  // supplies a destination, payload, registration token or another account.
+  function privateTest(id,form,device) {
+    const send=find('[data-push-test]'),check=find('[data-check-test]'),line=find('[data-test-result]');
+    const active=()=>current(id) && panel.open && form.isConnected && checkTest===refresh;
+    const states={
+      none:'Only this phone will receive the test.',
+      waiting:'Test queued. Delivery can take a minute.',
+      sending:'Sending your test to Firebase…',
+      accepted:'Firebase accepted the test. This phone has not confirmed it yet.',
+      shown:'Test notification shown on this phone.',
+      skipped:'The test expired or was cancelled. Try again.',
+      failed:'The test failed. Check your connection and try again.',
+      unavailable:'Testing is unavailable. Reopen your settings and try again.',
+      limited:'Test limit reached. You can send up to five tests per hour.'
+    };
+    let running=false,until=0;
+    async function read(requestSend) {
+      if (!active() || running || busy || document.hidden || !form.elements.enabled.checked) return;
+      clearTimeout(testTimer);
+      running=true;
+      send.disabled=check.disabled=true;
+      if (requestSend) line.textContent='Requesting your test…';
+      try {
+        if (!navigator.onLine) throw Error();
+        await mobileTransport.requireNativeBuild();
+        const state=await phone.status({userId:id});
+        if (!active() || busy || document.hidden || !form.elements.enabled.checked) return;
+        if (!state.enabled || state.permission!=='granted' || state.device!==device) {
+          find('[data-registration]').textContent='Registration needs attention';
+          line.textContent='Check Android permissions and reopen Push notifications.';
+          send.hidden=true;
+          find('[data-system]').hidden=false;
+          return;
+        }
+        const result=await rpc('android_push_test',{p_device:device,p_send:requestSend},
+          {signal:AbortSignal.timeout(12000)});
+        if (!active()) return;
+        if (!Object.hasOwn(states,result?.state) || result.state==='shown') throw Error();
+        // An acknowledgement from Firebase alone does not establish local display.
+        const shown=uuid(result.id) && result.id===state.lastTest;
+        const status=shown?'shown':result.state;
+        line.textContent=states[status];
+        line.dataset.result=status;
+        const pending=['waiting','sending','accepted'].includes(status);
+        if (requestSend) until=Date.now()+100000;
+        if (pending && Date.now()<until && !document.hidden) testTimer=setTimeout(refresh,8000);
+        check.hidden=!pending && status!=='unavailable';
+      } catch {
+        if (!active()) return;
+        line.textContent='Could not confirm the test. Reconnect and check again.';
+        line.dataset.result='unknown';
+        check.hidden=false;
+      } finally {
+        running=false;
+        if (active()) {
+          send.disabled=['waiting','sending'].includes(line.dataset.result);
+          check.disabled=false;
+        }
+      }
+    }
+    function refresh() {void read(false);}
+    checkTest=refresh;
+    send.onclick=()=>void read(true);
+    check.onclick=refresh;
+    refresh();
+  }
   function error(message) {
     find('[role=alert]').textContent=message;
     find('[data-system]').hidden=false;
   }
-  function render(id,settings,intro,blocked=false,unavailable=false) {
-    const prefs=settings || {...defaults,enabled:intro};
+  function render(id,settings,intro,blocked=false,unavailable=false,device=null) {
+    stopTest();
+    const prefs={...defaults,enabled:intro,...settings};
+    const connected=uuid(device) && prefs.enabled && !blocked && !unavailable;
+    const registration=blocked?'Blocked by Android':unavailable?'Registration unconfirmed':
+      connected?'Registered on this phone':'Off on this phone';
     const options=Object.keys(labels).filter(k=>k==='admin' ? !!session.appAccess.staff_role :
       ['updates','announcements'].includes(k) || session.appAccess.customer);
     const option=(key,label)=>'<label><span>'+label+'</span><input type="checkbox" role="switch" name="'+key+'"'+
       (prefs[key]?' checked':'')+'></label>';
     panel.innerHTML='<form><header><span>'+bell+'</span><h2 id="mb-push-heading">'+
       (intro?'Get phone alerts?':'Push notifications')+'</h2></header>'+
-      '<p>Choose alerts for this account on this phone. You can change them in the menu. Email and the in-app bell stay separate.</p>'+
-      '<fieldset><div class="mb-push-master">'+option('enabled','Allow push notifications')+'</div>'+
+      '<p>Choose alerts for this account on this phone. Email and the in-app bell stay separate.</p>'+
+      '<fieldset>'+
+      (intro?'':'<section class="mb-push-state"><strong data-registration>'+registration+'</strong>'+
+        (connected?'<p role="status" data-test-result>Checking the last test…</p>'+
+          '<div class="mb-test-actions"><button type="button" data-push-test disabled>Send test to this phone</button>'+
+          '<button type="button" data-check-test hidden>Check status</button></div>':'')+
+        inboxButton('dialog')+'</section>')+
+      '<div class="mb-push-master">'+option('enabled','Allow push notifications')+'</div>'+
       '<div data-options>'+options.map(k=>option(k,labels[k])).join('')+
       (prefs.bills && session.appAccess.customer?'<small>Bill alerts use your reminder time or 9 am local time.</small>':'')+
       '<small>Google Firebase delivers these alerts. Android controls lock screen visibility. In-app update prompts stay separate.</small></div>'+
@@ -92,6 +183,7 @@ window.androidPush = (() => {
     const form=find('form'),master=form.elements.enabled;
     const update=()=>{
       find('[data-options]').hidden=!master.checked || unavailable;
+      if (connected) find('.mb-test-actions').hidden=!master.checked;
       find('[type=submit]').disabled=unavailable && master.checked;
       find('[type=submit]').textContent=master.checked?(intro?'Enable alerts':'Save settings'):'Turn off';
     };
@@ -100,6 +192,14 @@ window.androidPush = (() => {
     if (blocked) error('Notifications are blocked. Allow them in Android settings, then enable alerts here.');
     if (unavailable) error('Could not load your choices. Reconnect and reopen to retry, or turn alerts off on this phone.');
     master.onchange=update;
+    const inbox=find('[data-phone-inbox]');
+    if (inbox) inbox.onclick=event=>{
+      event.stopPropagation();
+      if (busy || !current(id)) return;
+      if (window.unsavedWork?.hasPending() && !confirm('Leave without saving notification settings?')) return;
+      back();
+      void window.androidInbox.open();
+    };
     find('[data-later]').onclick=back;
     find('[data-system]').onclick=()=>void phone.openSettings().catch(()=>error('Open Android settings and choose Mushavo Budget, then Notifications.'));
     form.onsubmit=async event=>{
@@ -127,6 +227,7 @@ window.androidPush = (() => {
           await remove(session.access_token);
         }
         if (!active()) return;
+        stopTest();
         first=false;
         panel.close();
         notify(master.checked?'Push notifications saved.':'Push notifications are off on this phone.');
@@ -142,6 +243,7 @@ window.androidPush = (() => {
     };
     panel.showModal();
     panel.scrollTop=0;
+    if (connected) privateTest(id,form,device);
   }
 
   async function open(id) {
@@ -155,14 +257,15 @@ window.androidPush = (() => {
       state=await phone.status({userId:id});
       if (!active()) return;
       if (!state.enabled) return render(id,null,false,state.permission==='denied');
-      if (!navigator.onLine || state.permission!=='granted') throw Error();
+      if (state.permission!=='granted') return render(id,null,false,true);
+      if (!navigator.onLine) throw Error();
       await mobileTransport.requireNativeBuild();
       if (!active()) return;
       // A settings read does not need a token refresh or a permission prompt.
       const saved=await request('get',{device:state.device});
       if (!active()) return;
       if (!saved?.prefs) throw Error();
-      render(id,saved.prefs,false);
+      render(id,saved.prefs,false,false,false,saved.registered?state.device:null);
     } catch {
       if (active()) {
         if (state?.enabled) render(id,{...defaults,enabled:true},false,false,true);
@@ -175,13 +278,21 @@ window.androidPush = (() => {
   // URL. All records still load through the normal live access checks.
   async function navigate(id,tap) {
     const {kind,route,reference}=tap;
-    const ref=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(reference)?reference:'';
+    const ref=uuid(reference)?reference:'';
+    if (kind==='updates' && route==='test') {
+      if (checkTest) checkTest();
+      else notify('Test notification opened on this phone.');
+      return;
+    }
+    if (window.androidInbox?.open && (kind==='announcements' || kind==='payments' && session.appAccess.customer)) {
+      return window.androidInbox.open(tap);
+    }
     if (kind==='updates') { void window.androidUpdates?.check(); return; }
     if (kind==='announcements') return;
     const staff=kind==='admin';
     if (staff ? !session.appAccess.staff_role : !session.appAccess.customer) return;
     if (staff!==staffDocument) {
-      sessionStorage.setItem(crossPage,JSON.stringify({userId:id,kind,route,reference:ref}));
+      sessionStorage.setItem(crossPage,JSON.stringify({userId:id,id:uuid(tap.id)?tap.id:'',kind,route,reference:ref}));
       location.assign(staff?'/admin.html':'/workspace');
       return;
     }
@@ -201,14 +312,24 @@ window.androidPush = (() => {
     }
     if (route==='invitation') {
       await ensureWorkspaceFeature('family-hub');
-      if (current(id) && !blocked()) await openFamilyNotifications();
+      if (!current(id)) return;
+      if (blocked()) {pendingTap=tap;return;}
+      await openFamilyNotifications();
       return;
     }
-    const w=data.spaces.find(row=>row.id===ref);
+    let w=data.spaces.find(row=>row.id===ref);
+    if (kind==='subscription' && route==='subscription_changed' && ref) {
+      // A grant may have added a workspace since this snapshot was loaded.
+      // Confirm current access before changing screens.
+      const rows=await api(q('workspaces?select=id,kind&id=eq.'+ref),{signal:AbortSignal.timeout(12000)});
+      if (!current(id)) return;
+      if (blocked()) {pendingTap=tap;return;}
+      w=rows.find(row=>row.id===ref);
+    }
     if (!w) return notify('This workspace is no longer available.');
     if (route==='support_reply') return switchToWorkspaceScreen(ref,'Support',{refresh:true});
     if (route==='bill_due') return switchToWorkspaceScreen(ref,w.kind==='Business'?'Bills & Recurring':'Payments',{refresh:true});
-    if (['payment_submitted','payment_approved','payment_declined','expiring','expired'].includes(route))
+    if (['payment_submitted','payment_approved','payment_declined','expiring','expired','subscription_changed'].includes(route))
       return switchToWorkspaceScreen(ref,w.kind==='Business'?'Subscription & Billing':'Subscription',{refresh:true});
   }
   function blocked() {
@@ -231,16 +352,18 @@ window.androidPush = (() => {
       }
       if (!pendingTap) pendingTap=await phone.takeTap({userId:id});
       if (!current(id) || !pendingTap?.route) { pendingTap=null;return; }
-      if (blocked()) {
-        clearTimeout(timer);
-        timer=setTimeout(()=>void tap(id),1000);
-        return;
-      }
+      if (blocked() && !(pendingTap.kind==='updates' && pendingTap.route==='test' && checkTest && !document.hidden)) return;
       const next=pendingTap;
       pendingTap=null;
       await navigate(id,next);
     } catch { if (current(id)) notify('Could not open this alert. Please refresh.'); }
-    finally { tapBusy=false; }
+    finally {
+      tapBusy=false;
+      if (pendingTap && current(id) && !document.hidden) {
+        clearTimeout(timer);
+        timer=setTimeout(()=>void tap(id),1000);
+      }
+    }
   }
   async function sync(id,initial=false) {
     if (!current(id) || opening || busy || panel.open) return;
@@ -274,11 +397,14 @@ window.androidPush = (() => {
     void tap(owner);
     void sync(owner,true);
   }
-  function resume() {void tap(owner);void sync(owner);}
+  function resume() {void tap(owner);void sync(owner);checkTest?.();}
   document.addEventListener('click',event=>{
     if(event.target.closest?.('[data-phone-push]')) void open(owner);
   });
   window.addEventListener('online',resume);
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden) void tap(owner);
+  });
   void phone.addListener('pushTap',()=>void tap(owner));
   void phone.addListener('pushToken',()=>{if (!busy) void sync(owner,true);});
   return Object.freeze({ready,resume,back,unlink,settled:()=>cleanup,link});

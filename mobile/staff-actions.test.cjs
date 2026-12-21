@@ -11,6 +11,10 @@ const bundle = path.resolve(__dirname, 'www');
 const origin = 'https://localhost';
 const api = require('../config/production.json').url;
 let browser;
+const grantOwner='14000000-0000-4000-8000-000000000001';
+const grantSpace='14000000-0000-4000-8000-000000000002';
+const grantTickets=['14000000-0000-4000-8000-000000000003','14000000-0000-4000-8000-000000000005'];
+const grantEmail='owner@example.invalid';
 before(async () => {
   browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN || '/usr/bin/chromium',
@@ -22,7 +26,8 @@ after(async () => browser?.close());
 async function panel(t,role,tab) {
   const context = await browser.newContext({viewport:{width:390,height:840},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   t.after(async () => context.close());
-  const errors=[], writes=[];
+  const errors=[], writes=[], previews=[];
+  let grantPreview;
   const user = {id:'fixture-operator',email:'operator@example.invalid'};
   const appAccess = {staff_role:role,customer:false,staff_mfa_required:false};
   await context.addInitScript(session => {
@@ -61,6 +66,28 @@ async function panel(t,role,tab) {
     if (endpoint==='tickets' && req.method()==='GET' && url.searchParams.get('id')==='eq.case-1' && role==='Support')return send([{status:rows.Support[0].status}]);
     const body=req.postDataJSON();
     if(endpoint==='rpc/staff_notifications' && body?.p_filter==='Count')return send({role,unread:0});
+    if (role==='Super Admin' && tab==='Workspaces' && req.method()==='POST') {
+      if(endpoint==='rpc/staff_grant_options') {
+        if (body.p_email!==grantEmail) return fail();
+        return send({owner:grantOwner,email:grantEmail,can_create:true,workspaces:[
+          {id:grantSpace,name:'Existing household',kind:'Family',plan:'Family',paid_through:'2030-01-01T00:00:00Z',seats:3,
+            eligible:true,blocked_reason:null,currency:'USD'}
+        ]});
+      }
+      if(endpoint==='rpc/staff_grant_preview') {
+        previews.push(body);
+        grantPreview={request:grantTickets[previews.length-1],owner:grantOwner,email:grantEmail,workspace:null,
+          kind:body.p_kind,name:body.p_name,reason:body.p_reason,before:null,create:true,until:body.p_until,
+          after:{plan:body.p_kind,paid_through:'2032-01-01T00:00:00Z',seats:body.p_seats,currency:'USD'},
+          expires_at:new Date(Date.now()+600000).toISOString()};
+        return send(grantPreview);
+      }
+      if(endpoint==='rpc/staff_grant_apply') {
+        if(!grantPreview || body.p_request!==grantPreview.request)return fail();
+        writes.push(['POST '+endpoint,body]);
+        return send({...grantPreview,workspace:'14000000-0000-4000-8000-000000000004',applied_at:new Date().toISOString()});
+      }
+    }
     const methods=country=>(country==='ZW'?['bank_transfer','ecocash','innbucks','cash','other']:['bank_transfer','cash','other'])
       .map(key=>({key,country,enabled:false,revision:1,details:{},label:key}));
     if (role==='Super Admin' && endpoint==='rpc/staff_payment_methods')return send(methods(body.p_country));
@@ -82,7 +109,7 @@ async function panel(t,role,tab) {
     if(endpoint==='ticket_messages' && req.method()==='GET' && url.searchParams.get('ticket_id')==='eq.case-1')return send([]);
     const op=req.method()+' '+endpoint+url.search;
     const allowed={
-      'Super Admin':['POST rpc/staff_grant','PATCH prices?id=eq.rate-1&select=id','POST rpc/save_payment_method',
+      'Super Admin':['PATCH prices?id=eq.rate-1&select=id','POST rpc/save_payment_method',
         'PATCH billing_catalog?plan=eq.Personal&available=eq.true&select=plan,available'],
       Finance:['POST rpc/billing_review'],
       Support:['POST rpc/staff_ticket_reply','PATCH enquiries?id=eq.query-1']
@@ -109,20 +136,41 @@ async function panel(t,role,tab) {
     await form.locator('button[type=submit]').click();
     await page.locator('#dialog[open]').waitFor({state:'hidden'});
   }
-  return {page,button,form,save,writes,errors};
+  return {page,button,form,save,writes,errors,previews};
 }
 
-test('Super Admin can grant a workspace plan from the directory',async t=>{
-  const {button,form,save,writes,errors}=await panel(t,'Super Admin','Workspaces');
+test('Super Admin explicitly creates a new household and confirms only the reviewed grant',async t=>{
+  const {page,button,writes,errors,previews}=await panel(t,'Super Admin','Workspaces');
+  const dialog=page.locator('#dialog[open]');
+  const field=name=>dialog.locator('[name="'+name+'"]');
+  const action=name=>dialog.getByRole('button',{name,exact:true});
   await button('grant').click();
-  await form.locator('[name=email]').fill('owner@example.invalid');
-  await form.locator('[name=kind]').selectOption('Family');
-  await form.locator('[name=name]').fill('Test household');
-  await form.locator('[name=until]').fill('2031-12-31');
-  await form.locator('[name=seats]').fill('4');
-  await save();
-  assert.deepEqual(writes,[['POST rpc/staff_grant',{p_email:'owner@example.invalid',p_kind:'Family',
-    p_name:'Test household',p_until:'2031-12-31',p_seats:'4'}]]);
+  await field('email').fill(grantEmail);
+  await field('kind').selectOption('Family');
+  await action('Find workspaces').click();
+  await field('workspace').locator('option[value="'+grantSpace+'"]').waitFor({state:'attached'});
+  await field('workspace').selectOption('new');
+  await field('name').fill('Test household');
+  await field('until').fill('2031-12-31');
+  await field('seats').fill('4');
+  await field('reason').fill('Approved household support');
+  await action('Preview grant').click();
+  await action('Confirm grant').waitFor();
+  const proposed={p_email:grantEmail,p_owner:grantOwner,p_workspace:null,p_create:true,p_kind:'Family',
+    p_name:'Test household',p_until:'2031-12-31',p_seats:4,p_reason:'Approved household support'};
+  assert.deepEqual(previews,[proposed]);
+  for(const detail of [grantEmail,'Test household','Current access','Proposed access','Approved household support'])
+    assert.ok((await dialog.innerText()).includes(detail),'Missing grant detail '+detail);
+  assert.deepEqual(writes,[]);
+  await action('Edit details').click();
+  await field('reason').fill('Revised household support');
+  await action('Preview grant').click();
+  await action('Confirm grant').waitFor();
+  assert.deepEqual(previews,[proposed,{...proposed,p_reason:'Revised household support'}]);
+  assert.deepEqual(writes,[]);
+  await action('Confirm grant').click();
+  await dialog.waitFor({state:'hidden'});
+  assert.deepEqual(writes,[['POST rpc/staff_grant_apply',{p_request:grantTickets[1]}]]);
   assert.deepEqual(errors,[]);
 });
 

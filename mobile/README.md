@@ -1,6 +1,15 @@
-# Mushavo Budget • Android 1.3.9
+# Mushavo Budget • Android 1.3.10
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.10
+
+Version code 10 updates the signed 1.3.9 app in place. Publish the tested website and service changes first. Verify installation over 1.3.9, keeping the existing Android notice intact.
+
+- Create a free account, compare plans and continue with the selected workspace on the website. Return to Plan status to refresh.
+- On the Family dashboard, select Family only or Family + my bills.
+- Open Notification inbox to review your payment decisions and announcements. Enable Subscription changes separately for grants. Push notifications shows the current connection and lets you send a private test to the signed-in phone. Only a local match confirms receipt.
+- Super Admin can choose an existing workspace or explicitly create one. Review the current and proposed access, record a private reason, then confirm. Older builds must use the updated website for grants.
 
 ## Release 1.3.9
 

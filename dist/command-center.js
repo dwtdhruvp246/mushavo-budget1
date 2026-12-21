@@ -10,6 +10,24 @@ const commandMethods = ['EFT','Cash','Card','Bank deposit','Other'];
 const commandCadences = ['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'];
 let commandView;
 
+// Only this tab's display preference is stored. No bill data or shared settings change.
+const commandScopeFallback = new Map();
+function commandFamilyScope(scope,userId) {
+  const own=scope.commandPersonal?.w;
+  if(scope.w.kind!=='Family' || !userId || own?.kind!=='Personal' || own.owner_id!==userId) return null;
+  const key='mb.dashboard.scope.'+userId+'.'+scope.w.id;
+  let saved=commandScopeFallback.get(key);
+  if(!saved)try {saved=sessionStorage.getItem(key);} catch { /* Storage can be unavailable in private browsing. */ }
+  return {key,value:saved==='family'?'family':'combined'};
+}
+function commandScopeSwitch(choice) {
+  if(!choice)return '';
+  const description=choice.value==='combined'?'Totals include your Personal bills.':'Only Family bills are shown.';
+  return '<div class="cc-scope" role="group" aria-label="Bills included on this dashboard" aria-description="'+description+'">'+
+    '<button type="button" data-cc-scope="family" aria-pressed="'+(choice.value==='family')+'">Family only</button>'+
+    '<button type="button" data-cc-scope="combined" aria-pressed="'+(choice.value==='combined')+'">Family + my bills</button></div>';
+}
+
 async function readCommandPersonal(scope) {
   const isOwn = space => space.kind === 'Personal' && space.owner_id === scope.userId;
   const spaces = scope.spaces || await api(q('workspaces?select=*&kind=eq.Personal&owner_id=eq.' + encodeURIComponent(scope.userId)));
@@ -29,7 +47,9 @@ function commandData(scope, userId, period, status, day) {
   const owner = scope.w.kind === 'Personal' && scope.w.owner_id === userId;
   const selected = owner || scope.w.kind === 'Family' ? [scope] : [];
   const personal = scope.commandPersonal;
-  if (scope.w.kind === 'Family' && personal?.w?.kind === 'Personal' && personal.w.owner_id === userId) selected.push(personal);
+  const familyScope=commandFamilyScope(scope,userId);
+  // Choose the source before calculating dates, history, status filters or amounts.
+  if (familyScope?.value==='combined') selected.push(personal);
   const months = Array.from({length:7}, (_,n) => commandMonthAfter(period,n));
   const previous = [], current = [], groups = months.map(() => []), inactiveHistory = [];
   const members = new Map((scope.w.kind === 'Family' ? scope.roster || [] : []).map(row => [row.id,row]));
@@ -81,9 +101,7 @@ function commandData(scope, userId, period, status, day) {
   const workloads = groupRows(attention.filter(item => item.member), item => item.member.id);
   // A payment can still be opened from the Family assignments when its schedule row is filtered out.
   const byId = new Map([attention,...groups.slice(1)].flatMap(rows => rows.map(item => [item.b.id+'/'+item.d,item])));
-  const fromPersonal = item => item.b.workspace_id === personal?.w?.id;
-  const includesPersonal = selected.length > 1 && (attention.some(fromPersonal) || inactiveHistory.some(fromPersonal));
-  return {scope,period,status,months,previous,current,groups,inactiveHistory,attention,workloads,byId,next,firstBill,includesPersonal};
+  return {scope,period,status,months,previous,current,groups,inactiveHistory,attention,workloads,byId,next,firstBill,familyScope};
 }
 
 function commandTotals(items) {
@@ -249,15 +267,12 @@ function commandCenter() {
   const add = !view.firstBill && commandCanWrite(data.w) ? '<button class="primary cc-add" type="button" data-cc-add><span aria-hidden="true">+</span> Add payment</button>' : '';
   const targets = installmentButton('Set-aside targets','targets');
   const header = `<header class="cc-head"><div><p class="cc-eyebrow">${family?'Family':'Personal'} dashboard</p>
-    <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${view.firstBill?targets:add}</header>`;
+    <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${view.firstBill?targets:add}${commandScopeSwitch(view.familyScope)}</header>`;
   const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}`;
   if (view.firstBill) return start + '</section>';
-  const scopeNote = [
-    view.includesPersonal ? 'Totals include your Personal bills.' : '',
-    view.status !== 'All statuses' ? (view.previous.length
-      ? 'The status filter keeps totals and earlier unpaid bills unchanged.'
-      : 'The status filter keeps totals unchanged.') : ''
-  ].filter(Boolean).join(' ');
+  const scopeNote = view.status === 'All statuses' ? '' : view.previous.length
+    ? 'The status filter keeps totals and earlier unpaid bills unchanged.'
+    : 'The status filter keeps totals unchanged.';
   return start + `<div class="cc-controls"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
     ${scopeNote ? '<p class="cc-scope-note">'+scopeNote+'</p>' : ''}
@@ -435,6 +450,17 @@ document.addEventListener('click',async event=>{
   if (!button || !commandView || commandView.scope!==data || session?.user?.id!==data.userId) return;
   const a=button.dataset;
   try {
+    if ('ccScope' in a) {
+      const choice=commandView.familyScope;
+      if (!choice || !['family','combined'].includes(a.ccScope) || choice.value===a.ccScope) return;
+      try {
+        sessionStorage.setItem(choice.key,a.ccScope);
+        commandScopeFallback.delete(choice.key);
+      } catch { commandScopeFallback.set(choice.key,a.ccScope); }
+      drawWorkspace();
+      document.querySelector('[data-cc-scope="'+a.ccScope+'"]')?.focus?.({preventScroll:true});
+      return;
+    }
     if ('ccAdd' in a) commandChoices();
     if ('ccExisting' in a) await switchToWorkspaceScreen(data.w.id,'Payments',{userNavigation:true});
     if ('ccSchedule' in a) commandSchedule();

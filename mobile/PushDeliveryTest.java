@@ -74,7 +74,17 @@ public class PushDeliveryTest {
             assertEquals(data.get("reference"),route.getString("reference"));
             MushavoMessagingService.capture(ctx,tap);
             assertNull(MushavoMessagingService.take(ctx,"fictional"));
+            assertFalse(prefs.contains("lastTest"));
+            data.put("id",UUID.randomUUID().toString());
+            data.put("kind","updates");
+            data.put("route","test");
+            data.put("reference","");
+            assertTrue(MushavoMessagingService.display(ctx,data));
+            waitCount(nm,2);
+            assertEquals(data.get("id"),prefs.getString("lastTest",""));
+            assertFalse(MushavoMessagingService.display(ctx,data));
             MushavoMessagingService.clearBinding(ctx);
+            assertFalse(prefs.contains("lastTest"));
             waitCount(nm,0);
             assertNotEquals(binding,MushavoMessagingService.device(ctx));
             assertTrue(prefs.edit().putString("active","other").commit());

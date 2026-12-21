@@ -1672,7 +1672,7 @@ const staffBell=(()=>{
 
 // Bump this only after installing and checking the corresponding website APK.
 // It prefills the first draft, never overrides saved values or publishes a notice.
-const androidDownloadVersion='1.3.8';
+const androidDownloadVersion='1.3.9';
 // The website reads the latest revision on demand so opening Settings needs
 // only the navigation request. Never cache a draft in navigation history.
 function staffAndroidPanel() {
@@ -2106,3 +2106,121 @@ function staffPushEditor(data,current) {
   if (!data.ready) feedback('Push delivery is not connected. You can draft a message or check history.');
 }
 
+
+// Keep the form state in this dialog only. Confirmation sends the reviewed
+// request identifier. The server rechecks access, identity and workspace state.
+(() => {
+  const states=new WeakMap();
+  const allowed=()=>loc()==='/admin' && adminData?.role==='Super Admin' &&
+    !session?.appAccess?.staff_mfa_required && adminData.userId===session?.user?.id;
+  const dayAfter=()=>new Date(Date.now()+86400000).toISOString().slice(0,10);
+  const paid=value=>value ? new Date(Date.parse(value)-1).toISOString().slice(0,10) : 'No paid term';
+  const heading=(email,kind)=>'<div class="grant-owner"><strong>'+safe(email)+'</strong><span>'+safe(kind)+'</span></div>';
+  const change='<button type="button" data-grant-owner>Change owner or type</button>';
+  function show(state,title,body,action) {
+    if(!allowed())return;
+    modal(title,form('grant',body,action));
+    const f=dlg.querySelector('form');
+    states.set(f,state);
+    dlg.scrollTop=0;
+    f.querySelector('input,select,textarea,[data-grant-edit]')?.focus({preventScroll:true});
+    return f;
+  }
+  function lookup(email='',kind='Personal') {
+    const s={stage:'lookup',user:session.user.id};
+    const f=show(s,'Grant a workspace plan',
+      '<p>Start with the verified email of the workspace owner.</p>'+
+      field('Verified owner email','email','email','autocomplete="off" maxlength="254"')+
+      select('Workspace type','kind',['Personal','Family','Business'],kind),'Find workspaces');
+    if(f)f.elements.email.value=email;
+  }
+  function details(s) {
+    const {owner,kind,values={}}=s;
+    const rows=owner.workspaces.filter(w=>w.kind===kind);
+    const create=kind!=='Personal' && owner.can_create!==false;
+    const choices=rows.map(w=>'<option value="'+safe(w.id)+'"'+(w.eligible===false?' disabled':'')+'>'+
+      safe(w.name)+' · '+safe(w.id.slice(0,8))+' · '+safe(w.eligible===false?(w.blocked_reason||'Unavailable'):paid(w.paid_through))+'</option>');
+    if(create)choices.push('<option value="new">Create a new '+kind+' workspace</option>');
+    const f=show({...s,stage:'details'},'Choose workspace',heading(owner.email,kind)+change+
+      '<label>Workspace<select name="workspace" required><option value="">Select a workspace</option>'+choices.join('')+'</select></label>'+
+      '<p data-grant-hint role="status"></p><div data-grant-fields hidden><div data-grant-new hidden>'+
+      field('New workspace name','name','text','maxlength="100"')+'</div>'+
+      field('Paid through (inclusive, UTC)','until','date','min="'+dayAfter()+'"')+
+      (kind==='Personal'?'':field('Total places','seats','number','min="1" max="100" step="1"'))+
+      '<label>Private reason<textarea name="reason" required minlength="5" maxlength="500" rows="3"></textarea></label>'+
+      '<small>Recorded with your staff account for the audit. Customers cannot see this reason.</small></div>','Preview grant');
+    if(!f)return;
+    const el=f.elements, menu=el.workspace;
+    menu.value=values.workspace||'';
+    const update=()=>{
+      const w=rows.find(row=>row.id===menu.value && row.eligible!==false);
+      const isNew=create && menu.value==='new', chosen=!!w||isNew;
+      f.querySelector('[data-grant-fields]').hidden=!chosen;
+      f.querySelector('[data-grant-new]').hidden=!isNew;
+      el.namedItem('name').disabled=!isNew;
+      f.querySelector('[type=submit]').disabled=!chosen;
+      if(el.seats)el.seats.value=w?.seats||5;
+      f.querySelector('[data-grant-hint]').textContent=w ?
+        w.name+' · '+w.plan+' · '+(w.paid_through?'Paid through '+paid(w.paid_through):'No paid term') :
+        isNew?'This will create a separate workspace. Existing workspaces will stay unchanged.':
+        rows.length?'Choose an existing workspace by name and ID.':create?'No matching workspace. Choose Create only for a new one.':'No eligible workspace. Check the owner and workspace type.';
+    };
+    menu.onchange=update;
+    update();
+    for (const key of ['name','until','seats','reason']) if(el.namedItem(key) && values[key]!=null)el.namedItem(key).value=values[key];
+    f.querySelector('[data-grant-owner]').onclick=()=>lookup(owner.email,kind);
+  }
+  function confirmGrant(s,preview) {
+    const info=(title,value)=>'<section><h3>'+title+'</h3>'+(value?
+      '<b>'+safe(value.plan)+'</b><span>'+safe(value.paid_through?'Paid through '+paid(value.paid_through):'No paid term')+
+      '</span>'+(s.kind==='Personal'?'':'<span>'+safe(String(value.seats))+' places</span>'):
+      '<span>No workspace yet</span>')+'</section>';
+    const f=show({...s,stage:'confirm',request:preview.request},'Review grant',
+      heading(preview.email,preview.kind)+'<p><b>'+(preview.before?'Update':'Create')+' '+safe(preview.name)+'</b>'+
+      (preview.before?'<br><small>Workspace ID '+safe(preview.workspace)+'</small>':'')+'</p>'+
+      '<div class="grant-review">'+info('Current access',preview.before)+info('Proposed access',preview.after)+'</div>'+
+      '<p>Private reason<br><b>'+safe(preview.reason)+'</b></p>'+
+      '<small>This manual grant records no sale. The owner may receive an alert if subscribed. Review within 10 minutes.</small>'+
+      '<button type="button" data-grant-edit>Edit details</button>','Confirm grant');
+    if(f)f.querySelector('[data-grant-edit]').onclick=()=>details(s);
+  }
+  document.addEventListener('click',event=>{
+    if(event.target.closest?.('button[data-grant]') && allowed() && !dlg.open)lookup();
+  });
+  pageForms.set('grant',async(_type,v,f)=>{
+    const s=states.get(f);
+    const current=()=>!!s && allowed() && s.user===session.user.id && dlg.open && dlg.contains(f);
+    if(!current())throw Error('Reopen Workspaces as Super Admin.');
+    const controls=Array.from(f.querySelectorAll('input,select,textarea,button:not([type=submit])')).filter(c=>!c.disabled);
+    controls.forEach(c=>c.disabled=true);
+    try {
+      if(s.stage==='lookup'){
+        const owner=await rpc('staff_grant_options',{p_email:v.email.trim()});
+        if(!current())return;
+        if(!owner?.owner || !Array.isArray(owner.workspaces))throw Error('Check the verified owner email.');
+        details({...s,kind:v.kind,owner});
+      } else if(s.stage==='details'){
+        const isNew=v.workspace==='new';
+        const row=s.owner.workspaces.find(w=>w.id===v.workspace && w.kind===s.kind && w.eligible!==false);
+        if(!isNew && !row)throw Error('Select an eligible workspace.');
+        if(v.reason.trim().length<5)throw Error('Enter a private reason of at least five characters.');
+        const preview=await rpc('staff_grant_preview',{p_owner:s.owner.owner,p_email:s.owner.email,
+          p_kind:s.kind,p_workspace:isNew?null:row.id,p_create:isNew,p_name:isNew?v.name.trim():row.name,
+          p_until:v.until,p_seats:s.kind==='Personal'?1:Number(v.seats),p_reason:v.reason.trim()});
+        if(!current())return;
+        if(!preview?.request || !preview.after || preview.owner!==s.owner.owner || preview.kind!==s.kind ||
+           (isNew?preview.before!=null:!preview.before||preview.workspace!==row.id))
+          throw Error('The preview changed. Check the owner and workspace again.');
+        confirmGrant({...s,values:v},preview);
+      } else if(s.stage==='confirm'){
+        const result=await rpc('staff_grant_apply',{p_request:s.request});
+        if(!current())return;
+        if(!result?.workspace)throw Error('Could not confirm the grant. Retry this confirmation.');
+        dlg.close();
+        dlg.replaceChildren();
+        notify('Workspace access updated.');
+        await adminPage();
+      }
+    } finally {controls.forEach(c=>c.disabled=false);}
+  });
+})();

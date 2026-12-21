@@ -232,7 +232,6 @@ invite:()=>post(q('invites'),{workspace_id:data.w.id,email:v.email.trim().toLowe
 request:()=>post(q('requests'),{workspace_id:data.w.id,...v}),
 budget:()=>post(q('budgets'),{workspace_id:data.w.id,...v,month:v.month+'-01'}),
 invoice:()=>rpc('submit_invoice',{p_id:v.id,p_ref:v.reference,p_payer_name:v.payerName?.trim() || null}),
-grant:()=>rpc('staff_grant',{p_email:v.email,p_kind:v.kind,p_name:v.name,p_until:v.until,p_seats:v.seats}),
 price:()=>writeStaffPrice(v),
 reply:()=>loc()==='/admin'
   ? rpc('staff_ticket_reply',{p_id:v.id,p_body:v.body,p_status:v.status,p_expected_status:v.expected_status})
@@ -259,7 +258,6 @@ try{if('purchase'in a)modal('Record a payment already made',form('purchase',hidd
 if('budget'in a)modal('Add a monthly budget',form('budget',field('Month','month','month',`value="${month}"`)+currencyPicker('Budget currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Planned amount','amount',data.w.currency),'Save budget'));
 if('request'in a)modal('New company request',form('request',field('Description','title')+currencyPicker('Request currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency),'Submit request'));
 if('invoice'in a)modal('Submit a subscription payment',form('invoice',hidden('id',a.invoice)+(a.paymentRequired==='false'?'':field('Name on payment (person or company)','payerName','text','maxlength="160"'))+field('External payment reference','reference','text','minlength="2"'),'Submit for review'));
-if('grant'in a)modal('Grant a workspace plan',form('grant',field('Verified owner email','email','email')+select('Workspace type','kind',names)+field('Workspace name','name')+field('Paid through','until','date')+field('Total places','seats','number','min="1" max="100" value="5"'),'Grant plan'));
 if('price'in a && typeof staffPriceForm==='function')staffPriceForm(a.price);
 if('attach'in a){dlg.close();modal('Attach proof',form('proof',hidden('id',a.attach)+field('Receipt (up to 10 MiB)','file','file','accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="receipt-audience"')+'<small id="receipt-audience">'+receiptAudience(data.w)+'</small>','Upload proof'))}
 if('proof'in a){let p=data.payments.find(p=>p.id===a.proof),v=await post('/storage/v1/object/sign/payment-proofs/'+p.proof_path,{expiresIn:60});let link=document.createElement('a');link.href=config.url+'/storage/v1'+v.signedURL;link.target='_blank';link.rel='noopener';link.click()}

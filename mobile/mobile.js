@@ -3,6 +3,13 @@
 const nativeApp = window.Capacitor?.Plugins?.App;
 const staffDocument = typeof adminPage === 'function';
 const onCustomerPage = () => !staffDocument && isWorkspaceRoute();
+const plansPage = 'https://mushavobudget.com/pricing/';
+// These browser handoffs never include an account, workspace, token or quote.
+const phonePages = new Map([
+  ['signup','https://mushavobudget.com/create-account/'],
+  ['plans',plansPage],
+  ['website','https://mushavobudget.com/sign-in/']
+]);
 const mobileLinks = new Set(['/forgot-password','/resend','/privacy','/privacy#requests','/terms','/contact?topic=Support','/sign-in/?next=invitations']);
 let leaving = false;
 
@@ -42,6 +49,9 @@ function showPhoneLogin() {
     '<p role="alert" class="error" '+(message?'':'hidden')+'>'+safe(message)+'</p>'+
     '<button class="phone-continue" type="submit"><span aria-live="polite">Sign in</span>'+
     '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></form>'+
+    '<button class="phone-create" type="button" data-phone-web="signup" aria-describedby="phone-create-help">'+
+    'Create account <span aria-hidden="true">↗</span></button>'+
+    '<small id="phone-create-help">Sign up on the website, then return here to sign in.</small>'+
     '<a class="phone-confirm" href="/resend">Resend confirmation email</a></section>'+
     '<footer><a href="/privacy">Privacy</a><i aria-hidden="true"></i><a href="/terms">Terms of use</a>'+
     '<small>Android · Version '+safe(appVersion())+'</small></footer></main>';
@@ -102,6 +112,18 @@ document.addEventListener('workspace-drawer-change',()=>{
   if (bar) bar.inert=!!document.querySelector('.drawer-open');
 });
 document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('button[data-phone-web]');
+  if (button) {
+    event.preventDefault();
+    const destination=phonePages.get(button.dataset.phoneWeb);
+    if (!destination || button.disabled) return;
+    if (!navigator.onLine) return notify('Reconnect to open the Mushavo Budget website.');
+    button.disabled=true;
+    try { await window.Capacitor.Plugins.Browser.open({url:destination}); }
+    catch { notify('Open '+destination.slice(8)+' in your browser.'); }
+    finally { button.disabled=false; }
+    return;
+  }
   const link=event.target.closest?.('a[href]');
   if(!link) return;
   const href=link.getAttribute('href');
@@ -153,7 +175,7 @@ if (nativeApp) {
     savedSession.resume();
     window.liveWorkspace?.resume();
     if (backgroundAt && session && !dlg.open && !unsavedWork.hasPending()) {
-      if (staffDocument && adminData) {
+      if (staffDocument && adminData && !document.querySelector('#mb-inbox[open]')) {
         // Revalidate on return. Do not replace an active authenticator challenge.
         void adminPage();
       }

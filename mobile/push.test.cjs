@@ -10,6 +10,11 @@ const origin='https://localhost',api=require('../config/production.json').url;
 const person='11000000-0000-4000-8000-000000000001';
 const place='11000000-0000-4000-8000-000000000002';
 const device='11000000-0000-4000-8000-000000000003';
+const testId='11000000-0000-4000-8000-000000000004';
+const paymentId='11000000-0000-4000-8000-000000000005';
+const announcementId='11000000-0000-4000-8000-000000000006';
+const grantId='11000000-0000-4000-8000-000000000007';
+const receiptId='11000000-0000-4000-8000-000000000008';
 let browser;
 before(async()=>{browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',
   args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});});
@@ -18,7 +23,8 @@ after(()=>browser?.close());
 async function install(t,opts={}) {
   const context=await browser.newContext({viewport:{width:320,height:680},isMobile:true,hasTouch:true,
     timezoneId:'Africa/Johannesburg',serviceWorkers:'block'});
-  const state={errors:[],requests:[],disabled:0,enabled:0,asked:false,role:opts.role};
+  const state={errors:[],requests:[],tests:[],inbox:[],disabled:0,enabled:0,asked:false,role:opts.role,
+    testState:'none',prefs:opts.enabled?{enabled:true,updates:false,subscription:true,announcements:false}:null};
   const access={customer:!opts.role,staff_role:opts.role||null,staff_mfa_required:false};
   const session={user:{id:person,email:'push@example.invalid'},appAccess:access,
     access_token:'test-bearer',refresh_token:'test-refresh',expires_at:4102444800};
@@ -72,11 +78,35 @@ async function install(t,opts={}) {
     if((await req.allHeaders()).authorization!=='Bearer test-bearer')return reject();
     if(p==='/rest/v1/rpc/app_access')return send(access);
     if(p==='/auth/v1/logout')return send({});
+    if(p==='/rest/v1/rpc/android_push_test') {
+      const body=req.postDataJSON();
+      if(Object.keys(body).sort().join()!=='p_device,p_send' || body.p_device!==device ||
+        typeof body.p_send!=='boolean') return reject();
+      state.tests.push(body);
+      if (body.p_send) state.testState=opts.testResult||'waiting';
+      return send({state:state.testState,id:state.testState==='none'?null:testId});
+    }
+    if(p==='/rest/v1/rpc/android_inbox') {
+      const body=req.postDataJSON();
+      state.inbox.push(body);
+      const items=[
+        {id:paymentId,kind:'payments',status:'Approved',amount:'10.00',currency:'USD',
+          title:'Payment approved',body:'Your payment was approved.',receipt:receiptId},
+        {id:announcementId,kind:'announcements',title:'A new feature',body:'Sample announcement body.'}
+      ];
+      return send({items:items.filter(item=>body.p_id===null || body.p_id===item.id),has_more:false});
+    }
+    if(p==='/rest/v1/rpc/billing_summary') {
+      if (req.postDataJSON().p_workspace!==place) return reject();
+      state.planOpened=true;
+      return send({role:'Owner',status:'Active',plan:'Personal',cycle:'Monthly',started_at:'2026-10-01',paid_through:'2099-01-01'});
+    }
     if(p==='/rest/v1/rpc/android_push_device'){
       const body=req.postDataJSON();
       state.requests.push(body);
       if(body.p_device!==device || !['remove','get'].includes(body.p_action) && body.p_token!=='fictional-phone-registration-only')return reject();
       if(opts.fail)return send({message:'unavailable'},503);
+      if(opts.unregistered && body.p_action==='get')return send({registered:false,prefs:{enabled:false}});
       if(body.p_action==='save')state.prefs=body.p_prefs;
       return send({registered:body.p_action!=='remove',prefs:state.prefs});
     }
@@ -115,6 +145,8 @@ test('Phone alerts require consent, preserve opt-outs and unlink before sign-out
   assert.equal(state.enabled,0);
   assert.equal(state.requests.length,0);
   assert.equal(await panel.locator('[name=announcements]').isChecked(),false);
+  assert.equal(await panel.locator('[name=grants]').isChecked(),false);
+  assert.equal(await panel.locator('[data-push-test]').count(),0);
   assert.equal(await panel.locator('[name=admin]').count(),0);
   assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await panel.locator('[name=payments]').click();
@@ -124,6 +156,7 @@ test('Phone alerts require consent, preserve opt-outs and unlink before sign-out
   assert.equal(state.requests[0].p_zone,'Africa/Johannesburg');
   assert.equal(state.prefs.payments,false);
   assert.equal(state.prefs.announcements,false);
+  assert.equal(state.prefs.grants,false);
   assert.equal(state.prefs.enabled,true);
   assert.equal(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('fictional-phone-registration-only')),false);
   await menu();
@@ -144,6 +177,8 @@ test('A different account cannot inherit another user’s opt-in, and declining 
   assert.equal(await page.evaluate(()=>handset.asked),true);
   await menu();
   assert.equal(await panel.locator('[name=enabled]').isChecked(),false);
+  assert.equal(await panel.locator('[data-push-test]').count(),0);
+  assert.equal(state.tests.length,0);
   assert.equal(state.requests.length,0);
 });
 test('Android permission denial offers system settings and never registers a device',async t=>{
@@ -164,16 +199,95 @@ test('Finance can set alerts without Super Admin settings and taps recheck invoi
   const {page,state,panel,submit,menu}=await install(t,{role:'Finance'});
   assert.equal(await panel.locator('[name=admin]').isChecked(),true);
   assert.equal(await panel.locator('[name=bills]').count(),0);
+  assert.equal(await panel.locator('[name=grants]').count(),0);
   await submit.click();
   await panel.waitFor({state:'hidden'});
   await menu();
   await panel.locator('[data-later]').click();
-  await page.evaluate(reference=>{handset.tap={kind:'admin',route:'staff_review',reference};handset.listeners.pushTap();},place);
+  await page.evaluate(tap=>{handset.tap=tap;handset.listeners.pushTap();},
+    {id:paymentId,kind:'admin',route:'staff_review',reference:place});
   await page.getByText('Review complete').waitFor();
   assert.equal(state.invoice,place);
 });
 test('Cold start syncs a consenting phone and opens an invitation without storing credentials in the page',async t=>{
-  const {page,state}=await install(t,{enabled:true,tap:{kind:'invitations',route:'invitation',reference:''}});
+  const {page,state}=await install(t,{enabled:true,tap:{id:grantId,kind:'invitations',route:'invitation',reference:''}});
   await page.getByText('No workspace invitations').waitFor();
   assert.equal(state.requests[0]?.p_action,'sync');
+});
+test('Private tests require an explicit send, and provider acceptance alone is not shown as delivery',async t=>{
+  const {page,state,panel,menu}=await install(t,{enabled:true});
+  await menu();
+  await panel.getByText('Registered on this phone').waitFor();
+  await panel.getByText('Only this phone will receive the test.').waitFor();
+  assert.deepEqual(state.tests,[{p_device:device,p_send:false}]);
+  assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.equal(await panel.locator('[name=updates]').isChecked(),false);
+  const send=panel.locator('[data-push-test]');
+  await send.click();
+  await panel.getByText(/Test queued/).waitFor();
+  assert.equal(await send.isDisabled(),true);
+  state.testState='accepted';
+  await page.evaluate(id=>{handset.lastTest=id;},paymentId);
+  await panel.locator('[data-check-test]').click();
+  await panel.getByText(/Firebase accepted/).waitFor();
+  assert.equal(await panel.locator('[data-result=shown]').count(),0,'A previous test cannot confirm this one');
+  await page.evaluate(id=>{
+    handset.lastTest=id;
+    handset.tap={kind:'updates',route:'test',reference:'',id};
+    handset.listeners.pushTap();
+  },testId);
+  await panel.getByText('Test notification shown on this phone.').waitFor();
+  assert.equal(state.tests.filter(r=>r.p_send).length,1);
+  assert.equal(state.requests.filter(r=>r.p_action==='save').length,0);
+  assert.equal(await panel.locator('[name=announcements]').isChecked(),false);
+  assert.equal(await page.evaluate(()=>document.body.innerText.includes(handset.device)),false);
+});
+test('A missing device binding or changed Android permission blocks a test',async t=>{
+  const missing=await install(t,{enabled:true,unregistered:true});
+  await missing.menu();
+  await missing.panel.getByText('Off on this phone').waitFor();
+  assert.equal(await missing.panel.locator('[data-push-test]').count(),0);
+  assert.equal(missing.state.tests.length,0);
+  const {page,panel,state,menu}=await install(t,{enabled:true});
+  await menu();
+  await panel.getByText('Only this phone will receive the test.').waitFor();
+  await page.evaluate(()=>{handset.permission='denied';});
+  await panel.locator('[data-push-test]').click();
+  await panel.getByText('Registration needs attention').waitFor();
+  assert.equal(state.tests.some(row=>row.p_send),false);
+});
+test('Subscription grants are separate from expiry reminders and open current plan status',async t=>{
+  const {page,panel,state,menu,submit}=await install(t,{enabled:true});
+  await menu();
+  const grant=panel.locator('[name=grants]');
+  assert.equal(await grant.isChecked(),false,'Missing older preference defaults to off');
+  await grant.click();
+  await panel.locator('[name=subscription]').click();
+  await submit.click();
+  await panel.waitFor({state:'hidden'});
+  assert.equal(state.prefs.grants,true);
+  assert.equal(state.prefs.subscription,false);
+  await page.evaluate(tap=>{handset.tap=tap;handset.listeners.pushTap();},
+    {id:grantId,kind:'subscription',route:'subscription_changed',reference:place});
+  await page.getByRole('heading',{name:'Plan status',exact:true}).waitFor();
+  assert.equal(state.planOpened,true);
+});
+test('Payment and announcement taps use their own inbox records, and settings link to the list',async t=>{
+  const {page,panel,state,menu}=await install(t,{enabled:true});
+  const inbox=page.locator('#mb-inbox[open]');
+  await page.locator('[data-workspace-menu]').waitFor();
+  for (const [id,kind,route,title] of [[paymentId,'payments','payment_approved','Payment approved'],
+    [announcementId,'announcements','announcement','A new feature']]) {
+    await page.evaluate(tap=>{handset.tap=tap;handset.listeners.pushTap();},{id,kind,route,reference:place});
+    await inbox.getByRole('heading',{name:title,exact:true}).waitFor();
+    assert.deepEqual(state.inbox.at(-1),{p_id:id,p_offset:0});
+    await inbox.locator('[data-inbox-close]').click();
+  }
+  await menu();
+  await panel.locator('[data-phone-inbox]').click();
+  await inbox.getByText('A new feature').waitFor();
+  assert.deepEqual(state.inbox.at(-1),{p_id:null,p_offset:0});
+  assert.equal(await page.evaluate(()=>androidPush.back()),true);
+  await inbox.waitFor({state:'hidden'});
+  assert.equal(state.tests.some(row=>row.p_send),false);
 });
