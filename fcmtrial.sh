@@ -64,7 +64,7 @@ GRADLE
     mkdir android/app/src/main/assets/public
     echo '<!doctype html><title>FCM test only</title>Isolated registration check' > android/app/src/main/assets/public/index.html
     (cd android && ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest)
-    image='system-images;android-35;google_apis;x86_64'
+    image='system-images;android-35;google_apis_playstore;x86_64'
     sdkmanager --install "$image" >/dev/null
     echo no | avdmanager create avd -n mb-fcm -k "$image" --device pixel_6 --force --path "$ANDROID_AVD_HOME/mb-fcm.avd"
     printf 'avd.ini.encoding=UTF-8\npath=%s/mb-fcm.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/mb-fcm.ini"
@@ -82,7 +82,7 @@ GRADLE
     device shell input keyevent KEYCODE_WAKEUP
     device shell wm dismiss-keyguard
     device shell input keyevent KEYCODE_HOME
-    sleep 10
+    sleep 23
     device shell pm path com.google.android.gms | grep 'package:' >/dev/null || skip 'No Google Play services on emulator.'
     device install --no-incremental android/app/build/outputs/apk/debug/app-debug.apk
     device install --no-incremental android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -90,7 +90,8 @@ GRADLE
     if ! device shell am instrument -w -e class "$package.PushTrial#register" \
           "$package.test/androidx.test.runner.AndroidJUnitRunner" >"$tmp/instrument.txt" 2>&1 ||
           ! grep -Fq 'OK (1 test)' "$tmp/instrument.txt"; then
-        reason=$(grep -Eo 'SERVICE_NOT_AVAILABLE|FIS_AUTH_ERROR|MISSING_INSTANCEID_SERVICE|AUTHENTICATION_FAILED|BAD_CONFIG|registration-unavailable|permission-not-granted' "$tmp/instrument.txt" | head -1 || true)
+        device logcat -d -s FirebaseMessaging:W FirebaseInstallations:W Firebase-Installations:W FirebaseApp:W GooglePlayServicesUtil:W | grep -Eo 'SERVICE_NOT_AVAILABLE|FIS_AUTH_ERROR|BAD_CONFIG|MISSING_INSTANCEID_SERVICE|AUTHENTICATION_FAILED|TOO_MANY_REQUESTS|Failed to get|API key|bad configuration|network is unreachable|[45][0-9]{2} (Forbidden|Unauthorized|Bad Request)|Play Store|No Firebase App|Failed to connect|installation auth token|UnknownHostException|IllegalStateException|TimeoutException|INVALID_PARAMETERS' |sort|uniq -c || true
+        reason=$(grep -Eo 'trialerror-[A-Za-z_-]+|firebase-not-initialized|project-error|SERVICE_NOT_AVAILABLE|FIS_AUTH_ERROR|MISSING_INSTANCEID_SERVICE|AUTHENTICATION_FAILED|BAD_CONFIG|registration-unavailable|permission-not-granted' "$tmp/instrument.txt" | head -1 || true)
         skip "Registration did not complete (${reason:-instrumentation unavailable})."
     fi
     device exec-out run-as "$package" cat files/trial.registration |
