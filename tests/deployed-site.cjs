@@ -57,13 +57,21 @@ async function verifyAndroid(config) {
   assert.ok(response.ok, 'Android must be able to check for updates before sign-in');
   const notice = JSON.parse((await response.text()) || 'null');
   assert.ok(notice===null || ['optional','required'].includes(notice.mode),'Invalid Android notice');
-  const path='/downloads/Mushavo-Budget-1.3.7.apk';
-  const apk=await fetch(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
-  assert.equal(apk.status,200,'Waiting for the signed APK');
-  assert.match(apk.headers.get('content-type') || '',/^application\/vnd\.android\.package-archive/i);
-  assert.match(apk.headers.get('content-disposition') || '',/^attachment/i);
-  assert.ok(Buffer.from(await apk.arrayBuffer()).equals(fs.readFileSync('dist'+path)),'Incorrect Android release');
-  console.log('Verified Android Settings, anonymous update check and exact signed 1.3.7 APK on production.');
+  for (const version of ['1.3.7','1.3.8']) {
+    const path='/downloads/Mushavo-Budget-'+version+'.apk';
+    const apk=await fetch(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
+    assert.equal(apk.status,200,'Waiting for the signed APK '+version);
+    assert.match(apk.headers.get('content-type') || '',/^application\/vnd\.android\.package-archive/i);
+    assert.match(apk.headers.get('content-disposition') || '',/^attachment/i);
+    assert.ok(Buffer.from(await apk.arrayBuffer()).equals(fs.readFileSync('dist'+path)),'Incorrect Android release '+version);
+  }
+  assert.ok((await get('/staff.js')).includes('Manage announcements'),'Missing announcement centre');
+  const anonymous = await fetch(new URL('/rest/v1/rpc/android_push_centre',config.url),{
+    method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:'{}',
+    signal:AbortSignal.timeout(12000)
+  });
+  assert.ok([401,403].includes(anonymous.status),'The announcement centre must reject signed-out visitors');
+  console.log('Verified Android update check, restricted announcement centre and exact signed 1.3.7 and 1.3.8 APKs on production.');
 }
 async function verify() {
   await verifyStaticHeaders(origin);
