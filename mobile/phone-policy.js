@@ -1,11 +1,18 @@
 'use strict';
 
-// The signed-in service supplies the current pair. Never treat a page view,
-// a sign-in or a previous agreement as acceptance of a replacement version.
+// A workspace refresh replaces its content. Keep an outstanding decision
+// separate from that content and bound to the account that requested it.
 window.phonePolicy = (() => {
   let state;
+  function dismiss(s) {
+    if (!s) return;
+    clearTimeout(s.timer);
+    if (s.panel?.open) s.panel.close();
+    s.panel?.remove();
+    s.panel=null;
+  }
   function clear() {
-    state?.panel?.remove();
+    dismiss(state);
     state=null;
   }
   function current(s) {
@@ -16,55 +23,98 @@ window.phonePolicy = (() => {
     return [value?.terms_version,value?.privacy_version].every(version=>
       typeof version==='string' && /^\d{4}-\d\d-\d\d\.\d+$/.test(version));
   }
+  function policyLink(url,name,version) {
+    return '<a href="'+url+'"><span>'+name+'<small>Version '+safe(version)+'</small></span>'+
+      '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>';
+  }
   function show(s,record) {
-    const panel=s.panel=document.createElement('section');
-    panel.className='mb-policy';
-    panel.setAttribute('aria-label','Review your agreement');
-    panel.innerHTML='<div class="mb-policy-row"><strong>Review the Terms of use and Privacy policy</strong></div>'+
-      '<div class="mb-policy-links"><a href="/terms">Terms of use · '+safe(record.terms_version)+'</a>'+
-      '<a href="/privacy">Privacy policy · '+safe(record.privacy_version)+'</a></div>'+
-      '<label><input type="checkbox" required data-policy-check><span>I accept the Terms of use and acknowledge the Privacy policy. My notification and marketing choices stay the same.</span></label>'+
-      '<div class="mb-policy-actions"><button type="button" data-policy-accept disabled>Confirm agreement</button>'+
-      '<button type="button" data-policy-later>Later</button></div><p role="alert"></p>';
+    if (!current(s)) return;
+    if (!s.panel && (document.hidden || window.phoneLock?.blocked() || window.unsavedWork?.hasPending() ||
+        document.querySelector('dialog[open], [data-staff-code-gate]'))) {
+      s.timer=setTimeout(()=>show(s,record),500);
+      return;
+    }
+    const panel=s.panel??=document.createElement('dialog');
+    panel.id='policy-dialog';
+    panel.setAttribute('data-policy-review','');
+    panel.setAttribute('aria-labelledby','policy-title');
+    panel.setAttribute('aria-describedby','policy-intro');
+    panel.oncancel=event=>event.preventDefault();
+    panel.onkeydown=event=>event.stopPropagation();
+    panel.innerHTML='<h2 id="policy-title" tabindex="-1" autofocus>'+
+      '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3.5 5.5V11c0 5.2 3.6 8.8 8.5 11 4.9-2.2 8.5-5.8 8.5-11V5.5Z"/><path d="m8.5 11.7 2.4 2.4 4.8-5"/></svg>'+
+      'Review our policies</h2>'+
+      '<p id="policy-intro">Please review the latest versions to continue using Mushavo Budget.</p>'+
+      '<div class="mb-policy-links">'+policyLink('/terms','Terms of use',record.terms_version)+
+      policyLink('/privacy','Privacy policy',record.privacy_version)+'</div>'+
+      '<label><input type="checkbox" required data-policy-check><span>I accept the Terms of use and acknowledge the Privacy policy.</span></label>'+
+      '<p role="alert"></p>'+
+      '<button type="button" class="primary" data-policy-accept disabled>Accept and continue</button>'+
+      '<button type="button" data-signout>Sign out</button>';
     const box=panel.querySelector('input'),confirm=panel.querySelector('[data-policy-accept]');
-    const later=panel.querySelector('[data-policy-later]'),error=panel.querySelector('[role=alert]');
-    box.onchange=()=>{confirm.disabled=!box.checked;};
-    later.onclick=()=>{panel.remove();s.panel=null;};
+    const exit=panel.querySelector('[data-signout]'),error=panel.querySelector('[role=alert]');
+    box.onchange=()=>{confirm.disabled=box.disabled || !box.checked;};
     confirm.onclick=async()=>{
-      if(!current(s)||!panel.isConnected||!box.checked||confirm.disabled)return;
-      box.disabled=confirm.disabled=later.disabled=true;
+      if(!current(s)||!panel.open||!box.checked||confirm.disabled||window.phoneLock?.blocked())return;
+      box.disabled=confirm.disabled=exit.disabled=true;
+      panel.setAttribute('aria-busy','true');
+      confirm.textContent='Saving…';
       error.textContent='';
       try {
-        const result=await rpc('accept_policies',{p_terms:record.terms_version,p_privacy:record.privacy_version});
+        const result=await rpc('accept_policies',{p_terms:record.terms_version,p_privacy:record.privacy_version},
+          {signal:AbortSignal.timeout(20000)});
         if (!current(s)) return;
         if (result?.user_id!==s.owner || result.terms_version!==record.terms_version ||
-            result.privacy_version!==record.privacy_version || !Number.isFinite(Date.parse(result.accepted_at))) throw Error();
-        panel.remove();s.panel=null;
+            result.privacy_version!==record.privacy_version || typeof result.accepted_at!=='string' ||
+            !Number.isFinite(Date.parse(result.accepted_at))) throw Error();
+        dismiss(s);
         notify('Agreement recorded.');
       } catch(e) {
         if (!current(s)) return;
         if (e.code==='22023') {
-          const host=panel.parentNode;
-          clear();
-          notify('The policies changed. Review the latest versions.');
-          mount(host);
-        } else {
-          error.textContent='Could not confirm your agreement. Check your connection and try again.';
-          box.disabled=confirm.disabled=later.disabled=false;
+          box.checked=false;
+          confirm.textContent='Checking versions…';
+          await read(s);
+          return;
         }
+        error.textContent='Could not save your agreement. Check your connection and try again.';
+        confirm.textContent='Accept and continue';
+        box.disabled=confirm.disabled=exit.disabled=false;
+        confirm.focus();
+      } finally {
+        panel.removeAttribute('aria-busy');
       }
     };
-    if (s.host?.isConnected) s.host.prepend(panel);
+    if (!panel.open) {
+      document.body.append(panel);
+      panel.showModal();
+    }
+    panel.scrollTop=0;
+    panel.querySelector('h2').focus({preventScroll:true});
   }
   async function read(s) {
     try {
-      const record=await rpc('policy_acceptance_status',{},{priority:'low'});
+      const record=await rpc('policy_acceptance_status',{},{priority:'low',signal:AbortSignal.timeout(15000)});
       if (!current(s)) return;
-      if(record?.user_id!==s.owner || !isPair(record)) {clear();return;}
-      if(record.accepted_at===null) show(s,record);
+      if (record?.user_id!==s.owner || !isPair(record)) throw Error();
+      if (record.accepted_at===null) show(s,record);
+      else if (typeof record.accepted_at==='string' && Number.isFinite(Date.parse(record.accepted_at))) dismiss(s);
+      else throw Error();
     } catch {
-      // A failed background read must never prevent workspace access.
-      if(current(s))clear();
+      if (!current(s)) return;
+      // A failed background read cannot establish that a review is required.
+      // A known replacement during confirmation, however, needs a fresh pair.
+      if (!s.panel) return clear();
+      const panel=s.panel,retry=panel.querySelector('[data-policy-accept]');
+      panel.querySelector('[role=alert]').textContent='The policies changed. Reconnect to load the latest versions.';
+      panel.querySelector('[data-signout]').disabled=false;
+      retry.textContent='Check again';
+      retry.disabled=false;
+      retry.onclick=()=>{
+        if (!current(s) || retry.disabled) return;
+        retry.disabled=true;
+        void read(s);
+      };
     }
   }
   function mount(host) {
@@ -72,11 +122,8 @@ window.phonePolicy = (() => {
         !session.appAccess?.customer || session.appAccess.staff_mfa_required) return;
     if(state?.owner!==session.user.id){
       clear();
-      state={owner:session.user.id,host};
+      state={owner:session.user.id};
       void read(state);
-    } else {
-      state.host=host;
-      if(state.panel && state.panel.parentNode!==host)host.prepend(state.panel);
     }
   }
   return Object.freeze({mount,clear});

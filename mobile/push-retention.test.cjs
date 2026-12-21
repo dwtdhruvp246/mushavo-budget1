@@ -46,7 +46,7 @@ function fixture(saved={},staff=false) {
     window,document:{body:{append(){}},createElement:()=>panel,querySelector(){return null;},
       addEventListener(k,fn){listeners[k]=fn;}},
     config:{key:'fake'},navigator:{onLine:true},sessionStorage:{getItem(){},removeItem(){}},
-    leaving:false,staffDocument:staff,clearTimeout(){},setTimeout(){},AbortSignal,appVersion:()=>'1.3.14',
+    leaving:false,staffDocument:staff,clearTimeout(){},setTimeout(){},AbortSignal,appVersion:()=>'1.3.15',
     mobileTransport:{async requireNativeBuild(){}},notify(){},setWorkspaceDrawer(){},backendUrl:x=>x,
     async rpc(name,args){
       if(name==='android_push_test'){log.push(args.p_send?'send':'read');return {id:testId,state:'waiting'};}

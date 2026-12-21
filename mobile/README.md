@@ -1,6 +1,12 @@
-# Mushavo Budget • Android 1.3.14
+# Mushavo Budget • Android 1.3.15
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.15
+
+Version code 15 replaces the top-of-page review in 1.3.14 with a centered dialog in the customer workspace. If the current pair lacks a receipt, review both linked documents, check the agreement and choose Accept and continue, or sign out. Prior receipts, notification choices, pricing and signup are unchanged. No database change is needed.
+
+Controls 5, 10–24, 31, 41–47, 51, 61–76, 79–80, 94, 98–105, 107–108, 112–113 and 119–123 apply. At baseline `d95b8a71` the review took up space above Settings and Later skipped it. Run the isolated screen checks for acceptance, sign-out, Back, narrow screens and repeat entry, then verify the signed upgrade over 1.3.14. Keep the prior APK and the separately managed update notice.
 
 ## Release 1.3.14
 

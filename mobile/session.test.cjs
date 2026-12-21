@@ -49,6 +49,7 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false,b
   }
   await context.addInitScript(()=>{
     window.lifecycle={};
+    window.openedLinks=[];
     window.firstBellUpdate=new Promise(resolve=>document.addEventListener('family-notifications-updated',()=>resolve(true),{once:true}));
     window.Capacitor={isNativePlatform:()=>true,Plugins:{
       App:{addListener:async(name,fn)=>{window.lifecycle[name]=fn;},minimizeApp:async()=>{}},
@@ -69,7 +70,7 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false,b
           return {enabled,available:true};
         }
       }} : {}),
-      Filesystem:{readdir:async()=>({files:[]})}, Browser:{open:async()=>{}},
+      Filesystem:{readdir:async()=>({files:[]})}, Browser:{open:async({url})=>{window.openedLinks.push(url);}},
       MushavoSession:{read:()=>window.vaultRead(),save:value=>window.vaultSave(value),clear:()=>window.vaultClear()}
     }};
   });
@@ -136,9 +137,15 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false,b
       return send([{id:'home',name:'Fictional home',kind:'Personal',currency:'USD',plan:'Free',owner_id:user.id}]);
     }
     if (p==='/rest/v1/rpc/policy_acceptance_status' || p==='/rest/v1/rpc/accept_policies') {
-      const pair={user_id:user.id,terms_version:'2026-12-21.2',privacy_version:'2026-12-21.3'};
+      const pair={user_id:user.id,terms_version:'2026-12-21.2',privacy_version:state.privacyVersion||'2026-12-21.3'};
       if(p.endsWith('/accept_policies')) {
         assert.deepEqual(req.postDataJSON(),{p_terms:pair.terms_version,p_privacy:pair.privacy_version});
+        if (state.failSave) return send({message:'Temporarily unavailable'},503);
+        if (state.replacement) {
+          state.privacyVersion=state.replacement;
+          state.replacement=null;
+          return send({code:'22023',message:'Policy versions have changed'},400);
+        }
         state.agreements=(state.agreements||0)+1;
         state.needsReview=false;
       }
@@ -384,22 +391,113 @@ test('Customer Settings exposes the opt-in and sign-out closes screenshot access
   assert.equal(await page.evaluate(()=>!!window.capturing),false);
 });
 
-test('A missing policy pair needs an explicit review, an accepted pair does not prompt again',async t=>{
+const review='dialog[data-policy-review]:modal';
+
+test('Policy review opens over the workspace, keeps both documents readable and requires a decision',async t=>{
   const {state,reopen}=await install(t);
   state.needsReview=true;
-  let page=await reopen();
-  await page.locator('[data-policy-later]').click();
+  const page=await reopen();
+  await page.setViewportSize({width:390,height:800});
+  const panel=page.locator(review);
+  await panel.waitFor();
+  await page.locator('#command-center').waitFor();
+  assert.equal(await page.locator('#workspace-content [data-policy-review], [data-policy-later]').count(),0);
+  assert.match(await panel.innerText(),/accept.*Terms of use.*acknowledge.*Privacy policy/is);
+  assert.equal(await panel.locator('[data-policy-check]').isChecked(),false);
+  assert.equal(await panel.locator('[data-policy-accept]').isDisabled(),true);
+  assert.equal((await panel.locator('[data-policy-accept]').innerText()).trim(),'Accept and continue');
+  assert.equal(await panel.evaluate(el=>el.contains(document.activeElement)),true);
+  if (process.env.MOBILE_SCREENSHOTS) {
+    fs.mkdirSync(process.env.MOBILE_SCREENSHOTS,{recursive:true});
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    await page.screenshot({path:path.join(process.env.MOBILE_SCREENSHOTS,'14-policy-review.png'),
+      animations:'disabled',caret:'hide'});
+  }
+  await panel.locator('a[href="/terms"]').click();
+  await panel.locator('a[href="/privacy"]').click();
+  assert.deepEqual(await page.evaluate(()=>window.openedLinks),
+    ['https://mushavobudget.com/terms','https://mushavobudget.com/privacy']);
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>{
+    window.history.back=()=>{window.triedBack=true;};
+    window.lifecycle.backButton({canGoBack:true});
+  });
+  assert.equal(await page.evaluate(()=>!!window.triedBack),false);
+  assert.equal(await panel.count(),1);
   assert.equal(state.agreements,undefined);
-  page=await reopen();
-  await page.locator('[data-policy-check]').waitFor();
-  assert.equal(await page.locator('[data-policy-accept]').isDisabled(),true);
-  await page.locator('[data-policy-check]').check();
-  await page.locator('[data-policy-accept]').click();
-  await page.locator('[data-policy-check]').waitFor({state:'detached'});
+  for (const viewport of [{width:320,height:480},{width:640,height:320}]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await panel.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.left>=-1 && r.top>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 &&
+        el.scrollWidth<=el.clientWidth+1;
+    }),'Modal must fit the viewport at '+viewport.width+'px');
+    // Trial clicks exercise scrolling and hit testing without accepting or signing out.
+    await panel.locator('[data-policy-check]').check();
+    await panel.locator('[data-policy-accept]').click({trial:true});
+    await panel.locator('[data-signout]').click({trial:true});
+    await panel.locator('[data-policy-check]').uncheck();
+    assert.equal(await panel.locator('[data-policy-accept]').isDisabled(),true);
+  }
+  assert.equal(state.agreements,undefined);
+});
+
+test('Sign out does not accept a policy and the next login saves the agreement only once',async t=>{
+  const {state,reopen}=await install(t,{fresh:true});
+  state.needsReview=true;
+  let page=await reopen();
+  const panel=page.locator(review);
+  async function login() {
+    await page.locator('#email').fill(user.email);
+    await page.locator('#password').fill('fictional-password');
+    await page.locator('#mobile-login [type=submit]').click();
+    await panel.waitFor();
+    assert.equal(await panel.locator('[data-policy-check]').isChecked(),false);
+  }
+  await login();
+  await panel.locator('[data-policy-check]').check();
+  await panel.locator('[data-signout]').click();
+  await page.locator('#mobile-login').waitFor();
+  assert.equal(state.logouts,1);
+  assert.deepEqual(state.saved,{});
+  assert.equal(state.agreements,undefined);
+  await login();
+  await panel.locator('[data-policy-check]').check();
+  const confirm=panel.locator('[data-policy-accept]');
+  assert.equal(await confirm.isEnabled(),true);
+  await confirm.evaluate(button=>{button.click();button.click();});
+  await panel.waitFor({state:'detached'});
   assert.equal(state.agreements,1);
   page=await reopen();
   await page.locator('#command-center').waitFor();
+  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(
+    entry=>entry.name.endsWith('/rpc/policy_acceptance_status')));
   await page.evaluate(()=>window.firstBellUpdate);
-  assert.equal(await page.locator('[data-policy-check]').count(),0);
+  assert.equal(await page.locator(review).count(),0);
+  assert.equal(state.agreements,1);
+});
+
+test('Failure keeps policy review open and a version replacement requires fresh consent',async t=>{
+  const {state,reopen}=await install(t);
+  state.needsReview=state.failSave=true;
+  const page=await reopen();
+  const panel=page.locator(review);
+  const check=panel.locator('[data-policy-check]'),accept=panel.locator('[data-policy-accept]');
+  await check.check();
+  await accept.click();
+  await panel.getByRole('alert').filter({hasText:/try again/i}).waitFor();
+  assert.equal(state.agreements,undefined);
+  state.failSave=false;
+  state.replacement='2026-12-22.1';
+  await check.check();
+  await accept.click();
+  await panel.locator('a[href="/privacy"]').filter({hasText:'2026-12-22.1'}).waitFor();
+  assert.equal(await check.isChecked(),false);
+  assert.equal(state.privacyVersion,'2026-12-22.1');
+  assert.equal(await accept.isDisabled(),true);
+  assert.equal(state.agreements,undefined);
+  await check.check();
+  await accept.click();
+  await panel.waitFor({state:'detached'});
   assert.equal(state.agreements,1);
 });

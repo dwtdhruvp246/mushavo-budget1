@@ -74,6 +74,7 @@ window.phoneLock = (() => {
     },()=>{
       pending=null;
       if (leaving) return false;
+      window.phonePolicy?.clear();
       // Never try the vault if the native gate cannot confirm access.
       root.innerHTML='<main class="mobile-wait"><section><p role="alert">Could not check the app lock.</p>'+
         '<button type="button" class="primary" id="retry-lock">Try again</button> '+

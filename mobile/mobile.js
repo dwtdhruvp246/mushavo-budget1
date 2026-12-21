@@ -125,13 +125,18 @@ document.addEventListener('click',async event=>{
   if (!mobileLinks.has(href)) return;
   const url='https://mushavobudget.com'+href;
   try { await window.Capacitor.Plugins.Browser.open({url}); }
-  catch { notify('Could not open this page. Use mushavobudget.com in your browser.'); }
+  catch {
+    const error=link.closest('[data-policy-review]')?.querySelector('[role=alert]');
+    if (error) error.textContent='Could not open this document. Visit '+url+' in your browser.';
+    else notify('Could not open this page. Use mushavobudget.com in your browser.');
+  }
 },true);
 
 function phoneBack({canGoBack}) {
   if (leaving) return;
   if (window.phoneLock?.blocked()) { void nativeApp?.minimizeApp(); return; }
   if (window.androidUpdates?.back()) return;
+  if (document.querySelector('dialog[data-policy-review][open]')) return;
   if (window.phoneEmail?.back()) return;
   if (window.phoneForms?.back()) return;
   if (window.phoneLock?.back()) return;

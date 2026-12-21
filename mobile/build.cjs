@@ -54,7 +54,7 @@ for(const file of ['runtime.js','app.js','cashbook.js','shared.js','staff.js']) 
   write(file,read(file).replaceAll('localStorage','sessionStorage'));
 }
 edit('runtime.js',[
-  [/function setSession\(next\) \{\n/g,"function setSession(next) {\n  if (!next?.appAccess?.customer || next.appAccess.staff_mfa_required || next.user?.id!==session?.user?.id) window.phoneLock?.protect?.();\n  if (next?.appAccess?.staff_mfa_required) window.androidInbox?.clear();\n  if (!next || session?.user?.id && next.user?.id !== session.user.id) { window.phonePolicy?.clear(); window.androidPush?.unlink(session?.access_token); void window.Capacitor?.Plugins?.MushavoProof?.closePdf?.().catch(()=>{}); }\n"],
+  [/function setSession\(next\) \{\n/g,"function setSession(next) {\n  if (!next?.appAccess?.customer || next.appAccess.staff_mfa_required || next.user?.id!==session?.user?.id) { window.phonePolicy?.clear(); window.phoneLock?.protect?.(); }\n  if (next?.appAccess?.staff_mfa_required) window.androidInbox?.clear();\n  if (!next || session?.user?.id && next.user?.id !== session.user.id) { window.androidPush?.unlink(session?.access_token); void window.Capacitor?.Plugins?.MushavoProof?.closePdf?.().catch(()=>{}); }\n"],
   [/  session = next;\n/g,"  if (!next || next.user?.id !== session?.user?.id || next.refresh_token !== session?.refresh_token) savedSession.persist(next);\n  session = next;\n"],
   [/  location\.replace\(error\.code === 'account_unavailable' \?/g, "  void savedSession.leave(error.code === 'account_unavailable' ?"],
   [/  const res = await fetch\(backendUrl\(path\), \{/g,"  const res = await fetch(backendUrl(path), {\n    cache:'no-store',credentials:'omit',redirect:'error',"],
