@@ -3,8 +3,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
-const http=require('node:http');
-const {spawn}=require('node:child_process');
+const {pathToFileURL}=require('node:url');
+const {spawnSync}=require('node:child_process');
 
 async function scenario(){
   const space={id:'personal',owner_id:'owner',kind:'Personal',plan:'Personal',currency:'ZAR',name:'My budget',additional_currencies:[]};
@@ -113,42 +113,27 @@ async function run(){
   assert.ok(chrome,'Set CHROME_BIN to Chrome or Chromium.');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'budget-planner-'));
   const files=['currency-data','currency-core','currencies','runtime','workspace-frame','app','shared','budget-planner'];
-  const assets=new Set([...files.map(name=>'/'+name+'.js'),'/budget-planner.css']);
+  // Like the Cashbook suite, collect an explicit result from the DOM. A
+  // missing sendBeacon from headless Chrome used to hide the actual outcome.
+  const asset=file=>pathToFileURL(path.join(__dirname,'../dist',file)).href;
   const html='<!doctype html><meta charset="utf-8"><main id="app"></main><dialog id="dialog"></dialog><p id="toast"></p>'+
-    '<link rel="stylesheet" href="/budget-planner.css"><script>window.MUSHAVO_CONFIG={url:"https://fictional.invalid",key:"test"};</script>'+
-    files.map(name=>'<script src="/'+name+'.js"></script>').join('')+
-    '<script>('+scenario.toString()+')().then(v=>navigator.sendBeacon("/result",v)).catch(e=>navigator.sendBeacon("/result",e.stack));</script>';
-  let finish,fail;
-  const result=new Promise((resolve,reject)=>{finish=resolve;fail=reject;});
-  const server=http.createServer((req,res)=>{
-    if(req.method==='POST'&&req.url==='/result'){
-      let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;});
-      req.on('end',()=>{res.writeHead(204).end();finish(body);});return;
-    }
-    if(req.url==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html);return;}
-    if(assets.has(req.url)){
-      const type=req.url.endsWith('.js')?'application/javascript':'text/css';
-      res.writeHead(200,{'Content-Type':type}).end(fs.readFileSync(path.join('dist',req.url.slice(1))));return;
-    }
-    res.writeHead(404).end();
-  });
-  let proc,timer,closed;
-  try{
-    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-    proc=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking',
-      '--user-data-dir='+path.join(dir,'profile'),'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
-    closed=new Promise(resolve=>proc.once('close',code=>{fail(Error('Chrome closed before the scenario finished ('+code+').'));resolve();}));
-    proc.once('error',fail);
-    timer=setTimeout(()=>fail(Error('Timed out waiting for the Chrome budgeting scenario.')),25000);
-    const output=await result;assert.equal(output,'budget-planning-passed',output);
+    '<output id="test-result">pending</output><link rel="stylesheet" href="'+asset('budget-planner.css')+'">'+
+    '<script>window.MUSHAVO_CONFIG={url:"https://fictional.invalid",key:"test"};</script>'+
+    files.map(name=>'<script src="'+asset(name+'.js')+'"></script>').join('')+
+    '<script>const reportTest=value=>document.getElementById("test-result").textContent=value;'+
+    '('+scenario.toString()+')().then(reportTest).catch(e=>reportTest(e.stack||String(e)));</script>';
+  try {
+    const page=path.join(dir,'index.html');
+    fs.writeFileSync(page,html);
+    const result=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+      '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(dir,'profile'),
+      '--virtual-time-budget=12000','--dump-dom',pathToFileURL(page).href],
+      {encoding:'utf8',timeout:35000,maxBuffer:2*1024*1024});
+    assert.equal(result.status,0,result.error?.message||result.stderr);
+    const output=/<output id="test-result">([^<]*)<[/]output>/.exec(result.stdout)?.[1];
+    assert.equal(output,'budget-planning-passed',output || 'No result from the budgeting scenario');
     console.log('Chrome exercised all five budgeting features, including file selection, column mapping, review and posting.');
   }finally{
-    clearTimeout(timer);
-    if(proc){
-      if(proc.pid){try{process.kill(-proc.pid,'SIGTERM');}catch(error){if(error.code!=='ESRCH')throw error;}}
-      await closed;
-    }
-    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
     await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:12,retryDelay:100});
   }
 }

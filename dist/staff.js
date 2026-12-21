@@ -71,6 +71,7 @@ function staffLayout(role, allowed, tab, body, now, customer) {
         <div class="staff-account"><span class="staff-avatar" aria-hidden="true">${safe(accountInitials(displayName))}</span>
           <strong dir="auto">${displayText(displayName)}</strong><span class="staff-role">${safe(role)}</span>
           ${appVersionLabel()}</div>
+        ${globalThis.mushavoTheme?.control()||''}
         <button type="button" data-staff-authenticator>Sign-in security</button>
       </nav></aside>
       <main class="staff-content" id="staff-content" data-staff-page="${safe(tab)}" tabindex="-1">
@@ -583,7 +584,7 @@ function renderStaffPage(tab, role, payload, offset=0, search) {
   switch(tab) {
     case 'Workspaces':
       return {body:bar+list('Workspace directory',w=>staffRecordRow(tab,w.wid,w.workspace,[w.kind,w.plan,w.email].filter(Boolean).join(' · '),offset),
-        'No workspaces have been created.',action('Grant plan','grant'))};
+        'No workspaces have been created.','<div class="row">'+action('Subscription history','subscription-activity')+action('Grant plan','grant')+'</div>')};
     case 'Users':
       return {body:bar+list('Customer accounts',user=>staffRecordRow(tab,user.user_id,user.email,
         user.confirmed?'Email confirmed':'Email confirmation pending',offset,action('Family ownership allowance','family-allowance',user.user_id)),
@@ -2222,5 +2223,106 @@ function staffPushEditor(data,current) {
         await adminPage();
       }
     } finally {controls.forEach(c=>c.disabled=false);}
+  });
+})();
+
+// Subscription activity is reauthorised on every search and page change.
+// Keep staff identity and reasons out of URLs, cached navigation and exports.
+(() => {
+  const labels={grant:'Manual grant',new:'New subscription',renew:'Renewal',seats:'Places changed',approval:'Payment approved'};
+  function access() {
+    return loc()==='/admin' && adminData?.role==='Super Admin' &&
+      adminData.userId===session?.user?.id && !session?.appAccess?.staff_mfa_required;
+  }
+  function plan(value) {
+    if (!value) return '<span class="muted">No earlier record</span>';
+    const until=value.paid_through && new Date(value.paid_through);
+    const through=until && Number.isFinite(until.getTime())?
+      'Through '+staffRecordDate(new Date(until.getTime()-1).toISOString().slice(0,10)):'No recorded end date';
+    return '<b>'+displayText(value.plan||'Unknown plan')+'</b>'+
+      (value.plan!=='Personal' && value.plan!=='Free' && value.seats?
+       '<span>'+safe(value.seats)+(value.seats===1?' place':' places')+'</span>':'')+
+      '<span>'+through+'</span>';
+  }
+  function item(row) {
+    const who=row.operator_email || row.operator_id || 'Operator not recorded';
+    const title=Object.hasOwn(labels,row.kind)?labels[row.kind]:'Subscription change';
+    return '<details class="sa-event"><summary><span class="sa-top"><b>'+safe(title)+'</b>'+
+      '<small>'+staffRecordDate(row.occurred_at)+'</small></span>'+
+      '<strong>'+displayText(row.workspace_name||row.workspace_id||'Workspace not recorded')+'</strong>'+
+      '<span>By '+displayText(who)+'</span></summary><div class="sa-detail">'+
+      '<div class="sa-plans"><section><h3>Before</h3>'+plan(row.before)+'</section>'+
+      '<section><h3>After</h3>'+plan(row.after)+'</section></div>'+
+      '<dl>'+staffFact('Owner',displayText(row.owner_email||row.owner_id||''))+
+      staffFact('Workspace ID',displayText(row.workspace_id||''))+
+      (row.operator_id?staffFact('Operator ID',displayText(row.operator_id)):'')+
+      (row.kind==='grant'?staffFact('Private reason',displayText(row.reason||'')):'')+
+      (row.invoice_id?staffFact('Invoice',displayText(row.invoice_id)):'')+
+      (row.receipt?staffFact('Receipt',displayText(row.receipt)):'')+'</dl></div></details>';
+  }
+  function launch() {
+    if (!access() || dlg.open) return;
+    const view=adminData;
+    modal('Subscription history','<div data-subscription-log><form data-filter-form role="search">'+
+      '<label>Search activity<input type="search" name="query" autocomplete="off" maxlength="80" placeholder="Owner, operator or workspace"></label>'+
+      '<button type="submit" class="primary">Search</button></form>'+
+      '<div class="sa-toolbar"><p role="status"></p><button type="button" data-reset>Clear</button></div>'+
+      '<div data-results></div><div class="sa-pages" hidden><button type="button" data-older>Older</button>'+
+      '<button type="button" data-newer>Newer</button></div></div>');
+    const panel=dlg.querySelector('[data-subscription-log]');
+    const find=s=>panel.querySelector(s);
+    const f=find('form'),input=f.elements.query,status=find('[role=status]'),results=find('[data-results]');
+    let activeQuery='',page=0,request=0;
+    const current=()=>dlg.open && panel.isConnected && view===adminData && access();
+    async function load(query,offset) {
+      const ticket=++request;
+      if(!current())return;
+      activeQuery=query;
+      page=offset;
+      results.replaceChildren();
+      find('.sa-pages').hidden=true;
+      status.textContent='Loading subscription history…';
+      panel.setAttribute('aria-busy','true');
+      dlg.scrollTop=0;
+      try {
+        const payload=await rpc('staff_subscription_activity',{p_query:query,p_offset:offset});
+        if(ticket!==request || !current() || document.hidden)return;
+        if(payload?.role!=='Super Admin' || !Array.isArray(payload.rows) || payload.rows.length>20 ||
+          payload.offset!==offset || !Number.isSafeInteger(payload.total))throw Error();
+        const count=payload.rows.length;
+        status.textContent=count?(offset+1)+'–'+(offset+count)+' of '+payload.total+' · Times in UTC':
+          query?'No matching changes.':'No subscription changes found.';
+        results.innerHTML=payload.rows.map(item).join('');
+        find('[data-older]').disabled=offset+count>=payload.total || count===0;
+        find('[data-newer]').disabled=offset===0;
+        find('.sa-pages').hidden=offset===0 && count>=payload.total;
+      } catch(error) {
+        if(ticket!==request || !current() || redirectSessionError(error))return;
+        status.textContent='Could not load subscription history. Check your access and try again.';
+      } finally {
+        if(ticket===request)panel.removeAttribute('aria-busy');
+      }
+    }
+    f.onsubmit=event=>{event.preventDefault();void load(input.value.trim(),0);};
+    find('[data-reset]').onclick=()=>{input.value='';void load('',0);};
+    find('[data-older]').onclick=()=>void load(activeQuery,page+20);
+    find('[data-newer]').onclick=()=>void load(activeQuery,Math.max(0,page-20));
+    function visibility() {
+      if(document.hidden) {
+        ++request;
+        results.replaceChildren();
+        status.textContent='';
+      } else if(current())void load(activeQuery,page);
+    }
+    document.addEventListener('visibilitychange',visibility);
+    dlg.addEventListener('close',()=>{
+      ++request;
+      document.removeEventListener('visibilitychange',visibility);
+      panel.remove();
+    },{once:true});
+    void load('',0);
+  }
+  document.addEventListener('click',event=>{
+    if(event.target.closest?.('[data-subscription-activity]'))launch();
   });
 })();

@@ -34,6 +34,7 @@ function workspaceIcon(name) {
 const featureAssets = new Map();
 const loadedWorkspaceFeatures = new Set();
 const workspaceFeatures = {
+  'savings-goals': () => typeof savingsGoals !== 'undefined',
   'budget-planner': () => typeof budgetPlanner !== 'undefined',
   'payment-history': () => typeof paymentHistoryDetail === 'function',
   'command-center': () => typeof commandCenter === 'function',
@@ -148,6 +149,7 @@ function workspaceSidebar(w,current) {
     '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,managementStart))+
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(managementStart)):links(tabs))+'</nav>'+
     profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+
+    (globalThis.mushavoTheme?.control()||'')+
     '<button type="button" class="rail-action" data-signout>'+workspaceIcon('signout')+'Sign out</button>'+
     '<footer>'+(business?'':'<a href="'+workspaceUrl('Support')+'">Contact support</a>')+appVersionLabel()+'</footer></aside>';
 }

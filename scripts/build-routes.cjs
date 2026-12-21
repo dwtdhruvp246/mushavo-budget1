@@ -26,7 +26,8 @@ function writePage(file, scripts, styles, {page, route, callback = false, appMen
       + (appMenu ? '<meta name="application-version" content="' + releaseVersion + '">' : '')
       + (appMenu && backend.url ? '<link rel="preconnect" href="'+escapeAttribute(backend.url)+'" crossorigin>' : ''))
     .replace('{{surface}}', page ? 'public' : appMenu ? (file === 'admin/index.html' ? 'staff' : 'workspace') : 'auth')
-    .replace('{{styles}}', () => ['style', ...styles, 'mushavo'].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
+    .replace('{{styles}}', () => (page ? '' : '<script src="/theme.js"></script>') +
+      ['style', ...styles, 'mushavo', ...(page ? [] : ['theme'])].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
     .replace('{{scripts}}', () => [
       'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, 'boot',
       ...(callback ? [] : ['release-update'])
@@ -51,7 +52,7 @@ for (const route of ['app.html','signup.html','sign-in','create-account','forgot
 }
 
 for (const route of ['workspace','v1']) {
-  writePage(route + '/index.html', [...currencyInputs,'workspace-frame','app','exchange','shared'],
-    ['exchange','workspace-content','workspace-nav'], {appMenu:true});
+  writePage(route + '/index.html', [...currencyInputs,'workspace-frame','app','exchange','shared','spending-trends','payment-export'],
+    ['exchange','workspace-content','workspace-nav','spending-trends','payment-export'], {appMenu:true});
 }
 writePage('admin/index.html', [...currencyInputs,'plan-comparison','android-release','staff','staff-finance','shared'], ['staff','staff-finance'], {appMenu:true});
