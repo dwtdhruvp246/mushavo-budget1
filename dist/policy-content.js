@@ -2,7 +2,7 @@
 
 // The build renders these notices as HTML. Only their own pages load this script.
 const policyContent = (() => {
-  const versions = Object.freeze({terms:'2026-12-21.1', privacy:'2026-12-21.2'});
+  const versions = Object.freeze({terms:'2026-12-21.2', privacy:'2026-12-21.3'});
   function section(id, title, content) {
     return `<section id="${id}" class="policy-section" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${title}</h2>${content}</section>`;
@@ -12,13 +12,19 @@ const policyContent = (() => {
       <p class="policy-date">Version ${version} · Updated <time datetime="2026-12-21">21 December 2026</time></p></header>
       <div class="policy-body">${sections.join('')}</div>`;
   }
+  function operator() {
+    return section('operator', 'About Mushavo Budget', `
+      <p>Mushavo Budget operates from Zimbabwe. Our website is <a href="https://mushavobudget.com/">mushavobudget.com</a>. Use the <a href="/contact?topic=Privacy">privacy form</a> for data requests or <a href="/contact?topic=Support">contact Support</a> for help with a purchase. Both forms are available without signing in.</p>`);
+  }
   function privacy(signedIn) {
     const review = signedIn
       ? '<div data-account-deletion><button type="button" class="dark" data-privacy-action="open">Review account deletion</button><p role="status" data-privacy-feedback></p></div>'
       : '<p><a class="pub-link" href="/sign-in?next=privacy">Sign in to review account deletion</a></p>';
     return page(versions.privacy, 'Privacy policy', 'How Mushavo Budget handles information on the website and in the Android app. You can <a href="#requests">request your data or account deletion</a> and <a href="#changes">review what changed</a>.', [
+      operator(),
       section('information', 'What you share with Mushavo', `
         <p>We use your name, email address and sign-in details to set up and protect your account. You choose your currencies and decide which bills, purchases, amounts, dates, cash movements, names, notes and receipt files to enter.</p>
+        <p>You need an email address and sign-in details to create and access an account. We need the details of a bill or payment to record it. You can use the service without importing statements, enabling App Lock or opting into promotional alerts. If you skip an optional feature, we cannot provide that feature.</p>
         <p>We use these records to show balances, payment history, spending trends and reports. When you edit a Personal payment or Cashbook entry, we keep previous values, including amounts, notes and any payment reference, in a private history so we can check corrections. Reversals also leave a record.</p>`),
       section('receipts', 'Who can see a receipt?', `
         <dl class="policy-facts">
@@ -39,6 +45,7 @@ const policyContent = (() => {
         <p>To check changes to paid access, verified Super Admins can review subscription history. It can show the workspace owner, staff member, previous and new plan details, dates, places and the reason for a staff grant.</p>`),
       section('services', 'Sign-in, storage and service providers', `
         <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. To help with enquiries, Super Admin staff can see when an account joined and last signed in. We also record the latest visit to each account and workspace.</p>
+        <p>Some processing takes place outside Zimbabwe. Our main Supabase database is in Germany. Hosting, email and notification providers may process data in other countries when they deliver these services. You can ask us about the providers and safeguards relevant to your information.</p>
         <p>Your browser keeps a sign-in session and can save appearance preferences and site files on your device. The Android app saves your user ID and a sign-in credential in an encrypted file on your device so you can stay signed in. It does not save your password. Sign out before sharing a device.</p>
         <p><strong>App Lock is optional.</strong> Android checks your fingerprint or supported face scan on the phone. Mushavo learns whether the check succeeded. Your biometric data stays on the phone. Anyone with a supported fingerprint or face enrolled on that phone can unlock the app. Signing out turns App Lock off.</p>`),
       section('email', 'Account emails and bill reminders', `
@@ -56,9 +63,11 @@ const policyContent = (() => {
         <p>We keep account and workspace records while needed to provide your budget, reports and shared history. We may need to retain particular billing, correction, security or support records to verify transactions, resolve disputes, protect accounts or meet legal obligations. Recovery copies can remain until the relevant backup expires.</p>
         <p>Removing a member from a Family ends their workspace access. The Family keeps its existing payment history, including attached receipts and any saved names of the person responsible, the payer and the person who recorded the payment.</p>`),
       section('changes', 'Policy updates and your choices', `
-        <p>This version explains App Lock, saved sign-in, Android alerts, savings goals, shared exports and the records kept when payments or subscriptions change.</p>
+        <p>This version identifies Zimbabwe as our country of operation and explains overseas processing, privacy rights, App Lock, saved sign-in, Android alerts, savings goals, shared exports and the records kept when payments or subscriptions change.</p>
         <p>When you accept the <a href="/terms">Terms of use</a> and acknowledge this Privacy policy, we record your account ID, both version numbers and the time you confirmed. This helps us identify which documents you reviewed and when to ask you to review changes. Confirmation leaves your marketing, notification and reminder choices unchanged.</p>`),
-      section('requests', 'Access, corrections and deletion', `
+      section('requests', 'Access, objections, corrections and deletion', `
+        <p>You can ask how we use your information, object to its use and request correction or deletion of inaccurate or misleading information. You can object to direct marketing at any time, free of charge. Use the privacy form or switch off promotions in Push notifications.</p>
+        <p>You can also raise a complaint with Zimbabwe’s Data Protection Authority, <a href="https://www.potraz.gov.zw/">POTRAZ</a>.</p>
         <p>To ask for a copy of your information, correct a record or request deletion, use the contact form with your account email and tell us what you need. You can reach it while signed out. Keep passwords, receipts and identity documents out of the message.</p>
         <p>We verify account ownership and review shared workspaces, other members’ payment history and any billing or support records. Ask us which records and backup copies can be removed, what we need to keep and for how long.</p>
         <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>
@@ -67,6 +76,7 @@ const policyContent = (() => {
   }
   function terms() {
     return page(versions.terms, 'Terms of use', 'Using Mushavo Budget on the website and Android. You can <a href="#subscriptions">check plan and renewal rules</a>, <a href="#refunds">ask about a refund</a> or <a href="#changes">review what changed</a>.', [
+      operator(),
       section('recording', 'Recording bills, payments and savings', `
         <p>Mushavo Budget helps you plan and record your finances. We do not hold your funds, make payments for you or provide financial advice. Pay the person or supplier through your usual bank, card, mobile-money service or cash arrangement. Then enter the payment and any receipt in Mushavo.</p>
         <p>Check records against the original bill or payment confirmation. Editing or reversing a record in Mushavo does not change the payment you made outside the app. Converted totals and forecasts are estimates. Check what you owe in the original currency.</p>
@@ -75,7 +85,7 @@ const policyContent = (() => {
         <p>Use your own sign-in and keep passwords, codes and recovery links private. Sign out before sharing a device. If you enable App Lock, anyone with a supported fingerprint or face enrolled on that phone can unlock the app. Contact us promptly if you suspect someone else has access.</p>
         <p>Workspace owners manage invitations and roles. Only add records and files you have permission to share. In a Family or Business, check who has access before recording a payment, attaching a file or sharing a report. Family Viewers can export detailed Family payment records. Protect copies you save or share. Read the <a class="pub-link" href="/privacy#receipts">receipt privacy information</a> before uploading proof.</p>`),
       section('subscriptions', 'Plans, payment and renewal', `
-        <p>You can start with Personal Free. The <a class="pub-link" href="/pricing">pricing page</a> shows the available plans, schedule limits and included people. Business is available with an annual subscription only. Check the plan, workspace, term, currency and total on the quote in Subscription before paying.</p>
+        <p>You can start with Personal Free. The <a class="pub-link" href="/pricing">pricing page</a> shows the available plans, schedule limits and included people. Business is available with an annual subscription only. Check the plan, workspace, term, currency and total on the quote in Subscription before paying. You can change your selection or leave without paying. Save a copy of your quote and receipt for your records. You can print or save these terms from your browser.</p>
         <p>Personal Free includes one 30-day Cashbook trial starting at signup. If you already had a Free account when the trial launched, your 30 days start at launch. After the trial, you can still see your balances and history. Adding or editing entries, managing accounts and running Cashbook reports require a paid Personal plan or membership in an active Family workspace. Your other Free features continue.</p>
         <p><strong>We do not charge you automatically.</strong> Until we accept payments on this website, the workspace owner must renew each paid subscription manually. To renew, choose your next term in Subscription.</p>
         <p>Pay outside Mushavo Budget using the instructions on your quote. If the quote has no instructions, use its enquiry link to request them before paying. After you pay, submit your payment reference in Subscription.</p>
@@ -83,7 +93,8 @@ const policyContent = (() => {
         <p>If paid Personal access expires, up to five bill schedules stay active on Free. Extra schedules keep their history and pause. An expired paid shared workspace becomes read-only until renewal. When choosing places for a shared workspace, count the owner, current members and pending invitations.</p>`),
       section('refunds', 'Cancellations and refunds', `
         <p>To stop at the end of your paid term, simply do not renew. For a cancellation during a paid term, a duplicate or incorrect payment, or another refund request, <a href="/contact?topic=Support">contact support privately</a> with the invoice reference and a short explanation. Keep passwords and bank details out of your message.</p>
-        <p>We review each request individually against the quote, payment and access provided. Letting a plan expire does not trigger an automatic refund. Nothing in these terms limits rights or remedies you have under applicable law.</p>`),
+        <p><strong>Zimbabwean consumer rights.</strong> Where section 53 of Zimbabwe’s Consumer Protection Act applies to an electronic subscription agreement, you may cancel within seven days after entering that agreement. You need no reason and pay no penalty. If you have paid, you are entitled to a full refund within 14 days of cancellation. You can use the support form above to tell us you are cancelling.</p>
+        <p>We review other requests individually against the quote, payment and access provided. Letting a plan expire does not trigger an automatic refund. Nothing in these terms limits rights or remedies you have under applicable law.</p>`),
       section('availability', 'Reminders, updates and interruptions', `
         <p>You remain responsible for payment deadlines. Email and phone alerts may arrive late or fail to arrive. Check your bills and payment status directly, especially before paying again.</p>
         <p>Maintenance, network problems or outages may temporarily interrupt access. Keep copies of important records. Some Android updates are optional. If you see a required update, install it from the official download link to continue using the app. Required updates still apply if you turn off push notifications.</p>`),
@@ -91,7 +102,7 @@ const policyContent = (() => {
         <p>Do not submit false payment proof, access another person’s records without permission, bypass access controls, send abusive messages or disrupt the service.</p>
         <p>We may restrict or suspend access to protect accounts, investigate suspected fraud or address misuse. Serious or repeated misuse may lead to termination. If you think a restriction is a mistake, <a href="/contact?topic=Support">contact support</a> for review. You can <a href="/privacy#requests">request account deletion</a> separately.</p>`),
       section('changes', 'Changes to these terms', `
-        <p>This version explains annual Business billing, savings goals, shared reports, cancellations and refunds, Android updates and account restrictions.</p>
+        <p>This version explains Zimbabwean consumer rights, annual Business billing, savings goals, shared reports, cancellations and refunds, Android updates and account restrictions.</p>
         <p>We identify each revision by version and date. We will highlight material changes and ask you to review the updated documents. When you accept these terms and acknowledge the <a href="/privacy">Privacy policy</a>, we record your account ID, both version numbers and the time you confirmed. Promotions and alerts are separate choices.</p>`),
       section('support', 'Getting help', `
         <p>Use Support in your Personal or Family workspace for a question about a bill. Family tickets and replies are shared with everyone in that workspace. You can read a closed ticket, but you cannot reply to it. Open a new ticket if you still need help.</p>

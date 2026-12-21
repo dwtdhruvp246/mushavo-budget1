@@ -15,7 +15,7 @@ create function pg_temp.denied() returns void language plpgsql as $$
 begin
   begin perform public.policy_acceptance_status(); raise exception 'Unauthorized policy read';
   exception when insufficient_privilege then null; end;
-  begin perform public.accept_policies('2026-12-21.1','2026-12-21.2'); raise exception 'Unauthorized agreement';
+  begin perform public.accept_policies('2026-12-21.2','2026-12-21.3'); raise exception 'Unauthorized agreement';
   exception when insufficient_privilege then null; end;
 end $$;
 
@@ -46,8 +46,8 @@ insert into auth.mfa_factors(user_id,id,factor_type,status,created_at,updated_at
   select pg_temp.k(n),gen_random_uuid(),'totp','verified',now(),now() from (values(3),(5)) t(n);
 -- The prior version must never imply agreement to the current pair.
 insert into mushavo_internal.policy_acceptances(user_id,terms_version,privacy_version,accepted_at)
-  values(pg_temp.k(1),'prior-terms','prior-privacy',now()-interval '30 days'),
-        (pg_temp.k(4),'prior-terms','prior-privacy',now()-interval '30 days');
+  values(pg_temp.k(1),'2026-12-21.1','2026-12-21.2',now()-interval '5 minutes'),
+        (pg_temp.k(4),'2026-12-21.1','2026-12-21.2',now()-interval '5 minutes');
 set local role anon;
 select pg_temp.denied();
 set local role authenticated;
@@ -55,21 +55,21 @@ select pg_temp.sign_in(1);
 do $$declare a jsonb; bad record;
 begin
   assert public.policy_acceptance_status()=jsonb_build_object('user_id',pg_temp.k(1),
-    'terms_version','2026-12-21.1','privacy_version','2026-12-21.2','accepted_at',null);
+    'terms_version','2026-12-21.2','privacy_version','2026-12-21.3','accepted_at',null);
   for bad in select * from (values
-    (null,'2026-12-21.2'),('2026-12-21.1',null),('prior-terms','2026-12-21.2'),
-    ('2026-12-21.1','future-privacy'),('',''),('2026-12-21.1','2026-12-21.2 ')) t(terms,privacy)
+    (null,'2026-12-21.3'),('2026-12-21.2',null),('2026-12-21.1','2026-12-21.3'),
+    ('2026-12-21.2','future-privacy'),('',''),('2026-12-21.2','2026-12-21.3 ')) t(terms,privacy)
   loop
     begin perform public.accept_policies(bad.terms,bad.privacy); raise exception 'Unexpected version accepted';
     exception when invalid_parameter_value then null; end;
   end loop;
   assert public.policy_acceptance_status()->>'accepted_at' is null;
-  a:=public.accept_policies('2026-12-21.1','2026-12-21.2');
+  a:=public.accept_policies('2026-12-21.2','2026-12-21.3');
   assert a->>'user_id'=pg_temp.k(1)::text;
   assert (a->>'accepted_at')::timestamptz between now() and clock_timestamp();
   assert public.policy_acceptance_status()=a;
-  assert public.accept_policies('2026-12-21.1','2026-12-21.2')=a;
-  begin perform public.accept_policies('future','2026-12-21.2'); raise exception 'Stale retry accepted';
+  assert public.accept_policies('2026-12-21.2','2026-12-21.3')=a;
+  begin perform public.accept_policies('future','2026-12-21.3'); raise exception 'Stale retry accepted';
   exception when invalid_parameter_value then null; end;
 end $$;
 select pg_temp.sign_in(2);
@@ -96,7 +96,7 @@ begin
     end loop;
     perform pg_temp.sign_in(who,'aal2');
     perform public.check_app_request();
-    assert public.accept_policies('2026-12-21.1','2026-12-21.2')->>'user_id'=pg_temp.k(who)::text;
+    assert public.accept_policies('2026-12-21.2','2026-12-21.3')->>'user_id'=pg_temp.k(who)::text;
     perform set_config('request.path','/rpc/policy_acceptance_status',true);
     perform public.check_app_request();
     assert public.policy_acceptance_status()->>'accepted_at' is not null;
@@ -115,7 +115,7 @@ reset role;
 do $$begin
   assert (select count(*)=2 from mushavo_internal.policy_acceptances where user_id=pg_temp.k(1));
   assert exists(select from mushavo_internal.policy_acceptances where user_id=pg_temp.k(1)
-    and terms_version='prior-terms' and accepted_at=now()-interval '30 days');
+    and terms_version='2026-12-21.1' and accepted_at=now()-interval '5 minutes');
   assert not exists(select from mushavo_internal.policy_acceptances where user_id in (pg_temp.k(2),pg_temp.k(4)));
 end $$;
 rollback;

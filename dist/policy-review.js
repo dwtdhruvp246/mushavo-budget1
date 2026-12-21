@@ -45,11 +45,11 @@ globalThis.policyReview = (() => {
   }
   function prompt() {
     show('<div class="mb-policy-row"><div><strong>Review our updated Terms and Privacy policy</strong>'+
-      '<p>Changes cover App Lock, shared exports, savings goals and subscriptions.</p></div>'+
+      '<p>Changes cover privacy rights, shared exports, App Lock and Zimbabwean refund rules.</p></div>'+
       '<div class="mb-policy-actions"><button type="button" data-policy-open>Review changes</button>'+(onNotice?'':later)+'</div></div>');
   }
   function expand() {
-    show('<h2 tabindex="-1">Review your agreement</h2><p>Check how App Lock works, who can export Family payments and how we handle subscription changes and refunds.</p>'+
+    show('<h2 tabindex="-1">Review your agreement</h2><p>Review your privacy rights, how we process data outside Zimbabwe, who can export Family payments and when you can cancel a subscription.</p>'+
       links+'<p>Both documents open in a new tab. Your notification and marketing choices stay the same.</p>'+
       '<label><input type="checkbox" required data-policy-check><span>I accept the Terms of use and acknowledge the Privacy policy shown above.</span></label>'+
       '<div class="mb-policy-actions"><button type="button" data-policy-accept disabled>Confirm agreement</button>'+later+'</div>'+
