@@ -1,4 +1,4 @@
-name: Verify signed Android 1.3.13 upgrade
+name: Verify signed Android 1.3.14 upgrade
 on:
   push:
     branches: [mobile/review-135]
@@ -12,20 +12,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: 3bb28d557ff8b04cd599c485aa656b33cc38a330
+          ref: 8acf7b29d6da2d118ed9e6bf1da3858f161a5356
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
-          ref: d4827e413ca72725a1ab90797942602725f5d1ce
+          ref: d95b8a71589b05d4669a0bc704a25eec7d230321
           path: candidate
           persist-credentials: false
       - name: Verify both signed packages, alignment, notification permission and version
         run: |
           set -euo pipefail
-          apk=dist/downloads/Mushavo-Budget-1.3.13.apk
-          prev=dist/downloads/Mushavo-Budget-1.3.12.apk
-          echo "27eec9e708a7833249cadaaca79e40d8a71b1a792d8b9c6eebbc5b3541dd656c  $apk" | sha256sum -c -
-          echo "0ca0e0abfbdda4d3bbf83b66b73ed7029ebadfcf2c0b3f1fb05f71d558eab540  $prev" | sha256sum -c -
+          apk=dist/downloads/Mushavo-Budget-1.3.14.apk
+          prev=dist/downloads/Mushavo-Budget-1.3.13.apk
+          echo "b787ebe761ffa3a74f3a2834222844ff882f77f0c99d93cfd392bce3e3762ff9  $apk" | sha256sum -c -
+          echo "27eec9e708a7833249cadaaca79e40d8a71b1a792d8b9c6eebbc5b3541dd656c  $prev" | sha256sum -c -
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           for file in "$apk" "$prev"; do
             "$tools/apksigner" verify --verbose --print-certs "$file" | tee cert
@@ -33,13 +33,16 @@ jobs:
             grep -Fxq "Number of signers: 1" cert
             "$tools/zipalign" -c -P 16 4 "$file"
           done
+          "$tools/aapt" dump badging "$prev" > prior-badging
+          grep -F "package: name='com.mushavobudget.app' versionCode='13' versionName='1.3.13'" prior-badging
           "$tools/aapt" dump badging "$apk" > badging
-          grep -F "package: name='com.mushavobudget.app' versionCode='13' versionName='1.3.13'" badging
+          grep -F "package: name='com.mushavobudget.app' versionCode='14' versionName='1.3.14'" badging
+          if grep -q 'application-debuggable' badging prior-badging; then exit 1; fi
           grep -F 'android.permission.POST_NOTIFICATIONS' badging
           mkdir -p candidate/mobile/out
-          cp "$apk" candidate/mobile/out/Mushavo-Budget-1.3.13-Pilot.apk
+          cp "$apk" candidate/mobile/out/Mushavo-Budget-1.3.14-Pilot.apk
           cp "$prev" candidate/mobile/out/previous.apk
-      - name: Install the published 1.3.12 and upgrade in place on Android 15
+      - name: Install the published 1.3.13 and upgrade in place on Android 15
         run: |
           set -euo pipefail
           cd candidate/mobile
@@ -53,14 +56,18 @@ jobs:
           links+=smoke[smoke.index('# Controls 6–9, 10–24, 34–35'):smoke.rindex('device uninstall "$package"')]
           assert 'open_link "https://mushavobudget.com/email/reset/' in links
           Path('signed-links.sh').write_text(links)
-          text=p.read_text().replace('    bash vault-smoke.sh', '    bash signed-links.sh\n    echo "Signed upgrade from 1.3.12 to 1.3.13 verified."')
+          text=p.read_text().replace('    bash vault-smoke.sh', '    bash signed-links.sh\n    echo "Signed upgrade from 1.3.13 to 1.3.14 verified."')
           assert 'adb install --no-incremental' in text
           text=text.replace('adb install --no-incremental', '''adb install --no-incremental out/previous.apk
           adb shell dumpsys package com.mushavobudget.app > "$RUNNER_TEMP/before"
-          grep -F 'versionName=1.3.12' "$RUNNER_TEMP/before"
+          grep -F 'versionName=1.3.13' "$RUNNER_TEMP/before"
+          adb shell am start -W -n com.mushavobudget.app/.MainActivity
+          sleep 4
+          adb shell pidof com.mushavobudget.app
+          adb shell am force-stop com.mushavobudget.app
           adb install -r --no-incremental''')
           text=text.replace('for i in {1..16}; do','''adb shell dumpsys package com.mushavobudget.app > "$RUNNER_TEMP/after"
-          grep -F 'versionName=1.3.13' "$RUNNER_TEMP/after"
+          grep -F 'versionName=1.3.14' "$RUNNER_TEMP/after"
           for i in {1..16}; do''')
           p.write_text(text)
           PY
@@ -72,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: d4827e413ca72725a1ab90797942602725f5d1ce
+          ref: d95b8a71589b05d4669a0bc704a25eec7d230321
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
@@ -90,7 +97,7 @@ jobs:
           npm test
       - uses: actions/checkout@v5
         with:
-          ref: 3bb28d557ff8b04cd599c485aa656b33cc38a330
+          ref: 8acf7b29d6da2d118ed9e6bf1da3858f161a5356
           path: release-files
           persist-credentials: false
           sparse-checkout: |
@@ -101,13 +108,13 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           from hashlib import sha256
-          apk=Path('release-files/dist/downloads/Mushavo-Budget-1.3.13.apk')
-          assert sha256(apk.read_bytes()).hexdigest()=='27eec9e708a7833249cadaaca79e40d8a71b1a792d8b9c6eebbc5b3541dd656c'
+          apk=Path('release-files/dist/downloads/Mushavo-Budget-1.3.14.apk')
+          assert sha256(apk.read_bytes()).hexdigest()=='b787ebe761ffa3a74f3a2834222844ff882f77f0c99d93cfd392bce3e3762ff9'
           root=Path('mobile/www')
           paths=[p for p in root.rglob('*') if p.is_file()]
-          assert len(paths)==70
+          assert len(paths)==72
           with ZipFile(apk) as package:
               for p in paths:
                   assert package.read('assets/public/'+p.relative_to(root).as_posix())==p.read_bytes(),p
-          print('All 70 tested mobile assets match the signed APK.')
+          print('All 72 tested mobile assets match the signed APK.')
           PY
