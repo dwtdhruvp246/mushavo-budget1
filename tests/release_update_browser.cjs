@@ -45,6 +45,10 @@ function serve() {
     const send=(body,type,status=200,headers={})=>res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-cache',...headers}).end(body);
     const json=(body,status=200,headers={})=>send(JSON.stringify(body),'application/json',status,headers);
     try {
+      if (url.pathname==='/auth/v1/logout' && req.method==='POST') {
+        policy.logouts=(policy.logouts||0)+1;
+        return json({});
+      }
       if (url.pathname==='/seed') return send('<!doctype html><title>Test setup</title>','text/html');
       if (url.pathname==='/config.js') return send('window.MUSHAVO_CONFIG={url:location.origin,key:"local-test"};','text/javascript');
       if (url.pathname==='/rest/v1/rpc/public_plan_comparison' && req.method==='POST') {
@@ -175,10 +179,17 @@ async function checkInstallOffer(tab,origin) {
 
 async function checkPolicyReview(tab,origin,policy) {
   const {command,navigate,evaluate,wait}=tab;
-  const prompt='document.querySelector("[data-policy-review]")?.getClientRects().length';
+  const prompt='document.querySelector("dialog[data-policy-review]:modal")?.getClientRects().length';
   const fits='document.documentElement.scrollWidth<=innerWidth';
+  const popupFits=`(()=>{
+    const dialog=document.querySelector('dialog[data-policy-review]:modal');
+    const rect=dialog.getBoundingClientRect();
+    return rect.left>=0 && rect.right<=innerWidth+1 && rect.top>=0 && rect.bottom<=innerHeight+1 &&
+      dialog.scrollWidth<=dialog.clientWidth+1;
+  })()`;
   const viewport=width=>command('Emulation.setDeviceMetricsOverride',{width,height:840,deviceScaleFactor:1,mobile:width<600});
   await command('Page.bringToFront');
+  await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await navigate(origin+'/seed');
   await wait('location.pathname==="/seed"','policy test setup');
   const verified={...session,user:{...session.user,email_confirmed_at:'2026-12-20T08:00:00Z'}};
@@ -186,25 +197,51 @@ async function checkPolicyReview(tab,origin,policy) {
   policy.accepted=null;
   await viewport(1280);
   await navigate(origin+personalPath);
-  await wait(prompt,'desktop policy reminder');
-  assert.ok(await evaluate(fits),'Desktop policy reminder overflowed');
-  await tab.click('[data-policy-later]');
-  await wait('!('+prompt+')','postpone without accepting');
-  assert.equal(policy.writes.length,0,'Deferring a review must not accept the policies');
+  await wait(prompt,'automatic desktop agreement dialog');
+  assert.ok(await evaluate(popupFits),'Desktop agreement dialog overflowed');
+  const dialogState=await evaluate(`(()=>{
+    const dialog=document.querySelector('dialog[data-policy-review]:modal');
+    const title=dialog.getAttribute('aria-label') || document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent;
+    const exit=dialog.querySelector('[data-signout]:enabled');
+    document.querySelector('[data-add]').focus();
+    return {named:!!title?.trim(),focusInside:dialog.contains(document.activeElement),
+      signOut:exit?.getClientRects().length>0,skip:!!dialog.querySelector('[data-policy-later],[data-close]'),
+      accept:dialog.querySelector('[data-policy-accept]:disabled')?.textContent.trim()};
+  })()`);
+  assert.deepEqual(dialogState,{named:true,focusInside:true,signOut:true,skip:false,accept:'Accept and continue'});
+  for (const type of ['keyDown','keyUp']) {
+    await command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  }
+  assert.ok(await evaluate(prompt),'Escape bypassed the required agreement');
+  assert.equal(policy.writes.length,0,'Opening or trying to dismiss the dialog recorded acceptance');
 
-  await viewport(360);
-  await command('Page.reload');
-  await wait(prompt,'phone policy reminder after reload');
-  await tab.click('[data-policy-open]');
-  await wait('document.querySelector("[data-policy-check]")?.getClientRects().length','review controls');
+  await tab.click('dialog[data-policy-review] [data-policy-check]');
+  await tab.click('dialog[data-policy-review] [data-signout]');
+  await wait('location.pathname==="/" && !localStorage.getItem("mb.session")','sign out instead of accepting');
+  assert.equal(policy.logouts,1,'One explicit sign-out must reach the account service');
+  assert.equal(policy.writes.length,0,'Signing out must not count as agreement');
+  await evaluate('localStorage.setItem("mb.session",'+JSON.stringify(JSON.stringify(verified))+')');
+  await viewport(320);
+  for (const path of ['/terms/','/privacy/']) {
+    const reads=policy.reads;
+    await navigate(origin+path);
+    await wait('location.pathname==='+JSON.stringify(path)+' && document.readyState==="complete" && document.querySelector(".policy-body #changes")','policy document '+path);
+    await until(()=>policy.reads>reads,'signed-in review status on '+path);
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    assert.ok(await evaluate('!document.querySelector("dialog:modal") && document.querySelector(".policy-body #changes").getClientRects().length'),
+      'Users must be able to read '+path+' before accepting');
+  }
+  await navigate(origin+personalPath);
+  await wait(prompt,'automatic phone agreement dialog after reading both policies');
   const review=await evaluate(`(()=>{
-    const box=document.querySelector('[data-policy-check]');
-    const links=Array.from(document.querySelectorAll('[data-policy-review] a[target="_blank"]'),a=>a.pathname.replace(/\\/$/,''));
+    const dialog=document.querySelector('dialog[data-policy-review]:modal');
+    const box=dialog.querySelector('[data-policy-check]');
+    const links=Array.from(dialog.querySelectorAll('a[target="_blank"][rel~="noopener"]'),a=>a.pathname.replace(/\\/$/,''));
     return {required:box.required,checked:box.checked,links};
   })()`);
   assert.ok(review.required && !review.checked && review.links.includes('/terms') && review.links.includes('/privacy'),
     'Review must provide both notices and an unchecked choice');
-  assert.ok(await evaluate(fits),'Phone policy review overflowed');
+  assert.ok(await evaluate(popupFits),'Phone agreement dialog overflowed');
   await evaluate('document.querySelector("[data-policy-accept]").click()');
   await delay(100);
   assert.equal(policy.writes.length,0,'Opening the policies or an unchecked submission counted as acceptance');
@@ -221,7 +258,7 @@ async function checkPolicyReview(tab,origin,policy) {
     button.click();
   })()`);
   await until(()=>policy.accepted,'confirmed policy acceptance');
-  await wait('!('+prompt+')','hide the reminder after successful acceptance');
+  await wait('!('+prompt+')','close the dialog after successful acceptance');
   const payload={p_terms:versions.terms,p_privacy:versions.privacy};
   await navigate(origin+'/terms/');
   await wait('location.pathname==="/terms/" && document.querySelector("[data-policy-receipt]")?.getClientRects().length','Terms receipt');
@@ -235,7 +272,7 @@ async function checkPolicyReview(tab,origin,policy) {
   await until(()=>policy.reads>reads,'fresh check of prior acceptance');
   assert.ok(!await evaluate(prompt),'Already accepted policies were offered again');
   assert.deepEqual(policy.writes,[payload,payload],'Only one retry should reach the server, without account or timestamp fields');
-  console.log('Chrome verified policy review, deferral, explicit agreement, retry and signed-in receipts on phone and desktop.');
+  console.log('Chrome verified required policy dialogs, readable notices, explicit agreement, retry and signed-in receipts on phone and desktop.');
 }
 
 async function run() {
