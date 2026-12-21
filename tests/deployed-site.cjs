@@ -136,6 +136,10 @@ async function verify() {
   const [versionTag, releaseVersion] = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="([\d.]+)">/);
   const {terms,privacy}=require('../dist/policy-content.js').versions;
   if (production) {
+    for (const asset of ['policy-review.js','policy-review.css']) {
+      assert.equal(await get('/'+asset),fs.readFileSync('dist/'+asset,'utf8'),'Waiting for the policy dialog in '+asset);
+    }
+    console.log('Verified the published agreement dialog and styles.');
     const signupScript=await get('/auth.js');
     assert.ok(signupScript.includes('By creating an account, you agree to our') &&
       signupScript.includes("signup_agreement:{action:'create_account',terms:'"+terms+"',privacy:'"+privacy+"'}"),
