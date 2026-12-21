@@ -82,7 +82,7 @@ globalThis.policyReview = (() => {
       '<div class="mb-policy-links">'+policyLink('/terms','Terms of use',terms)+policyLink('/privacy','Privacy policy',privacy)+'</div>'+
       '<label><input type="checkbox" required data-policy-check><span>I accept the Terms of use and acknowledge the Privacy policy.</span></label>'+
       '<p role="alert"></p>'+
-      '<button type="button" class="primary" data-policy-accept disabled>Accept and continue</button>'+
+      '<button type="button" class="policy-primary" data-policy-accept disabled>Accept and continue</button>'+
       (onNotice?close:exit));
   }
   function outdated() {
