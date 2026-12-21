@@ -30,7 +30,7 @@ function edit(kind){
   fire('change',{form:draft});
   return draft;
 }
-for(const kind of ['cc-record','bill','cc-schedule','record','edit-payment','proof','cc-purchase',
+for(const kind of ['confirm-amount','cc-record','bill','cc-schedule','record','edit-payment','proof','cc-purchase',
   'purchase','cash-movement','cash-payment','cash-edit','biz-command','biz-record','biz-proof','bp-edit','subscription']) {
   count=0;accepted=false;
   const draft=edit(kind);

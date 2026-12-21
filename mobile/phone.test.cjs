@@ -127,6 +127,18 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
       return send({role:'Owner',status:'Active',plan:w.plan,paid_through:w.paid_through,
         active_items:1,catalog:[{plan:'Free',item_limit:5}]});
     }
+    if (endpoint==='/rest/v1/rpc/edit_installment' && server.estimated) {
+      const payload=req.postDataJSON(),row=charges[0];
+      if (payload.p_revision!==row.plan_revision || payload.p_bill!==row.id ||
+          payload.p_due!==row.due_date || payload.p_values.date!==row.due_date ||
+          payload.p_action!=='edit'||payload.p_values.estimated!==false) {
+        errors.push('Unexpected installment confirmation');
+        return route.abort('failed');
+      }
+      Object.assign(row.installment_plan.slots[0],{estimated:false,amount:payload.p_values.amount});
+      row.plan_revision++;
+      return send(null);
+    }
     if (endpoint==='/rest/v1/rpc/record_payment') {
       if ((await req.allHeaders())['x-client-info']!=='mushavo-budget/1 tz=Africa/Johannesburg')
         errors.push('Payment omitted the phone time zone');
@@ -435,6 +447,30 @@ test('Phone • Close, Escape and Back protect the same payment and unsaved proo
   await panel.waitFor({state:'hidden'});
   assert.deepEqual(await page.evaluate(()=>window.testBridge.confirmations),Array(4).fill('Close without saving?'));
   assert.equal(await page.evaluate(()=>unsavedWork.hasPending()),false);
+  assert.equal(payments.length,0);
+  await verify();
+});
+
+test('Phone • confirm an estimate and review the final figure before payment', async t=>{
+  const {page,server,payments,verify}=await livePhone(t);
+  const row=server.charges[0];
+  server.estimated=true;
+  row.plan_revision=1;
+  row.installment_plan={versions:[{starts:row.due_date,first_due:row.due_date,cadence:'Once-off',amount:'120'}],
+    slots:[{nominal_due:row.due_date,effective_due:row.due_date,estimated:true,amount:'120'}]};
+  await page.evaluate(()=>window.liveWorkspace.check());
+  await page.locator('.cc-spotlight [data-cc-confirm]').click();
+  const editor=page.locator('dialog[open] form[data-form=confirm-amount]');
+  assert.equal(await editor.locator('input[type=file]').count(),0);
+  await editor.locator('[name=amount]').fill('87.25');
+  await page.evaluate(()=>{window.confirm=()=>false;});
+  await page.locator('dialog[open] [data-close]').click();
+  assert.equal(await editor.locator('[name=amount]').inputValue(),'87.25');
+  await editor.locator('[type=submit]').click();
+  const payment=page.locator('dialog[open] [data-form=cc-record]');
+  await payment.waitFor({timeout:7500});
+  assert.equal(await payment.locator('[name=amount]').inputValue(),'87.25');
+  assert.equal(await payment.locator('[name=revision]').inputValue(),'2');
   assert.equal(payments.length,0);
   await verify();
 });
