@@ -31,6 +31,8 @@ const policyContent = (() => {
         <p>Bank and mobile-money CSV files are processed to preview your import. Mushavo keeps the normalized rows and your posting decisions in your Personal workspace. The original file is discarded after processing. Unposted drafts are cleared after seven days. Posted matches support your Cashbook and corrections.</p>
         <p>Personal forecasts and account earmarks are visible to the account owner. Family targets share reported contributions with current workspace members. If you verify and enable bill reminders, Zoho Mail receives your email address to deliver them. You can turn reminders off in Settings or from a reminder email. Delivery diagnostics are cleared after thirty days.</p>`),
       section('services', 'How the service runs', `
+        <p>If you allow Android push notifications, Mushavo links your app installation to your signed-in account and stores your notification choices. Google Firebase Cloud Messaging uses an installation identifier to deliver notices. We send a short message and routing details so the app can open the relevant screen. Automatic notices omit amounts, names and bill descriptions. Your phone may show a notice on its lock screen.</p>
+        <p>Announcements are off until you opt in. Change your choices under Push notifications in the app or block alerts in Android settings. Signing out stops notifications for that installation. We keep a record of sending attempts for troubleshooting. Your email choices are separate.</p>
         <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. To help with account and workspace enquiries, Super Admin staff can see when an account joined and last signed in. We also keep the latest recorded visit time for each account and each workspace. Account emails, such as a requested password reset, go to your sign-in address. Your browser keeps a sign-in session so you can move between pages. Sign out after using a shared device.</p>`),
       section('contact', 'When you contact us', `
         <p>Family workspace members, including viewers, can read that workspace’s support tickets and replies. In a Personal workspace, only the owner has customer access to those threads. Mushavo’s Support and Super Admin staff can read and reply to workspace tickets.</p>
@@ -41,7 +43,7 @@ const policyContent = (() => {
         <p>The team needs to confirm account ownership before acting on a request. A request involving a shared workspace also needs a review of its owner, other members’ payment history, and any billing or support records. You can ask which records and backup copies can be removed and how long they are kept.</p>
         <p><a class="pub-link" href="/contact?topic=Privacy">Send a privacy request</a></p>
         <p>For account deletion, sign in to see which workspaces are affected. You can confirm a request for review, check its status or cancel a pending request.</p>${review}`)
-    ], '2026-12-19', '19 December 2026');
+    ], '2026-12-21', '21 December 2026');
   }
   function terms() {
     return page('Terms of use', 'Using your workspace, recording payments and choosing a Mushavo Budget subscription.', [

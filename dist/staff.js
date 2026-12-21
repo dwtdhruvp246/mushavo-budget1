@@ -20,7 +20,7 @@ const staffDescriptions = {
   Enquiries: 'Review messages from the contact form.',
   Support: 'Read and respond to customer tickets.',
   'Payment Methods': 'Manage payment instructions by country.',
-  Settings: 'Check platform access, manage Android updates and choose your alerts.'
+  Settings: 'Manage Android updates, announcements and your notification preferences.'
 };
 const workspaceTones = {Personal:'var(--kind-personal)', Family:'var(--kind-family)', Business:'var(--kind-business)'};
 const utcDay = 86400000;
@@ -612,7 +612,7 @@ function renderStaffPage(tab, role, payload, offset=0, search) {
     case 'Settings': {
       const version=appVersion();
       return {body:box(heading('Platform settings')+line('Staff access',role)+(version?line('Version',version):'')+
-        line('Published prices',staffNumber.format(total)))+(role==='Super Admin'?staffAndroidPanel():'')+staffBell.preferences()};
+        line('Published prices',staffNumber.format(total)))+(role==='Super Admin'?staffAndroidPanel()+staffPushPanel():'')+staffBell.preferences()};
     }
   }
 }
@@ -1672,7 +1672,7 @@ const staffBell=(()=>{
 
 // Bump this only after installing and checking the corresponding website APK.
 // It prefills the first draft, never overrides saved values or publishes a notice.
-const androidDownloadVersion='1.3.7';
+const androidDownloadVersion='1.3.8';
 // The website reads the latest revision on demand so opening Settings needs
 // only the navigation request. Never cache a draft in navigation history.
 function staffAndroidPanel() {
@@ -1867,3 +1867,242 @@ function staffAndroidEditor(saved,current,status) {
     }
   });
 }
+
+// Opening Settings should not access recipients or load announcement history.
+// The server rechecks staff permission on every read and write.
+function staffPushPanel() {
+  return '<section class="staff-panel staff-android">'+staffPanelHead('Announcement centre',
+    'Send or schedule a message for people who opted in to announcements on Android.')+
+    '<div><button type="button" class="primary" data-push-centre>Manage announcements</button>'+
+    '<span role="status"></span></div></section>';
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-push-centre]'), view=adminData;
+  const current=()=>button?.isConnected && view===adminData && view?.role==='Super Admin' &&
+    session?.user?.id===view.userId && session.appAccess?.staff_role==='Super Admin' &&
+    !session.appAccess.staff_mfa_required && selectedTab()==='Settings';
+  if (!current() || button.disabled || dlg.open) return;
+  const status=button.parentElement.querySelector('[role=status]');
+  status.textContent='Checking announcement settings…';
+  button.disabled=true;
+  try {
+    const data=await rpc('android_push_centre',{});
+    if (!current()) return;
+    if (!Array.isArray(data?.history) || !Number.isSafeInteger(data.devices) || typeof data.ready!=='boolean') throw Error();
+    status.textContent='';
+    if (!dlg.open) staffPushEditor(data,current);
+  } catch(error) {
+    if (!current() || await staffAndroidDenied(error)) return;
+    status.textContent='Could not open announcements. Please try again.';
+  } finally { button.disabled=false; }
+});
+function staffPushEditor(data,current) {
+  const audiences={all:'All users',Free:'Free plan owners',Personal:'Personal plan owners',
+    Family:'Family plan owners',Business:'Business plan owners',staff:'Staff',individual:'One person'};
+  const clock=new Intl.DateTimeFormat(undefined,
+    {day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});
+  const localTime=iso=>clock.format(new Date(iso));
+  const count=(n,noun)=>staffNumber.format(n)+' '+noun+(n===1?'':'s');
+  const whenLabel=iso=>iso?localTime(iso):'As soon as possible';
+  modal('Announcement centre',`
+    <section data-push-editor>
+      <div class="push-actions">
+        <div class="push-switch" role="group" aria-label="Announcement views">
+          <button type="button" data-compose aria-pressed="true">Compose</button>
+          <button type="button" data-history aria-pressed="false">History</button>
+        </div>
+        <span data-push-ready></span>
+      </div>
+      <p role="status" hidden></p>
+      <p role="alert" class="error" hidden></p>
+      <form class="fields" data-push-form autocomplete="off">
+        <fieldset>
+          <div class="push-fields">
+            <label>Audience<select required name="audience">
+              <option value="">Select audience</option>
+              ${Object.entries(audiences).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}
+            </select></label>
+            <label>Delivery<select name="timing"><option value="now">Send now</option><option value="later">Schedule</option></select></label>
+          </div>
+          <label hidden>Account email<input type="email" name="email" required disabled maxlength="254" placeholder="name@example.com" autocomplete="off"></label>
+          <label hidden>Send on<input type="datetime-local" name="scheduled" disabled required>
+            <small>Choose a time in the next 90 days. Local time zone · ${safe(clock.resolvedOptions().timeZone)}</small>
+          </label>
+          <label>Title<input name="subject" required placeholder="What’s new in Mushavo Budget" aria-describedby="push-title-count"></label>
+          <small id="push-title-count" class="push-count"></small>
+          <label>Message<textarea name="message" rows="3" required placeholder="Share one short update" aria-describedby="push-message-count push-privacy"></textarea></label>
+          <small id="push-message-count" class="push-count"></small>
+          <p id="push-privacy">This may appear on a lock screen. Leave out personal and financial details.</p>
+          <button type="submit" class="primary">Review announcement</button>
+        </fieldset>
+        <div hidden data-push-review>
+          <div class="push-preview">
+            <small>Mushavo Budget · Android preview</small>
+            <strong dir="auto"></strong><p dir="auto"></p>
+          </div>
+          <dl><dt>Audience</dt><dd data-group></dd><dt>Eligible now</dt><dd data-reach></dd><dt>Delivery</dt><dd data-time></dd></dl>
+          <p data-push-note></p>
+          <div class="push-actions"><button type="button" data-edit>Edit</button>
+            <button type="button" class="primary" data-send disabled>Send now</button></div>
+        </div>
+      </form>
+      <section data-push-log hidden>
+        <div class="push-actions"><strong>Scheduled and recent announcements</strong><button type="button" data-reload>Refresh</button></div>
+        <p>All scheduled messages and up to 50 past announcements. Accepted means Firebase accepted the message. It does not confirm the device received it.</p>
+        <div data-push-rows></div>
+      </section>
+    </section>`);
+  const editor=dlg.querySelector('[data-push-editor]'),find=sel=>editor.querySelector(sel);
+  const active=()=>current() && editor.isConnected && dlg.open;
+  const form=find('form'),fields=find('fieldset'),review=find('[data-push-review]'),send=find('[data-send]');
+  const {audience,email,timing,scheduled,subject,message}=form.elements;
+  const compose=find('[data-compose]'),history=find('[data-history]'),log=find('[data-push-log]');
+  const close=dlg.querySelector('[data-close]'),error=find('[role=alert]'),status=find('[role=status]');
+  let pending=false,dirty=false,prepared=null,requestId=null;
+  function feedback(note='',failure=false) {
+    status.hidden=failure||!note; status.textContent=failure?'':note;
+    error.hidden=!failure||!note; error.textContent=failure?note:'';
+    if (note) dlg.scrollTop=0;
+  }
+  function selectHistory(show) {
+    form.hidden=show; log.hidden=!show;
+    history.setAttribute('aria-pressed',String(show));
+    compose.setAttribute('aria-pressed',String(!show));
+    feedback();dlg.scrollTop=0;
+  }
+  function controls() {
+    email.disabled=audience.value!=='individual'; email.parentElement.hidden=email.disabled;
+    scheduled.disabled=timing.value!=='later'; scheduled.parentElement.hidden=scheduled.disabled;
+    for (const [input,limit,id] of [[subject,60,'#push-title-count'],[message,200,'#push-message-count']]) {
+      const n=Array.from(input.value).length,counter=find(id);
+      counter.textContent=n+' / '+limit;
+      counter.classList.toggle('error',n>limit);
+      input.setCustomValidity(n>limit?'Shorten this text to '+limit+' characters.':
+        /[\x00-\x1f\x7f]/.test(input.value)?'Use a single line without tabs.':
+        input.value && !input.value.trim()?'Use at least one visible character.':'');
+    }
+    find('[type=submit]').disabled=!data.ready;
+  }
+  function render() {
+    find('[data-push-ready]').textContent=data.ready?count(data.devices,'device')+' opted in':'Sending unavailable';
+    find('[data-push-rows]').innerHTML=data.history.map((item,index)=>{
+      const group=item.audience==='individual'?item.email:audiences[item.audience];
+      const when=item.scheduled_at || item.created_at;
+      const canCancel=item.status==='scheduled' && Date.parse(when)>Date.now();
+      const stats=['queued','complete'].includes(item.status)?'<p>'+['accepted','pending','failed','skipped']
+        .map(key=>staffNumber.format(item[key]||0)+' '+key).join(' · ')+'</p>':'';
+      return `<article><div class="push-actions"><strong dir="auto">${safe(item.title)}</strong>
+        <span class="push-state" data-state="${safe(item.status)}">${safe(item.status)}</span></div>
+        <p dir="auto">${safe(item.body)}</p>
+        <small>${safe(group)} · ${safe(localTime(when))}</small>${stats}
+        ${canCancel?`<button type="button" data-cancel="${index}">Cancel scheduled message</button>`:''}</article>`;
+    }).join('')||'<p class="push-empty">No announcements yet.</p>';
+    controls();
+    if (prepared && !data.ready) send.disabled=true;
+  }
+  function guard(event) {
+    if (pending || dirty && !confirm('Discard your unsent announcement?')) {
+      event.preventDefault();event.stopPropagation();
+    }
+  }
+  close.addEventListener('click',guard);
+  dlg.addEventListener('cancel',guard);
+  dlg.addEventListener('close',()=>{
+    dlg.removeEventListener('cancel',guard);editor.remove();
+  },{once:true});
+  async function operation(run,fallback) {
+    if (pending || !active()) return;
+    pending=true; editor.inert=true; close.disabled=true; editor.setAttribute('aria-busy','true');
+    const finish=globalThis.unsavedWork?.begin();
+    try {
+      await run();
+    } catch(ex) {
+      if (!active() || await staffAndroidDenied(ex)) return;
+      feedback(ex.code==='22023'?ex.message:fallback,true);
+    } finally {
+      finish?.();pending=false;
+      if (active()) { editor.inert=false; close.disabled=false; editor.removeAttribute('aria-busy'); }
+    }
+  }
+  async function reload(note='') {
+    const result=await rpc('android_push_centre',{});
+    if (!active()) return;
+    if (!Array.isArray(result?.history) || typeof result.ready!=='boolean') throw Error();
+    data=result; render();feedback(note);
+  }
+  compose.onclick=()=>selectHistory(false);
+  history.onclick=()=>selectHistory(true);
+  find('[data-reload]').onclick=()=>operation(()=>reload(),'Could not refresh history. Please try again.');
+  log.addEventListener('click',event=>{
+    const button=event.target.closest('[data-cancel]');
+    if (!button || !active() || pending) return;
+    const item=data.history[Number(button.dataset.cancel)];
+    if (!item || item.status!=='scheduled' || !confirm('Cancel the scheduled announcement “'+item.title+'”?')) return;
+    void operation(async()=>{
+      const result=await rpc('cancel_android_announcement',{p_id:item.id});
+      if (!active()) return;
+      if (result?.id!==item.id) throw Error();
+      button.remove();
+      await reload('Scheduled announcement cancelled.');
+    },'Could not confirm cancellation. Refresh history to check its status.');
+  });
+  function edited(){
+    dirty=true;prepared=null;requestId=null;send.disabled=true;feedback();controls();
+  }
+  form.addEventListener('input',edited);
+  form.addEventListener('change',edited);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if (pending || !active() || !data.ready || fields.hidden || form.hidden) return;
+    controls();
+    if (!form.reportValidity()) return;
+    const when=scheduled.disabled?null:new Date(scheduled.value);
+    if (when && (!Number.isFinite(+when) || +when<=Date.now() || +when>Date.now()+90*utcDay)) {
+      feedback('Choose a future time within 90 days.',true); return;
+    }
+    const params={p_audience:audience.value,p_email:email.disabled?null:email.value.trim()};
+    const payload={...params,p_title:subject.value.trim(),p_body:message.value.trim(),p_when:when?.toISOString()||null};
+    void operation(async()=>{
+      const result=await rpc('preview_android_announcement',params);
+      if (!active()) return;
+      if (![result?.devices,result?.users].every(n=>Number.isSafeInteger(n)&&n>=0)) throw Error();
+      prepared=payload;requestId??=crypto.randomUUID();
+      find('.push-preview strong').textContent=payload.p_title;
+      find('.push-preview p').textContent=payload.p_body;
+      find('[data-group]').textContent=params.p_email||audiences[params.p_audience];
+      find('[data-reach]').textContent=count(result.users,'account')+' · '+count(result.devices,'device');
+      find('[data-time]').textContent=whenLabel(payload.p_when);
+      send.disabled=!result.devices&&!when;
+      send.textContent=when?'Schedule announcement':'Send now';
+      find('[data-push-note]').textContent=send.disabled?'No opted-in devices match this audience. Choose another audience or schedule for later.':
+        'Only opted-in devices receive announcements. The final audience is checked when sending.';
+      feedback();fields.hidden=true;review.hidden=false;dlg.scrollTop=0;
+    },'Could not check this audience. Please try again.');
+  });
+  find('[data-edit]').onclick=()=>{
+    prepared=null;send.disabled=true;review.hidden=true;fields.hidden=false;feedback();dlg.scrollTop=0;
+    audience.focus();
+  };
+  send.onclick=()=>{
+    if (!prepared || !active() || pending || !data.ready || send.disabled || review.hidden || form.hidden) return;
+    if (prepared.p_when && Date.parse(prepared.p_when)<=Date.now()) {
+      send.disabled=true; feedback('The delivery time has passed. Edit your announcement to choose another time.',true);return;
+    }
+    const payload={...prepared,p_id:requestId};
+    void operation(async()=>{
+      const result=await rpc('post_android_announcement',payload);
+      if (!active()) return;
+      if (result?.id!==payload.p_id) throw Error();
+      dirty=false;prepared=null;requestId=null;send.disabled=true;
+      form.reset();fields.hidden=false;review.hidden=true;controls();selectHistory(true);
+      const note=payload.p_when?'Announcement scheduled.':'Announcement queued.';
+      try { await reload(note); }
+      catch(e) {
+        if (active() && !(await staffAndroidDenied(e))) feedback(note+' Refresh history for the latest status.');
+      }
+    },'Could not confirm submission. Check history before editing. Retrying this message uses the same request.');
+  };
+  render();
+  if (!data.ready) feedback('Push delivery is not connected. You can draft a message or check history.');
+}
+
