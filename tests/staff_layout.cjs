@@ -185,6 +185,8 @@ async function exerciseConsole() {
           rect(head).height>1,context+' missing '+name+' heading');
         for(const row of rows) {
           const cell=row.querySelector('[data-label="'+name+'"]');
+          expect(visible(cell) && doc().defaultView.getComputedStyle(cell).borderBottomWidth==='0px',
+            context+' has separate cell borders at different heights');
           expect(visible(cell) && Math.abs(rect(cell).left-rect(head).left)<=1 &&
             cell.scrollWidth<=cell.clientWidth+1,context+' misaligned or clipped '+name);
         }
