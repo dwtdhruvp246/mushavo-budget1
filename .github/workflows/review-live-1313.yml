@@ -1,0 +1,47 @@
+name: Verify live Android 1.3.13 download and repeat Cashbook checks
+on:
+  push:
+    branches: ['mobile/verify-1313-live']
+    paths: ['.github/workflows/review-live-1313.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 5413b6d62fe119506f9d1d3ebd981fb7ffdbdfe6
+          persist-credentials: false
+      - name: Verify production download, signature, menu versions and download link
+        run: |
+          set -euo pipefail
+          apk=Mushavo-Budget-1.3.13.apk
+          base=https://mushavobudget.com
+          curl --silent --show-error --fail --max-time 60 --retry 2 -H 'Cache-Control: no-cache' "$base/downloads/$apk" -o "$RUNNER_TEMP/live.apk"
+          cmp "$RUNNER_TEMP/live.apk" "dist/downloads/$apk"
+          echo "27eec9e708a7833249cadaaca79e40d8a71b1a792d8b9c6eebbc5b3541dd656c  $RUNNER_TEMP/live.apk" | sha256sum -c -
+          sha256sum "$RUNNER_TEMP/live.apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/live.apk" > "$RUNNER_TEMP/cert"
+          grep -F 'certificate SHA-256 digest: 4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd' "$RUNNER_TEMP/cert"
+          "$tools/zipalign" -c -P 16 4 "$RUNNER_TEMP/live.apk"
+          for menu in /workspace/ /v1/ '/admin?tab=Analytics'; do
+            curl --silent --show-error --fail --max-time 25 --retry 2 -H 'Cache-Control: no-cache' "$base$menu" -o "$RUNNER_TEMP/menu.html"
+            grep -Fq 'name="application-version" content="1.3.13"' "$RUNNER_TEMP/menu.html"
+            echo "Live menu $menu verified at 1.3.13"
+          done
+          curl --silent --show-error --fail --max-time 25 --retry 2 -H 'Cache-Control: no-cache' "$base/staff.js" -o "$RUNNER_TEMP/staff.js"
+          cmp "$RUNNER_TEMP/staff.js" dist/staff.js
+          grep -F "const androidDownloadVersion='1.3.13';" "$RUNNER_TEMP/staff.js"
+      - name: Repeat the unmodified local Cashbook browser test with fictional data
+        if: always()
+        run: |
+          failures=0
+          for round in 1 2 3 4 5; do
+            echo "Cashbook run $round"
+            node tests/cashbook_browser.cjs || failures=$((failures+1))
+          done
+          echo "Cashbook failures in 5 runs = $failures"
+          test "$failures" -eq 0
