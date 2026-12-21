@@ -3,6 +3,9 @@ begin;
 set constraints all immediate;
 set local plpgsql.check_asserts=on;
 set local timezone='Pacific/Auckland';
+-- Match the simulated phone to this session's calendar day. Without the
+-- normal client header, UTC can still be yesterday in this expiry fixture.
+select set_config('request.headers','{"x-client-info":"mushavo-budget/1 tz=Pacific/Auckland"}',true);
 create function pg_temp.k(n int) returns uuid language sql immutable as $$
   select ('61000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
 $$;
