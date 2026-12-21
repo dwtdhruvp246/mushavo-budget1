@@ -359,3 +359,10 @@ The website baseline is `44a47cb6` and the Android baseline is `d95b8a71`. Previ
 
 - Engineering and QA cover controls 5, 10–24, 31, 41–47, 51, 61–76, 79–80, 94, 98–105, 107–108, 112–113 and 119–123. In the release workflow check an account missing the current pair, an existing receipt, independent access to both documents, keyboard focus, phone layout, interruptions, retry and a single confirmed write. Check sign-out without consent and Android Back on the phone branch.
 - Record the candidate and deployment results in the Development audit runs. Recheck the hosted script and stylesheet, public signup and existing signed APKs. Keep the published version and download at 1.3.14 until the signed Android upgrade passes its independent installation check. Preserve the saved update notice.
+
+## Workspace directory alignment
+
+At web baseline `79823756` and Android baseline `195f5801`, the narrow Analytics preview retained a 47% first cell while other fields spanned the row. Workspaces combined type, plan and email in a single string. The new shared directory keeps the first three headings aligned and wraps the email below them on phones. The original renderer failed the new Workspace heading regression. Both updated renderers pass the isolated checks for column labels, escaping, preview privacy, page offsets, empty results and restricted roles.
+
+- Controls 10–24, 44–47, 58–59, 65–73, 79–80, 101–105 and 119–123 apply. Run the browser checks with fictional workspaces, including long names and emails. Check navigation, filters and pagination. Review the phone and desktop captures and the Development audit results for the candidate commit.
+- No database or permission changes. Verify the deployed staff assets. Keep Android 1.3.15 as the public download until the signed 1.3.16 upgrade has passed installation checks. Keep the existing update notice.
