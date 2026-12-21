@@ -155,6 +155,14 @@ async function verify() {
       'Waiting for the optimized ' + asset);
     assert.match(response.headers.get('cache-control') || '', /max-age=86400\b/);
   }
+  const features=['theme','payment-export','savings-goals','spending-trends','staff'];
+  const assets=features.flatMap(feature=>[feature+'.js',feature+'.css'])
+    .concat(['app.js','workspace-frame.js','business-ledger.js','command-center.js','unsaved-work.js']);
+  await Promise.all(assets.map(async file=>{
+    const expected=fs.readFileSync('dist/'+file,'utf8');
+    assert.ok(await get('/'+file)===expected,'Waiting for the current '+file);
+  }));
+  console.log('Verified deployed appearance, savings, spending, export and staff assets against the tested build.');
   if (production) await verifyAndroid(config);
   console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell, Analytics direct link and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
 }

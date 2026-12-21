@@ -16,7 +16,7 @@ function fixture({fail=false}={}) {
   const ctx=vm.createContext({
     root:{},dlg:{open:false},session:null,pageForms:new Map(),navigator:{onLine:true},
     document:{
-      body:{dataset:{},append(){}},addEventListener(){},getElementById:()=>element,
+      body:{dataset:{},append(){}},addEventListener(){},getElementById:id=>id==='retry-signout'?null:element,
       createElement:()=>element,querySelector:()=>null
     },
     Capacitor:{isNativePlatform:()=>true,Plugins:{
