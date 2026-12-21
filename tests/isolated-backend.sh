@@ -2,6 +2,7 @@
 set -euo pipefail
 umask 077
 repo=$(cd "$(dirname "$0")/.." && pwd)
+node "$repo/tests/account_mail.mjs"
 sandbox=$(mktemp -d)
 suffix=$(basename "$sandbox" | tr -cd 'a-z0-9' | tail -c 12)
 source_project="mb-audit-src-$suffix"
@@ -27,8 +28,29 @@ start_stack() {
     printf '%s' 'v2.199.0' >supabase/.temp/gotrue-version
     sed -i 's|^additional_redirect_urls = .*|additional_redirect_urls = ["http://127.0.0.1:3000/confirm-email/", "http://127.0.0.1:3000/account-link/"]|' supabase/config.toml
     sed -i '/^\[auth.mfa.totp\]$/,/^\[/s/^\(enroll_enabled\|verify_enabled\) = .*/\1 = true/' supabase/config.toml
-    sed -i '/^\[auth.rate_limit\]$/,/^\[/s/^email_sent = .*/email_sent = 8/' supabase/config.toml
+    sed -i '/^\[auth.rate_limit\]$/,/^\[/s/^email_sent = .*/email_sent = 16/' supabase/config.toml
     sed -i "/^\\[auth.email\\]$/,/^\\[/s/^enable_confirmations = .*/enable_confirmations = $confirm_email/" supabase/config.toml
+    # These templates exist only in the disposable source stack. Keep the
+    # original Auth URL for the legacy callback suite alongside our new path.
+    if [[ "$active" == "$source_project" ]]; then
+      mkdir -p supabase/templates
+      cat >supabase/templates/confirm-fixture.html <<'MAIL'
+<a href="{{ .ConfirmationURL }}">Legacy</a>
+<a href="http://127.0.0.1:3000/email/confirm/#token_hash={{ .TokenHash }}">Confirm email</a>
+MAIL
+      cat >supabase/templates/reset-fixture.html <<'MAIL'
+<a href="http://127.0.0.1:3000/email/reset/#token_hash={{ .TokenHash }}">Reset password</a>
+MAIL
+      cat >>supabase/config.toml <<'MAIL'
+
+[auth.email.template.confirmation]
+subject = "Local confirmation fixture"
+content_path = "./supabase/templates/confirm-fixture.html"
+[auth.email.template.recovery]
+subject = "Local recovery fixture"
+content_path = "./supabase/templates/reset-fixture.html"
+MAIL
+    fi
     cat >>supabase/config.toml <<'HOOK'
 
 [auth.hook.custom_access_token]
@@ -185,6 +207,13 @@ node "$repo/tests/payment_inbox.mjs" "$sandbox/$active.json" "$active"
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" confirm-email
 node "$repo/tests/subscription_inbox.mjs" "$sandbox/$active.json" "$active"
 node "$repo/tests/reminder_inbox.mjs" "$sandbox/$active.json" "$active"
+# Run only on the disposable source project. Age the fictional email
+# without waiting an hour or altering Auth expiry or signing settings.
+[[ "$active" == "$source_project" ]]
+node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" verify
+db -c "update auth.users set confirmation_sent_at=now()-interval '2 days'
+  where email='fixture-email-aged@example.com' and email_confirmed_at is null"
+node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" expired
 recovery backup
 reminder_preference=$(db -At -v source=true -f - <"$repo/tests/reminder_recovery.sql")
 budget_fingerprints source >"$sandbox/budget-before"

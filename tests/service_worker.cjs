@@ -97,7 +97,7 @@ async function checkWorker() {
   assert.equal(h.activity.skips,2);
 
   const ignored = h.calls.length;
-  for (const url of ['/rest/v1/bills','/api/exchange-rates','/account-link/','/confirm-email/','https://backend.example/receipts']) {
+  for (const url of ['/rest/v1/bills','/api/exchange-rates','/account-link/','/confirm-email/','/email/confirm/','/email/reset/','/.well-known/assetlinks.json','https://backend.example/receipts']) {
     assert.equal(await h.request(url),undefined);
   }
   await h.request('/runtime.js',{mode:'cors',headers:new Headers({Authorization:'Bearer fictional'})});
