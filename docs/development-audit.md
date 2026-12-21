@@ -299,3 +299,14 @@ Before publication repeat the database and browser suites and verify the signed 
 ## Shared release number from 1.3.10
 
 Engineering owns controls 41–47 and 65–73. The previous website heading displayed 1.3.2 while the signed download was 1.3.10. The new Android release test reproduced this discrepancy before the heading was corrected. Recheck on every release. Compare versions numerically, verify the published APK digests and check the newest app’s three packaged screens against the signed-in website pages. Production checks read the live version tags and download each signed file. The release runs record the tested commit and results.
+
+## Priority 3 release checks
+
+Engineering owns controls 10–24, 36, 38–47, 51–52, 58–60, 65–73, 78–84, 90–92, 96–97, 100–105 and 119–123. Record the commit tested for each platform. Use fictional records and isolated devices for all write tests.
+
+- Reopen and resume with App lock on. Check cancellation, sign-out, private session storage, staff verification and the unsupported hardware path. Verify fingerprint and face authentication separately on compatible phones.
+- Exercise Device default, Light and Dark. Check persistence, readable labels, narrow menus and unfinished forms.
+- Track Personal and Family savings without posting any financial movement. Check permissions, duplicate requests, corrections, stale revisions and restoration of goals and actions.
+- Compare actual payment dates across currencies and matching days. Reconcile reversed entries, filters, exports and Business permissions. Check spreadsheet escaping and Android sharing after account changes.
+- Restrict subscription history to verified Super Admin sessions. Check attribution, prior terms, older records, renewals and repeat requests. Preserve existing grant and payment rules.
+- Verify the signed upgrade over 1.3.10 and confirm the website version and download together. Keep prior downloads and the operator's saved update notice.

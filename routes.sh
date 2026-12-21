@@ -38,6 +38,11 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   node tests/plan_availability_ui.cjs
   node tests/cashbook_browser.cjs
 fi
+node tests/savings_goals.cjs
+node tests/spending_trends.cjs
+node tests/payment_export.cjs
+node tests/theme.cjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/theme_browser.cjs; fi
 node tests/release_config.cjs
 node tests/pwa_install.cjs
 node tests/service_worker.cjs

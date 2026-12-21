@@ -1,0 +1,85 @@
+/* Labels and exact amounts are always visible, including without colour. */
+.workspace-content .spending-trends {
+  container-type:inline-size;
+  min-width:0;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+.workspace-content .spending-trends h2 { margin:0; }
+.spending-trends p {
+  margin:.4rem 0 0;
+  color:var(--mb-muted);
+  font-size:.9rem;
+  line-height:1.5;
+}
+.spending-trends p + p { color:var(--mb-ink); font-weight:600; }
+.trend-series {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:1rem 2rem;
+  margin-top:1rem;
+  border-top:1px solid var(--mb-line);
+  padding-top:1rem;
+}
+.workspace-content .trend-series h3,.trend-series figcaption {
+  color:var(--mb-ink);
+  font-size:1rem;
+  font-weight:700;
+  line-height:1.35;
+  margin:0 0 .75rem;
+}
+.trend-comparison { margin:0; display:grid; gap:.6rem; }
+.trend-comparison div {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:.2rem .75rem;
+  flex-wrap:wrap;
+}
+.trend-comparison dt { color:var(--mb-muted); font-size:.875rem; }
+.trend-comparison dd { margin:0; font-weight:650; }
+.trend-comparison div:last-child {
+  padding:.8rem;
+  border-radius:.75rem;
+  background:var(--mb-mint);
+  color:var(--mb-dark);
+}
+.trend-comparison div:last-child dt { color:inherit; }
+.trend-series figure, .trend-series ol { margin:0; padding:0; }
+.trend-series ol { list-style:none; display:grid; gap:.6rem; }
+.trend-series li {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);
+  align-items:center;
+  gap:.3rem .75rem;
+  font-size:.875rem;
+  line-height:1.4;
+}
+.trend-series time { color:var(--mb-muted); }
+.trend-series b { text-align:right; font-weight:600; }
+.trend-series li span {
+  grid-row:2;
+  grid-column:1/-1;
+  background:#e2e8f0;
+  height:.55rem;
+  border-radius:1rem;
+}
+.trend-series li i {
+  display:block;
+  height:100%;
+  border-radius:inherit;
+  background:var(--mb-brand);
+}
+.trend-series li:last-child i { background:var(--mb-dark); }
+.trend-series li:last-child :is(time,b) { color:var(--mb-dark); font-weight:700; }
+@container (min-width:27rem) {
+  .trend-series li { grid-template-columns:8rem minmax(0,1fr) minmax(7rem,32%); }
+  .trend-series li span { grid-area:auto; }
+}
+@container (min-width:48rem) {
+  .trend-series { grid-template-columns:minmax(0,1fr) minmax(0,1.65fr); }
+}
+@media print {
+  .spending-trends { break-inside:avoid; }
+  .trend-series li span { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+}

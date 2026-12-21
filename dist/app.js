@@ -42,6 +42,17 @@ function installmentButton(label,action,bill='',date='') {
   return '<button type="button" data-planner="'+safe(action)+'" data-item="'+safe(bill)+'" data-day="'+safe(date)+'">'+safe(label)+'</button>';
 }
 document.addEventListener('click',async event=>{
+  const goals=event.target.closest?.('[data-savings-goals]');
+  if (goals && data?.w && data.w.kind!=='Business') {
+    const scope=data;
+    goals.disabled=true;
+    try {
+      await ensureWorkspaceFeature('savings-goals');
+      if (scope===data && goals.isConnected && !dlg.open) await savingsGoals.open();
+    } catch(error) { if(scope===data && !redirectSessionError(error))notify(error.message); }
+    finally {goals.disabled=false;}
+    return;
+  }
   const button=event.target.closest?.('[data-planner]');
   if(!button?.dataset?.planner || !data?.w || data.w.kind==='Business')return;
   const scope=data;
@@ -722,10 +733,12 @@ if(t==='Settings')return writeWorkspaceScreen(t,workspaceSettings());
 const lookup = ['Reports','Payments'].includes(t) ? occurrenceLookup() : undefined;
 if(t==='Reports') {
   const os=monthOccurrences(month,currency,lookup);
-  body=monthOverview(os,monthlyTotals(os))+'<section class="panel month-bills"><div class="between"><h2>Monthly breakdown</h2>'+
+  body=monthOverview(os,monthlyTotals(os))+
+    (typeof spendingTrends==='undefined'?'':spendingTrends.customer(data,month,currency,day))+'<section class="panel month-bills"><div class="between"><h2>Monthly breakdown</h2>'+
     '<div class="row report-actions"><button data-export>Export CSV</button><button data-print>Print / Save PDF</button></div></div>'+
     (os.map(billrow).join('') || workspaceEmpty('No matching bills this month.'))+
-    '</section><div id="workspace-exchange">'+exchangeContents(lookup)+'</div>';
+    '</section>'+(globalThis.paymentExport?.render(data,month,currency)||'')+
+    '<div id="workspace-exchange">'+exchangeContents(lookup)+'</div>';
 }
 if(t==='Payments') {
   const params=new URLSearchParams(location.search);
