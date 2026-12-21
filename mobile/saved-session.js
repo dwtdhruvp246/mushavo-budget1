@@ -50,6 +50,7 @@ const savedSession = (() => {
     root.innerHTML = '<main class="mobile-wait" role="status">Signing out…</main>';
     if (dlg.open) dlg.close();
     const finish = async () => {
+      await window.androidPush?.settled();
       if (await queue) { location.replace(path); return; }
       root.innerHTML = '<main class="mobile-wait"><section><p role="alert">Could not remove the saved sign-in. Try again before leaving this device.</p><button class="primary" type="button" id="retry-signout">Retry sign out</button></section></main>';
       document.getElementById('retry-signout').onclick = () => { persist(null); void finish(); };
@@ -82,7 +83,13 @@ const savedSession = (() => {
     try {
       const saved = await vault.read();
       if (!current()) return;
-      if (!saved?.userId || !saved.refreshToken) return openPhone();
+      if (!saved?.userId || !saved.refreshToken) {
+        // A cleared or invalidated vault cannot retain another user's alerts.
+        window.androidPush?.unlink(null);
+        await window.androidPush?.settled();
+        if (current()) return openPhone();
+        return;
+      }
       if (!navigator.onLine) return unavailable();
       await mobileTransport.requireNativeBuild();
       if (!current()) return;

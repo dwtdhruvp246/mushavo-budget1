@@ -13,9 +13,9 @@ python3 check-icon.py
   cd android
   # On a busy hosted runner a dependency mirror can return a transient 429.
   # Retry downloads once with the same pinned coordinates and local Gradle cache.
-  if ! ./gradlew --no-daemon --max-workers=2 :app:assembleRelease; then
+  if ! ./gradlew --no-daemon --max-workers=2 :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest; then
     sleep 25
-    ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
+    ./gradlew --no-daemon --max-workers=2 :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
   fi
 )
 tools=$(find "${ANDROID_HOME:?}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
@@ -46,6 +46,7 @@ grep -q "^package: name='com.mushavobudget.app'" "$tmp/badging"
 grep -Fq "versionCode='$code' versionName='$version'" "$tmp/badging"
 grep -q "^launchable-activity: name='com.mushavobudget.app.MainActivity'" "$tmp/badging"
 ! grep -q '^application-debuggable' "$tmp/badging" || exit 1
+grep -Fq 'android.permission.POST_NOTIFICATIONS' "$tmp/badging"
 python3 - "$apk" <<'PY'
 import json, sys, zipfile, pathlib
 with zipfile.ZipFile(sys.argv[1]) as apk:
@@ -56,6 +57,10 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
         if path.is_file():
             assert apk.read('assets/public/'+str(path.relative_to('www')))==path.read_bytes(), path
     assert apk.read('assets/public/assets/pwa-icon-maskable-512.png') == pathlib.Path('assets/pwa-icon-maskable-512.png').read_bytes()
+    code=[apk.read(name) for name in apk.namelist() if name.endswith('.dex')]
+    assert all(any(item in dex for dex in code) for item in [b'MushavoPushPlugin', b'MushavoMessagingService', b'FirebaseMessagingService'])
+    assert all(b'PushDeliveryTest' not in dex for dex in code)
+    assert not any(name.endswith(('firebase-client.json','google-services.json','.p12','.pem','.jks')) for name in apk.namelist())
     installed={p['pkg'] for p in json.loads(apk.read('assets/capacitor.plugins.json'))}
     assert {'@capacitor/app','@capacitor/browser','@capacitor/share','@capacitor/filesystem'}<=installed
     print('The APK contains the tested pages and all required native plugins.')

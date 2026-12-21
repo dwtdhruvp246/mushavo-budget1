@@ -1,4 +1,4 @@
-# Mushavo Budget • Android 1.3.7
+# Mushavo Budget • Android 1.3.8
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
 
@@ -8,7 +8,7 @@ The app adds Android navigation, an app icon, a phone sign-in screen, the shared
 
 - Use the website for account creation, customer renewals and subscription purchases. The phone shows plan status and keeps the free-plan schedule selection.
 - Complete password recovery, email confirmation and invitation verification in the browser. Then return to the app to sign in.
-- Use the existing email reminder controls. There is no new push service, biometric authentication, offline payment queue or app store rollout.
+- Choose phone alerts separately from email reminders and the in-app bell. Biometric authentication, offline payment submissions and app store distribution remain out of scope.
 - Web code changes require a fresh build. The app refreshes records on entry, after edits, on return to the foreground and when connectivity returns. The website may need a refresh to show mobile edits.
 
 ## Remembered sign-in and workspace refresh
@@ -18,6 +18,14 @@ Sign in once after installation. The Android app stores the user ID and rotating
 With a customer workspace visible and online, the app checks for plan changes every 15 seconds. It checks the visible section every minute and after a quick return or reconnect. The new data appears when it is safe to redraw. Finish any pending edits or close the dialog first. A server change never triggers a payment submission.
 
 In 1.3.5, closing the app discarded the session, and an open workspace could retain its old plan after a grant. For controls 10–24, 36, 51–52, 58–59, 79–80, 83–84, 90–92, 101–105 and 119, repeat the isolated Android tests on each sign-in or refresh change. The workflow records the tested commit, phone scenarios and installed app checks. The offline emulator also runs a separate fixture with the same native plugin and fictional tokens across forced process stops. The fixture is never distributed.
+
+## Push notifications
+
+Version 1.3.8 (code 8) updates the permanent 1.3.7 installation. On a supported Android phone with Google Play services, sign in and select **Push notifications** in the menu. Review the categories, save your choices and grant Android permission when requested. Promotions and announcements are opt-in. Settings apply to the signed-in account on that phone. Existing email reminders and staff bell preferences still apply independently. An in-app update requirement remains effective even with push disabled.
+
+The native plugin requests an FCM registration only after consent. Each device binding has a random identifier. Disabling notifications or signing out clears posted alerts and invalidates the identifier even without internet. Android may delay delivery while offline or power-restricted. Opening an alert uses a one-time local ticket and the existing authenticated screens. Server acceptance does not establish receipt or opening. Never put personal, transaction or customer details in an announcement.
+
+Migrations 063–065 configure private device registrations, client preferences, automatic events, Super Admin announcements and dispatch. Enabling delivery also requires the confidential server configuration and sender deployment. Keep the server credentials in the private backend. Only the public Android app ID, project ID, sender ID and mobile client API key belong in `firebase-client.json`. The build converts these four values to Android resources. Never put a server key in that file. The receiving service expects HTTP v1 data-only messages for the registered device with the event ID, kind, route, reference and public-safe text. A Firebase console display message would bypass local account checks. Use the authenticated sender.
 
 ## Android update notices
 
@@ -43,7 +51,7 @@ Access checks follow the live website. The Android update settings are independe
 
 ## Android icon
 
-Version 1.3.7 uses the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
+Version 1.3.8 retains the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
 
 The earlier pilot used the full image as an adaptive foreground, which could crop the lettering. For release controls 41–47, 65–73 and 101–105, the release owner checks the original artwork, insets, generated resources, signed APK and Android 15 launch in the pilot run for each icon change. The previous pilot is `70b6936`.
 
@@ -64,7 +72,7 @@ npm run android
 
 The files under `mobile/www` and `mobile/android` are generated. Use a fresh checkout for another Android build. Review the explicit mobile integration checks when a web feature changes. A changed billing, account or report integration can stop the build so it can be reviewed before packaging.
 
-The public build uses a one-time emulator certificate for installation checks and exports only an aligned unsigned file. Sign that file offline using the owner’s existing PKCS12 signing key. Never send its contents or the password to a repository, build runner or log. The release certificate SHA-256 is `4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd`. Preserve the package name and increase the Android version code above 7 for the next build. Verify the release certificate, package contents, installation and final download checksum before advertising any version.
+The public build uses a one-time emulator certificate for installation checks and exports only an aligned unsigned file. Sign that file offline using the owner’s existing PKCS12 signing key. Never send its contents or the password to a repository, build runner or log. The release certificate SHA-256 is `4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd`. Preserve the package name and increase the Android version code above 8 for the next build. Verify the release certificate, package contents, installation and final download checksum before advertising any version.
 
 ## Release evidence
 
@@ -75,6 +83,7 @@ The workflow links each candidate commit to its test results and APK. The signed
 | 10–24, 58–59, 79–80, 119 | Fictional customer and staff sign-ins, MFA verification and token rotation, staff role changes, two workspaces, local logout, blocked re-entry | Account access |
 | 36, 38–40, 51–52, 83–84, 90–92 | One USD 35.25 installment against USD 120.00, USD 84.75 outstanding, payment history, plan status and report amounts | Payments |
 | 29–32, 42–43, 75, 99–100 | Receipt ownership, short-lived signed URLs, changed-account guards and private report cache. Native printing, sharing and HTTP use test doubles | Mobile |
+| 48–49, 78, 81–82, 85–89, 96, 106–116 | Offline Android bridge consent and isolated instrumentation tests for display, private lock-screen text, duplication, stale account rejection, sign-out and one-use taps. Check delivery separately with an opted-in test device and an approved test message. | Mobile and release |
 | 44–47, 61–63, 65–73, 101–105 | Phone viewports, no checkout, public configuration only, source and APK checks, offline launch | Release |
 
 Migration 062 activates the configuration API with no published notice. Publish only the privately signed APK under its immutable versioned name. Recheck upgrades from the prior permanently signed version on future releases, including staff access, drafts, plan refresh, sign-out, printing and shared reports. Verify that withdrawal unblocks an older connected device. The Android build never deploys server changes itself.

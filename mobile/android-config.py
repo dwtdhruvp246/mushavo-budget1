@@ -14,6 +14,32 @@ manifest = main / 'AndroidManifest.xml'
 tree = ET.parse(manifest)
 app = tree.find('application')
 assert app is not None and app.find('activity') is not None
+ET.SubElement(tree.getroot(),'uses-permission',{A+'name':'android.permission.POST_NOTIFICATIONS'})
+# Only the four public Android resources required by FirebaseApp. Never copy
+# a server credential or service account into a mobile build.
+client = json.loads(Path('firebase-client.json').read_text())
+spec = {'projectId':'project_id','appId':'google_app_id',
+        'apiKey':'google_api_key','messagingSenderId':'gcm_defaultSenderId'}
+assert set(client) == set(spec)
+assert re.fullmatch(r'[a-z][a-z0-9-]{4,29}', client['projectId'])
+assert re.fullmatch(r'[0-9]{5,20}', client['messagingSenderId'])
+assert re.fullmatch(r'1:'+client['messagingSenderId']+r':android:[0-9a-f]+',client['appId'])
+assert re.fullmatch(r'AIza[A-Za-z0-9_-]{35}',client['apiKey'])
+resources = ET.Element('resources')
+for key,name in spec.items():
+    ET.SubElement(resources,'string',{'name':name,'translatable':'false'}).text = client[key]
+ET.ElementTree(resources).write(res/'values/mushavo_firebase.xml',encoding='utf-8',xml_declaration=True)
+for flag in ['firebase_messaging_auto_init_enabled','firebase_analytics_collection_enabled',
+             'firebase_data_collection_default_enabled','firebase_messaging_notification_delegation_enabled']:
+    ET.SubElement(app,'meta-data',{A+'name':flag,A+'value':'false'})
+service = ET.SubElement(app,'service',{A+'name':'.MushavoMessagingService',A+'exported':'false'})
+ET.SubElement(ET.SubElement(service,'intent-filter'),'action',{A+'name':'com.google.firebase.MESSAGING_EVENT'})
+(res/'drawable').mkdir(exist_ok=True)
+(res/'drawable/ic_budget_alert.xml').write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M3,21L3,3H7L12,11L17,3H21V21H17V10L12,18L7,10V21Z"/>
+</vector>
+''')
 for key, value in {
     'allowBackup':'false', 'fullBackupContent':'false', 'usesCleartextTraffic':'false',
     'dataExtractionRules':'@xml/extraction_rules', 'icon':'@mipmap/mushavo',
@@ -32,6 +58,7 @@ activity = main / 'java/com/mushavobudget/app/MainActivity.java'
 activity.write_text('''package com.mushavobudget.app;
 
 import android.os.Bundle;
+import android.content.Intent;
 import android.view.WindowManager;
 import com.getcapacitor.BridgeActivity;
 
@@ -41,12 +68,24 @@ public class MainActivity extends BridgeActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         registerPlugin(MushavoPrintPlugin.class);
         registerPlugin(MushavoSessionPlugin.class);
+        registerPlugin(MushavoPushPlugin.class);
+        MushavoMessagingService.capture(this, getIntent());
         super.onCreate(state);
+    }
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        MushavoMessagingService.capture(this,intent);
     }
 }
 ''')
 shutil.copy('MushavoPrintPlugin.java', activity.with_name('MushavoPrintPlugin.java'))
 shutil.copy('MushavoSessionPlugin.java', activity.with_name('MushavoSessionPlugin.java'))
+for name in ['MushavoPushPlugin.java','MushavoMessagingService.java']:
+    shutil.copy(name, activity.with_name(name))
+tests = Path('android/app/src/androidTest/java/com/mushavobudget/app')
+tests.mkdir(parents=True,exist_ok=True)
+shutil.copy('PushDeliveryTest.java', tests/'PushDeliveryTest.java')
 # The maskable Budget PNG includes an opaque mint surround. Preserve its size and
 # match that surround on the launcher and splash so the bitmap has no visible edge.
 icon = Path('www/assets/pwa-icon-maskable-512.png')
@@ -98,4 +137,8 @@ text, count = re.subn(r'(?m)^(\s*versionName\s+)"[^"]+"',rf'\g<1>"{version}"',gr
 assert count == 1
 text, count = re.subn(r'(?m)^(\s*versionCode\s+)\d+',rf'\g<1>{code}',text)
 assert count == 1
-gradle.write_text(text)
+gradle.write_text(text + """
+dependencies {
+    implementation 'com.google.firebase:firebase-messaging:25.1.3'
+}
+""")

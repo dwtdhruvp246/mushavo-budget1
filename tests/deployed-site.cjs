@@ -47,6 +47,24 @@ async function verifyConfirmationRedirect() {
     'An invalid confirmation link must produce an error');
   console.log('Hosted Auth returns an invalid confirmation link to the production confirmation page.');
 }
+async function verifyAndroid(config) {
+  const admin = await get('/admin?tab=Settings');
+  assert.ok(admin.includes('<script src="/android-release.js"></script>'), 'Waiting for Android controls on Settings');
+  const response = await fetch(new URL('/rest/v1/rpc/android_release_notice',config.url),{
+    method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:'{}',
+    signal:AbortSignal.timeout(12000)
+  });
+  assert.ok(response.ok, 'Android must be able to check for updates before sign-in');
+  const notice = JSON.parse((await response.text()) || 'null');
+  assert.ok(notice===null || ['optional','required'].includes(notice.mode),'Invalid Android notice');
+  const path='/downloads/Mushavo-Budget-1.3.7.apk';
+  const apk=await fetch(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
+  assert.equal(apk.status,200,'Waiting for the signed APK');
+  assert.match(apk.headers.get('content-type') || '',/^application\/vnd\.android\.package-archive/i);
+  assert.match(apk.headers.get('content-disposition') || '',/^attachment/i);
+  assert.ok(Buffer.from(await apk.arrayBuffer()).equals(fs.readFileSync('dist'+path)),'Incorrect Android release');
+  console.log('Verified Android Settings, anonymous update check and exact signed 1.3.7 APK on production.');
+}
 async function verify() {
   await verifyStaticHeaders(origin);
   const sources = fs.readdirSync('dist').filter(name => /\.(css|js)$/.test(name) && name !== 'config.js');
@@ -89,7 +107,8 @@ async function verify() {
     assert.deepEqual(catalogue.plans.map(plan=>plan.plan), ['Free','Personal','Family','Business']);
     assert.ok(catalogue.plans.every(p=>typeof p.available==='boolean'),'Public catalogue must report every plan switch');
   }
-  assert.match(await get('/app.html'), /id="app"/);
+  const signIn = await get('/app.html');
+  assert.match(signIn, /id="app"/);
   const fx = await fetch(origin+'/api/exchange-rates?currencies=USD', {redirect:'error'});
   assert.equal(fx.status,401,'Exchange rates require an authenticated customer');
   if (production) {
@@ -102,6 +121,12 @@ async function verify() {
   const analytics = await get('/admin?tab=Analytics');
   const versionTag = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="[\d.]+">/)[0];
   const workspaceShells = await Promise.all(['/workspace/','/v1/'].map(get));
+  for (const html of [homepage, pricing, signIn, analytics, ...workspaceShells]) {
+    assert.ok(html.includes('src="/pwa-install.js"') && !html.includes('rel="manifest"'),
+      'Waiting for the desktop-only install check on public, sign-in, staff and workspace pages');
+  }
+  assert.equal(await get('/manifest.webmanifest'),fs.readFileSync('dist/manifest.webmanifest','utf8'));
+  console.log('Verified desktop-only install check on the served pages and the original Mushavo manifest.');
   assert.ok([analytics, ...workspaceShells].every(html => html.includes(versionTag)), 'Waiting for the release number on the signed-in menus');
   assert.match(analytics, /id="app"/, 'Analytics must open the signed-in app shell');
   assert.ok(analytics.includes('<script src="/staff.js"></script>') && analytics.includes('<script src="/shared.js"></script>'),
@@ -115,6 +140,7 @@ async function verify() {
       'Waiting for the optimized ' + asset);
     assert.match(response.headers.get('cache-control') || '', /max-age=86400\b/);
   }
+  if (production) await verifyAndroid(config);
   console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell, Analytics direct link and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
 }
 (async () => {

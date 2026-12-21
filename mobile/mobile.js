@@ -15,6 +15,7 @@ async function mobileSignOut() {
   sessionStorage.clear();
   if (dlg.open) dlg.close();
   root.innerHTML = '<main class="mobile-wait" role="status">Signing out…</main>';
+  await window.androidPush?.settled();
   try {
     if (token) await fetch(backendUrl('/auth/v1/logout?scope=local'), {
       method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+token},
@@ -119,6 +120,7 @@ document.addEventListener('click',async event=>{
 function phoneBack({canGoBack}) {
   if (leaving) return;
   if (window.androidUpdates?.back()) return;
+  if (window.androidPush?.back()) return;
   if (dlg.open) {
     if (!unsavedWork.hasPending() || confirm('Close without saving?')) dlg.close();
     return;
@@ -147,6 +149,7 @@ if (nativeApp) {
   void nativeApp.addListener('appStateChange',({isActive})=>{
     if (!isActive) { backgroundAt=Date.now(); window.liveWorkspace?.pause(); return; }
     window.androidUpdates?.resume();
+    window.androidPush?.resume();
     savedSession.resume();
     window.liveWorkspace?.resume();
     if (backgroundAt && session && !dlg.open && !unsavedWork.hasPending()) {

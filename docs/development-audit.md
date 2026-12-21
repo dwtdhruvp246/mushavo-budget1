@@ -246,3 +246,20 @@ Client `5a1a85ec9ebc21d9995f` follows `46da301`, the rollback point. The pull re
 | 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | The offline build and update checks passed. | The release owner checks the mobile and desktop journeys, isolated ledger tests and published assets. |
 
 Android release notices cover controls 10–24, 41–47, 58–59, 65–73, 79–80, 101–105 and 119. Engineering and QA use the commit and the isolated workflow logs to check private history, approved URLs, disabled initial state, role removal, verified staff access, both reminder modes on a single version, competing edits and withdrawal. Browser tests open Super Admin Settings on desktop and mobile. The Android suite checks foreground notices, restart behavior, draft safety and the required update across outages. Repeat when editing authentication, announcements, signing or delivery. Confirm the public download matches the signed release and the live initial announcement is off. Never upload signing keys or their passwords to the repository or its runners.
+
+Android 1.3.7 (version code 7) starts the permanent com.mushavobudget.app installation. The test application has a separate package name. Users sign in once in the new installation and can remove the test app after checking access. Pin each new signed release to the same package and signing certificate, with a higher version code. Keep the previous downloads available while older notices may be active.
+
+The first audit caught an extra read when opening Settings. The website now reads Android settings when the Super Admin opens the editor. Keep the one-request navigation checks in place. The isolated database checks and Android 15 launch passed. Verify each new download against the release digest and repeat the installation check before enabling its notice.
+
+## Desktop PWA installation
+
+Client `40f3aae15eaf25980f38` follows `d8197e8`, the rollback point. The pull request and Development audit track the release commits. No database or Android package change.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 44–47, 65–73, 101–105 | Installation offer, medium | The previous HTML exposed a manifest on all 17 pages. The offline regression first failed on the sign-in page. All generated pages now defer installation to a device check. Phones and tablets suppress prompts, including iPad and Android desktop mode. A narrow desktop keeps the original manifest. | Engineering runs `pwa_install.cjs` on each build. Use `release_update_browser.cjs` to verify Chrome manifest discovery and cancelable prompts on the device profiles. A browser can still offer manual shortcuts. Treat ambiguous touchscreen Linux devices as tablets. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | Offline build, service worker cache, refresh, draft protection and signed Android package checks passed. | Release owner checks the published pages, original manifest and signed APK in `deployed-site.cjs`. Repeat on shell, install or update changes. |
+
+## Android push and Super Admin announcements
+
+The previous website release is 18d2736 and the last signed Android app is 1.3.7. Keep both available. Engineering checks access and staff verification (10–24, 58–59, 79–80, 119), automatic event routing and delivery (48–49, 78, 81–82, 85–89, 96, 106–116) and opt-in and privacy (5, 31, 51, 61–63, 72–76, 94, 98–100, 104, 107–108, 112–113). High severity cases include a reassigned phone, cancelled schedule, revoked membership, duplicate lease, stale reminder or cross-role delivery. The isolated SQL suites use fictional recipients and start with delivery disabled. Browser checks cover the announcement form. The Android workflow checks permissions, routing and installation. The sender uses mocked HTTP in CI. Retest on each change to identity, delivery or the provider. Store only redacted delivery outcomes. A release owner can pause dispatch by disabling the private push configuration while retaining email and in-app notifications. Never restore live sender credentials to a test database.

@@ -241,10 +241,12 @@ async function exerciseConsole() {
   document.cookie = 'analytics_fixture=single; path=/';
   await go('/admin?tab=Settings','Settings');
   checkCanvas(1920,'Settings');
-  await until(()=>q('.staff-android [role=status]')?.textContent==='Update notices are off.',
-    'The Super Admin could not check Android update status');
+  await until(()=>q('[data-android-manage]') && q('.staff-android a[download]')?.getAttribute('href')?.endsWith('.apk'),
+    'The Super Admin needs access to both the Android release and its notice');
   q('[data-android-manage]').click();
   await until(()=>q('[data-android-editor]'),'Missing Android update settings');
+  expect(q('[data-android-status]')?.textContent==='Update notices are off.',
+    'The Super Admin could not check Android update status');
   const androidSwitch=q('[data-android-editor] [name=noticeEnabled]');
   expect(!androidSwitch.checked,'An initial Android notice must be off');
   androidSwitch.click();
@@ -260,6 +262,62 @@ async function exerciseConsole() {
   await preview('android-updates-mobile',375,920);
   q('#dialog').close();
   await until(()=>!q('[data-android-editor]'),'The Android notice draft did not close');
+  // Android announcements use a loopback fixture. Never send real pushes.
+  q('[data-push-centre]').click();
+  await until(()=>q('[data-push-editor]'),'Missing announcement centre');
+  const centre=q('[data-push-editor]'), push=selector=>centre.querySelector(selector);
+  const setPush=(name,value)=>{
+    const input=push('[name='+name+']');
+    input.value=value;
+    input.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+  };
+  expect([...push('[name=audience]').options].map(o=>o.value).join(',')===',all,Free,Personal,Family,Business,staff,individual',
+    'The announcement audience must be chosen explicitly');
+  setPush('audience','individual');
+  setPush('email','owner@example.invalid');
+  setPush('subject','<b>Budget news</b>');
+  setPush('message','A new Cashbook view is available.');
+  expect(push('[data-send]').disabled,'Announcements can be sent without review');
+  push('[type=submit]').click();
+  await until(()=>visible(push('[data-push-review]')),'Missing individual announcement review');
+  expect(push('[data-group]').textContent==='owner@example.invalid' && push('[data-send]').disabled,
+    'Sending now must be blocked for zero opted-in devices');
+  push('[data-edit]').click();
+  setPush('audience','Family');
+  setPush('timing','later');
+  const planned=new Date(Date.now()+86400000);
+  setPush('scheduled',new Date(+planned-planned.getTimezoneOffset()*60000).toISOString().slice(0,16));
+  await resize(320);
+  expect(centre.scrollWidth<=centre.clientWidth+1,'Scheduled message overflows mobile width');
+  await preview('announcements-mobile',375,920);
+  push('[type=submit]').click();
+  await until(()=>visible(push('[data-push-review]')),'Missing announcement review');
+  expect(push('[data-reach]').textContent==='2 accounts · 3 devices' && !push('.push-preview b') &&
+    push('.push-preview strong').textContent==='<b>Budget news</b>' && !push('[data-send]').disabled,
+    'Review must show opted-in accounts, devices and literal announcement text');
+  push('[data-send]').click(); push('[data-send]').click();
+  await until(()=>push('[data-cancel]')&&!centre.inert,'Could not schedule an announcement');
+  expect(centre.querySelectorAll('article').length===1&&!push('article b'),'Duplicate or unescaped announcement history');
+  const oldConfirm=frame.contentWindow.confirm;
+  try {
+    frame.contentWindow.confirm=()=>false;
+    push('[data-cancel]').click();
+    expect(!centre.inert && push('[data-cancel]'),'Cancellation needs confirmation');
+    frame.contentWindow.confirm=()=>true;
+    push('[data-cancel]').click();
+    await until(()=>push('[data-state=cancelled]')&&!centre.inert,'Could not cancel a scheduled message');
+  } finally { frame.contentWindow.confirm=oldConfirm; }
+  push('[data-compose]').click();
+  setPush('audience','staff');
+  setPush('subject','Weekend update');
+  setPush('message','New help article available.');
+  push('[type=submit]').click();
+  await until(()=>visible(push('[data-push-review]')),'Missing send-now review');
+  push('[data-send]').click();
+  await until(()=>push('[data-state=queued]')&&!centre.inert,'Could not queue an announcement');
+  expect(centre.querySelectorAll('article').length===2,'An immediate announcement should create one record');
+  q('#dialog').close();
+  await until(()=>!q('[data-push-editor]'),'Did not clear the announcement editor on close');
   const releaseRow=[...doc().querySelectorAll('main .entry')].find(row=>row.querySelector('b')?.textContent==='Version');
   expect(releaseRow?.querySelector('.muted')?.textContent===q('meta[name="application-version"]')?.content,
     'Platform settings and the staff menu must identify the same release');
@@ -689,6 +747,7 @@ function sendStaffRows(req,res,url,rows) {
 // Capture the same tested frame with its synthetic records. The test server binds only to loopback.
 const previewSizes = {
   'android-updates-desktop':[1440,1080], 'android-updates-mobile':[375,920],
+  'announcements-mobile':[375,920],
   'personal-payment-details-desktop':[1440,1050], 'personal-payment-details-mobile':[375,1280],
   'personal-edit-desktop':[1440,950], 'personal-edit-mobile':[375,900],
   'personal-schedule-desktop':[1440,950], 'personal-schedule-mobile':[375,900],
@@ -749,6 +808,7 @@ async function run() {
   const forbiddenRequests=[];
   const methods=methodFixture();
   const notifications=notificationFixture(recordIds,forbiddenRequests);
+  const announcements=[];
   const search=searchFixture(recordIds,forbiddenRequests);
   const finance=financeFixture(recordIds);
   const paymentRequests=[{id:'fixture-request',email:'fixture+request@example.invalid',country:'ZA',plan:'Family',
@@ -1021,6 +1081,29 @@ async function run() {
       }
       const staffRowsFixture=/staff_details_fixture=1/.test(req.headers.cookie||'')?staffRecordLists(single):textLayout?longTextRows:/analytics_fixture=mixed/.test(req.headers.cookie||'')?mixed:single;
       const staffRpc=url.pathname.split('/').pop();
+      if (['android_push_centre','preview_android_announcement','post_android_announcement','cancel_android_announcement'].includes(staffRpc) && req.method==='POST') {
+        if (role!=='Super Admin'||req.headers.authorization!=='Bearer fixture-access') {
+          forbiddenRequests.push(role+' /'+staffRpc);
+          return send('application/json','{}',403);
+        }
+        const chunks=[];
+        for await (const chunk of req) chunks.push(chunk);
+        const args=JSON.parse(Buffer.concat(chunks).toString());
+        const reply=payload=>send('application/json',JSON.stringify(payload));
+        if (staffRpc==='android_push_centre') return reply({devices:3,ready:true,history:announcements});
+        if (staffRpc==='preview_android_announcement')
+          return reply(args.p_audience==='individual'?{devices:0,users:0}:{devices:3,users:2});
+        const id=args.p_id;
+        if (staffRpc==='post_android_announcement') {
+          if (!id || args.p_email!==null || (args.p_when?args.p_audience!=='Family':args.p_audience!=='staff'))
+            return send('application/json','{}',400);
+          announcements.unshift({id,audience:args.p_audience,title:args.p_title,body:args.p_body,created_at:new Date().toISOString(),
+            scheduled_at:args.p_when,status:args.p_when?'scheduled':'queued',pending:3});
+        } else {
+          announcements.find(x=>x.id===id).status='cancelled';
+        }
+        return reply({id});
+      }
       if (staffRpc==='android_release_settings' && req.method==='POST') {
         if (role!=='Super Admin') {
           forbiddenRequests.push(role+' /'+staffRpc);

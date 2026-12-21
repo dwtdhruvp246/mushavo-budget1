@@ -35,7 +35,7 @@ for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo'])]
 }
 const icon = 'assets/pwa-icon-maskable-512.png';
 fs.copyFileSync(path.join(__dirname,icon),path.join(dir,icon));
-for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js','push.js','push.css']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);
 require('./transport.cjs')(dir);
@@ -54,6 +54,7 @@ for(const file of ['runtime.js','app.js','cashbook.js','shared.js','staff.js']) 
   write(file,read(file).replaceAll('localStorage','sessionStorage'));
 }
 edit('runtime.js',[
+  [/function setSession\(next\) \{\n/g,"function setSession(next) {\n  if (!next || session?.user?.id && next.user?.id !== session.user.id) window.androidPush?.unlink(session?.access_token);\n"],
   [/  session = next;\n/g,"  if (!next || next.user?.id !== session?.user?.id || next.refresh_token !== session?.refresh_token) savedSession.persist(next);\n  session = next;\n"],
   [/  location\.replace\(error\.code === 'account_unavailable' \?/g, "  void savedSession.leave(error.code === 'account_unavailable' ?"],
   [/  const res = await fetch\(backendUrl\(path\), \{/g,"  const res = await fetch(backendUrl(path), {\n    cache:'no-store',credentials:'omit',redirect:'error',"],
@@ -68,6 +69,9 @@ edit('runtime.js',[
   [/if \(result\?\.redirectTo\) location.assign\(result.redirectTo\);/g,'if (result?.redirectTo) location.replace(result.redirectTo);']
 ]);
 edit('staff.js',[
+  [/    staffBell\.mount\(\);\n    if \(tab==='Settings'/g, "    staffBell.mount();\n    window.androidPush?.ready();\n    if (tab==='Settings'"],
+  [/\+staffBell.preferences\(\)\}/g, "+(window.androidPush?.link('panel')||'')+staffBell.preferences()}"],
+  [/        <div class="staff-account">/g,"        \${window.androidPush?.link('staff')||''}<div class=\"staff-account\">"],
   [/    setSession\(\{\.\.\.session,\.\.\.verified,user:verified.user\|\|session.user\}\);/g,
     "    setSession({...session,...verified,user:verified.user||session.user});\n    await savedSession.flush();"],
   [/    const popup=window\.open\('about:blank','_blank'\);[\s\S]*?    \} catch\(error\) \{ popup\.close\(\); notify\(error\.message\); \}/g,
@@ -76,11 +80,14 @@ edit('staff.js',[
     "\${session.appAccess?.customer===true && !session.appAccess?.staff_mfa_required ? '<a href=\"/workspace\">Open my budget</a>' : ''}<button type=\"button\" data-staff-authenticator>"]
 ]);
 edit('workspace-frame.js',[
+  [/    '<button type="button" class="rail-action" data-signout>/g, "    (window.androidPush?.link('menu')||'')+\n    '<button type=\"button\" class=\"rail-action\" data-signout>"],
   [/displayText\(workspaceLabel\(w\)\)\+\n    '<\/strong><small>'/g,
     "displayText(w.kind==='Personal'?'Personal':workspaceLabel(w))+\n    '</strong><small>'"],
   [/data-workspace-menu aria-expanded/g, 'data-workspace-menu aria-label="Menu" aria-expanded']
 ]);
 edit('app.js',[
+  [/    recordWorkspaceVisit\(scope\);/g,"    recordWorkspaceVisit(scope);\n    window.androidPush?.ready();"],
+  [/\+account\+reminders\+/g,"+account+(window.androidPush?.link('settings')||'')+reminders+"],
   [/if \(!access.customer\) \{ data = null; location.replace\('\/admin'\); return; \}/g,
     "if (!access.customer || access.staff_mfa_required) { data = null; location.replace('/admin.html'); return; }"],
   [/ target="_blank" rel="noopener">Open email reminder settings \(new tab\)/g,'>Open email reminder settings'],
@@ -98,11 +105,11 @@ function documentShell(styles, scripts) {
   '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src '+url+'; font-src \'self\'; img-src \'self\' data: blob:; object-src \'none\'; frame-src \'none\'; base-uri \'none\'; form-action \'none\'">',
   '<meta name="application-version" content="'+version+'"><title>Mushavo Budget</title>',
   '<link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>',
-  ...[...styles,'mobile','mushavo','android-update'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
+  ...[...styles,'mobile','mushavo','android-update','push'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
   '</head><body class="android-pilot"><div id="connection" role="status" hidden>Offline · Reconnect to continue</div>',
   '<div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
   '<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>',
-  ...['config',...scripts,'transport','android-update','saved-session',...(scripts.includes('app')?['live-workspace']:[]),'mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
+  ...['config',...scripts,'transport','android-update','saved-session',...(scripts.includes('app')?['live-workspace']:[]),'push','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
   ].join('\n');
 }

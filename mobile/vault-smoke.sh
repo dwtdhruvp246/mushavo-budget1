@@ -27,6 +27,15 @@ cat > "$tmp/index.html" <<'HTML'
 async function exercise() {
   const vault = window.Capacitor.Plugins.MushavoSession;
   const userId = '56000000-0000-4000-b000-000000000001';
+  const push = window.Capacitor.Plugins.MushavoPush;
+  const other = '56000000-0000-4000-b000-000000000002';
+  const info = await push.status({userId});
+  if (!info.device || info.bound || info.enabled || info.permission!=='prompt') throw Error();
+  if ((await push.status({userId:other})).asked) throw Error();
+  await push.decline({userId});
+  if (!(await push.status({userId})).asked || (await push.disable()).device !== info.device) throw Error();
+  if (info.device === (await push.status({userId})).device) throw Error();
+  if (Object.keys(await push.takeTap({userId})).length) throw Error();
   const current = await vault.read();
   if (!Object.keys(current).length) {
     await vault.save({userId, refreshToken:'fixture-A'});
@@ -93,4 +102,16 @@ for expected in VaultSaved VaultRotated VaultCleared VaultSaved; do
   fi
   echo "Offline Android session check passed $observed."
 done
+device uninstall "$package"
+
+# Exercise the Android renderer and account/permission guard independently of
+# transport. Only disposable debug APKs contain the instrumentation runner.
+device install --no-incremental android/app/build/outputs/apk/debug/app-debug.apk
+device install --no-incremental android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+device shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+device shell am instrument -w -e class "$package.PushDeliveryTest" \
+  "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$tmp/push-result.txt"
+grep -Fq 'OK (1 test)' "$tmp/push-result.txt"
+echo "Android push consent, local display, lock-screen privacy, duplicates, taps and sign-out checks passed."
+device uninstall "$package.test"
 device uninstall "$package"
