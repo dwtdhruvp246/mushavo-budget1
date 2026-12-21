@@ -46,7 +46,8 @@ window.liveWorkspace = (() => {
       const w = spaces.find(row=>row.id === scope.w.id);
       const now = Date.now();
       const reached = value => value && Date.parse(value) > scope.checkedAt && Date.parse(value) <= now;
-      const changed = !w || !same(byId(spaces), byId(scope.spaces)) || reached(w.paid_through) || reached(w.next_seats_at);
+      const changed = !w || workspaceDay !== today() || !same(byId(spaces), byId(scope.spaces)) ||
+        reached(w.paid_through) || reached(w.next_seats_at);
       // A full read is limited to the visible section. Use the mobile billing
       // summary when a plan is visible, even if the workspace row did not change.
       if (!changed && !needsFull && !planScreen() &&
@@ -118,9 +119,11 @@ window.liveWorkspace = (() => {
       if (!current()) return;
       if (redirectSessionError(error)) return;
       if (error.code === 'staff_mfa_required') location.replace('/admin.html');
+      else refreshWorkspaceDay();
     }
   }
   function check(full = true) {
+    if (!paused && !navigator.onLine) refreshWorkspaceDay();
     if (!active()) return Promise.resolve();
     if (full) needsFull = true;
     if (pending?.scope === data && pending.visit === workspaceVisit && pending.epoch === epoch) {

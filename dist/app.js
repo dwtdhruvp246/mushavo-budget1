@@ -1,7 +1,8 @@
 'use strict';
 const sections=['Dashboard','Payments','Cashbook','Family & Members','Reports','Subscription','Settings','Support'];
 const tab=()=>new URLSearchParams(location.search).get('tab')||workspaceHome(data?.w.kind);
-let month=today().slice(0,7),filter='All statuses',search='',currency=defaultBudgetingCurrency;
+let workspaceDay=today(),followCurrentMonth=true,calendarVisit;
+let month=workspaceDay.slice(0,7),filter='All statuses',search='',currency=defaultBudgetingCurrency;
 function datesFor(b,m){let start=b.due_date.slice(0,7),d=b.schedule_day ?? Number(b.due_date.slice(8)),n=(+m.slice(0,4)- +start.slice(0,4))*12+(+m.slice(5)- +start.slice(5)),k={'Once-off':0,Monthly:1,Quarterly:3,Yearly:12,'Every N months':Number(b.interval_count)}[b.recurrence];if(n<0||(!k&&n)||(k&&n%k))return null;return m+'-'+String(Math.min(d,new Date(+m.slice(0,4),+m.slice(5),0).getDate())).padStart(2,'0')}
 function baseMonthDates(b,m){if(b.paused)return [];if(b.recurrence!=='Every N days'){let d=datesFor(b,m);return d?[d]:[]}let start=Date.parse(b.due_date),lo=Date.parse(m+'-01'),end=new Date(lo);end.setUTCMonth(end.getUTCMonth()+1);let inc=b.interval_count*86400000,first=start+Math.max(0,Math.ceil((lo-start)/inc))*inc,ds=[];for(let x=first;x<end.getTime();x+=inc)ds.push(new Date(x).toISOString().slice(0,10));return ds}
 function scheduleStart(bill) {
@@ -119,7 +120,8 @@ function occurrence(b,d,rows,asOf = Date.parse(today())) {
 }
 function occurrenceStatusLabel(item) {
   if (scheduleIsInactive(item.b)) return item.status + (item.b.paused ? ' · Schedule removed' : ' · Paused by plan');
-  return item.status === 'Partial' && item.overdue ? 'Partial · Overdue' : item.status;
+  const status=item.status === 'Partial' && item.overdue ? 'Partial · Overdue' : item.status;
+  return item.estimated ? 'Estimate · '+status : status;
 }
 function personalCurrencyWorkspace() {
   return data.spaces?.find(w=>w.kind==='Personal' && w.owner_id===session.user.id);
@@ -285,8 +287,8 @@ function billrow(o) {
     dueAction='<a class="history-back" data-payment-history="'+safe(payment.id)+'" href="'+safe(paymentHistoryUrl(o.b.id,payment.id))+'" aria-label="'+
       safe('View payment history for '+o.b.name+' due '+o.d)+'">View payment history</a>';
   } else if(!paymentsPage || (o.status!=='Paid' && workspaceCanRecord(o.b))) {
-    const actionLabel=paymentsPage?'Record payment':'View bill';
-    dueAction='<button data-detail="'+safe(o.b.id)+'" data-date="'+safe(o.d)+'" aria-label="'+
+    const actionLabel=paymentsPage?(o.estimated?'Confirm amount':'Record payment'):'View bill';
+    dueAction='<button '+(paymentsPage&&o.estimated?'data-confirm-amount':'data-detail')+'="'+safe(o.b.id)+'" data-date="'+safe(o.d)+'" aria-label="'+
       safe(actionLabel+' for '+o.b.name+' due '+o.d)+'">'+actionLabel+'</button>';
   }
   const date = new Date(o.d + 'T12:00:00Z');
@@ -393,6 +395,7 @@ function workspaceCanRecord(bill) {
 }
 
 function writeWorkspaceScreen(section, body, ready = true) {
+  calendarVisit = ready ? workspaceVisit : null;
   if (ready && ['Payments', 'Reports', 'Cashbook', 'Activity & Transactions', 'Bills & Recurring'].includes(section)) {
     body += '<div class="workspace-return"><a class="back-to-top" href="#workspace-content"><span>Back to top</span></a></div>';
   }
@@ -686,7 +689,30 @@ window.addEventListener?.('storage', event => {
   }
 });
 
+// A bill can become overdue with no edit to any server row. Only redraw an
+// already loaded view. A new navigation, open form or save takes precedence.
+function refreshWorkspaceDay() {
+  if (document.hidden || calendarVisit!==workspaceVisit || !session?.user?.id ||
+      data?.userId!==session.user.id || data.generation!==loadGeneration ||
+      data.w.kind==='Business' || !['Dashboard','Payments','Reports'].includes(tab()) ||
+      workspaceDay===today() || data.pending?.size || data.ratesLoading ||
+      globalThis.unsavedWork?.hasPending() || document.querySelector('dialog[open], [aria-busy="true"]') ||
+      document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]')) return;
+  drawWorkspace();
+}
+// Android checks the calendar as part of its own workspace refresh.
+if (!window.Capacitor?.isNativePlatform?.()) {
+  document.addEventListener('visibilitychange',refreshWorkspaceDay);
+  document.addEventListener('close',refreshWorkspaceDay,true);
+  window.addEventListener?.('focus',refreshWorkspaceDay);
+  window.setInterval?.(refreshWorkspaceDay,30000);
+}
 function drawWorkspace(){const w=data.w,t=tab();let body='';
+const day=today();
+if (workspaceDay!==day) {
+  workspaceDay=day;
+  if (followCurrentMonth) month=day.slice(0,7);
+}
 if(t==='Subscription' || t==='Subscription & Billing') return writeWorkspaceScreen(t,renderWorkspaceBilling(data));
 if(w.kind==='Business' && t!=='Team')return writeWorkspaceScreen(t,businessLedger.render(t));
 if(t==='Dashboard')return writeWorkspaceScreen(t,commandCenter());
@@ -743,6 +769,45 @@ function paymentList(lookup = occurrenceLookup()) {
 
 
 const cats=['Housing','Utilities','School','Insurance','Loan','Subscription','Family contribution','Other'];
+// Confirm just this occurrence using the same revision guard as the installment editor.
+// Keep the payment and any proof upload as a separate, explicit action.
+const amountConfirmations=new WeakMap();
+function confirmInstallmentAmount(item) {
+  if(!item?.estimated || item.status==='Paid' || item.b.purchase || scheduleIsInactive(item.b))return;
+  const {b,d,space}=item;
+  if(space ? !commandCanWrite(space) : !workspaceCanRecord(b))return;
+  const label=space ? space.kind+' · ' : '';
+  modal('Confirm amount', '<p><b>'+displayText(b.name)+'</b> · '+safe(label+d)+'</p>'+
+    '<p>This amount is an estimate. Check the final amount for this installment. You can record the payment separately on the next screen.</p>'+
+    form('confirm-amount',amountInput('Final amount ('+b.currency+')','amount',b.currency,{value:b.amount}),'Confirm amount'));
+  amountConfirmations.set(dlg.querySelector('form'),{item,scope:data,visit:workspaceVisit,key:crypto.randomUUID()});
+  pageForms.set('confirm-amount',saveInstallmentAmount);
+}
+async function saveInstallmentAmount(_,v,f) {
+  const entry=amountConfirmations.get(f);
+  if(!entry || !dlg.open || !f.isConnected || entry.scope!==data || entry.visit!==workspaceVisit || data.userId!==session?.user?.id)
+    throw Error('Open this installment again in the current workspace.');
+  const {item,scope,visit,key}=entry,{b,d,nominal,space}=item;
+  if(space ? !commandCanWrite(space) : !workspaceCanRecord(b))throw Error('You no longer have access to edit this bill.');
+  await rpc('edit_installment',{p_id:key,p_bill:b.id,p_due:nominal,p_revision:b.plan_revision||0,
+    p_action:'edit',p_values:{date:d,amount:v.amount,estimated:false}});
+  amountConfirmations.delete(f);
+  if(scope!==data || visit!==workspaceVisit || !dlg.open || !f.isConnected)return;
+  dlg.close();
+  await workspace();
+  if(visit+1!==workspaceVisit || data?.w?.id!==scope.w.id || data.userId!==scope.userId ||
+     session?.user?.id!==scope.userId || dlg.open)return;
+  // A concurrent payment, plan change or new estimate must not open a stale form.
+  const fresh=space ? commandView?.scope===data && commandView.byId.get(b.id+'/'+d) :
+    data.bills?.find(row=>row.id===b.id && row.workspace_id===data.w.id);
+  const next=space ? fresh : fresh && data.payments && occurrence(fresh,d);
+  if(!next || next.estimated || next.nominal!==nominal || next.status==='Paid' || scheduleIsInactive(next.b) ||
+    Number(next.b.plan_revision)!==Number(b.plan_revision||0)+1 || minorUnits(next.b.amount,b.currency)!==minorUnits(v.amount,b.currency) ||
+    (space ? next.space.id!==space.id || !commandCanWrite(next.space) : !workspaceCanRecord(next.b)))
+    return notify('Amount confirmed. Review this installment before recording a payment.');
+  if(space)commandRecord(next);
+  else showDetail(b.id,d);
+}
 function showDetail(id,date) {
   const bill=data.bills.find(b=>b.id===id);
   const item=occurrence(bill,date);
@@ -750,7 +815,9 @@ function showDetail(id,date) {
     `<p>${safe(p.paid_date)} · ${money(p.amount,bill.currency)} · ${safe(p.method)} · Paid by ${displayText(p.payer_name)} · Recorded by ${displayText(p.recorder_name)} · ${displayText(p.reference)} ${proofButton(p)}</p>`
   ).join('') || '<p>No payments recorded for this due date.</p>';
   let recordForm='';
-  if(item.status!=='Paid' && workspaceCanRecord(bill)) {
+  if(item.estimated && item.status!=='Paid' && workspaceCanRecord(bill)) {
+    recordForm='<button type="button" class="primary" data-confirm-amount="'+safe(id)+'" data-date="'+safe(date)+'">Confirm amount</button>';
+  } else if(item.status!=='Paid' && workspaceCanRecord(bill)) {
     recordForm=form('record',
       `<input type="hidden" name="id" value="${safe(id)}"><input type="hidden" name="due" value="${safe(item.nominal)}">`+
       `<input type="hidden" name="revision" value="${safe(bill.plan_revision||0)}"><input type="hidden" name="key" value="${crypto.randomUUID()}">`+
@@ -780,6 +847,10 @@ if('add'in a){
   setupBillHelp(data.w);
 }
 if('detail'in a)showDetail(a.detail,a.date);
+if('confirmAmount'in a){
+  const bill=data.bills.find(row=>row.id===a.confirmAmount && row.workspace_id===data.w.id);
+  if(bill)confirmInstallmentAmount(occurrence(bill,a.date));
+}
 if('movement'in a)modal('Cashbook movement',form('movement',field('Description','label')+select('Direction','direction',['Cash In','Cash Out'])+currencyPicker('Currency','currency',data.w.currency,myBudgetingCurrencies())+amountInput('Amount','amount',data.w.currency)+field('Value date','date','date',`value="${today()}"`),'Save movement'));
 if ('export' in a) {
   const finish = globalThis.unsavedWork?.begin();
@@ -808,4 +879,4 @@ if ('export' in a) {
 }
 });
 document.addEventListener('input',e=>{if(e.target.hasAttribute('data-search')){search=e.target.value;document.querySelector('#bill-list').innerHTML=paymentList()}});
-document.addEventListener('change',e=>{let el=e.target;if(el.name==='viewCurrency'){currency=el.value;localStorage.setItem('mb.currency.'+data.w.id,currency);drawWorkspace()}if(el.name==='status'){filter=el.value;drawWorkspace()}if(el.hasAttribute('data-month')&&el.value){month=el.value;drawWorkspace()}});
+document.addEventListener('change',e=>{let el=e.target;if(el.name==='viewCurrency'){currency=el.value;localStorage.setItem('mb.currency.'+data.w.id,currency);drawWorkspace()}if(el.name==='status'){filter=el.value;drawWorkspace()}if(el.hasAttribute('data-month')&&el.value){month=el.value;followCurrentMonth=month===today().slice(0,7);drawWorkspace()}});

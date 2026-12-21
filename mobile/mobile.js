@@ -122,7 +122,7 @@ function phoneBack({canGoBack}) {
   if (window.androidUpdates?.back()) return;
   if (window.androidPush?.back()) return;
   if (dlg.open) {
-    if (!unsavedWork.hasPending() || confirm('Close without saving?')) dlg.close();
+    if (unsavedWork.canDismiss(dlg,true)) dlg.close();
     return;
   }
   const closeAlerts=document.querySelector('[data-staff-notifications][open] [data-alert-close]');

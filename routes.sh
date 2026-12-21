@@ -25,6 +25,10 @@ node tests/account_deletion.cjs
 node tests/signin.cjs
 node tests/staff_overview.cjs
 node tests/financial_views.cjs
+node tests/payment_dates.cjs
+node tests/workspace_day.cjs
+node tests/estimated_payments.cjs
+node tests/payment_drafts.cjs
 node tests/cashbook_edits.cjs
 for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links business_reports; do
   node "tests/$suite.cjs"

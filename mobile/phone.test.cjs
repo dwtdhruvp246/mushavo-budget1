@@ -76,7 +76,7 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
       return route.abort('blockedbyclient');
     }
     const headers = {'Access-Control-Allow-Origin':local, 'Access-Control-Expose-Headers':'Content-Range',
-      'Access-Control-Allow-Headers':'authorization, apikey, content-type, prefer',
+      'Access-Control-Allow-Headers':'authorization, apikey, content-type, prefer, x-client-info',
       'Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const send = value=>route.fulfill({status:200,headers,body:JSON.stringify(value),contentType:'application/json'});
@@ -128,6 +128,8 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
         active_items:1,catalog:[{plan:'Free',item_limit:5}]});
     }
     if (endpoint==='/rest/v1/rpc/record_payment') {
+      if ((await req.allHeaders())['x-client-info']!=='mushavo-budget/1 tz=Africa/Johannesburg')
+        errors.push('Payment omitted the phone time zone');
       const p=req.postDataJSON();
       payments.push({id:p.p_id,bill_id:p.p_bill,due_date:p.p_due,paid_date:p.p_date,decimal_value:p.p_amount,method:p.p_method});
       return send(p.p_id);
@@ -397,4 +399,42 @@ test('Phone • Cashbook actions stay in entry details and closed customer ticke
   assert.match(await dialog.innerText(),/Your report is available/);
   assert.equal(await dialog.locator('[data-form=reply]').count(),0);
   assert.deepEqual(errors,[]);
+});
+
+test('Phone • Close, Escape and Back protect the same payment and unsaved proof', async t=>{
+  const {page,payments,verify}=await livePhone(t);
+  await page.locator('.cc-spotlight [data-cc-record]').click();
+  const panel=page.locator('#dialog[open]');
+  const form=panel.locator('form[data-form=cc-record]');
+  await form.locator('[value=partial]').check();
+  await form.locator('[name=amount]').fill('31.25');
+  await form.locator('[name=notes]').fill('Fictional installment');
+  await form.locator('[name=file]').setInputFiles({
+    name:'fixture.pdf',mimeType:'application/pdf',buffer:Buffer.from('Fictional proof')
+  });
+  await page.evaluate(()=>{
+    window.testBridge.confirmations=[];
+    window.confirm=prompt=>{
+      window.testBridge.confirmations.push(prompt);
+      return !!window.testBridge.discard;
+    };
+  });
+  const back=()=>page.evaluate(()=>window.testBridge.listeners.backButton({canGoBack:true}));
+  const close=()=>panel.locator('[data-close]').click();
+  let count=0;
+  for(const exit of [close,()=>page.keyboard.press('Escape'),back]){
+    await exit();
+    await page.waitForFunction(n=>window.testBridge.confirmations.length>=n,++count);
+    assert.equal(await form.locator('[name=amount]').inputValue(),'31.25');
+    assert.equal(await form.locator('[name=notes]').inputValue(),'Fictional installment');
+    assert.equal(await form.locator('[name=file]').evaluate(input=>input.files[0]?.name),'fixture.pdf');
+    assert.equal(await page.evaluate(()=>unsavedWork.hasPending()),true);
+  }
+  await page.evaluate(()=>{window.testBridge.discard=true;});
+  await back();
+  await panel.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>window.testBridge.confirmations),Array(4).fill('Close without saving?'));
+  assert.equal(await page.evaluate(()=>unsavedWork.hasPending()),false);
+  assert.equal(payments.length,0);
+  await verify();
 });

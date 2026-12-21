@@ -1,6 +1,12 @@
-# Mushavo Budget • Android 1.3.8
+# Mushavo Budget • Android 1.3.9
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.9
+
+Version code 9 keeps the existing package and signing certificate. Use the same key as 1.3.8 for an in-place upgrade. Deploy web and database changes before publishing the new APK. Opening the app must still respect the saved optional or required update notice. A new download does not change that notice.
+
+Check local paid dates around midnight, the active month after resume, confirmation of estimated payments, Cashbook starting balances, monthly dashboard totals under each status filter, first Personal upgrades in staff Finance and cancellation of a draft dismissal. Run the Android suite after bundling the reviewed web files. Repeat the signed upgrade test from 1.3.8 before making the download available.
 
 ## Scope
 
@@ -51,7 +57,7 @@ Access checks follow the live website. The Android update settings are independe
 
 ## Android icon
 
-Version 1.3.8 retains the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
+Version 1.3.9 retains the original [maskable Budget artwork](https://github.com/dwtdhruvp246/mushavobudget/blob/45bb42603875279859508bffa4885e14ae024332/assets/pwa-icon-maskable-512.png). The Android launcher and startup screen share the artwork and mint backdrop. The web manifest, in-app wordmark and website are unchanged.
 
 The earlier pilot used the full image as an adaptive foreground, which could crop the lettering. For release controls 41–47, 65–73 and 101–105, the release owner checks the original artwork, insets, generated resources, signed APK and Android 15 launch in the pilot run for each icon change. The previous pilot is `70b6936`.
 

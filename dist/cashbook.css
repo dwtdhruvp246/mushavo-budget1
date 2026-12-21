@@ -78,6 +78,7 @@
 .cb-empty p { font-size:.88rem; color:var(--mb-muted); }
 .cb-entry-actions,.cb-totals { display:grid; gap:7px; margin:.8rem 0; }
 .cb-entry-actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.cb-total-note { color:var(--mb-muted); font-size:.875rem; line-height:1.45; margin:.75rem 0 0; }
 #cashbook-ledger .cb-entry-actions button { min-height:50px; border-radius:12px; font-size:.96rem; font-weight:700; color:white; background:var(--mb-green); border-color:transparent; }
 #cashbook-ledger .cb-entry-actions button:last-child { color:#991b1b; background:#fef2f2; border-color:#fecaca; }
 .cb-totals { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; border:1px solid var(--cb-edge); border-radius:10px; background:var(--mb-canvas); overflow:hidden; }

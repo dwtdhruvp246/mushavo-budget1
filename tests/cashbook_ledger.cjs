@@ -57,11 +57,34 @@ let html=run('cashbook()');
 assert.match(html,/1 entry/);
 assert.ok(html.includes('Cash deposit')&&!html.includes('Wrong ledger'));
 assert.ok(html.includes(run("money('450','USD')")));
+assert.match(html,/Totals include all movements for this account/);
 run("Object.assign(cashState(),{search:'',filter:'Reversed'})");
 html=run('cashEntries(cashAccount()).html');
 assert.match(html,/Wrong ledger/);
+assert.match(html,/Totals include all movements for this account/,'Movement filters also disclose which totals are shown');
 assert.match(html,/class="cb-in"><span class="cb-amount-label">Cash In<\/span>—<\/div>/);
 assert.match(html,/class="cb-out"><span class="cb-amount-label">Cash Out<\/span>—<small>Balance/);
+// A starting balance dated within the selected month must reconcile with the
+// displayed totals, including when a search hides every movement.
+const periodAccount={...accounts[0],balance_date:'2026-11-01'};
+fixture.accounts=[periodAccount];fixture.movements=[incoming,outgoing];
+run("Object.assign(cashState(),{period:'Monthly',anchor:'2026-11-02',filter:'All movements',search:'no match'})");
+const emptySearch=run('cashEntries(cashAccount())');
+assert.equal(emptySearch.count,'0 entries');
+assert.match(emptySearch.html,/Totals include all movements for this period/);
+for (const [label,value] of [['Previous balance','0'],['Starting balance added','500'],['Cash In','50'],['Cash Out','40'],['Balance','510']]) {
+  assert.ok(emptySearch.html.includes(label+(label.includes('balance')?' ':'')+'<b>'+run("money('"+value+"','USD')")+'</b>'),label+' must reconcile even on a filtered ledger');
+}
+run("Object.assign(cashState(),{period:'All',search:''})");
+const allDates=run('cashEntries(cashAccount()).html');
+assert.doesNotMatch(allDates,/Starting balance added|cb-total-note/,'All dates show the starting amount once and no filter notice');
+assert.ok(allDates.includes('Starting balance <b>'+run("money('500','USD')")+'</b>'));
+fixture.accounts=accounts;
+run("cashState().period='Monthly'");
+const priorMonth=run('cashEntries(cashAccount()).html');
+assert.doesNotMatch(priorMonth,/Starting balance added/);
+assert.ok(priorMonth.includes('Previous balance <b>'+run("money('500','USD')")+'</b>'));
+run("cashState().period='All'");
 fixture.movements=[{...outgoing,payment_id:null}];
 run("cashState().filter='All movements'");
 assert.match(run('cashbook()'),/Payment history unavailable/);
