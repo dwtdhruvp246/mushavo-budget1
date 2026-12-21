@@ -104,6 +104,10 @@ begin
   perform pg_temp.ensure_push(public.preview_android_announcement('Free',null)->>'users'='1','free plan filtering');
   perform pg_temp.ensure_push(public.preview_android_announcement('staff',null)->>'users'='0','staff filtering');
   perform pg_temp.ensure_push(public.preview_android_announcement('individual','ANDROID-PUSH-2@example.invalid')->>'users'='0','unsubscribed individual');
+  begin
+    perform public.post_android_announcement(pg_temp.pid_for(80),'News',U&'Hidden\202Etext','all',null,null);
+    raise exception 'Bidirectional override accepted';
+  exception when invalid_parameter_value then null; end;
   m:=public.post_android_announcement(pg_temp.pid_for(81),'New release','A new feature is available.','all',null,now()+interval '1 day');
   perform public.cancel_android_announcement((m->>'id')::uuid);
   perform pg_temp.ensure_push(public.android_push_centre()#>>'{history,0,status}'='cancelled','cancel upcoming announcement');
@@ -144,8 +148,25 @@ select public.android_push_device('save',pg_temp.pid_for(21),repeat('a',120),'1.
 set local role service_role;
 select pg_temp.ensure_push(public.claim_android_push(1)='[]'::jsonb,'withdrawn consent');
 set local role authenticated;
+-- A delayed unregistration response for a previous token must never delete
+-- the replacement token on the same installation.
+select pg_temp.claim_for(1);
+select public.android_push_device('save',pg_temp.pid_for(21),repeat('a',120),'1.3.8',pg_temp.prefs(true));
+select pg_temp.claim_for(4,'aal2');
+select public.post_android_announcement(pg_temp.pid_for(84),'Update','Rotated registration','all',null,null);
+set local role service_role;
+select set_config('mushavo_test.lease',(public.claim_android_push(1)->0)::text,true);
+set local role authenticated;
+select pg_temp.claim_for(1);
+select public.android_push_device('sync',pg_temp.pid_for(21),repeat('d',120),'1.3.8',null);
+set local role service_role;
+do $$declare o jsonb:=current_setting('mushavo_test.lease')::jsonb;begin
+  perform pg_temp.ensure_push(public.finish_android_push((o->>'id')::uuid,(o->>'lease')::uuid,'invalid',0),'old token invalidation');
+end $$;
+set local role authenticated;
+select pg_temp.ensure_push(public.android_push_device('get',pg_temp.pid_for(21),null,null,null)->>'registered'='true','rotated token survives');
 select pg_temp.claim_for(2);
-select public.android_push_device('save',pg_temp.pid_for(23),repeat('a',120),'1.3.8',pg_temp.prefs(false));
+select public.android_push_device('save',pg_temp.pid_for(23),repeat('d',120),'1.3.8',pg_temp.prefs(false));
 select pg_temp.claim_for(1);
 select pg_temp.ensure_push(public.android_push_device('get',pg_temp.pid_for(21),null,null,null)->>'registered'='false','token reassignment');
 select pg_temp.claim_for(2);

@@ -261,6 +261,7 @@ begin
     raise invalid_parameter_value using message='Sending is paused.';
   end if;
   if p_id is null or p_title is null or p_body is null or p_title~'[[:cntrl:]]' or p_body~'[[:cntrl:]]'
+      or (p_title||p_body) collate "C" ~ U&'[\202A-\202E\2066-\2069]'
       or length(btrim(p_title)) not between 1 and 60 or length(btrim(p_body)) not between 1 and 200
       or p_title!~'[^[:space:]]' or p_body!~'[^[:space:]]' then
     raise invalid_parameter_value using message='Enter a title of up to 60 characters and a message of up to 200 characters. Use one line each.';

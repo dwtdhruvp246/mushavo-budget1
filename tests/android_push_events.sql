@@ -40,10 +40,10 @@ begin
   insert into public.tickets(id,workspace_id,subject,message) values(ticket,personal,'Private subject','Private details');
   insert into public.workspaces(id,owner_id,name,kind,currency,plan,paid_through,seats)
     values(family,buyer,'Private group','Family','USD','Family',current_date+3,5);
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
   insert into public.invites(id,workspace_id,email,role) values(invite,family,'push-guest@example.invalid','Member');
   insert into public.reminder_preferences(recipient,workspace_id,enabled,timezone,local_time)
     values(buyer,personal,true,'UTC','00:00');
-  perform set_config('request.jwt.claim.sub',buyer::text,true);
   perform public.save_dashboard_schedule(bill,false,personal,'Private bill',100,'USD','Other',null,'Monthly',1,current_date+2,3,'');
   perform mushavo_internal.collect_android_push();
   perform mushavo_internal.collect_android_push();

@@ -28,8 +28,16 @@ language plpgsql security definer set search_path='' as $$
 declare endpoint text; bearer text;
 begin
  if p_validate is null then return null; end if;
- if not p_validate and (not exists(select from mushavo_internal.android_push_config where enabled)
-   or not exists(select from mushavo_internal.android_push_devices)) then return null; end if;
+ if not p_validate then
+   if not exists(select from mushavo_internal.android_push_config where enabled) then return null; end if;
+   -- A scheduled announcement with no devices must still complete at its
+   -- due time. Never hold it for the next person who installs the app.
+   if not exists(select from mushavo_internal.android_push_devices)
+      and not exists(select from mushavo_internal.android_announcements
+        where expanded_at is null and cancelled_at is null and scheduled_at<=now())
+      and not exists(select from mushavo_internal.android_push_queue
+        where state in ('waiting','sending')) then return null; end if;
+ end if;
  select decrypted_secret into endpoint from vault.decrypted_secrets where name='android_push_endpoint';
  if endpoint is distinct from 'https://bjmtgskdsuvkkseiarrk.supabase.co/functions/v1/android-push'
    or not exists(select from vault.secrets where name='android_push_fcm') then return null; end if;
