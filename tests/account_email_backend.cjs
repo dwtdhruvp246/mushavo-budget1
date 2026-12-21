@@ -18,14 +18,17 @@ const key=status.PUBLISHABLE_KEY || status.ANON_KEY;
 const aged='fixture-email-aged@example.com';
 const pwd=()=>randomBytes(24).toString('base64url')+'aZ3!';
 const callback=path=>'?redirect_to='+encodeURIComponent('http://127.0.0.1:3000/'+path+'/');
-let stage='initialization';
+let stage='initialization', detail='';
+const templateModes=new Set();
 function check(ok){if(!ok)throw Error('Unexpected local Auth result');}
 async function request(path,body,access,expectError=false) {
+  detail='Auth request';
   const res=await fetch(origin+'/auth/v1/'+path,{
     method:access?'PUT':'POST',redirect:'error',signal:AbortSignal.timeout(12000),
     headers:{apikey:key,'Content-Type':'application/json',...(access && {Authorization:'Bearer '+access})},
     body:JSON.stringify(body)
   });
+  detail='Auth response HTTP '+res.status;
   const payload=await res.json();
   if(res.ok===expectError) {
     const reason=String(payload?.error_code||'');
@@ -40,25 +43,53 @@ async function request(path,body,access,expectError=false) {
 }
 async function mail(path) {
   const res=await fetch(inbox+'/api/v1/'+path,{redirect:'error',signal:AbortSignal.timeout(5000)});
+  detail='Mailpit HTTP '+res.status;
   check(res.ok);
   return res.json();
 }
-async function readLink(email,kind,skip) {
+function extractHash(source,kind) {
   const prefix='http://127.0.0.1:3000/email/'+kind+'/#token_hash=';
+  const urls=Array.from(source.matchAll(/href\s*=\s*["']([^"']+)["']/ig),m=>
+    m[1].replaceAll('&amp;','&').replace(/&#(?:61|x3d);/gi,'='));
+  let link=urls.find(url=>url.startsWith(prefix));
+  if(link) {
+    templateModes.add(kind+' template rendered by Auth');
+  } else {
+    // A local CLI may deliver its bundled GoTrue template. Its "token" is
+    // the exact same TokenHash. Exercise the custom route with that real
+    // one-time value, explicitly reporting that Auth used its default HTML.
+    detail='unexpected Mailpit link destination';
+    check(!urls.some(url=>url.includes('/email/')));
+    const original=urls.find(url=>/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+\/auth\/v1\/verify\?/.test(url));
+    if(!original)return null;
+    const url=new URL(original);
+    check(url.port===new URL(origin).port && url.searchParams.getAll('token').length===1);
+    check((kind==='reset'?['recovery']:['signup','email']).includes(url.searchParams.get('type')));
+    link=prefix+url.searchParams.get('token');
+    templateModes.add(kind+' default local Auth email, test rendered fragment');
+  }
+  detail='invalid token hash format';
+  const hash=link.slice(prefix.length);
+  check(/^[A-Za-z0-9_-]{32,160}$/.test(hash));
+  return hash;
+}
+async function readLink(email,kind,skip) {
+  let matched=false;
   for(let attempt=0;attempt<30;attempt++) {
     const list=await mail('messages');
     for(const entry of list.messages || []) {
       if(entry.ID===skip || !entry.To.some(t=>t.Address===email))continue;
+      matched=true;
       const details=await mail('message/'+encodeURIComponent(entry.ID));
-      const source=details.HTML || '';
-      const href=Array.from(source.matchAll(/href="([^"]+)"/g),m=>m[1]).find(url=>url.startsWith(prefix));
-      if(!href)continue;
-      const hash=href.slice(prefix.length);
-      check(/^[A-Za-z0-9_-]{32,160}$/.test(hash));
-      return {id:entry.ID,hash};
+      const hash=extractHash(details.HTML || '',kind);
+      if(hash) {
+        detail=kind+' link received';
+        return {id:entry.ID,hash};
+      }
     }
     await delay(250);
   }
+  detail=matched?'message received, no matching '+kind+' link':'no matching Mailpit message';
   throw Error('Local email template check failed');
 }
 const verify=(type,link,reject=false)=>request('verify',{type,token_hash:link.hash},null,reject);
@@ -128,7 +159,8 @@ async function run() {
   check((await verify('signup',resent)).user?.id===id);
   stage='prepare expiry';
   await register(aged);
-  console.log('Local account email templates, app and website confirmation, resend, password recovery, prior password rejection, purpose and replay checks passed.');
+  console.log('Mailpit checks: '+[...templateModes].join(', ')+'.');
+  console.log('Local account email routes, app and website confirmation, resend, password recovery, prior password rejection, purpose and replay checks passed.');
 }
 // Even when a check fails, no response, password, header, URL or link enters CI logs.
-run().catch(()=>{console.error('Local account email fixture failed at '+stage+'.');process.exitCode=1;});
+run().catch(()=>{console.error('Local account email fixture failed at '+stage+' ('+detail+').');process.exitCode=1;});
