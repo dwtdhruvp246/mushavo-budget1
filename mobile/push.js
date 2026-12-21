@@ -212,7 +212,9 @@ window.androidPush = (() => {
       return switchToWorkspaceScreen(ref,w.kind==='Business'?'Subscription & Billing':'Subscription',{refresh:true});
   }
   function blocked() {
-    return document.hidden || document.querySelector('dialog[open],[data-staff-code-gate],[aria-busy="true"]') ||
+    // A hidden staff bell also refreshes its unread count during sign-in.
+    // Its background read must not suppress the first permission prompt.
+    return document.hidden || document.querySelector('dialog[open],[data-staff-code-gate],main[aria-busy="true"]') ||
       window.unsavedWork?.hasPending() || document.activeElement?.matches('input,select,textarea,[contenteditable="true"]');
   }
   async function tap(id) {

@@ -26,9 +26,9 @@ async function install(t,opts={}) {
   await context.exposeFunction('nativeChange',k=>{state[k]++;});
   await context.addInitScript(({session,device,opts})=>{
     if (location.origin!=='https://localhost') return;
-    if (!sessionStorage.getItem('initialised')) {
-      sessionStorage.setItem('initialised','1');sessionStorage.setItem('mb.session',JSON.stringify(session));
-    }
+    // Signing out clears all session storage and lands on /app.html. Do not
+    // inject a second fictional sign-in into that clean document.
+    if (location.pathname===(opts.role?'/admin.html':'/')) sessionStorage.setItem('mb.session',JSON.stringify(session));
     const listeners={};
     const n=window.handset={device,bound:!!(opts.enabled||opts.other),enabled:!!opts.enabled,
       asked:!!opts.enabled,permission:opts.enabled?'granted':'prompt',listeners,tap:opts.tap};
