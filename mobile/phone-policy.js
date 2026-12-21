@@ -41,6 +41,10 @@ window.phonePolicy = (() => {
     panel.setAttribute('aria-describedby','policy-intro');
     panel.oncancel=event=>event.preventDefault();
     panel.onkeydown=event=>event.stopPropagation();
+    // The shell handles sign-out, but must not re-enable a pending save.
+    panel.onclick=event=>{
+      if (!event.target.closest('[data-signout]')) event.stopPropagation();
+    };
     panel.innerHTML='<h2 id="policy-title" tabindex="-1" autofocus>'+
       '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3.5 5.5V11c0 5.2 3.6 8.8 8.5 11 4.9-2.2 8.5-5.8 8.5-11V5.5Z"/><path d="m8.5 11.7 2.4 2.4 4.8-5"/></svg>'+
       'Review our policies</h2>'+
@@ -55,7 +59,7 @@ window.phonePolicy = (() => {
     const exit=panel.querySelector('[data-signout]'),error=panel.querySelector('[role=alert]');
     box.onchange=()=>{confirm.disabled=box.disabled || !box.checked;};
     confirm.onclick=async()=>{
-      if(!current(s)||!panel.open||!box.checked||confirm.disabled||window.phoneLock?.blocked())return;
+      if(!current(s)||!panel.open||box.disabled||!box.checked||confirm.disabled||window.phoneLock?.blocked())return;
       box.disabled=confirm.disabled=exit.disabled=true;
       panel.setAttribute('aria-busy','true');
       confirm.textContent='Saving…';
