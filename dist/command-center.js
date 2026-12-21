@@ -31,7 +31,7 @@ function commandData(scope, userId, period, status, day) {
   const personal = scope.commandPersonal;
   if (scope.w.kind === 'Family' && personal?.w?.kind === 'Personal' && personal.w.owner_id === userId) selected.push(personal);
   const months = Array.from({length:7}, (_,n) => commandMonthAfter(period,n));
-  const previous = [], groups = months.map(() => []), inactiveHistory = [];
+  const previous = [], current = [], groups = months.map(() => []), inactiveHistory = [];
   const members = new Map((scope.w.kind === 'Family' ? scope.roster || [] : []).map(row => [row.id,row]));
   const fallback = [...members.values()].find(member => member.role === 'Owner') ||
     {id:'household',name:'Household account',role:'Unassigned family payments'};
@@ -48,7 +48,7 @@ function commandData(scope, userId, period, status, day) {
       if (scheduleIsInactive(bill)) {
         // Paused schedules contribute booked installments only to the financial summary.
         for (const item of recordedMonthOccurrences(bill,period,payments,asOf)) {
-          if (status === 'All statuses' || item.status === status) inactiveHistory.push(item);
+          inactiveHistory.push(item);
         }
         continue;
       }
@@ -64,6 +64,8 @@ function commandData(scope, userId, period, status, day) {
           item.space = source.w;
           item.member = source.w.kind === 'Family' ? members.get(bill.responsible) || fallback : null;
           const matches = status === 'All statuses' || item.status === status || (status === 'Overdue' && item.overdue);
+          // The status picker narrows the schedule. Progress must still use the entire month.
+          if (m === period) current.push(item);
           if (matches && item.status !== 'Paid' && (!next || byDate(item,next)<0)) next = item;
           if (m < period) {
             if (item.status !== 'Paid') previous.push(item);
@@ -75,10 +77,13 @@ function commandData(scope, userId, period, status, day) {
   }
   previous.sort(byDate);
   for (const group of groups) group.sort((a,b) => commandRank(a)-commandRank(b) || byDate(a,b));
-  const attention = [...previous,...groups[0]];
+  const attention = [...previous,...current];
   const workloads = groupRows(attention.filter(item => item.member), item => item.member.id);
-  const byId = new Map([previous,...groups].flatMap(rows => rows.map(item => [item.b.id+'/'+item.d,item])));
-  return {scope,period,status,months,previous,groups,inactiveHistory,attention,workloads,byId,next,firstBill};
+  // A payment can still be opened from the Family assignments when its schedule row is filtered out.
+  const byId = new Map([attention,...groups.slice(1)].flatMap(rows => rows.map(item => [item.b.id+'/'+item.d,item])));
+  const fromPersonal = item => item.b.workspace_id === personal?.w?.id;
+  const includesPersonal = selected.length > 1 && (attention.some(fromPersonal) || inactiveHistory.some(fromPersonal));
+  return {scope,period,status,months,previous,current,groups,inactiveHistory,attention,workloads,byId,next,firstBill,includesPersonal};
 }
 
 function commandTotals(items) {
@@ -122,12 +127,12 @@ const commandMetricPaths = [
   'M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1'
 ];
 function commandMetrics(view) {
-  const selected=[...view.groups[0],...view.inactiveHistory], totals=commandTotals(selected), all=commandTotals(view.attention);
+  const selected=[...view.current,...view.inactiveHistory], totals=commandTotals(selected), all=commandTotals(view.attention);
   const open = view.attention.filter(item => item.status !== 'Paid');
   const late = open.filter(item => item.overdue).length;
   const assigned = open.filter(item => item.space.kind === 'Personal' || item.member?.id === session.user.id).length;
   const helper = !open.length ? 'All clear' : all.remaining === null ? 'Original currencies' :
-    all.foreign ? 'Converted to '+currency : 'Still outstanding';
+    all.foreign ? 'Converted to '+currency : view.previous.length ? 'Includes earlier bills' : 'Still outstanding';
   const cards = [
     ['Due this month',totals.display('due'),selected.length ? totals.percent+'% paid this month'+(view.inactiveHistory.length?' · Includes history from inactive bills':'') : 'No bills in this view',commandMeter(totals.percent,'Paid this month')],
     ['Outstanding',all.display('remaining'),helper,''],['Overdue',late,late?'Due date has passed':'No overdue bills',''],
@@ -163,24 +168,28 @@ function commandDueRow(item) {
     <b class="cc-item-amount">${item.status==='Partial'?money(item.left,b.currency)+' left':money(b.amount,b.currency)}</b><i class="cc-chevron" aria-hidden="true"></i></summary>
     <div class="cc-item-body" data-cc-body="${safe(key)}"></div></details>`;
 }
+function commandPaymentAction(item,label='Record payment') {
+  const key=item.b.id+'/'+item.d;
+  return item.estimated ? commandAction('Confirm amount','confirm',key) : commandAction(label,'record',key);
+}
 function commandDueDetails(item) {
   const {b,d,space,member,rows}=item, key=b.id+'/'+d, paid=item.status==='Paid';
   const payers=[...new Set(rows.map(row=>row.payer_name).filter(Boolean))].join(', ');
   return `${commandFacts([['Responsible',member?.name || accountDisplayName(session.user)],['Category',b.category],['Amount due',money(b.amount,b.currency)],['Paid',money(item.paid,b.currency)],['Outstanding',money(item.left,b.currency)]])}
     <div class="cc-tags">${commandTag(occurrenceStatusLabel(item))}${payers?commandTag('Paid by '+payers):''}${!b.purchase ? commandTag('Reminder window starts '+(b.reminder ?? 3)+' days before') : ''}</div>
     ${rows.length ? '<ul class="cc-history" aria-label="Payment history">'+rows.map(p=>`<li><span>${safe(p.paid_date)} · ${money(p.amount,b.currency)} · ${safe(p.method)}${p.payer_name?' · Paid by '+displayText(p.payer_name):''}${p.recorder_name?' · Recorded by '+displayText(p.recorder_name):''}${p.reference?' · '+displayText(p.reference):''}${p.notes?' · '+displayText(p.notes):''}</span>${p.proof_path ? commandAction('View proof','proof',p.id) : ''}</li>`).join('')+'</ul>' : ''}
-    <div class="cc-actions">${!b.purchase && space.id===data.w.id?installmentButton('Installment and target','installment',b.id,d):''}${paid ? commandTag('Paid in full','cc-family') : commandCanWrite(space) ? commandAction('Edit','edit',key)+commandAction('Record payment','record',key) : ''}</div>`;
+    <div class="cc-actions">${!b.purchase && space.id===data.w.id?installmentButton('Installment and target','installment',b.id,d):''}${paid ? commandTag('Paid in full','cc-family') : commandCanWrite(space) ? commandAction('Edit','edit',key)+commandPaymentAction(item) : ''}</div>`;
 }
 const commandEmpty = (heading,description) => `<div class="cc-empty"><strong>${heading}</strong><p>${description}</p></div>`;
 const commandEmptyMonth = () => commandEmpty('No payments this month','There are no scheduled payments for this month and filter.');
-function commandGroupAmount(items) {
-  return items.length ? items.length+' payment'+(items.length===1?'':'s')+' · '+commandTotals(items).display('remaining')+' outstanding' : 'No payments scheduled';
+function commandGroupAmount(items,filtered) {
+  return items.length ? items.length+' payment'+(items.length===1?'':'s')+' · '+commandTotals(items).display('remaining')+' outstanding' : filtered ? 'No matching payments' : 'No payments scheduled';
 }
 function commandGroup(view,index) {
   const previous = index === -1, items = previous ? view.previous : view.groups[index];
   const title = previous ? 'Previous unpaid' : commandMonthFormat.format(new Date(view.months[index]+'-01'));
   const header = `<span><small>${previous?'Earlier months':index===0?'Selected month':'Upcoming month'}</small><b>${title}</b></span>
-    <span class="cc-group-total" data-cc-group-total="${index}">${safe(commandGroupAmount(items))}</span>`;
+    <span class="cc-group-total" data-cc-group-total="${index}">${safe(commandGroupAmount(items,view.status!=='All statuses'))}</span>`;
   if (index > 0) return `<details class="cc-group" data-cc-future="${index}"><summary>${header}<i aria-hidden="true" class="cc-chevron"></i></summary><div class="cc-rows"></div></details>`;
   return `<section class="cc-group"><header>${header}</header><div class="cc-rows">${items.map(commandDueRow).join('')||commandEmptyMonth()}</div></section>`;
 }
@@ -210,7 +219,7 @@ function commandWorkload(view) {
       ${commandMeter(totals.percent,'Assigned payments paid')}<small>${totals.percent}% paid${overdue?' · '+overdue+' overdue':''}</small>
       <p>${next?'<b>Next</b> · '+displayText(next.b.name)+' · '+commandDateFormat.format(new Date(next.d)):'All assigned payments are paid'}</p>
       <details data-cc-member="${safe(id)}"><summary><span class="cc-when-closed">View payments</span><span class="cc-when-open">Hide payments</span><i class="cc-chevron" aria-hidden="true"></i></summary>
-      ${items.map(item=>`<div class="cc-member-item"><span><b>${displayText(item.b.name)}</b><small>${safe(item.d)} · ${occurrenceStatusLabel(item)} · ${money(item.left,item.b.currency)} outstanding</small></span>${item.status!=='Paid' && commandCanWrite(item.space) ? commandAction('Record','record',item.b.id+'/'+item.d):''}</div>`).join('')}</details></article>`;
+      ${items.map(item=>`<div class="cc-member-item"><span><b>${displayText(item.b.name)}</b><small>${safe(item.d)} · ${occurrenceStatusLabel(item)} · ${money(item.left,item.b.currency)} outstanding</small></span>${item.status!=='Paid' && commandCanWrite(item.space) ? commandPaymentAction(item,'Record'):''}</div>`).join('')}</details></article>`;
   }).join('') || commandEmpty('No family bills in this view','Family bills for the selected month and earlier unpaid bills appear here under the person looking after them.');
 }
 
@@ -230,7 +239,7 @@ function commandSpotlight(view) {
   const writable = commandCanWrite(item.space);
   return `<section class="cc-spotlight" aria-labelledby="cc-next-title"><div><p class="cc-eyebrow">${label}</p>
     <h2 id="cc-next-title">${displayText(item.b.name)}</h2><p>Due ${commandDateFormat.format(new Date(item.d))} · ${money(item.left,item.b.currency)} left · ${safe(occurrenceStatusLabel(item))}</p></div>
-    <div class="cc-actions">${writable ? commandAction('Record payment','record',key) : commandAction('View bill','view',key)}</div></section>`;
+    <div class="cc-actions">${writable ? commandPaymentAction(item) : commandAction('View bill','view',key)}</div></section>`;
 }
 
 function commandCenter() {
@@ -243,8 +252,15 @@ function commandCenter() {
     <h1>${commandMonthFormat.format(new Date(month+'-01'))}</h1></div>${view.firstBill?targets:add}</header>`;
   const start = `<section class="cc-screen" id="command-center">${header}${commandSpotlight(view)}`;
   if (view.firstBill) return start + '</section>';
+  const scopeNote = [
+    view.includesPersonal ? 'Totals include your Personal bills.' : '',
+    view.status !== 'All statuses' ? (view.previous.length
+      ? 'The status filter keeps totals and earlier unpaid bills unchanged.'
+      : 'The status filter keeps totals unchanged.') : ''
+  ].filter(Boolean).join(' ');
   return start + `<div class="cc-controls"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
+    ${scopeNote ? '<p class="cc-scope-note">'+scopeNote+'</p>' : ''}
     <div class="cc-metrics">${commandMetrics(view)}</div><div class="cc-columns${family?'':' cc-personal-bills'}">
     <section class="cc-panel"><div class="cc-schedule-head"><h2>Bill schedule</h2>${targets}</div>
       ${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
@@ -257,7 +273,7 @@ function refreshCommandRates() {
   screen.querySelector('.cc-metrics').innerHTML=commandMetrics(commandView);
   for (const el of screen.querySelectorAll('[data-cc-group-total]')) {
     const i=Number(el.dataset.ccGroupTotal);
-    el.textContent=commandGroupAmount(i<0 ? commandView.previous : commandView.groups[i]);
+    el.textContent=commandGroupAmount(i<0 ? commandView.previous : commandView.groups[i],commandView.status!=='All statuses');
   }
   const workload = screen.querySelector('.cc-workload');
   if (!workload) return;
@@ -318,6 +334,7 @@ function commandPurchase() {
 }
 function commandRecord(item) {
   if (!item || item.status==='Paid' || !commandCanWrite(item.space)) return;
+  if (item.estimated) return confirmInstallmentAmount(item);
   const {b,d,space}=item;
   commandDialog('Payment record','Record payment',`<p><b>${displayText(b.name)}</b> · ${commandDateFormat.format(new Date(d))} · ${money(item.left,b.currency)} outstanding</p>`+
     form('cc-record',hidden('key',crypto.randomUUID())+hidden('bill',b.id)+hidden('due',item.nominal||d)+hidden('revision',b.plan_revision||0)+hidden('workspace',space.id)+
@@ -423,6 +440,7 @@ document.addEventListener('click',async event=>{
     if ('ccSchedule' in a) commandSchedule();
     if ('ccPurchase' in a) commandPurchase();
     if ('ccRecord' in a) commandRecord(commandView.byId.get(a.ccRecord));
+    if ('ccConfirm' in a) confirmInstallmentAmount(commandView.byId.get(a.ccConfirm));
     if ('ccView' in a) {
       const item = commandView.byId.get(a.ccView);
       if (item) commandDialog('Due '+commandDateFormat.format(new Date(item.d)),item.b.name,commandDueDetails(item));

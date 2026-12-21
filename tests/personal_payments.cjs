@@ -71,7 +71,20 @@ async function checkBillSchedule({frame,doc,q,expect,visible,resize,preview},sec
     expect(options().join(',')===codes.join(',') && form.elements.currency.value===codes[0] && amount.dataset.money===codes[0] &&
       visible(form.querySelector('[data-bill-help]')),'Returning to Personal kept an unselected Family currency or lost its help');
   }
-  dialog.querySelector('[data-close]').click();
+  const previousConfirm=win.confirm, close=dialog.querySelector('[data-close]');
+  let confirms=0;
+  try {
+    win.confirm=()=>{confirms++;return false;};
+    close.click();
+    expect(dialog.open && confirms===1 && dialog.querySelector('form')===form &&
+      recurrence.value==='Every N months',section+' lost the bill draft when cancelling Close');
+    const escape=new win.Event('cancel',{cancelable:true});
+    dialog.dispatchEvent(escape);
+    expect(escape.defaultPrevented && confirms===2 && dialog.open,section+' ignored Escape cancellation');
+    win.confirm=()=>{confirms++;return true;};
+    close.click();
+    expect(!dialog.open && confirms===3,section+' did not close after confirming discard');
+  } finally {win.confirm=previousConfirm;}
 }
 
 // Isolate corrections from the source records used by the Cashbook and currency checks.
