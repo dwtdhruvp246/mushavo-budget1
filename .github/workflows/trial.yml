@@ -1,0 +1,39 @@
+name: Verify Firebase delivery on an isolated Android 15 device
+on:
+  push:
+    branches: [mobile/verify-delivery-138]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Register an isolated phone with no account
+        id: register
+        working-directory: mobile
+        run: |
+          npm ci --ignore-scripts
+          npm run bundle
+          bash "$GITHUB_WORKSPACE/fcmtrial.sh" prepare
+      - uses: actions/upload-artifact@v6
+        if: steps.register.outputs.ready == 'true'
+        with:
+          name: synthetic-registration-encrypted
+          path: ${{ runner.temp }}/token.bin
+          retention-days: 1
+          if-no-files-found: error
+      - name: Verify a single alert on the locked phone
+        if: steps.register.outputs.ready == 'true'
+        working-directory: mobile
+        run: bash "$GITHUB_WORKSPACE/fcmtrial.sh" wait
