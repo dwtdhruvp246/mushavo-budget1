@@ -338,3 +338,9 @@ The previous release is `c566ab12`. The published web pages and the review promp
 | --- | --- | --- | --- |
 | 5, 31, 51, 61–63, 72–76, 94, 98–100, 104, 107–108, 112–113 | Policy revision, high | The previous pages failed the Zimbabwe check. The revised documents and version digests pass the offline tests. | The release owner verifies the operator information, current versions and signed-out pages whenever the disclosures change. |
 | 1–5, 10–24, 41–47, 55–59, 65–73, 79–80, 101–105, 119, 121–123 | Prior agreements, high | Migration 076 advances only the current versions. An earlier confirmation remains dated and cannot confirm a different pair. | Engineering checks the previous pair, wrong versions, retry and fresh acceptance on fictional identities. Check the published versions and protected account functions against the release commit after deployment. |
+
+## Android notification dispatch for 1.3.13
+
+Release baseline `b0c578e4`. Mobile and delivery controls 48–49, 78, 81–82, 85–89, 96 and 106–116 cover both the existing minute schedule and the additional five-second check. Run the isolated dispatch suite on the candidate commit before enabling migration 077. It substitutes a transaction-local worker to test the private scheduler, disabled configuration, idle checks, newly queued events, retries, expiry, in-flight work and scheduled announcements. The original sender still checks consent and session validity. Local sender and website checks passed.
+
+After promotion, confirm both schedules and successful runs, and check for a backlog without reading device tokens. Firebase acceptance and on-phone display are separate results. To roll back dispatch frequency, unschedule only `mushavo-android-push-fast`. The existing minute schedule continues to collect reminders and recover expired leases.
