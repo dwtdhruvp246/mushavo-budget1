@@ -1,0 +1,82 @@
+@font-face {
+  font-family:Inter;
+  src:url("/assets/inter-latin.woff2") format("woff2");
+  font-weight:100 900;
+  font-display:swap;
+}
+:root {
+  color-scheme:light;
+  --canvas:#eefbf7;
+  --glow:#d7f7ec;
+  --paper:#fff;
+  --ink:#0f172a;
+  --muted:#475569;
+  --link:#075e56;
+  --error:#ad2430;
+  --border:#cbd5e1;
+  --input:#f8fafc;
+  --focus:#047857;
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --canvas:#0b171f;
+  --glow:#11363b;
+  --paper:#162735;
+  --ink:#f8fcff;
+  --muted:#b8c9d6;
+  --link:#69e3bd;
+  --error:#ffacb2;
+  --border:#557183;
+  --input:#203545;
+  --focus:#86f5d0;
+}
+* { box-sizing:border-box }
+body {
+  margin:0;
+  min-height:100vh;
+  min-height:100svh;
+  display:grid;
+  place-items:center;
+  grid-template-columns:minmax(0,1fr);
+  padding:clamp(.75rem,3vw,2rem);
+  color:var(--ink);
+  background:radial-gradient(ellipse at top right,var(--glow),transparent 80%),var(--canvas);
+  font:500 1rem/1.5 Inter,system-ui,sans-serif;
+}
+main {
+  width:min(100%,27rem);
+  padding:clamp(1.1rem,4vw,2.25rem);
+  background:var(--paper);
+  border:1px solid var(--border);
+  border-radius:1.5rem;
+  box-shadow:0 20px 50px #0f172a14;
+  text-align:center;
+  overflow-wrap:anywhere;
+}
+img { display:block;margin:0 auto 1.25rem;border-radius:1.25rem;background:white;object-fit:contain }
+h1 { font-size:clamp(1.4rem,5vw,1.75rem);letter-spacing:-.035em;line-height:1.2;margin:0;outline:0 }
+p { color:var(--muted);margin:.75rem 0 1.25rem }
+p[role=alert] { color:var(--error);font-size:.94rem }
+p[role=alert]:empty { display:none }
+a,button,input { font:inherit;min-height:3rem;border-radius:.8rem;touch-action:manipulation }
+button,a { display:flex;justify-content:center;align-items:center;padding:.75rem;cursor:pointer;font-weight:650 }
+a { color:var(--link);text-underline-offset:.18rem }
+a:last-child { margin:.5rem auto -.5rem }
+.primary { border:0;background:#047857;color:#fff;text-decoration:none;width:100% }
+.primary:hover { background:#075e56 }
+button:disabled { opacity:.8;cursor:wait }
+form p[role=alert] { margin:0 }
+form { display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;text-align:left }
+strong { font-weight:650;text-align:center }
+label { font-size:.94rem;font-weight:650 }
+input {
+  display:block;
+  width:100%;
+  margin-top:.4rem;
+  padding:.7rem;
+  border:1px solid var(--border);
+  background:var(--input);
+  color:var(--ink);
+  font:500 1rem/1.4 Inter,system-ui,sans-serif;
+}
+:is(input,button,a):focus-visible { outline:3px solid var(--focus);outline-offset:3px }
