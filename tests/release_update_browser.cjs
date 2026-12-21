@@ -18,6 +18,7 @@ const nameInput = 'dialog[open] form[data-form=bill] input[name=name]';
 const inviteInput = 'form[data-form=invite] input[name=email]';
 const draftName = 'Update test electricity';
 const session = {user:{id:'fixture-owner',email:'owner@example.invalid'},access_token:'fixture-token',refresh_token:'fixture-refresh'};
+const versions = require('../dist/policy-content.js').versions;
 
 async function until(check, label, timeout=12000) {
   const deadline=Date.now()+timeout;
@@ -32,6 +33,8 @@ async function until(check, label, timeout=12000) {
 function serve() {
   let release=1, accessChecks=0;
   const bills=[];
+  const policy={accepted:'2026-12-21T09:00:00Z',reads:0,writes:[],failNext:false};
+  const policyState=()=>({user_id:session.user.id,terms_version:versions.terms,privacy_version:versions.privacy,accepted_at:policy.accepted});
   const personal={id:'fixture-personal',owner_id:session.user.id,kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD'};
   const business={id:'fixture-business',owner_id:session.user.id,kind:'Business',name:'Studio',plan:'Business',currency:'USD',
     seats:5,paid_through:'2099-12-31T00:00:00Z',business_setup_complete:true};
@@ -50,6 +53,23 @@ function serve() {
       if (url.pathname.startsWith('/rest/v1/')) {
         if (req.headers.authorization!=='Bearer '+session.access_token) return json({},403);
         if (url.pathname.endsWith('/rpc/app_access')) { accessChecks++; return json({customer:true,staff_role:null}); }
+        if (url.pathname.endsWith('/rpc/policy_acceptance_status') && req.method==='POST') {
+          policy.reads++;
+          return json(policyState());
+        }
+        if (url.pathname.endsWith('/rpc/accept_policies') && req.method==='POST') {
+          const chunks=[];
+          for await (const chunk of req) chunks.push(chunk);
+          const input=JSON.parse(Buffer.concat(chunks));
+          policy.writes.push(input);
+          if (input.p_terms!==versions.terms || input.p_privacy!==versions.privacy) return json({message:'Outdated policy'},400);
+          if (policy.failNext) {
+            policy.failNext=false;
+            return json({message:'Could not save your choice. Please retry.'},503);
+          }
+          policy.accepted ??= '2026-12-21T11:30:00Z';
+          return json(policyState());
+        }
         if (url.pathname.endsWith('/rpc/member_role')) return json('Owner');
         if (url.pathname.endsWith('/workspaces')) return json([personal,business]);
         if (url.pathname.endsWith('/bills') && req.method==='POST') {
@@ -76,7 +96,7 @@ function serve() {
       send(contents,mime[path.extname(filename)] || 'application/octet-stream');
     } catch { send('','text/plain',404); }
   });
-  return {server, bills, switchRelease:()=>{release=2;}, accessChecks:()=>accessChecks};
+  return {server, bills, policy, switchRelease:()=>{release=2;}, accessChecks:()=>accessChecks};
 }
 
 async function connectTab(port, onDialog) {
@@ -151,6 +171,71 @@ async function checkInstallOffer(tab,origin) {
     }
   }
   console.log('Chrome verified desktop PWA discovery and suppressed installation on phone, tablet, iPad and desktop-mode tablet profiles.');
+}
+
+async function checkPolicyReview(tab,origin,policy) {
+  const {command,navigate,evaluate,wait}=tab;
+  const prompt='document.querySelector("[data-policy-review]")?.getClientRects().length';
+  const fits='document.documentElement.scrollWidth<=innerWidth';
+  const viewport=width=>command('Emulation.setDeviceMetricsOverride',{width,height:840,deviceScaleFactor:1,mobile:width<600});
+  await command('Page.bringToFront');
+  await navigate(origin+'/seed');
+  await wait('location.pathname==="/seed"','policy test setup');
+  const verified={...session,user:{...session.user,email_confirmed_at:'2026-12-20T08:00:00Z'}};
+  await evaluate('localStorage.setItem("mb.session",'+JSON.stringify(JSON.stringify(verified))+')');
+  policy.accepted=null;
+  await viewport(1280);
+  await navigate(origin+personalPath);
+  await wait(prompt,'desktop policy reminder');
+  assert.ok(await evaluate(fits),'Desktop policy reminder overflowed');
+  await tab.click('[data-policy-later]');
+  await wait('!('+prompt+')','postpone without accepting');
+  assert.equal(policy.writes.length,0,'Deferring a review must not accept the policies');
+
+  await viewport(360);
+  await command('Page.reload');
+  await wait(prompt,'phone policy reminder after reload');
+  await tab.click('[data-policy-open]');
+  await wait('document.querySelector("[data-policy-check]")?.getClientRects().length','review controls');
+  const review=await evaluate(`(()=>{
+    const box=document.querySelector('[data-policy-check]');
+    const links=Array.from(document.querySelectorAll('[data-policy-review] a[target="_blank"]'),a=>a.pathname.replace(/\\/$/,''));
+    return {required:box.required,checked:box.checked,links};
+  })()`);
+  assert.ok(review.required && !review.checked && review.links.includes('/terms') && review.links.includes('/privacy'),
+    'Review must provide both notices and an unchecked choice');
+  assert.ok(await evaluate(fits),'Phone policy review overflowed');
+  await evaluate('document.querySelector("[data-policy-accept]").click()');
+  await delay(100);
+  assert.equal(policy.writes.length,0,'Opening the policies or an unchecked submission counted as acceptance');
+  policy.failNext=true;
+  await tab.click('[data-policy-check]');
+  await tab.click('[data-policy-accept]');
+  await until(()=>policy.writes.length===1,'one failed save');
+  await wait('document.querySelector("[data-policy-accept]:enabled") && document.querySelector(\'[data-policy-review] [role="alert"]\')?.textContent.trim()','retry after failed save');
+  assert.equal(policy.accepted,null);
+  assert.ok(await evaluate(prompt),'A failed save dismissed the review');
+  await evaluate(`(()=>{
+    const button=document.querySelector('[data-policy-accept]');
+    button.click();
+    button.click();
+  })()`);
+  await until(()=>policy.accepted,'confirmed policy acceptance');
+  await wait('!('+prompt+')','hide the reminder after successful acceptance');
+  const payload={p_terms:versions.terms,p_privacy:versions.privacy};
+  await navigate(origin+'/terms/');
+  await wait('location.pathname==="/terms/" && document.querySelector("[data-policy-receipt]")?.getClientRects().length','Terms receipt');
+  assert.ok(await evaluate(fits),'Phone Terms receipt overflowed');
+  await viewport(1280);
+  await navigate(origin+'/privacy/');
+  await wait('location.pathname==="/privacy/" && document.querySelector("[data-policy-receipt]")?.getClientRects().length','Privacy receipt');
+  const reads=policy.reads;
+  await navigate(origin+personalPath);
+  await wait('document.querySelector("[data-add]")','return to the accepted workspace');
+  await until(()=>policy.reads>reads,'fresh check of prior acceptance');
+  assert.ok(!await evaluate(prompt),'Already accepted policies were offered again');
+  assert.deepEqual(policy.writes,[payload,payload],'Only one retry should reach the server, without account or timestamp fields');
+  console.log('Chrome verified policy review, deferral, explicit agreement, retry and signed-in receipts on phone and desktop.');
 }
 
 async function run() {
@@ -303,6 +388,9 @@ async function run() {
     await personal.command('Page.bringToFront');
     await require('./page_motion.cjs')(personal, origin);
     await checkInstallOffer(personal,origin);
+    const review=await connectTab(port,()=>true);
+    tabs.push(review);
+    await checkPolicyReview(review,origin,mock.policy);
   } finally {
     for(const tab of tabs) tab.close();
     if (child.exitCode===null) child.kill();

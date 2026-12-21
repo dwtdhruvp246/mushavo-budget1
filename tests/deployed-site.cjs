@@ -134,7 +134,19 @@ async function verify() {
   assert.match(await get('/confirm-email/'), /id="app"/, 'The direct confirmation link must open the app');
   const analytics = await get('/admin?tab=Analytics');
   const [versionTag, releaseVersion] = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="([\d.]+)">/);
+  const {terms,privacy}=require('../dist/policy-content.js').versions;
   const workspaceShells = await Promise.all(['/workspace/','/v1/'].map(get));
+  for (const html of [analytics, ...workspaceShells]) {
+    assert.ok(html.includes('src="/policy-review.js"') &&
+      html.includes('<meta name="policy-versions" content="'+terms+' '+privacy+'">'),'Waiting for signed-in policy review');
+  }
+  if (production) {
+    const status=await fetch(new URL('/rest/v1/rpc/policy_acceptance_status',config.url),{
+      method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(12000)
+    });
+    assert.ok([401,403].includes(status.status),'Agreement records must require a signed-in account');
+    console.log('Production verified published Terms '+terms+', Privacy '+privacy+' and restricted policy records.');
+  }
   for (const html of [homepage, pricing, signIn, analytics, ...workspaceShells]) {
     assert.ok(html.includes('src="/pwa-install.js"') && !html.includes('rel="manifest"'),
       'Waiting for the desktop-only install check on public, sign-in, staff and workspace pages');

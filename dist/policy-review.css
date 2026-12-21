@@ -1,0 +1,34 @@
+.mb-policy {
+  grid-column:1/-1;
+  margin:0 0 1.25rem;
+  padding:clamp(.9rem,2.5vw,1.35rem);
+  color:var(--mb-ink);
+  border:1px solid var(--mb-border);
+  border-inline-start:4px solid var(--mb-green);
+  background:var(--mb-canvas);
+  border-radius:12px;
+  min-width:0;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  font:400 .95rem/1.5 var(--mb-font);
+  scroll-margin-top:6rem;
+}
+.mb-policy[hidden],.mb-policy [role=alert]:empty {display:none!important}
+.mb-policy :is(p,h2) {margin:0;max-width:65ch}
+.mb-policy h2 {font-size:1.2rem;letter-spacing:normal;line-height:1.3}
+.mb-policy :is(p,h2) + p,.mb-policy strong + p {margin-top:.35rem}
+.mb-policy-row,.mb-policy-actions,.mb-policy-links {display:flex;min-width:0;align-items:center;flex-wrap:wrap;gap:.6rem}
+.mb-policy-row {justify-content:space-between;gap:1rem}
+.mb-policy-links {margin:.8rem 0;column-gap:1.25rem}
+.mb-policy a,.public-heading[data-policy-version] a,.policy-section a {color:var(--mb-green);text-decoration:underline;text-underline-offset:.2em;font-weight:650}
+.mb-policy label {display:flex;gap:.65rem;align-items:flex-start;color:inherit;font-size:1rem;margin:1rem 0;cursor:pointer}
+.mb-policy input[type=checkbox] {flex:none;width:1.2rem;height:1.2rem;min-height:0;margin:.13rem 0;accent-color:#047857}
+.mb-policy .mb-policy-actions button {width:auto;min-height:44px;padding:.65rem 1rem;border:1px solid transparent;border-radius:9px;background:#075e56;color:white;font:600 .94rem/1.35 var(--mb-font)}
+.mb-policy .mb-policy-actions button[data-policy-later] {color:var(--mb-ink);background:transparent;border-color:var(--mb-border)}
+.mb-policy .mb-policy-actions button:disabled {opacity:.6;cursor:default}
+.mb-policy .mb-policy-actions button:enabled:hover {box-shadow:0 0 0 2px var(--mb-green)}
+.mb-policy [role=alert] {color:var(--mb-danger);margin-top:.7rem}
+.mb-policy :focus-visible {outline:3px solid var(--mb-focus);outline-offset:3px}
+.mb-policy h2:focus {outline:none}
+@media(max-width:480px){.mb-policy-actions {width:100%}.mb-policy-actions button {flex:1 0 auto;max-width:100%}}
+@media print {.mb-policy {display:none!important}}

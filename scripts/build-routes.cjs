@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const site = require('../dist/public-content.js');
+const {versions} = require('../dist/policy-content.js');
 const { buildConfig } = require('./pages-config.cjs');
 const backend = buildConfig(require('../config/production.json'), process.env);
 
@@ -18,18 +19,20 @@ const currencyInputs = [...currencyCore,'currencies'];
 function writePage(file, scripts, styles, {page, route, callback = false, appMenu = false} = {}) {
   const directory = path.dirname(path.join(dist, file));
   fs.mkdirSync(directory, {recursive:true});
+  const review = appMenu || route === '/privacy' || route === '/terms';
   const metadata = page
     ? '<title>' + escapeAttribute(page.title) + '</title><meta name="description" content="' + escapeAttribute(page.description) + '">'
     : '<title>Mushavo Budget</title>';
   const html = shell
     .replace('{{metadata}}', () => (callback ? '<meta name="referrer" content="no-referrer">' : '') + metadata
+      + (review ? '<meta name="policy-versions" content="'+versions.terms+' '+versions.privacy+'">' : '')
       + (appMenu ? '<meta name="application-version" content="' + releaseVersion + '">' : '')
       + (appMenu && backend.url ? '<link rel="preconnect" href="'+escapeAttribute(backend.url)+'" crossorigin>' : ''))
     .replace('{{surface}}', page ? 'public' : appMenu ? (file === 'admin/index.html' ? 'staff' : 'workspace') : 'auth')
     .replace('{{styles}}', () => (page ? '' : '<script src="/theme.js"></script>') +
-      ['style', ...styles, 'mushavo', ...(page ? [] : ['theme'])].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
+      ['style', ...styles, 'mushavo', ...(page ? [] : ['theme']), ...(review ? ['policy-review'] : [])].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
     .replace('{{scripts}}', () => [
-      'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, 'boot',
+      'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, ...(review ? ['policy-review'] : []), 'boot',
       ...(callback ? [] : ['release-update'])
     ].map(name => '<script src="/' + name + '.js"></script>').join(''))
     .replace('{{content}}', () => page ? site.render(route) : '');

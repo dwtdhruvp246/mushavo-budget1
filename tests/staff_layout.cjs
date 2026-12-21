@@ -1094,6 +1094,12 @@ async function run() {
         signupCurrencies={currency:data.currency,currencies:data.currencies};
         return send('application/json',JSON.stringify({user:{id:'signup-fixture'}}));
       }
+      if (url.pathname==='/rest/v1/rpc/policy_acceptance_status') {
+        const versions=require('../dist/policy-content.js').versions;
+        const owner=req.headers.authorization==='Bearer currency-customer' ? personal.owner_id : 'fixture-staff';
+        return send('application/json',JSON.stringify({user_id:owner,terms_version:versions.terms,
+          privacy_version:versions.privacy,accepted_at:'2026-12-21T09:00:00Z'}));
+      }
       const fixtureRole=/staff_fixture_role=(Finance|Support|Revoked)/.exec(req.headers.cookie||'')?.[1];
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
       const dual=req.headers.authorization==='Bearer fixture-access' && /workspace_access=1/.test(req.headers.cookie || '');
