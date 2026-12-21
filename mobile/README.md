@@ -1,6 +1,12 @@
-# Mushavo Budget • Android 1.3.15
+# Mushavo Budget • Android 1.3.16
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.16
+
+Version code 16 aligns the Workspace, Type and Plan columns in Super Admin under Workspaces and Analytics. On narrow screens the full directory puts the account email below the three columns. The Analytics preview still excludes email.
+
+Controls 10–24, 44–47, 58–59, 65–73, 79–80, 101–105 and 119–123 apply. At baseline `195f5801` the phone preview kept a desktop width on the first field and the full list lacked column headings. Check both views with fictional workspaces at 320–768 px and verify navigation, search and access restrictions. Verify the signed upgrade over 1.3.15 before changing the public download. Preserve the saved update notice.
 
 ## Release 1.3.15
 

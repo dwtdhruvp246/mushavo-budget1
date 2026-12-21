@@ -520,16 +520,44 @@
   font-size: .82rem;
   font-weight: 700;
 }
-.staff-table { min-width: 0; width: 100%; margin-top: .8rem; }
-table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-align: start; table-layout: fixed; }
-.staff-table :is(th,td) { padding: .61rem .55rem; text-align: start; vertical-align: middle; overflow-wrap: anywhere; }
-.staff-table thead th { color: var(--admin-muted); font-size: .8rem; letter-spacing: .015em; font-weight: 700; background: var(--mb-canvas); }
-.staff-table thead th:first-child { border-radius: 10px 0 0 10px; }
-.staff-table thead th:last-child { border-radius: 0 10px 10px 0; }
-.staff-table tbody :is(th,td) { border-bottom: 1px solid var(--admin-soft-line); font-size: .84rem; }
-.staff-table tbody tr:last-child > * { border: 0; }
-.staff-table th:first-child { width: 47%; }
-.staff-table td:first-child, .staff-table tbody th { font-weight: 650; color: var(--admin-ink); }
+/* Both directory views use the same tracks, including when the preview shares a row with Work queues. */
+.staff-directory { container: directory / inline-size; min-width: 0; margin-top: .8rem; }
+.staff-table, .staff-table thead, .staff-table tbody { display: block; width: 100%; }
+.staff-table tr {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) max(24%,4.2rem) max(24%,4.85rem);
+  align-items: center;
+  padding: 0;
+  gap: 0;
+}
+.staff-table :is(th,td) { min-width: 0; padding: .6rem .45rem; text-align: start; overflow-wrap: anywhere; }
+.staff-table thead tr { border-radius: 10px; background: var(--mb-canvas); }
+.staff-table thead th { color: var(--admin-muted); font-size: .8rem; letter-spacing: .015em; font-weight: 700; }
+.staff-table tbody tr { min-height: var(--mb-target); font-size: .86rem; }
+.staff-table tbody tr:not(:last-child) { border-bottom: 1px solid var(--admin-soft-line); }
+.staff-table tbody th { font-weight: 650; color: var(--admin-ink); }
+.staff-table [data-label="Email"] { font-size: .82rem; color: var(--admin-muted); }
+.staff-directory-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+@container staff-list (max-width: 35rem) {
+  .staff-directory-actions, .row:has(> .staff-directory-actions) { width: 100%; }
+  .staff-directory-actions button { flex: 1 1 auto; padding-inline: .55rem; }
+}
+@container directory (min-width: 38rem) {
+  .staff-directory-full tr { grid-template-columns: minmax(0,1fr) 16% 16% minmax(0,1.15fr); }
+}
+@container directory (width < 38rem) {
+  .staff-directory-full thead th:last-child { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .staff-directory-full [data-label="Email"] { grid-column: 1 / -1; padding-top: 0; }
+  .staff-directory-full [data-label="Email"]:empty { display: none; }
+}
+@container directory (max-width: 24rem) {
+  .staff-table :is(th,td) { padding-inline: .25rem; }
+  .staff-table tbody tr { font-size: .81rem; }
+  .staff-table .staff-plan { padding-inline: .35rem; }
+}
+@container directory (max-width: 15rem) {
+  .staff-table tr { grid-template-columns: 42% 28% 30%; }
+}
 .staff-plan {
   display: inline-block;
   max-width: 100%;
@@ -650,13 +678,6 @@ table.staff-table, .staff-table table { width: 100%; border-spacing: 0; text-ali
   .staff-metric:not(:last-child:nth-child(odd)) .staff-metric-top { flex-direction: column; align-items: flex-start; }
   .staff-chart-dates span { visibility: hidden; }
   .staff-chart-dates span:is(:first-child,:nth-child(4),:last-child) { visibility: visible; white-space: nowrap; }
-  .staff-table table, table.staff-table, .staff-table tbody, .staff-table tbody tr { display: block; }
-  .staff-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .staff-table tbody tr { padding: .49rem .15rem; border-bottom: 1px solid var(--admin-soft-line); }
-  .staff-table tbody tr:last-child { border-bottom: 0; }
-  .staff-table tbody :is(td,th) { display: block; padding: .22rem .06rem; width: auto; border: 0; }
-  .staff-table tbody [data-label] { display: grid; grid-template-columns: minmax(4rem,.62fr) minmax(0,1.38fr); align-items: baseline; justify-items: start; gap: .45rem; }
-  .staff-table tbody [data-label]::before { content: attr(data-label); color: var(--admin-muted); font-size: .75rem; font-weight: 600; }
 }
 @media print {
   .staff-app { display: block; min-height: 0; background: white; }

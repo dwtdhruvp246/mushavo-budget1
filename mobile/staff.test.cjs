@@ -31,7 +31,7 @@ const {financeFixture}=require('../tests/staff_finance_browser.cjs');
 const {report}=financeFixture({invoice:invoice.id});
 const helpers = {enquiries:'Enquiries',tickets:'Support',invoices:'Finance'};
 
-async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
+async function staffPhone(t, role, {mfa=false,customer=false,width=390,directory=rows.Workspaces}={}) {
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',
     args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
@@ -126,11 +126,12 @@ async function staffPhone(t, role, {mfa=false,customer=false,width=390}={}) {
       if(tab==='Dashboard'||tab==='Analytics'){
         const services=Object.keys(helpers).filter(key=>allowed.includes(helpers[key]))
           .map(key=>({key,count:1,buckets:[],recent:[]}));
-        const workspaces=tab==='Analytics'?{total:1,customers:1,prices:0,directory:rows.Workspaces,
-          mix:[{kind:'Family',count:1},{kind:'Personal',count:0},{kind:'Business',count:0}]}:null;
+        const workspaces=tab==='Analytics'?{total:directory.length,customers:directory.length,prices:0,
+          directory:directory.map(({wid,workspace,kind,plan})=>({wid,workspace,kind,plan})),
+          mix:['Family','Personal','Business'].map(kind=>({kind,count:directory.filter(w=>w.kind===kind).length}))}:null;
         return send({...base,overview:{now:new Date().toISOString(),services,workspaces}});
       }
-      const list=rows[tab]||[];
+      const list=tab==='Workspaces'?directory:rows[tab]||[];
       return send({...base,rows:list,total:list.length});
     }
     if(endpoint==='/rest/v1/rpc/staff_invoice_detail'&&allowed.includes('Finance')&&
@@ -189,6 +190,78 @@ async function signOut({page,state}){
   assert.equal(state.reads.length,before);
   assert.deepEqual(state.errors,[]);
 }
+
+test('Staff • directory columns line up in Analytics and Workspaces on narrow screens',async t=>{
+  const directory=[
+    {...rows.Workspaces[0],email:'family@example.invalid'},
+    {wid:'demo-personal',workspace:'Sam’s budget',kind:'Personal',plan:'Free',email:'sam@example.invalid'},
+    {wid:'demo-business',workspace:'Chiedza & Partners CommunityBookkeepingCollective',kind:'Business',
+      plan:'Business',email:'communitybookkeepingcollectivereports@accounts.example.invalid'}
+  ];
+  const {page,state}=await staffPhone(t,'Super Admin',{directory});
+  await page.locator('[data-staff-chart]').waitFor();
+  for (const tab of ['Analytics','Workspaces']) {
+    await openTab(page,tab);
+    const table=page.locator('#staff-content table.staff-table');
+    await table.waitFor();
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    for (const width of [320,375,390,470,520,768]) {
+      await page.setViewportSize({width,height:820});
+      const failures=await table.evaluate((table,{tab,directory})=>{
+        const issues=[];
+        const content=document.getElementById('staff-content');
+        const bounds=content.getBoundingClientRect();
+        const rect=el=>el.getBoundingClientRect();
+        const fits=el=>rect(el).width>0 && rect(el).height>0 &&
+          rect(el).left>=bounds.left-1 && rect(el).right<=bounds.right+1;
+        if (document.documentElement.scrollWidth>innerWidth+1 || content.scrollWidth>content.clientWidth+1 ||
+            !fits(table) || table.scrollWidth>table.clientWidth+1) issues.push('horizontal overflow');
+        const labels=['Workspace','Type','Plan'];
+        const headers=Array.from(table.querySelectorAll('thead th'));
+        if (labels.some((label,i)=>headers[i]?.textContent.trim()!==label)) issues.push('column headers');
+        const names=table.querySelectorAll('tbody [data-label="Workspace"]');
+        if (names.length!==directory.length) issues.push('missing records');
+        for (const [index,name] of names.entries()) {
+          const item=directory[index],row=name.closest('tr'),link=name.querySelector('a[data-staff-record]');
+          if (!item || !link || !fits(link) || link.textContent.trim()!==item.workspace ||
+              new URL(link.href).searchParams.get('record')!==item.wid ||
+              new URL(link.href).searchParams.get('tab')!=='Workspaces') issues.push('record link '+index);
+          for (const [i,label] of labels.entries()) {
+            const cell=row.querySelector('[data-label="'+label+'"]'),head=headers[i];
+            if (!head || !cell || !fits(head) || !fits(cell) || Math.abs(rect(cell).left-rect(head).left)>1 ||
+                cell.scrollWidth>cell.clientWidth+1) issues.push(label+' misaligned or clipped at record '+index);
+            if (i && cell?.textContent.trim()!==(i===1?item?.kind:item?.plan)) issues.push(label+' value '+index);
+          }
+          if (tab==='Workspaces') {
+            const email=row.querySelector('[data-label="Email"]');
+            if (!email || !fits(email) || !email.textContent.includes(item?.email) ||
+                email.scrollWidth>email.clientWidth+1) issues.push('email '+index);
+            else if (innerWidth<=390 && (rect(email).width<rect(row).width*.9 ||
+                rect(email).top<rect(name).bottom-1)) issues.push('email must span its own line '+index);
+          }
+        }
+        const controls=tab==='Workspaces'
+          ? ['[data-subscription-activity]','[data-grant]','[data-staff-search] input','[name=filter]','[name=plan]',
+            '[data-staff-search] [type=submit]','[data-staff-clear]']
+          : ['a[href="/admin?tab=Workspaces"].staff-panel-link'];
+        for (const selector of controls) {
+          const node=content.querySelector(selector);
+          if (!node || !fits(node)) issues.push('control '+selector);
+        }
+        return issues;
+      },{tab,directory});
+      assert.deepEqual(failures,[],tab+' at '+width+'px: '+failures.join(', '));
+      if (width===390 && process.env.MOBILE_SCREENSHOTS) {
+        const panel=page.locator('#staff-content :is(.staff-panel,.panel):has(table.staff-table)');
+        await panel.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+        fs.mkdirSync(process.env.MOBILE_SCREENSHOTS,{recursive:true});
+        const file=tab==='Analytics'?'16-directory-preview.png':'17-workspace-directory.png';
+        await panel.screenshot({path:path.join(process.env.MOBILE_SCREENSHOTS,file),animations:'disabled'});
+      }
+    }
+  }
+  assert.deepEqual(state.errors,[]);
+});
 
 test('Staff • Super Admin has the complete website menu and can open management controls',async t=>{
   const app=await staffPhone(t,'Super Admin');
