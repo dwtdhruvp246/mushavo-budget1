@@ -250,6 +250,7 @@ async function showPublicPage(path) {
     root.innerHTML = publicSite.render(path, Boolean(session), Boolean(session?.appAccess?.staff_role));
   }
   document.title = publicSite.pages[path].title;
+  if (path==='/terms' || path==='/privacy') globalThis.policyReview?.mount(document.querySelector('.policy-body'),true);
   if (typeof initialisePublicMotion === 'function') initialisePublicMotion();
   const params = new URLSearchParams(location.search);
   if (path === '/contact') initialiseContact(params);

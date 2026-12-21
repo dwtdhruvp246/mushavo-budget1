@@ -319,3 +319,13 @@ Engineering owns controls 6–28, 41–47, 58–59, 65–73, 79–80, 96–105 a
 - Check direct confirmation and recovery with the isolated inbox. Reject malformed, expired, wrong-purpose and already-used links. Preserve existing sessions and staff verification. Keep credentials out of logs, persistent client storage and requests for static assets.
 - Match the public domain declaration to the release certificate. Test the cold and warm Android intent routes, both fallback pages and older email links. Publish and check both fallback pages before switching the email templates. Restore the old template destination if a delivery issue appears.
 - Verify the signed installation over 1.3.11 and publish the matching menu version and download together. Leave the administrator's notice unchanged.
+
+## Versioned Terms and Privacy policy
+
+The release follows `445e7aa9`, the previous client and rollback point. The pull request and Development audit identify the candidate, the published commit and the two rendered notices. The website updates the documents used by Android's external links. The signed 1.3.12 package is unchanged.
+
+| Controls | Scope and severity | Expected and observed result | Evidence and next check |
+| --- | --- | --- | --- |
+| 5, 31, 51, 61–63, 72–76, 94, 98–100, 104, 107–108, 112–113 | Notices and agreement, high | The old Terms failed the version check. Both pages now show a version, date and summary. The offline test compares the documents with recorded digests and database versions. | Engineering checks the signed-out pages, browser review, saved receipt, cancellation and retries on every revision. Keep prior release commits and digests, assign a new identifier for any changed text and add a migration changing the current pair. |
+| 10–24, 58–59, 79–80, 119 | Account isolation, high | Only a verified session can confirm the current pair. Each account has one original server timestamp per pair. No acceptance is inferred from a visit, prior agreement or notification preferences. | Database reviewer runs the isolated acceptance and recovery tests, including staff verification, stale sessions, revoked access, duplicate writes and prior versions. Verify the private table and signed-out denial after release. |
+| 1–5, 41–47, 55–57, 65–73, 101–105, 121–123 | Release, medium | Build, shell, update and signed Android file checks passed locally. | Release owner applies migration 075 after the candidate passes tests and before publishing the web client. Verify the production HTML, scripts, anonymous denial and APK digests. A web rollback preserves acceptance records. |

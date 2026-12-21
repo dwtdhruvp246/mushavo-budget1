@@ -263,6 +263,7 @@ async function checkAccess(candidate) {
   return access;
 }
 function landingPath(access, next) {
+  if (next==='policies' && !access.staff_mfa_required) return '/terms#policy-review';
   if (access.staff_role || access.staff_mfa_required) {
     if (next==='methods' && (access.staff_mfa_required || access.staff_role==='Super Admin')) return '/admin?tab=Payment+Methods';
     const id=next==='finance' && financeRecord();

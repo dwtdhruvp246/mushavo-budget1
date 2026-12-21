@@ -418,6 +418,7 @@ function writeWorkspaceScreen(section, body, ready = true) {
   if (main && renderedGeneration === frameKey) {
     main.dataset.workspacePage = section;
     main.innerHTML = heading + body;
+    if (ready) globalThis.policyReview?.mount(main);
     for (const link of document.querySelectorAll('.workspace-screen [data-section]')) {
       if (link.dataset.section === section) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
@@ -431,6 +432,7 @@ function writeWorkspaceScreen(section, body, ready = true) {
     '<div class="shell workspace-shell">'+workspaceSidebar(data.w,section)+
     '<main class="workspace-content" id="workspace-content" data-workspace-page="'+safe(section)+'" tabindex="-1">'+heading+body+
     '</main></div>'+(business?workspaceBottomBar(section):'')+'</div>';
+  if (ready) globalThis.policyReview?.mount(document.getElementById('workspace-content'));
   if (!business) {
     const scope=data;
     const refresh=async()=>{try {

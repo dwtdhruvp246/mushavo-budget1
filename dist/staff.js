@@ -834,6 +834,7 @@ async function adminPage(mode = 'reload') {
       root.innerHTML = staffLayout(role,allowed,tab,body,now,customer);
     }
     staffBell.mount();
+    globalThis.policyReview?.mount(document.getElementById('staff-content'));
     if (tab==='Settings' && role==='Super Admin' && window.Capacitor?.isNativePlatform?.()) void loadStaffAndroidNotice(root.querySelector('[data-android-manage]'));
     if (financeDetail && result.finance) staffFinance.restore();
     if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();

@@ -85,6 +85,7 @@ async function checkWorker() {
   assert.equal(h.activity.skips,1);
   const cache = [...h.stores.entries()].find(([name])=>/^mushavo-shell-[a-f\d]{20}$/.test(name))[1];
   assert.ok(cache.has('/') && cache.has('/pricing/') && cache.has('/release-update.js'));
+  assert.ok(['/policy-review.js','/policy-review.css','/policy-content.js'].every(asset=>cache.has(asset)));
   assert.ok(cache.has('/pwa-install.js'),'The install check must work in the cached shell');
   assert.ok(!cache.has('/config.js') && !cache.has('/assets/inter-latin.woff2'));
   assert.ok(h.calls.every(c=>c.options.credentials==='omit' && c.options.cache==='reload'));
