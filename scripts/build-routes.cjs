@@ -56,3 +56,20 @@ for (const route of ['workspace','v1']) {
     ['exchange','workspace-content','workspace-nav','spending-trends','payment-export'], {appMenu:true});
 }
 writePage('admin/index.html', [...currencyInputs,'plan-comparison','android-release','staff','staff-finance','shared'], ['staff','staff-finance'], {appMenu:true});
+
+// Email actions remain separate from the active website session. Load no
+// analytics, saved account, release navigation or third-party assets here.
+for (const route of ['confirm','reset']) {
+  const directory=path.join(dist,'email',route);
+  fs.mkdirSync(directory,{recursive:true});
+  fs.writeFileSync(path.join(directory,'index.html'),[
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
+    '<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">',
+    '<title>Mushavo Budget</title><meta name="theme-color" content="#00806B">',
+    '<script src="/theme.js"></script><script defer src="/pwa-install.js"></script>',
+    '<link rel="stylesheet" href="/account-email.css"></head><body>',
+    '<main id="app"><noscript>Enable JavaScript to check your account link.</noscript></main>',
+    '<script src="/config.js"></script><script src="/account-email.js"></script></body></html>'
+  ].join('\n'));
+}

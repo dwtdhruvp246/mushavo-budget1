@@ -1,0 +1,159 @@
+/* These pages share the sign-in surface, typography and appearance choices. */
+.android-pilot .mobile-account > section {
+  min-width:0;
+  padding-top:clamp(14px,4vw,20px);
+  overflow-wrap:anywhere;
+}
+.mobile-account .pa-top {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:18px;
+  gap:10px;
+}
+.mobile-account .pa-top img {
+  flex:none;
+  background:white;
+  border-radius:12px;
+}
+.mobile-account .pa-top button,
+.mobile-account .pa-password button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:.35rem;
+  min-height:var(--mb-target);
+  padding:0 .6rem;
+  color:var(--mb-dark);
+  background:transparent;
+  box-shadow:none;
+  border:0;
+  font-size:.9rem;
+  font-weight:650;
+}
+.mobile-account .pa-top button {margin-left:-.6rem}
+.mobile-account h1 {
+  margin:0;
+  color:var(--mb-title);
+  font-size:clamp(1.35rem,6.4vw,1.65rem);
+  font-weight:740;
+  line-height:1.2;
+  letter-spacing:-.035em;
+}
+.mobile-account h1:focus {outline:none}
+.mobile-account section > p {
+  max-width:none;
+  margin:8px 0 20px;
+  text-align:left;
+  text-wrap:pretty;
+  font-size:.92rem;
+  line-height:1.5;
+}
+.mobile-account form,
+.mobile-account form > label,
+.mobile-account .pa-password {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:6px;
+}
+.mobile-account form {gap:16px}
+.mobile-account form label {
+  color:var(--mb-ink);
+  font-size:.875rem;
+  font-weight:650;
+}
+.mobile-account form input:not([type=hidden]) {
+  width:100%;
+  min-width:0;
+  min-height:48px;
+  padding:11px 12px;
+  font:450 1rem/1.45 var(--mb-font);
+  scroll-margin-block:12px 72px;
+}
+.mobile-account .pa-password > div {position:relative}
+.mobile-account .pa-password input:not([type=hidden]) {padding-right:4.5rem}
+.mobile-account .pa-password button {
+  position:absolute;
+  inset-block:0;
+  right:3px;
+  margin-block:auto;
+  height:var(--mb-target);
+}
+.mobile-account .currency-preferences {
+  border-top:1px solid var(--mb-line);
+  padding-top:16px;
+}
+.mobile-account .currency-options [role=option] {font-size:.91rem}
+.mobile-account .currency-options [role=option] > span {min-width:0}
+.mobile-account .currency-chips {padding:0}
+.mobile-account .currency-chips li {font-size:.83rem}
+.mobile-account .currency-chips button {min-width:44px;min-height:44px}
+.mobile-account .currency-preferences :is(.currency-feedback,.currency-hint) {
+  color:var(--mb-muted);
+  font-size:.81rem;
+  line-height:1.45;
+}
+.mobile-account .pa-terms {
+  font-size:.83rem;
+  line-height:1.55;
+  color:var(--mb-muted);
+}
+.mobile-account .pa-terms p {margin:0}
+.mobile-account .pa-terms p+p {margin-top:.6rem}
+.mobile-account .pa-terms a {
+  display:inline;
+  font-size:inherit;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.mobile-account button.primary {
+  display:block;
+  width:100%;
+  min-height:50px;
+  padding:11px;
+  font-size:1rem;
+  font-weight:700;
+  background:var(--mb-green);
+  color:white;
+  border:0;
+  border-radius:var(--mb-control);
+  box-shadow:var(--mb-action-shadow);
+}
+.mobile-account button:disabled {cursor:progress;opacity:.72}
+.mobile-account .error:not([hidden]),
+.mobile-login section > .pa-success {
+  margin:0;
+  padding:12px;
+  border-radius:var(--mb-control);
+  font-size:.875rem;
+  line-height:1.45;
+  background:var(--mb-red-bg,#fef2f2);
+  color:var(--mb-danger);
+}
+.mobile-login section > .pa-success {
+  max-width:none;
+  margin-bottom:16px;
+  background:var(--mb-mint);
+  color:var(--mb-dark);
+}
+
+.android-pilot .mobile-login :is(.phone-confirm,.phone-forgot) {
+  display:flex;align-items:center;justify-content:center;min-height:44px;
+  border:0;background:transparent;box-shadow:none;font-size:.875rem;
+  font-weight:650;color:var(--mb-dark);padding:0;width:100%
+}
+.android-pilot #mb-email {
+  width:min(26rem,calc(100% - 2rem));padding:1.35rem;border-radius:1.45rem;
+  max-height:88dvh;overflow:auto;overscroll-behavior:contain;border:0;
+  color:var(--mb-title);background:var(--mb-white);overflow-wrap:anywhere
+}
+#mb-email::backdrop {background:rgba(8,31,49,.6);backdrop-filter:blur(3px)}
+#mb-email img {background:white;border-radius:12px}
+#mb-email h1 {margin:.7rem 0;font-size:1.45rem}
+#mb-email p {font-size:.96rem;line-height:1.5;margin:.6rem 0 1rem}
+#mb-email label {display:grid;gap:.4rem;margin:1rem 0;font-weight:600}
+#mb-email :is(button,input) {width:100%;min-height:46px}
+#mb-email [data-link-close] {margin-top:.6rem}
+html[data-theme=dark] .android-pilot #mb-email {background:#142734;color:#f2f7fa}
+html[data-theme=dark] #mb-email input {background:#0b171f;color:#f2f7fa;border-color:#56848b}
+html[data-theme=dark] .mobile-login :is(.phone-forgot,.phone-confirm) {color:#79e4cc}

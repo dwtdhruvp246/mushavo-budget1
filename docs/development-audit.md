@@ -310,3 +310,12 @@ Engineering owns controls 10–24, 36, 38–47, 51–52, 58–60, 65–73, 78–
 - Compare actual payment dates across currencies and matching days. Reconcile reversed entries, filters, exports and Business permissions. Check spreadsheet escaping and Android sharing after account changes.
 - Restrict subscription history to verified Super Admin sessions. Check attribution, prior terms, older records, renewals and repeat requests. Preserve existing grant and payment rules.
 - Verify the signed upgrade over 1.3.10 and confirm the website version and download together. Keep prior downloads and the operator's saved update notice.
+
+## Account links and Android forms
+
+Engineering owns controls 6–28, 41–47, 58–59, 65–73, 79–80, 96–105 and 119–123. Test with fictional identities and a disposable mail service. Record the commit and run for the browser, Android and isolated backend before promotion.
+
+- Open signup, password recovery and resend inside the signed-out Android app. Verify Free availability, currency preferences, duplicate submissions, offline handling, errors, dark mode and Android Back. Continue to open policy and purchase pages on the website.
+- Check direct confirmation and recovery with the isolated inbox. Reject malformed, expired, wrong-purpose and already-used links. Preserve existing sessions and staff verification. Keep credentials out of logs, persistent client storage and requests for static assets.
+- Match the public domain declaration to the release certificate. Test the cold and warm Android intent routes, both fallback pages and older email links. Publish and check both fallback pages before switching the email templates. Restore the old template destination if a delivery issue appears.
+- Verify the signed installation over 1.3.11 and publish the matching menu version and download together. Leave the administrator's notice unchanged.

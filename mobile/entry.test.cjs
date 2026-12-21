@@ -78,17 +78,20 @@ function fixture(role,customer=false) {
   return {login,screen,state,context,app,session:()=>JSON.parse(sessionStorage.getItem('mb.session'))};
 }
 
-test('first visit and plan controls open only the intended public website pages in the browser',async()=>{
+test('account forms stay in-app while subscription and sign-in handoffs use only approved website pages',async()=>{
   const {context,app,state,session}=fixture(null,true);
-  assert.match(app.innerHTML,/type="button" data-phone-web="signup" aria-describedby="phone-create-help"/);
-  assert.match(app.innerHTML,/Sign up on the website, then return here to sign in/);
+  for(const mode of ['signup','forgot','resend']) {
+    assert.ok(app.innerHTML.includes('data-phone-account="'+mode+'"'),mode);
+    assert.equal(typeof vm.runInContext("pageForms.get('phone-"+mode+"')",context),'function');
+  }
+  assert.doesNotMatch(app.innerHTML,/data-phone-web="signup"|Sign up on the website|href="\/(forgot-password|resend|create-account)/);
   const opened=[],messages=[];
   context.Capacitor={Plugins:{Browser:{open:async({url})=>opened.push(url)}}};
   context.notify=message=>messages.push(message);
   async function click(phoneWeb) {
     let prevented=false;
     const button={disabled:false,dataset:{phoneWeb}};
-    await state.openPage({target:{closest:()=>button},preventDefault(){prevented=true;}});
+    await state.openPage({target:{closest:selector=>selector==='button[data-phone-web]'?button:null},preventDefault(){prevented=true;}});
     assert.ok(prevented);
     assert.equal(button.disabled,false);
   }
@@ -97,15 +100,15 @@ test('first visit and plan controls open only the intended public website pages 
   await click('website');
   await click('https://example.invalid');
   context.navigator.onLine=false;
-  await click('signup');
+  await click('plans');
   assert.match(messages.at(-1),/Reconnect/);
-  assert.deepEqual(opened,['https://mushavobudget.com/create-account/','https://mushavobudget.com/pricing/',
+  assert.deepEqual(opened,['https://mushavobudget.com/pricing/',
     'https://mushavobudget.com/sign-in/']);
   assert.equal(session(),null);
   context.navigator.onLine=true;
   context.Capacitor.Plugins.Browser.open=async()=>{throw Error('unavailable');};
-  await click('signup');
-  assert.match(messages.at(-1),/mushavobudget\.com\/create-account\//);
+  await click('plans');
+  assert.match(messages.at(-1),/mushavobudget\.com\/pricing\//);
 });
 
 test('Android bundles the current dashboard styles, history and currency code from the website',()=>{

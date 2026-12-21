@@ -195,8 +195,11 @@ async function phone(t, role, width, {offline=false,live=false}={}) {
     items.every(item=>item.getBoundingClientRect().height>=44)),'Sign-in controls must be touch-friendly');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Sign-in overflows a phone');
   if (role.customer && !offline && !live) await capture(page,'01-sign-in');
-  await page.locator('[href="/forgot-password"]').click();
-  assert.deepEqual(await page.evaluate(()=>window.testBridge.links),['https://mushavobudget.com/forgot-password']);
+  await page.locator('[data-phone-account=forgot]').click();
+  await page.locator('[data-form=phone-forgot]').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.testBridge.links),[]);
+  await page.locator('[data-phone-back]').click();
+  await page.locator('#mobile-login').waitFor();
   await page.locator('input[name=email]').fill(user.email);
   await page.locator('input[name=password]').fill('fixture-only-password');
   if(offline) await context.setOffline(true);

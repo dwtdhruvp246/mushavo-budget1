@@ -136,7 +136,7 @@ screen_matches() {
       return 0
     fi
   done
-  echo "Did not see expected state on the disposable Android lock check: $label"
+  echo "Did not see expected state on the disposable Android check: $label"
   return 1
 }
 for launch in cold warm; do
@@ -168,4 +168,29 @@ PYTHON
   [[ "$contents" != *mushavo.lock.v1* ]]
   echo "Offline Android $launch lock and password fallback passed without a biometric sensor."
 done
+
+# Controls 6–9, 10–24, 34–35, 44–47, 117–118. Explicit delivery exercises
+# the built app offline, independent of the disposable key's domain status.
+# No real account, mail or verification request is involved.
+device shell am force-stop "$package"
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
+confirm_marker=$(printf 'a%.0s' {1..64})
+reset_marker=$(printf 'b%.0s' {1..64})
+open_link() {
+  device shell am start -W -n "$package/.MainActivity" \
+    -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "$1" >/dev/null
+  screen_matches "$2"
+  if grep -Fq -e "$confirm_marker" -e "$reset_marker" -e 'token_hash=' "$tmp/lock.xml"; then
+    echo 'Unexpected email link data on screen.'
+    exit 1
+  fi
+}
+open_link "https://mushavobudget.com/email/confirm/#token_hash=$confirm_marker" "Confirm your email"
+before=$(device shell pidof "$package")
+# The manifest matches this path, but a query must not replace the current link.
+open_link "https://mushavobudget.com/email/reset/?invalid=1#token_hash=$reset_marker" "Confirm your email"
+open_link "https://mushavobudget.com/email/reset/#token_hash=$reset_marker" "Reset your password"
+test "$before" = "$(device shell pidof "$package")"
+echo "Offline Android cold confirmation, invalid URL rejection and warm reset handoff passed."
 device uninstall "$package"

@@ -1,6 +1,12 @@
-# Mushavo Budget • Android 1.3.11
+# Mushavo Budget • Android 1.3.12
 
 This is the Android application for existing customer and staff accounts. Sign-in uses the same service as mushavobudget.com. Changes made while signed in affect the live business and workspace records. Use a dedicated test account for trials. The sign-in page opens offline. Account access, reading current records and saving changes require internet.
+
+## Release 1.3.12
+
+Android version code 12 upgrades the signed 1.3.11 app. Account creation, password reset requests and confirmation resends run directly inside the app. New confirmation and reset emails can use verified Android links on mushavobudget.com. Browser fallback pages work without an installed app. Older callbacks and workspace invitations retain their existing destinations.
+
+Verify the two exact App Links paths, the production release certificate and the hosted declaration. Check real in-place installation over 1.3.11, cold and warm link delivery with fictional markers, explicit confirmation, private password entry, expiry and retries. Update both version labels together with the signed download.
 
 ## Release 1.3.11
 
@@ -31,9 +37,9 @@ Check local paid dates around midnight, the active month after resume, confirmat
 
 The app adds Android navigation, an app icon, a phone sign-in screen, the shared Inter typeface and mobile layouts, Android print and CSV sharing for reports and browser handoff for short-lived receipt links including Business records. It bundles the customer and staff interfaces and uses the existing Supabase public client configuration. Private storage and server access checks stay in force. No customer data or signing keys are packaged.
 
-- Use the website for account creation, customer renewals and subscription purchases. The phone shows plan status and keeps the free-plan schedule selection.
-- Complete password recovery, email confirmation and invitation verification in the browser. Then return to the app to sign in.
-- Choose phone alerts separately from email reminders and the in-app bell. Biometric authentication, offline payment submissions and app store distribution remain out of scope.
+- Use the website for privacy, terms, customer renewals and subscription purchases. The phone shows plan status and keeps the free-plan schedule selection.
+- Complete new account emails in the app or on the website. Workspace invitation verification still uses the browser.
+- Choose phone alerts separately from email reminders and the in-app bell. Offline payment submissions and app store distribution remain out of scope.
 - Web code changes require a fresh build. The app refreshes records on entry, after edits, on return to the foreground and when connectivity returns. The website may need a refresh to show mobile edits.
 
 ## Remembered sign-in and workspace refresh

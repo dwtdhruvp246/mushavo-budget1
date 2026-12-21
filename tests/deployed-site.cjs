@@ -163,7 +163,24 @@ async function verify() {
     assert.ok(await get('/'+file)===expected,'Waiting for the current '+file);
   }));
   console.log('Verified deployed appearance, savings, spending, export and staff assets against the tested build.');
-  if (production) await verifyAndroid(config);
+  if (production) {
+    const assetPath='/.well-known/assetlinks.json';
+    const statement=await fetch(origin+assetPath,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+    assert.equal(statement.status,200);
+    assert.match(statement.headers.get('content-type')||'',/^application\/json\b/i);
+    assert.deepEqual(await statement.json(),require('../dist/.well-known/assetlinks.json'));
+    for(const path of ['/email/confirm/','/email/reset/']){
+      const response=await fetch(origin+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
+      assert.equal(response.status,200);
+      assert.match(response.headers.get('cache-control')||'',/no-store/);
+      assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+      assert.equal(response.headers.get('x-frame-options'),'DENY');
+      assert.equal(await response.text(),fs.readFileSync('dist'+path+'index.html','utf8'));
+    }
+    for(const ext of ['css','js'])assert.equal(await get('/account-email.'+ext),fs.readFileSync('dist/account-email.'+ext,'utf8'));
+    console.log('Verified the signed Android App Links association and both private browser fallback pages on production.');
+    await verifyAndroid(config);
+  }
   console.log(`${production ? 'Production' : 'Preview'} serves the current application, public home, sign-in shell, Analytics direct link and logo. Backend is ${production ? 'production' : config.url ? 'isolated' : 'disconnected'}.`);
 }
 (async () => {

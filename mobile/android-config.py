@@ -47,7 +47,17 @@ for key, value in {
     'roundIcon':'@mipmap/mushavo'
 }.items():
     app.set(A + key, value)
-app.find('activity').set(A + 'windowSoftInputMode','adjustResize')
+launcher = app.find('activity')
+launcher.set(A + 'windowSoftInputMode','adjustResize')
+launcher.set(A + 'launchMode','singleTask')
+# Only these two HTTPS destinations belong in the app. Keep purchases,
+# invitations, policies and old email links on their existing browser routes.
+for path in ['/email/confirm/', '/email/reset/']:
+    link = ET.SubElement(launcher,'intent-filter',{A+'autoVerify':'true'})
+    ET.SubElement(link,'action',{A+'name':'android.intent.action.VIEW'})
+    for category in ['DEFAULT','BROWSABLE']:
+        ET.SubElement(link,'category',{A+'name':'android.intent.category.'+category})
+    ET.SubElement(link,'data',{A+'scheme':'https',A+'host':'mushavobudget.com',A+'path':path})
 tree.write(manifest, encoding='utf-8', xml_declaration=True)
 (res/'xml').mkdir(exist_ok=True)
 excludes = ''.join('<exclude domain="'+kind+'" path="."/>' for kind in
@@ -60,11 +70,28 @@ activity.write_text('''package com.mushavobudget.app;
 
 import android.os.Bundle;
 import android.content.Intent;
+import android.net.Uri;
 import android.view.WindowManager;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     MushavoBiometricPlugin.Gate gate;
+
+    // An exported activity may also receive explicit, unverified intents.
+    // Check the original encoded URL, never a partially decoded or rebuilt URL.
+    private static Intent takeAccountLink(Intent source) {
+        if (source == null || source.getData() == null) return null;
+        String url = source.getDataString();
+        source.setData(null);
+        if (!Intent.ACTION_VIEW.equals(source.getAction()) ||
+            (source.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ||
+            url == null || url.length() > 240 ||
+            !url.matches("https://mushavobudget[.]com/email/(confirm|reset)/#token_hash=[A-Za-z0-9_-]{32,160}")) {
+            return null;
+        }
+        return new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -72,9 +99,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MushavoSessionPlugin.class);
         registerPlugin(MushavoBiometricPlugin.class);
         registerPlugin(MushavoPushPlugin.class);
+        // Do not retain a one-use link in Bridge.getIntentUri across page
+        // changes. The App plugin retains appUrlOpen until JS subscribes.
+        Intent link = takeAccountLink(getIntent());
         MushavoMessagingService.capture(this, getIntent());
         super.onCreate(state);
         gate = new MushavoBiometricPlugin.Gate(this, getBridge().getWebView());
+        if (state == null && link != null) super.onNewIntent(link);
     }
     @Override
     public void onResume() {
@@ -88,7 +119,8 @@ public class MainActivity extends BridgeActivity {
     }
     @Override
     public void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
+        Intent link = takeAccountLink(intent);
+        super.onNewIntent(link == null ? intent : link);
         MushavoMessagingService.capture(this,intent);
     }
 }

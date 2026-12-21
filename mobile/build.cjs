@@ -35,7 +35,7 @@ for(const file of [...new Set([...styles,...staffStyles,...features,'mushavo','t
 }
 const icon = 'assets/pwa-icon-maskable-512.png';
 fs.copyFileSync(path.join(__dirname,icon),path.join(dir,icon));
-for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js','push.js','push.css','inbox.js','inbox.css','biometric.js','biometric.css']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
+for (const file of ['mobile.css','mobile.js','staff-proof.js','android-update.css','android-update.js','saved-session.js','live-workspace.js','push.js','push.css','inbox.js','inbox.css','biometric.js','biometric.css','account-forms.js','account-forms.css','account-links.js']) fs.copyFileSync(path.join(__dirname,file),path.join(dir,file));
 write('config.js','window.MUSHAVO_CONFIG=Object.freeze('+JSON.stringify({url,key,siteOrigin})+');\n');
 require('./companion.cjs')(dir);
 require('./transport.cjs')(dir);
@@ -107,11 +107,11 @@ function documentShell(styles, scripts) {
   '<meta name="application-version" content="'+version+'"><title>Mushavo Budget</title>',
   '<link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>',
   '<script src="/theme.js"></script>',
-  ...[...styles,'mobile','mushavo','android-update','push','inbox','biometric','theme'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
+  ...[...styles,'mobile','mushavo','android-update','push','inbox','biometric','theme','account-forms'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">'),
   '</head><body class="android-pilot"><div id="connection" role="status" hidden>Offline · Reconnect to continue</div>',
   '<div id="app"></div><dialog id="dialog" aria-labelledby="dialog-title"></dialog>',
   '<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>',
-  ...['config',...scripts,'transport','android-update','saved-session','biometric',...(scripts.includes('app')?['live-workspace']:[]),'inbox','push','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
+  ...['config',...scripts,'transport','android-update','saved-session','biometric',...(scripts.includes('app')?['live-workspace']:[]),'inbox','push','account-forms','account-links','mobile'].map(name=>'<script src="/'+name+'.js"></script>'),
   '</body></html>'
   ].join('\n');
 }

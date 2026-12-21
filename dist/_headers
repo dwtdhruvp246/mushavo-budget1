@@ -36,3 +36,13 @@
   Content-Disposition: attachment
   Cache-Control: public, max-age=86400
   X-Robots-Tag: noindex
+
+/.well-known/assetlinks.json
+  Content-Type: application/json
+  Cache-Control: public, max-age=300
+
+/email/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; connect-src https://bjmtgskdsuvkkseiarrk.supabase.co; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'

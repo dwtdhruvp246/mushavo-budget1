@@ -6,16 +6,17 @@ const onCustomerPage = () => !staffDocument && isWorkspaceRoute();
 const plansPage = 'https://mushavobudget.com/pricing/';
 // These browser handoffs never include an account, workspace, token or quote.
 const phonePages = new Map([
-  ['signup','https://mushavobudget.com/create-account/'],
   ['plans',plansPage],
   ['website','https://mushavobudget.com/sign-in/']
 ]);
-const mobileLinks = new Set(['/forgot-password','/resend','/privacy','/privacy#requests','/terms','/contact?topic=Support','/sign-in/?next=invitations']);
+const mobileLinks = new Set(['/privacy','/privacy#requests','/terms','/contact?topic=Support','/sign-in/?next=invitations']);
 let leaving = false;
 
 async function mobileSignOut() {
   if (leaving) return;
   leaving = true;
+  window.phoneEmail?.clear();
+  window.phoneForms?.clear();
   savedSession.stop();
   const token = session?.access_token;
   setSession(null);
@@ -45,14 +46,12 @@ function showPhoneLogin() {
     '<label for="password">Password</label><div class="phone-password">'+
     '<input type="password" name="password" id="password" enterkeyhint="go" autocomplete="current-password" required placeholder="Enter your password">'+
     '<button type="button" id="reveal" aria-controls="password" aria-label="Show password">Show</button></div>'+
-    '<a class="phone-forgot" href="/forgot-password">Forgot password?</a>'+
+    '<button type="button" class="phone-forgot" data-phone-account="forgot">Forgot password?</button>'+
     '<p role="alert" class="error" '+(message?'':'hidden')+'>'+safe(message)+'</p>'+
     '<button class="phone-continue" type="submit"><span aria-live="polite">Sign in</span>'+
     '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></form>'+
-    '<button class="phone-create" type="button" data-phone-web="signup" aria-describedby="phone-create-help">'+
-    'Create account <span aria-hidden="true">↗</span></button>'+
-    '<small id="phone-create-help">Sign up on the website, then return here to sign in.</small>'+
-    '<a class="phone-confirm" href="/resend">Resend confirmation email</a></section>'+
+    '<button class="phone-create" type="button" data-phone-account="signup">Create account</button>'+
+    '<button type="button" class="phone-confirm" data-phone-account="resend">Resend confirmation email</button></section>'+
     '<footer><a href="/privacy">Privacy</a><i aria-hidden="true"></i><a href="/terms">Terms of use</a>'+
     (window.mushavoTheme?.control()||'')+'<small>Android · Version '+safe(appVersion())+'</small></footer></main>';
   const password = document.getElementById('password');
@@ -112,6 +111,14 @@ document.addEventListener('workspace-drawer-change',()=>{
   if (bar) bar.inert=!!document.querySelector('.drawer-open');
 });
 document.addEventListener('click',async event=>{
+  const account=event.target.closest?.('button[data-phone-account]');
+  if (account) {
+    event.preventDefault();
+    if (!leaving && !session?.user && !document.querySelector('#mobile-login[aria-busy=true]')) {
+      await window.phoneForms.open(account.dataset.phoneAccount);
+    }
+    return;
+  }
   const button=event.target.closest?.('button[data-phone-web]');
   if (button) {
     event.preventDefault();
@@ -143,6 +150,8 @@ function phoneBack({canGoBack}) {
   if (leaving) return;
   if (window.phoneLock?.blocked()) { void nativeApp?.minimizeApp(); return; }
   if (window.androidUpdates?.back()) return;
+  if (window.phoneEmail?.back()) return;
+  if (window.phoneForms?.back()) return;
   if (window.phoneLock?.back()) return;
   if (window.androidPush?.back()) return;
   if (dlg.open) {
@@ -167,6 +176,7 @@ window.addEventListener('online',showNetworkState);
 window.addEventListener('offline',showNetworkState);
 showNetworkState();
 
+window.phoneEmail?.start(nativeApp);
 if (nativeApp) {
   void nativeApp.addListener('backButton',phoneBack);
   let backgroundAt;
@@ -174,6 +184,7 @@ if (nativeApp) {
     if (!isActive) { backgroundAt=Date.now(); window.phoneLock?.pause(); window.liveWorkspace?.pause(); return; }
     if (window.phoneLock && !await window.phoneLock.enter()) return;
     window.androidUpdates?.resume();
+    window.phoneEmail?.resume();
     window.androidPush?.resume();
     savedSession.resume();
     window.liveWorkspace?.resume();
@@ -197,6 +208,7 @@ window.addEventListener('pageshow',event=>{
 // The web console expects /admin in history. Capacitor serves its own local
 // HTML entry for that page so staff and workspace handlers never run together.
 function openPhone() {
+  window.phoneEmail?.ready();
   if (staffDocument) {
     document.body.dataset.surface='staff';
     history.replaceState(null,'','/admin'+location.search+location.hash);
