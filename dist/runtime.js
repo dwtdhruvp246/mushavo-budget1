@@ -191,6 +191,19 @@ async function refreshSession() {
   })();
   try { return await refreshRequest; } finally { refreshRequest = null; }
 }
+// A paid date is a calendar date on the device. Only dated payment writes use
+// this hint. The server validates the zone and supplies the clock itself.
+function paymentDateHeaders(path, opts) {
+  if (opts.method !== 'POST' || !path.startsWith('/rest/v1/rpc/') ||
+      !opts.body?.p_date || !Object.hasOwn(opts.body,'p_method')) return {};
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone && /^[A-Za-z0-9_+/-]{1,80}$/.test(zone)) {
+      return {'X-Client-Info':'mushavo-budget/1 tz='+zone};
+    }
+  } catch { /* Older WebViews use the server's UTC fallback. */ }
+  return {};
+}
 async function api(path, opts = {}, retry = true) {
   const usesSession = !Object.hasOwn(opts, 'token');
   const subject = usesSession ? session?.user?.id : null;
@@ -207,7 +220,8 @@ async function api(path, opts = {}, retry = true) {
   const res = await fetch(backendUrl(path), {
     method:opts.method || 'GET',
     signal:opts.signal, priority:opts.priority,
-    headers:{apikey:config.key, ...(token && {Authorization:'Bearer ' + token}), 'Content-Type':'application/json', ...opts.headers},
+    headers:{apikey:config.key, ...(token && {Authorization:'Bearer ' + token}), 'Content-Type':'application/json',
+      ...paymentDateHeaders(path,opts), ...opts.headers},
     ...(opts.body && {body:JSON.stringify(opts.body)})
   });
   const raw = await res.text();
@@ -325,7 +339,7 @@ const emailRetryWindows = new WeakMap();
 document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if ('close' in button.dataset) dlg.close();
+  if ('close' in button.dataset && globalThis.unsavedWork?.canDismiss?.(dlg)!==false) dlg.close();
   if ('signout' in button.dataset) {
     try { await post('/auth/v1/logout', {}); } catch {}
     setSession(null);

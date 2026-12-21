@@ -90,7 +90,7 @@ const budgetPlanner=(()=>{
     s.item={b,date,slot,item,target,entries,payments,saved};const currency=b.currency;
     const held=entries.reduce((n,e)=>n+minor(e.amount,currency),0n),left=minor(item.left,currency);
     const can=workspaceCanRecord(b),mayRelease=workspaceCanRecord(),manage=mayRelease && (s.scope.w.kind==='Personal'||['Owner','Reviewer'].includes(s.scope.role));
-    const rows=[['Due date',date],['Amount due',money(slot.amount,currency)],['Recorded',money(item.paid,currency)],['Remaining',money(item.left,currency)]];
+    const rows=[['Due date',date],[slot.estimated?'Estimated amount':'Amount due',money(slot.amount,currency)],['Recorded',money(item.paid,currency)],['Remaining',money(item.left,currency)]];
     let body='<dl class="bp-facts">'+rows.map(([k,v])=>'<div><dt>'+safe(k)+'</dt><dd>'+safe(v)+'</dd></div>').join('')+'</dl>';
     if(can)body+=block('Recurring bill',button('Edit this installment','edit-one')+button('Change this and future installments','edit-future')+(left===minor(slot.amount,currency)?button('Skip this installment','skip'):''));
     if(target){

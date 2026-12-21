@@ -11,6 +11,8 @@ function financeFixture(ids) {
       amount:i===48?'0.00':i===49?'14.00':'5.00',status:i===49?'Declined':'Approved',
       purchase_type:i===48?'seats':i%2?'renew':'new',method:i===48?null:'Bank transfer'};
   });
+  // A first Personal upgrade and a later renewal share the same plan.
+  decisions[1].purchase_type='new';
   decisions[2].reference='=1+2';
   decisions.push({id:ids.invoice,reference:'Account payment 1648',payment_date:'2026-08-02',reviewed_at:'2026-08-04T12:00:00Z',
     plan:'Family',cycle:'Monthly',currency:'KWD',amount:'10.005',status:'Approved',purchase_type:'renew',method:'EFT'});
@@ -45,8 +47,11 @@ function financeFixture(ids) {
         result.trend.push({currency:code,day,sales:items.length,income:income(items)});
       }
       for(const plan of new Set(paid.map(row=>row.plan))) {
-        const items=paid.filter(row=>row.plan===plan);
-        result.breakdown.push({currency:code,plan,purchase_type:items[0].purchase_type,sales:items.length,income:income(items)});
+        const group=paid.filter(row=>row.plan===plan);
+        for(const purchase_type of new Set(group.map(row=>row.purchase_type))) {
+          const items=group.filter(row=>row.purchase_type===purchase_type);
+          result.breakdown.push({currency:code,plan,purchase_type,sales:items.length,income:income(items)});
+        }
       }
     }
     return result;
@@ -74,6 +79,8 @@ async function checkStaffFinance({frame,doc,q,go,until,expect,resize,fits,widths
       const idsInFile=new Set(rows.map(row=>row.split(',')[0]));
       expect(header.includes('Invoice ID') && rows.length===51 && idsInFile.size===51 &&
         rows.some(row=>row.includes('Transfer 800')) && rows.some(row=>row.includes("'=1+2")) &&
+        rows.some(row=>row.includes('Transfer 801') && row.includes('"Personal","Monthly","New subscription"')) &&
+        rows.some(row=>row.includes('Transfer 803') && row.includes('"Personal","Monthly","Renewal"')) &&
         rows.some(row=>row.includes('Declined') && row.endsWith('"14.00","0.00"')) &&
         rows.some(row=>row.includes(ids.invoice) && row.includes('10.005')),
         'CSV must include every decision once, across pages, with exact decimal amounts');
@@ -115,6 +122,11 @@ async function checkStaffFinance({frame,doc,q,go,until,expect,resize,fits,widths
   expect(q('[data-finance-audit] [data-decision="Declined"]') && q('[data-finance-audit] [data-decision="No charge"]') &&
     [...doc().querySelectorAll('[data-finance-breakdown]')].some(el=>el.textContent.includes('Business') &&
       el.textContent.includes('120.00')),'Missing separate free and declined decisions or paid sales breakdown');
+  const personal=[...doc().querySelectorAll('[data-finance-breakdown] li')]
+    .filter(el=>el.querySelector('strong')?.textContent==='Personal');
+  expect(personal.length===2 && personal.some(el=>el.textContent.includes('New subscription') && el.textContent.includes('5.00')) &&
+    personal.some(el=>el.textContent.includes('Renewal') && el.textContent.includes('115.00')),
+    'A Personal upgrade and its renewals must appear separately in Analytics');
   const trace=q('[data-finance-audit] details');
   trace.querySelector('summary').click();
   expect(trace.open && trace.textContent.includes(links()[0].dataset.staffInvoice) &&

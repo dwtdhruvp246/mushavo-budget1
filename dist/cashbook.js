@@ -218,11 +218,14 @@ function cashEntries(account) {
     index.period=periodKey;
   }
   const summary=index.summary;
+  const filtered=needle!=='' || state.filter!=='All movements';
   return {count:countText(count),html:`<div id="cash-entries"><div class="cb-table-head"><b>Date and details</b><b class="cb-in">Cash In</b><b class="cb-out">Cash Out</b></div>
     ${groupsHTML|| (account?cashEmpty('No matching entries','Change the period or add a Cashbook movement.'):cashEmpty('No Cashbook account','Add an account to start your ledger.'))}
     <div class="cb-entry-actions">${cashButton('+ Cash In','cash','Cash In')}${cashButton('− Cash Out','cash','Cash Out')}</div>
-    ${summary?`<div class="cb-totals">${[['Cash In','in'],['Cash Out','out'],['Balance','closing']].map(([label,key])=>`<div>${label}<b>${cashFmt(summary[key],account.currency)}</b></div>`).join('')}</div>
+    ${summary?`${filtered?'<p class="cb-total-note">Totals include all movements for this '+(range.from?'period':'account')+', including entries hidden by filters.</p>':''}
+    <div class="cb-totals">${[['Cash In','in'],['Cash Out','out'],['Balance','closing']].map(([label,key])=>`<div>${label}<b>${cashFmt(summary[key],account.currency)}</b></div>`).join('')}</div>
     <div class="cb-subtotal">${range.from?'Previous balance':'Starting balance'} <b>${cashFmt(range.from?summary.opening:summary.starting,account.currency)}</b></div>
+    ${range.from && summary.starting!==0n?`<div class="cb-subtotal">Starting balance added <b>${cashFmt(summary.starting,account.currency)}</b></div>`:''}
     ${summary.transferIn||summary.transferOut?`<div class="cb-subtotal">Transfers in / out <b>${cashFmt(summary.transferIn,account.currency)} / ${cashFmt(summary.transferOut,account.currency)}</b></div>`:''}`:''}</div>`};
 }
 function cashAccounts() {

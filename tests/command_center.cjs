@@ -80,7 +80,26 @@ const emptyFamily=run('commandCenter()');
 run('data=fixture');
 checkDashboardTools(emptyFamily);
 assert.match(emptyFamily,/Schedule your first bill/);
-assert.equal(view('Paid').attention.length,2,'A status filter leaves previous unpaid actionable');
+assert.match(familyDashboard,/Totals include your Personal bills/);
+const paidOnly=view('Paid');
+assert.deepEqual(Array.from(paidOnly.groups[0],o=>o.b.id),['milk'],'The schedule narrows to paid bills');
+assert.deepEqual(Array.from(paidOnly.previous,o=>o.b.id),['rent'],'Earlier unpaid bills remain separate');
+assert.ok(paidOnly.byId.has('rent/2026-10-01'),'An earlier unpaid bill remains actionable');
+assert.ok(paidOnly.byId.has('insurance/2026-11-05'),'Family assignments still resolve while the schedule is filtered');
+for (const status of ['Paid','Overdue','Upcoming','Partial','Due soon']) {
+  ctx.filtered=view(status);
+  assert.equal(run('commandMetrics(filtered)'),metrics,status+' must preserve the unfiltered USD 29.50 due, 19% paid and USD 34.50 outstanding');
+  assert.equal(run('commandWorkload(filtered)'),workload,status+' must preserve the full Family assignments');
+}
+const filteredFamily=run("filter='Paid';commandCenter()");
+assert.match(filteredFamily,/status filter keeps totals and earlier unpaid bills unchanged/);
+assert.match(filteredFamily,/No matching payments/);
+run("filter='All statuses'");
+assert.doesNotMatch(run("commandCenter()"),/status filter keeps/);
+scope.commandPersonal.w={...home,owner_id:'other'};
+assert.doesNotMatch(run('commandCenter()'),/Totals include your Personal bills/);
+assert.ok(run('commandCenter()').includes(run("money('21.50','USD')")),'Ignore a different owner’s Personal bill');
+scope.commandPersonal.w=home;
 scope.bills.push(schedule('later late','house','2026-11-12','20'));
 assert.deepEqual(Array.from(view().groups[0].slice(0,2),o=>o.b.id),['insurance','later late'],'The oldest overdue balance comes first even when partly paid');
 scope.bills.pop();
@@ -90,6 +109,8 @@ scope.payments.push(pay('retired','2026-11-01','40'),pay('retired','2026-11-01',
 const archivedView=view();
 ctx.archivedView=archivedView;
 const archivedMetrics=run('commandMetrics(archivedView)');
+ctx.filtered=view('Paid');
+assert.equal(run('commandMetrics(filtered)'),archivedMetrics,'Status filtering must preserve partial payment history for retired schedules');
 assert.equal(archivedView.inactiveHistory[0].overdue,false,'A historical partial balance is outside active overdue status');
 assert.equal(run('occurrenceStatusLabel(archivedView.inactiveHistory[0])'),'Partial · Schedule removed');
 assert.ok(archivedMetrics.includes("title=\""+run("money('129.50','USD')")+"\""),'Monthly due includes the retired recorded installment once');
@@ -142,6 +163,7 @@ model=view();ctx.model=model;
 assert.equal(model.workloads.size,0);
 assert.match(run('commandMetrics(model)'),/Bills left<\/span><strong>1/);
 const checkedPersonal=run('commandCenter()');
+assert.doesNotMatch(checkedPersonal,/Totals include your Personal bills/);
 function checkDashboardTools(markup) {
   assert.doesNotMatch(markup,/Will I have enough until payday|Check forecast|data-planner="forecast"|cc-tools/i);
   assert.equal((markup.match(/data-planner="targets"/g)||[]).length,1,'Keep one entry to set-aside targets');

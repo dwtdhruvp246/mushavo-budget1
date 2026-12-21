@@ -15,6 +15,25 @@ globalThis.unsavedWork = (() => {
     return operations.size > 0 || Array.from(document.forms).some(form => drafts.has(form) && activeForm(form));
   }
 
+  // Only user exits ask. Successful saves and session teardown close the
+  // dialog directly. Leave staff notices and announcements to their guards.
+  const financialForms = new Set([
+    'bill','record','purchase','proof','invoice','movement','edit-payment',
+    'cc-schedule','cc-record','cc-purchase','bp-edit','confirm-amount',
+    'cash-payment','cash-movement','cash-edit','cash-reverse','cash-account',
+    'biz-record','biz-command','biz-proof','biz-opening','biz-account','biz-budget'
+  ]);
+  function canDismiss(dialog, phoneBack=false) {
+    const forms = Array.from(dialog.querySelectorAll('form')).filter(form =>
+      financialForms.has(form.dataset.form) || 'billingPurchase' in form.dataset);
+    if (forms.length && Array.from(operations).some(op=>forms.includes(op.form))) return false;
+    const edited = forms.length ? forms.some(form=>drafts.has(form)) : phoneBack && hasPending();
+    return !edited || confirm('Close without saving?');
+  }
+  document.addEventListener('cancel', event => {
+    if (event.target.id === 'dialog' && !event.defaultPrevented && !canDismiss(event.target)) event.preventDefault();
+  }, true);
+
   function beforeUnload(event) {
     if (!hasPending()) return;
     event.preventDefault();
@@ -52,7 +71,7 @@ globalThis.unsavedWork = (() => {
   document.addEventListener('close', stopIfClean, true);
 
   function begin(form) {
-    const operation = Symbol(), revision = drafts.get(form);
+    const operation = {form}, revision = drafts.get(form);
     operations.add(operation);
     listen();
     return function finish(saved = false) {
@@ -62,5 +81,5 @@ globalThis.unsavedWork = (() => {
       stopIfClean();
     };
   }
-  return {begin, hasPending};
+  return {begin, hasPending, canDismiss};
 })();
