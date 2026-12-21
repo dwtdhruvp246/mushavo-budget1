@@ -1357,3 +1357,17 @@ body:has(.staff-inbox[open]) { overflow: hidden; }
   [data-push-review] .push-actions button { flex:1 0 100%; }
 }
 @media print { #dialog:has([data-push-editor]) { display:none; } }
+
+#dialog form[data-form="grant"] { min-width:0; overflow-wrap:anywhere; }
+#dialog form[data-form="grant"] :is(input,select,textarea) { min-width:0; max-width:100%; width:100%; }
+#dialog form[data-form="grant"] [hidden] { display:none; }
+#dialog form[data-form="grant"] p { margin:0; line-height:1.45; }
+#dialog form[data-form="grant"] small { line-height:1.5; }
+#dialog .grant-owner, #dialog [data-grant-fields], #dialog .grant-review, #dialog .grant-review section {
+  display:grid; gap:.75rem; min-width:0;
+}
+#dialog .grant-owner { gap:.2rem; }
+#dialog .grant-review { grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); }
+#dialog .grant-review section { gap:.4rem; align-content:start; padding:1rem; border:1px solid #cbd5df; border-radius:12px; }
+#dialog .grant-review section:last-child { border-color:#71b4a1; background:#eef9f5; color:#154b41; }
+#dialog .grant-review h3 { margin:0; font-size:.94rem; }

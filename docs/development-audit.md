@@ -281,3 +281,15 @@ Controls 10–24, 36, 38–47, 51–52, 58–60, 65–73, 79–80, 83–84, 90�
 - A Paid filter could suggest the whole month was paid. Run command_center.cjs for whole-month totals, earlier unpaid bills and Family scope.
 - A first paid Personal upgrade could appear as a renewal. Run finance_sale_types.sql and staff_finance_browser.cjs. Check both sale types in the report and exported audit with no change to income, review permissions or original actions.
 - An on-screen Close could silently discard a payment draft. Run payment_drafts.cjs, the customer browser scenarios and Android phone tests. Check Close, Escape and Android Back, keeping proof and field values on cancellation.
+
+## Android 1.3.10 and reviewed subscription grants
+
+Engineering owns controls 10–24, 36, 41–49, 51–52, 58–60, 65–73, 78–82, 83–89, 90–92, 96–97, 101–116 and 119. Record each run against the candidate commit. Use only isolated identities, test notifications and fictional subscription grants for writes.
+
+- First-time users could not reach signup and View plans returned to a status page. Check the fixed external destinations, guidance, comparison, manual refresh and return to sign-in on a phone.
+- Family totals always included Personal bills. Compare both scopes for each month, search, status and account. Keep the current combined default.
+- Taps lost payment decisions and announcements. Check inbox list, exact detail, receipt, decline reason, original audience, expired session, staff permissions, sign-out, duplicate delivery and account changes.
+- A saved preference did not confirm that a phone had received a message. Check Android permission, registration, cooldown, consent removal and dispatch separately from the local acknowledgement. Keep tests private and distinguish provider acceptance from device receipt.
+- Matching staff grants by a typed name could create an unwanted workspace. Select a verified owner and exact workspace, or explicitly choose creation. Exercise preview, role loss, changed terms, retry, the private audit record and opt-in grant notices. Check existing workspaces and billing history during isolated recovery.
+
+Before publication repeat the database and browser suites and verify the signed installation over 1.3.9 on Android 15. Retain the existing customer notice and all prior hosted downloads. Recheck these controls when changing phone delivery, staff grants or access.

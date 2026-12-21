@@ -96,6 +96,60 @@ assert.match(filteredFamily,/status filter keeps totals and earlier unpaid bills
 assert.match(filteredFamily,/No matching payments/);
 run("filter='All statuses'");
 assert.doesNotMatch(run("commandCenter()"),/status filter keeps/);
+// This preference belongs only to the viewer and that particular Family.
+assert.match(familyDashboard,/data-cc-scope="combined" aria-pressed="true"[^>]*>Family \+ my bills/);
+assert.match(familyDashboard,/data-cc-scope="family" aria-pressed="false"[^>]*>Family only/);
+assert.doesNotMatch(emptyFamily,/data-cc-scope/,'No personal workspace is available to combine');
+const storedScopes=new Map();
+ctx.sessionStorage={getItem:key=>storedScopes.get(key)??null,setItem:(key,val)=>storedScopes.set(key,val)};
+run("const realRedraw=drawWorkspace;drawWorkspace=()=>commandCenter();filter='Paid';commandCenter()");
+function chooseScope(value) {
+  const btn={dataset:{ccScope:value}};
+  callbacks.click.at(-1)({target:{closest:()=>btn}});
+}
+chooseScope('family');
+assert.equal(storedScopes.size,1);
+assert.equal(run('filter'),'Paid');
+assert.equal(run('month'),'2026-11');
+const familyOnly=run("commandCenter()");
+assert.match(familyOnly,/data-cc-scope="family" aria-pressed="true"/);
+assert.doesNotMatch(familyOnly,/Totals include your Personal bills|Next personal bill/);
+assert.match(familyOnly,/26% paid this month/);
+assert.ok(familyOnly.includes(run("money('21.50','USD')")));
+assert.ok(familyOnly.includes(run("money('26.50','USD')")));
+assert.match(familyOnly,/Assigned to me<\/span><strong>2</);
+for (const status of ['All statuses','Paid','Overdue','Upcoming','Partial','Due soon']) {
+  ctx.filtered=view(status);
+  assert.match(run('commandMetrics(filtered)'),/26% paid this month/);
+  assert.equal(ctx.filtered.byId.has('toll/2026-11-30'),false);
+  assert.equal(run('commandWorkload(filtered)'),workload);
+}
+const extra=scope.commandPersonal;
+extra.bills.push(schedule('early','home1','2026-09-01','1'),schedule('later','home1','2027-02-01','1'),
+  schedule('retired','home1','2026-11-01','10',{paused:true}));
+extra.payments.push(pay('retired','2026-11-01','3'));
+const justFamily=view();
+assert.deepEqual(Array.from(justFamily.previous,x=>x.b.id),['rent']);
+assert.equal(justFamily.next.b.id,'rent');
+assert.equal(justFamily.inactiveHistory.length,0);
+assert.equal(justFamily.byId.has('later/2027-02-01'),false);
+run("data={...fixture,bills:[],payments:[]};filter='All statuses'");
+const emptyFamilyOnly=run('commandCenter()');
+assert.match(emptyFamilyOnly,/Schedule your first bill/);
+assert.match(emptyFamilyOnly,/data-cc-scope="combined" aria-pressed="false"/,'Empty Family must still allow switching back');
+run("data={...fixture,w:{...fixture.w,id:'another-family'}}");
+assert.match(run('commandCenter()'),/Next personal bill/,'A second Family starts with the combined view');
+run("data={...fixture,userId:'guest',commandPersonal:{...fixture.commandPersonal,w:{...fixture.commandPersonal.w,owner_id:'guest'}}};session.user.id='guest'");
+assert.match(run('commandCenter()'),/Next personal bill/,'Another account has its own preference');
+run("data=fixture;session.user.id='me';commandCenter()");
+assert.equal(run('commandView.next.b.id'),'rent','Reopening the first Family restores its own choice');
+chooseScope('combined');
+assert.equal(run('commandView.next.b.id'),'early');
+assert.equal(run('commandView.inactiveHistory.length'),1);
+assert.ok(run("commandView.byId.has('later/2027-02-01')"));
+extra.bills.splice(-3);extra.payments.pop();
+ctx.restored=view();assert.equal(run('commandMetrics(restored)'),metrics);
+run('drawWorkspace=realRedraw');
 scope.commandPersonal.w={...home,owner_id:'other'};
 assert.doesNotMatch(run('commandCenter()'),/Totals include your Personal bills/);
 assert.ok(run('commandCenter()').includes(run("money('21.50','USD')")),'Ignore a different owner’s Personal bill');
@@ -163,7 +217,7 @@ model=view();ctx.model=model;
 assert.equal(model.workloads.size,0);
 assert.match(run('commandMetrics(model)'),/Bills left<\/span><strong>1/);
 const checkedPersonal=run('commandCenter()');
-assert.doesNotMatch(checkedPersonal,/Totals include your Personal bills/);
+assert.doesNotMatch(checkedPersonal,/Totals include your Personal bills|data-cc-scope/);
 function checkDashboardTools(markup) {
   assert.doesNotMatch(markup,/Will I have enough until payday|Check forecast|data-planner="forecast"|cc-tools/i);
   assert.equal((markup.match(/data-planner="targets"/g)||[]).length,1,'Keep one entry to set-aside targets');
