@@ -36,3 +36,7 @@ assert.equal(require('node:crypto').createHash('sha256').update(apk).digest('hex
 const upgrade=fs.readFileSync('dist/downloads/Mushavo-Budget-1.3.8.apk');
 assert.equal(require('node:crypto').createHash('sha256').update(upgrade).digest('hex'),
   '4c6130cb6bc66c76ef70b9ee62c7165e6213cabc9a91e9a6009bc74cdef1fa9e', 'The published APK must match the signed 1.3.8 release');
+
+const release139=fs.readFileSync('dist/downloads/Mushavo-Budget-1.3.9.apk');
+assert.equal(require('node:crypto').createHash('sha256').update(release139).digest('hex'),
+  'a9145df7ca25ba4b9884221fa188f3b086a4746401218966f5443b2c22011e67', 'The published APK must match the signed 1.3.9 release');

@@ -57,7 +57,7 @@ async function verifyAndroid(config) {
   assert.ok(response.ok, 'Android must be able to check for updates before sign-in');
   const notice = JSON.parse((await response.text()) || 'null');
   assert.ok(notice===null || ['optional','required'].includes(notice.mode),'Invalid Android notice');
-  for (const version of ['1.3.7','1.3.8']) {
+  for (const version of ['1.3.7','1.3.8','1.3.9']) {
     const path='/downloads/Mushavo-Budget-'+version+'.apk';
     const apk=await fetch(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
     assert.equal(apk.status,200,'Waiting for the signed APK '+version);
@@ -71,7 +71,7 @@ async function verifyAndroid(config) {
     signal:AbortSignal.timeout(12000)
   });
   assert.ok([401,403].includes(anonymous.status),'The announcement centre must reject signed-out visitors');
-  console.log('Verified Android update check, restricted announcement centre and exact signed 1.3.7 and 1.3.8 APKs on production.');
+  console.log('Verified Android update check, restricted announcement centre and exact signed 1.3.7, 1.3.8 and 1.3.9 APKs on production.');
 }
 async function verify() {
   await verifyStaticHeaders(origin);
