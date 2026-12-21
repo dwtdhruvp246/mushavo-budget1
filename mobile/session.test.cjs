@@ -49,9 +49,15 @@ async function install(t,{fresh=false,staff=false,expired=false,disabled=false,b
   }
   await context.addInitScript(()=>{
     window.lifecycle={};
+    window.firstBellUpdate=new Promise(resolve=>document.addEventListener('family-notifications-updated',()=>resolve(true),{once:true}));
     window.Capacitor={isNativePlatform:()=>true,Plugins:{
       App:{addListener:async(name,fn)=>{window.lifecycle[name]=fn;},minimizeApp:async()=>{}},
       ...(window.lockEnabled ? {MushavoBiometric:{
+        screenshots:async({userId,enabled})=>{
+          if(userId && enabled!==undefined)window.captureOwner=enabled?userId:null;
+          window.capturing=!!userId && userId===window.captureOwner;
+          return {enabled:window.capturing};
+        },
         status:async()=>({enabled:await window.lockEnabled(),available:!window.noSensor}),
         access:async()=>{
           if (!await window.needsUnlock()) return;
@@ -184,6 +190,9 @@ test('Concurrent access expiry rotates once and the replacement survives restart
   const page=await reopen();
   await page.locator('#command-center').waitFor();
   assert.deepEqual(state.saved,credential(1));
+  // Wait for the independently scheduled initial bell read to finish on its
+  // original credential before deliberately expiring it for the two requests.
+  await page.waitForFunction(()=>window.firstBellUpdate);
   state.expiredAccess='Bearer fictional-access-1';
   await page.evaluate(async()=>{ await Promise.all([checkAccess(),checkAccess()]); });
   assert.equal(state.refreshes,2);
@@ -342,4 +351,26 @@ test('Biometric unlock still requires staff MFA and unavailable sensors cannot c
   assert.equal(await page.locator('[data-change-lock]').count(),0);
   assert.equal(state.lock,true);
   assert.equal(state.workspaces,0);
+});
+
+test('Customer Settings exposes the opt-in and sign-out closes screenshot access',async t=>{
+  const {reopen}=await install(t,{biometric:true});
+  const page=await reopen();
+  await page.waitForFunction(()=>!!window.allowUnlock);
+  await page.evaluate(()=>window.allowUnlock());
+  await page.locator('#command-center').waitFor();
+  await page.locator('[data-workspace-menu]:visible').first().click();
+  await page.locator('#workspace-navigation [data-section="Settings"]').click();
+  await page.getByRole('heading',{name:'Privacy & Security'}).waitFor();
+  const toggle=page.locator('[data-phone-capture]:enabled');
+  await toggle.waitFor();
+  assert.equal(await toggle.isChecked(),false);
+  await toggle.click();
+  await page.waitForFunction(()=>window.capturing===true);
+  assert.ok(await toggle.isChecked());
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.locator('#workspace-content [data-signout]').click();
+  await page.locator('#mobile-login').waitFor();
+  assert.equal(await page.locator('[data-phone-capture]').count(),0);
+  assert.equal(await page.evaluate(()=>!!window.capturing),false);
 });

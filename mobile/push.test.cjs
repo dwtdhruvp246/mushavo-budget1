@@ -56,6 +56,7 @@ async function install(t,opts={}) {
         remember:async({userId,device:id,prefs})=>{
           if(!n.enabled || id!==device || userId!==session.user.id) throw Error();
           await window.writeChoices(prefs);
+          n.remembered=true;
         },
         decline:async()=>{n.asked=true;},
         disable:async({forget=false}={})=>{
@@ -268,6 +269,8 @@ test('Finance can set alerts without Super Admin settings and taps recheck invoi
 test('Cold start syncs a consenting phone and opens an invitation without storing credentials in the page',async t=>{
   const {page,state}=await install(t,{enabled:true,tap:{id:grantId,kind:'invitations',route:'invitation',reference:''}});
   await page.getByText('No workspace invitations').waitFor();
+  // Opening the invitation and the native binding refresh run independently.
+  await page.waitForFunction(()=>handset.remembered===true);
   assert.equal(state.requests[0]?.p_action,'sync');
 });
 test('Private tests require an explicit send, and provider acceptance alone is not shown as delivery',async t=>{
