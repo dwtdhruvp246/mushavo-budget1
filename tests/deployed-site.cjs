@@ -135,6 +135,13 @@ async function verify() {
   const analytics = await get('/admin?tab=Analytics');
   const [versionTag, releaseVersion] = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="([\d.]+)">/);
   const {terms,privacy}=require('../dist/policy-content.js').versions;
+  if (production) {
+    const signupScript=await get('/auth.js');
+    assert.ok(signupScript.includes('By creating an account, you agree to our') &&
+      signupScript.includes("signup_agreement:{action:'create_account',terms:'"+terms+"',privacy:'"+privacy+"'}"),
+      'Waiting for the signup disclosure and matching agreement versions');
+    console.log('Production verified Create account disclosure and current document versions.');
+  }
   const workspaceShells = await Promise.all(['/workspace/','/v1/'].map(get));
   for (const html of [analytics, ...workspaceShells]) {
     assert.ok(html.includes('src="/policy-review.js"') &&

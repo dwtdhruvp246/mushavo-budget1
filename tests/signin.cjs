@@ -351,12 +351,16 @@ async function test() {
   const immediateForm=immediate.emailForm('signup');
   await immediate.run('start()');
   assert.doesNotMatch(immediate.app.innerHTML,/approv/i);
+  const signupAgreement={action:'create_account',...require('../dist/policy-content.js').versions};
+  assert.match(immediate.app.innerHTML,/By creating an account, you agree to our <a [^>]*href="\/terms"[^>]*>Terms of use.*?and acknowledge our <a [^>]*href="\/privacy"[^>]*>Privacy policy.*?type="submit"[^>]*>Create account/s);
+  assert.doesNotMatch(immediate.app.innerHTML,/After you sign in, you can confirm/);
   await immediate.submit('signup',immediateForm);
   assert.deepEqual(immediate.redirects,['/workspace']);
   assert.ok(JSON.parse(immediate.storage.get('mb.session')).appAccess.customer);
   assert.ok(!immediate.storage.has('mb.email-verifier'));
   const registration=immediate.requests.find(r=>r.url.pathname==='/auth/v1/signup');
   assert.deepEqual(registration.body.data.currencies,['KWD','EUR','JPY']);
+  assert.deepEqual(registration.body.data.signup_agreement,signupAgreement);
   assert.ok(!('code_challenge' in registration.body));
   assert.ok(!('code_challenge_method' in registration.body));
   assert.deepEqual(immediate.calls,['/rest/v1/rpc/public_plan_comparison','/rest/v1/rpc/public_plan_comparison','/auth/v1/settings','/auth/v1/signup','/rest/v1/rpc/app_access']);
@@ -383,7 +387,9 @@ async function test() {
   assert.ok(!paid.calls.includes('/auth/v1/signup'),'A stale signup form must recheck availability');
   paid.catalogue.plans[2].available=true;
   await paid.submit('signup');
-  assert.equal(paid.requests.find(r=>r.url.pathname==='/auth/v1/signup').body.data.signup_price,'test-plan');
+  const paidSignup=paid.requests.find(r=>r.url.pathname==='/auth/v1/signup').body.data;
+  assert.equal(paidSignup.signup_price,'test-plan');
+  assert.deepEqual(paidSignup.signup_agreement,signupAgreement);
   assert.equal(paid.storage.get('mb.intent'),'test-plan');
 
   const business=harness(null,true);
@@ -463,7 +469,10 @@ async function test() {
     const request=fixture.requests.find(r=>r.url.pathname==='/auth/v1/'+type);
     assert.ok(request,'Expected Auth '+type+' request');
     assert.equal(request.url.searchParams.get('redirect_to'),fixture.location.origin+'/confirm-email/');
-    if(type==='signup')assert.deepEqual(request.body.data.currencies,['KWD','EUR','JPY']);
+    if(type==='signup'){
+      assert.deepEqual(request.body.data.currencies,['KWD','EUR','JPY']);
+      assert.deepEqual(request.body.data.signup_agreement,signupAgreement);
+    } else assert.ok(!request.body.data?.signup_agreement,'A confirmation resend is not a new agreement.');
     const verifier=fixture.storage.get('mb.email-verifier');
     assert.match(verifier,/^[a-zA-Z0-9_-]{43,128}$/);
     assert.equal(request.body.code_challenge_method.toLowerCase(),'s256');

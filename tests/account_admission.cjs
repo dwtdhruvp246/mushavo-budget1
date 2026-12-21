@@ -122,10 +122,18 @@ async function signupForMode(customer, data, immediate) {
 
 async function checkCustomer(immediate) {
   const customer = credentials(immediate ? 'immediate' : 'customer');
-  const data = {currency:'KWD',currencies:['KWD','EUR','JPY'],staff_only:true,role:'Super Admin'};
+  const agreement={action:'create_account',...require('../dist/policy-content.js').versions};
+  const data = {currency:'KWD',currencies:['KWD','EUR','JPY'],staff_only:true,role:'Super Admin',signup_agreement:agreement};
   const signup = await signupForMode(customer, data, immediate);
   const access = signup.access_token;
   const id = signup.user.id;
+  const policy=success(await rpc('policy_acceptance_status',access),'Customer signup agreement');
+  assert.equal(policy.user_id,id);
+  assert.equal(policy.terms_version,agreement.terms);
+  assert.equal(policy.privacy_version,agreement.privacy);
+  assert.ok(policy.accepted_at && Number.isFinite(Date.parse(policy.accepted_at)),'Verified signup has an agreement timestamp');
+  assert.deepEqual(success(await rpc('accept_policies',access,{p_terms:agreement.terms,p_privacy:agreement.privacy}),'Idempotent agreement'),policy);
+  console.log('Verified Create account agreement for '+(immediate?'immediate access':'confirmed email')+'.');
   assert.deepEqual(success(await rpc('app_access',access), 'Customer access'), {customer:true,staff_role:null});
   const spaces = success(await call('/rest/v1/workspaces?select=id,owner_id,kind,currency,additional_currencies',
     {token:access}), 'Personal workspace from signup');
