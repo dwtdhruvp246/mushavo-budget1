@@ -230,6 +230,7 @@ test('Staff • directory columns line up in Analytics and Workspaces on narrow 
             const cell=row.querySelector('[data-label="'+label+'"]'),head=headers[i];
             if (!head || !cell || !fits(head) || !fits(cell) || Math.abs(rect(cell).left-rect(head).left)>1 ||
                 cell.scrollWidth>cell.clientWidth+1) issues.push(label+' misaligned or clipped at record '+index);
+            if (cell && getComputedStyle(cell).borderBottomWidth!=='0px') issues.push('uneven divider '+index);
             if (i && cell?.textContent.trim()!==(i===1?item?.kind:item?.plan)) issues.push(label+' value '+index);
           }
           if (tab==='Workspaces') {
