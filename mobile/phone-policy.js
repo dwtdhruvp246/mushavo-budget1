@@ -53,7 +53,7 @@ window.phonePolicy = (() => {
       policyLink('/privacy','Privacy policy',record.privacy_version)+'</div>'+
       '<label><input type="checkbox" required data-policy-check><span>I accept the Terms of use and acknowledge the Privacy policy.</span></label>'+
       '<p role="alert"></p>'+
-      '<button type="button" class="primary" data-policy-accept disabled>Accept and continue</button>'+
+      '<button type="button" class="policy-primary" data-policy-accept disabled>Accept and continue</button>'+
       '<button type="button" data-signout>Sign out</button>';
     const box=panel.querySelector('input'),confirm=panel.querySelector('[data-policy-accept]');
     const exit=panel.querySelector('[data-signout]'),error=panel.querySelector('[role=alert]');

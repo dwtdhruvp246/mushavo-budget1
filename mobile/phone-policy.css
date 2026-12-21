@@ -55,9 +55,13 @@ html:has(#policy-dialog[open]) {overflow:hidden}
   font:600 .94rem/1.4 var(--mb-font);box-shadow:none;white-space:normal;
 }
 #policy-dialog button:hover:enabled {background:var(--mb-canvas)}
-#policy-dialog button.primary {min-height:3rem;color:white;background:var(--mb-brand);font-weight:700}
-#policy-dialog button.primary:hover:enabled {background:#075e56}
-#policy-dialog button.primary:disabled {color:var(--mb-muted);background:var(--mb-line);cursor:default;opacity:1}
+#policy-dialog button.policy-primary {min-height:3rem;color:white;background:var(--mb-brand);font-weight:700}
+#policy-dialog button.policy-primary:hover:enabled {background:#075e56}
+/* Keep the unchecked state distinct from the global dark-mode primary action. */
+#policy-dialog button.policy-primary:disabled {
+  color:var(--mb-muted);background:var(--mb-line);
+  cursor:default;opacity:1;
+}
 #policy-dialog [role=alert] {color:var(--mb-danger);font-size:.9rem}
 #policy-dialog [role=alert]:empty {display:none}
 #policy-dialog :is(button,input,a):focus-visible {outline:3px solid var(--mb-focus);outline-offset:2px}

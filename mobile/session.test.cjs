@@ -413,6 +413,19 @@ test('Policy review opens over the workspace, keeps both documents readable and 
     await page.screenshot({path:path.join(process.env.MOBILE_SCREENSHOTS,'14-policy-review.png'),
       animations:'disabled',caret:'hide'});
   }
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+  const color=()=>panel.locator('[data-policy-accept]').evaluate(async button=>{
+    await Promise.all(button.getAnimations().map(animation=>animation.finished));
+    return getComputedStyle(button).backgroundColor;
+  });
+  const disabledColor=await color();
+  if (process.env.MOBILE_SCREENSHOTS) {
+    await page.screenshot({path:path.join(process.env.MOBILE_SCREENSHOTS,'15-policy-review-dark.png'),animations:'disabled'});
+  }
+  await panel.locator('[data-policy-check]').check();
+  assert.notEqual(await color(),disabledColor,'Dark mode must distinguish the enabled action');
+  await panel.locator('[data-policy-check]').uncheck();
   await panel.locator('a[href="/terms"]').click();
   await panel.locator('a[href="/privacy"]').click();
   assert.deepEqual(await page.evaluate(()=>window.openedLinks),
