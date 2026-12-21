@@ -36,6 +36,24 @@ async function test(){
   context.box=content=>content;
   context.safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   context.displayText=context.safe;
+  context.exampleWorkspace={wid:'demo',workspace:'A & B',kind:'Family',plan:'Premium',email:'<member>@example.invalid'};
+  const workspaceList=run("renderStaffPage('Workspaces','Super Admin',{rows:[exampleWorkspace],total:51},50).body");
+  const preview=run('directoryPreview({directory:[exampleWorkspace]})');
+  for (const view of [workspaceList,preview]) {
+    for (const label of ['Workspace','Type','Plan']) {
+      assert.ok(view.includes('<th scope="col">'+label+'</th>') && view.includes('data-label="'+label+'"'),label);
+    }
+    assert.ok(view.includes('A &amp; B') && view.includes('tab=Workspaces&amp;record=demo'));
+  }
+  assert.match(workspaceList,/record=demo&amp;offset=50/);
+  assert.match(workspaceList,/data-label="Email".*&lt;member&gt;@example.invalid/);
+  assert.doesNotMatch(preview,/Email|example.invalid/);
+  assert.match(run("renderStaffPage('Workspaces','Super Admin',{rows:[],total:0}).body"),/No workspaces have been created/);
+  for (const role of ['Support','Finance']) {
+    for (const tab of ['Analytics','Workspaces']) {
+      assert.throws(()=>run("renderStaffPage('"+tab+"','"+role+"',{})"),/does not have access/);
+    }
+  }
   context.money=(amount,currency)=>currency+' '+amount;
   context.users={rows:users,total:2};
   const directory=run("renderStaffPage('Users','Super Admin',users)");

@@ -158,6 +158,57 @@ async function exerciseConsole() {
       expect(number && Number(number.textContent.trim()) === count, 'Incorrect workspace mix for '+kind);
     }
   }
+  // A correctly sized page can still have a narrow first cell. Check each
+  // column against its heading, including the preview beside Work queues.
+  async function checkDirectory(full) {
+    const table=q('main table.staff-table');
+    const rect=el=>el.getBoundingClientRect();
+    const label=full?'Workspaces':'Analytics preview';
+    const fields=['Workspace','Type','Plan'];
+    expect(table?.tHead && table.tBodies.length===1,label+' needs a directory table');
+    const heads=[...table.tHead.querySelectorAll('th')];
+    const rows=[...table.tBodies[0].querySelectorAll('tr')];
+    expect(rows.length===(full?5:4),label+' lost a directory record');
+    if(full) {
+      expect(rows.every(row=>row.matches('.entry')),'Workspace entries must still support list searches');
+      expect(table.textContent.includes('communitybookkeepingcollectivereports@accounts.example.invalid'),
+        'The full workspace directory lost its long owner email');
+    } else expect(!table.querySelector('[data-label="Email"]'),'Analytics exposed account emails');
+    await doc().fonts.ready;
+    for(const width of [320,375,390,470,520,768,901,1024,1440,1920]) {
+      await resize(width);
+      const context=label+' at '+width+'px';
+      expect(fits(width) && table.scrollWidth<=table.clientWidth+1,context+' overflowed');
+      for(const [i,name] of fields.entries()) {
+        const head=heads[i];
+        expect(visible(head) && head.textContent.trim()===name && rect(head).width>1 &&
+          rect(head).height>1,context+' missing '+name+' heading');
+        for(const row of rows) {
+          const cell=row.querySelector('[data-label="'+name+'"]');
+          expect(visible(cell) && doc().defaultView.getComputedStyle(cell).borderBottomWidth==='0px',
+            context+' has separate cell borders at different heights');
+          expect(visible(cell) && Math.abs(rect(cell).left-rect(head).left)<=1 &&
+            cell.scrollWidth<=cell.clientWidth+1,context+' misaligned or clipped '+name);
+        }
+      }
+      for(const row of rows) {
+        const link=row.querySelector('a[data-staff-record]');
+        expect(visible(link) && new URL(link.href).searchParams.get('tab')==='Workspaces' &&
+          new URL(link.href).searchParams.has('record'),context+' lost a workspace link');
+        if(!full)continue;
+        const email=row.querySelector('[data-label="Email"]');
+        expect(visible(email) && email.scrollWidth<=email.clientWidth+1,context+' clipped an email');
+        if(width<=520) {
+          expect(rect(email).width>=rect(table).width*.9 &&
+            rect(email).top>=rect(row.querySelector('[data-label="Workspace"]')).bottom-1,
+            context+' must give the email its own line');
+        } else if(width>=1024) {
+          expect(visible(heads[3]) && Math.abs(rect(email).left-rect(heads[3]).left)<=1,
+            context+' misaligned the email column');
+        }
+      }
+    }
+  }
   const activityTotal = () => Number(q('.staff-chart-total b')?.textContent.trim());
 
   localStorage.setItem('mb.session', JSON.stringify({
@@ -238,6 +289,12 @@ async function exerciseConsole() {
   await preview('analytics-mobile',375,900);
   await resize(1920);
   checkCanvas(1920,'Analytics with 30 days of data');
+  await checkDirectory(false);
+  await go('/admin?tab=Workspaces','Workspaces');
+  await checkDirectory(true);
+  await preview('directory-mobile',390,1380);
+  await preview('directory-desktop',1440,900);
+  await resize(1920);
   document.cookie = 'analytics_fixture=single; path=/';
   await go('/admin?tab=Settings','Settings');
   checkCanvas(1920,'Settings');
@@ -750,8 +807,11 @@ function staffFixtures(mixed) {
   };
   if (mixed) {
     fixtures.platform_directory.push(workspace('w2','B personal workspace','Personal','Free'),
-      workspace('w3','C family workspace','Family','Family'),workspace('w4','D business workspace','Business','Business'),
+      workspace('w3','C family workspace','Family','Family'),workspace('w4','Chiedza & Partners CommunityBookkeepingCollective','Business','Business'),
       workspace('w5','E business workspace','Business','Business'));
+    for (const row of fixtures.platform_directory) {
+      row.email=row.wid==='w4'?'communitybookkeepingcollectivereports@accounts.example.invalid':row.wid+'@example.invalid';
+    }
     fixtures.customer_access_directory.push(customer('customer2','two@example.invalid',true),customer('customer3','three@example.invalid',true));
     fixtures.prices.push(price('p1',true),price('p2',true),price('p3',true),price('p4',false));
     fixtures.enquiries.push(event('e1',1,'New',{topic:'Setup'}),event('e2',10,'Open',{topic:'Feedback'}),event('e3',44,'Closed',{topic:'Support'}));
@@ -800,7 +860,8 @@ function staffNavigation(fixtures, role, tab, offset) {
   const directory=fixtures.platform_directory;
   payload.overview={now:now.toISOString(),services,workspaces:tab==='Analytics'?{
     mix:['Personal','Family','Business'].map(kind=>({kind,count:directory.filter(w=>w.kind===kind).length})),
-    total:directory.length,customers:fixtures.customer_access_directory.length,prices:prices.length,directory:directory.slice(0,4)
+    total:directory.length,customers:fixtures.customer_access_directory.length,prices:prices.length,
+    directory:directory.slice(0,4).map(({wid,workspace,kind,plan})=>({wid,workspace,kind,plan}))
   }:null};
   return payload;
 }
@@ -859,6 +920,7 @@ const previewSizes = {
   'staff-methods-desktop':[1440,920], 'staff-methods-mobile':[375,900], 'staff-bank-mobile':[375,900],
   'staff-requests-desktop':[1440,920], 'staff-requests-mobile':[375,900],
   'analytics-desktop':[1536,924], 'analytics-mobile':[375,900],
+  'directory-desktop':[1440,900], 'directory-mobile':[390,1380],
   'finance-desktop':[1536,924], 'finance-mobile':[390,930], 'finance-analytics-desktop':[1536,1160],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],

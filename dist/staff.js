@@ -185,13 +185,24 @@ function workQueues(services) {
       <span class="staff-queue-icon" data-tone="${s.tone}">${staffIcon(s.tab)}</span><span>${s.queue}</span>
       <strong>${staffNumber.format(s.count)}</strong></a>`).join('')}</div></article>`;
 }
+function workspaceDirectoryRow(row,offset=0,full=false) {
+  const email=full && row.email?'<bdi>'+displayText(row.email)+'</bdi>':'';
+  return `<tr class="${full?'entry ':''}staff-record-row">
+    <th scope="row" data-label="Workspace">${staffRecordLink('Workspaces',row.wid,row.workspace,offset)}</th>
+    <td data-label="Type">${safe(row.kind)}</td>
+    <td data-label="Plan"><span class="staff-plan">${safe(row.plan)}</span></td>
+    ${full?`<td data-label="Email">${email}</td>`:''}</tr>`;
+}
+function workspaceDirectoryTable(rows,full=false) {
+  return `<div class="staff-directory"><table class="staff-table${full?' staff-directory-full':''}" aria-label="Workspace directory">
+    <thead><tr><th scope="col">Workspace</th><th scope="col">Type</th><th scope="col">Plan</th>${full?'<th scope="col">Email</th>':''}</tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
 function directoryPreview(w) {
   const link=`<a class="staff-panel-link" href="${staffHref('Workspaces')}">View directory</a>`;
-  const rows=w.directory.map(row=>`<tr><th scope="row" data-label="Workspace">${staffRecordLink('Workspaces',row.wid,row.workspace)}</th>
-    <td data-label="Type">${safe(row.kind)}</td><td data-label="Plan"><span class="staff-plan">${safe(row.plan)}</span></td></tr>`).join('');
+  const rows=w.directory.map(row=>workspaceDirectoryRow(row)).join('');
   return `<article class="staff-panel">${staffPanelHead('Workspace directory','',link)}
-    ${rows?`<table class="staff-table"><thead><tr><th scope="col">Workspace</th><th scope="col">Type</th><th scope="col">Plan</th></tr></thead>
-      <tbody>${rows}</tbody></table>`:'<p class="staff-empty">Workspaces will appear here when created.</p>'}</article>`;
+    ${rows?workspaceDirectoryTable(rows):'<p class="staff-empty">Workspaces will appear here when created.</p>'}</article>`;
 }
 function latestActivity(data) {
   const records=data.services.flatMap(s=>s.recent.map(record=>({
@@ -572,7 +583,8 @@ function renderStaffPage(tab, role, payload, offset=0, search) {
   const {rows,total}=payload;
   const bar=staffSearchBar(tab,search);
   function list(title, renderRow, empty, button='') {
-    const entries=rows.map(renderRow).join('');
+    const items=rows.map(renderRow).join('');
+    const entries=items && tab==='Workspaces'?workspaceDirectoryTable(items,true):items;
     const message=offset>0 && total>0?'No records on this page.':search?
       'No matching '+(tab==='Finance'?'invoices':tab==='Support'?'tickets':tab.toLowerCase())+'. Try a different search or clear the filters.':empty;
     const count=search?'<span role="status" class="staff-match-count">'+staffNumber.format(total)+(total===1?' match':' matches')+'</span>':'';
@@ -583,8 +595,8 @@ function renderStaffPage(tab, role, payload, offset=0, search) {
 
   switch(tab) {
     case 'Workspaces':
-      return {body:bar+list('Workspace directory',w=>staffRecordRow(tab,w.wid,w.workspace,[w.kind,w.plan,w.email].filter(Boolean).join(' · '),offset),
-        'No workspaces have been created.','<div class="row">'+action('Subscription history','subscription-activity')+action('Grant plan','grant')+'</div>')};
+      return {body:bar+list('Workspace directory',w=>workspaceDirectoryRow(w,offset,true),
+        'No workspaces have been created.','<div class="staff-directory-actions">'+action('Subscription history','subscription-activity')+action('Grant plan','grant')+'</div>')};
     case 'Users':
       return {body:bar+list('Customer accounts',user=>staffRecordRow(tab,user.user_id,user.email,
         user.confirmed?'Email confirmed':'Email confirmation pending',offset,action('Family ownership allowance','family-allowance',user.user_id)),
