@@ -24,7 +24,10 @@ async function start() {
   } else if (path === '/signup.html' || path === '/create-account') {
     content = await signupPage();
   } else if (path === '/app.html' || path === '/sign-in') {
-    if (query.get('next')==='invitations') content=invitationEmailPage();
+    if (query.get('next')==='invitations') {
+      content=await invitationEmailPage();
+      if (!content) return;
+    }
     else if (session) {
       try {
         location.replace(landingPath(await checkAccess(),query.get('next')));

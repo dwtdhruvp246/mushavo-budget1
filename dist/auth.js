@@ -2,6 +2,8 @@
 const emailVerifierKey = 'mb.email-verifier';
 const invitationVerifierKey = 'mb.invitation-verifier';
 const invitationEntry = '/sign-in/?next=invitations';
+const deletionProofEntry = invitationEntry+'&proof=deletion';
+const invitationReview = '/workspace?invitations=1';
 const invitationDomain = 'https://mushavobudget.com';
 const invitationCallbackHost = 'https://mushavo-budget1.pages.dev';
 
@@ -92,11 +94,42 @@ function emailRedirect(endpoint, path) {
   const destination = new URL(path, config.siteOrigin || location.origin);
   return '/auth/v1/' + endpoint + '?redirect_to=' + encodeURIComponent(destination.href);
 }
-function invitationEmailPage() {
-  const email = session?.user?.email;
-  if (!email) return authPage('login');
-  return '<section class="auth">'+pagehead('Verify your email for shared workspaces')+
-    '<div class="panel"><p>We’ll email a one-time link to '+displayText(email)+'. Check that this is the invited account. Open the link in this same browser and review your invitations here, even if you started in the Android app.</p>'+
+function deletionProofRequested() {
+  const query=new URLSearchParams(location.search);
+  return query.get('next')==='invitations' && query.get('proof')==='deletion';
+}
+async function invitationEmailPage() {
+  const {id,email}=session?.user||{};
+  if (!id || !email || !session?.access_token) return authPage('login');
+  const deletion=deletionProofRequested();
+  // The server can reuse signup confirmation for invitations. Deletion review
+  // still requires the explicit email link for this browser session.
+  if (!deletion) {
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),10000);
+    let verified;
+    try {
+      verified=await rpc('invitation_mailbox_verified',{},{signal:controller.signal});
+    } catch (error) {
+      if (error.code==='session_expired') {
+        setSession(null);
+        return authPage('login');
+      }
+      if (redirectSessionError(error)) return '';
+      // A network failure is not a reason to request another email.
+    } finally { clearTimeout(timer); }
+    if (session?.user?.id!==id || session.user.email!==email) return authPage('login');
+    if (verified===true) {
+      location.replace(invitationReview);
+      return '';
+    }
+    if (verified!==false) return linkMessage('Couldn’t check invitations',
+      'Check your connection and try again.',btn('Try again',invitationEntry,'primary')+btn('Open my workspace','/workspace'));
+  }
+  const instructions=deletion ? 'Open the link in this browser to return to account deletion review.' :
+    'Check that this is the invited account. Open the link in this same browser and review your invitations here, even if you started in the Android app.';
+  return '<section class="auth">'+pagehead(deletion?'Verify your email for account deletion review':'Verify your email for shared workspaces')+
+    '<div class="panel"><p>We’ll email a one-time link to '+displayText(email)+'. '+instructions+'</p>'+
     form('invitation-verification','','Send verification link')+'</div></section>';
 }
 function base64Url(bytes) {
@@ -123,12 +156,14 @@ async function sendConfirmationEmail(endpoint, fields) {
 }
 
 async function completeInvitationEmail(code) {
+  let deletion=false;
   const unavailable = () => linkMessage('Verification link unavailable',
     'Open a fresh verification link in the browser where you requested it.',
-    btn('Check for invitations',invitationEntry,'primary'));
+    deletion ? btn('Request a new link',deletionProofEntry,'primary') : btn('Check for invitations',invitationEntry,'primary'));
   try {
     const saved=JSON.parse(localStorage.getItem(invitationVerifierKey) || 'null');
     if (!saved || session?.user?.id!==saved.userId) return unavailable();
+    deletion=saved.deletion===true;
     const candidate=await api('/auth/v1/token?grant_type=pkce',{method:'POST',token:null,
       body:{auth_code:code,code_verifier:saved.verifier}},false);
     if (candidate?.user?.id!==saved.userId || candidate.user.email?.toLowerCase()!==saved.email ||
@@ -136,8 +171,10 @@ async function completeInvitationEmail(code) {
     await api('/rest/v1/rpc/verify_invitation_mailbox',{method:'POST',body:{},token:candidate.access_token},false);
     await checkAccess(candidate);
     localStorage.removeItem(invitationVerifierKey);
+    if (deletion) return linkMessage('Email verified','You can now review your shared workspaces.',
+      btn('Return to account deletion review','/privacy#requests','primary'));
     return linkMessage('Email verified','Review and respond to invitations in this browser. You can also find them under the notification bell in your Personal workspace.',
-      btn('Review invitations','/workspace?invitations=1','primary')+btn('Open my workspace','/workspace'));
+      btn('Review invitations',invitationReview,'primary')+btn('Open my workspace','/workspace'));
   } catch { return unavailable(); }
 }
 
@@ -242,7 +279,8 @@ if (type === 'login') {
   const signedIn = await api('/auth/v1/token?grant_type=password', {method:'POST', token:null, body:{email:v.email,password:v.password}});
   const access = await checkAccess(signedIn);
   const next=new URLSearchParams(location.search).get('next');
-  return {redirectTo:access.customer && next==='invitations' ? invitationEntry : landingPath(access,next)};
+  if (access.customer && next==='invitations') return {redirectTo:deletionProofRequested()?deletionProofEntry:invitationEntry};
+  return {redirectTo:landingPath(access,next)};
 }
 if (type==='invitation-verification') {
   const user=session?.user;
@@ -254,7 +292,7 @@ if (type==='invitation-verification') {
   await api('/auth/v1/otp?redirect_to='+encodeURIComponent(callback),{method:'POST',token:null,
     body:{email,create_user:false,...challenge.fields}});
   if (session?.user?.id!==user.id) throw Error('The signed-in account changed.');
-  localStorage.setItem(invitationVerifierKey,JSON.stringify({userId:user.id,email,verifier:challenge.verifier}));
+  localStorage.setItem(invitationVerifierKey,JSON.stringify({userId:user.id,email,verifier:challenge.verifier,deletion:deletionProofRequested()}));
   f.innerHTML='<p role="status">Check your inbox and open the latest link in this browser.</p>';
   return;
 }

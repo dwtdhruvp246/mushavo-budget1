@@ -76,6 +76,7 @@ async function run() {
   space.review_session=null;
   await action('open');
   assert.match(host.innerHTML,/verify.*email/i);
+  assert.match(host.innerHTML,/href="\/sign-in\/\?next=invitations&amp;proof=deletion"/);
   assert.doesNotMatch(host.innerHTML,/data-form="account-deletion"/);
   await assert.rejects(submit('on'),/verify.*email/i);
   assert.equal(calls.some(c=>c.url.includes('grant_type=password')),false);
