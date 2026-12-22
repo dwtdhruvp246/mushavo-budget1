@@ -156,6 +156,12 @@ async function checkCustomer(immediate) {
   assert.equal(exact.length,1);
   assert.equal(exact[0].decimal_value,'99999999999999.999','API must retain all digits at the ledger limit');
   const session = success(await login(customer), 'Password sign-in with no staff intervention');
+  // Exercise the real Auth timestamps, including a new password session that
+  // did not itself open the signup email. Auto-confirm is not proof.
+  const hub=success(await rpc('family_hub',session.access_token,{p_workspace:spaces[0].id}),'Check Family signup proof');
+  assert.equal(hub.mailbox_verified,!immediate,'Family access should reuse only a confirmed email signup');
+  console.log(immediate ? 'Immediate signup retained separate Family verification.' :
+    'Confirmed signup reused for Family access on a fresh password sign-in.');
   const saved = success(await call('/rest/v1/workspaces?select=id,currency,additional_currencies',
     {token:session.access_token}), 'Open original workspace again');
   assert.deepEqual(saved,[{id:spaces[0].id,currency:'USD',additional_currencies:['KWD','JPY']}]);

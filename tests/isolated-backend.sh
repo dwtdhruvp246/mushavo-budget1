@@ -102,7 +102,7 @@ budget_tables=(
   public.billing_catalog mushavo_internal.payment_methods mushavo_internal.payment_method_changes
   public.prices mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
   mushavo_internal.savings_goals mushavo_internal.savings_goal_actions mushavo_internal.policy_acceptances
-  mushavo_internal.pending_signup_agreements
+  mushavo_internal.pending_signup_agreements mushavo_internal.mailbox_changes
   public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
   public.accounts public.movements mushavo_internal.cashbook_edits mushavo_internal.cash_requests public.budgets public.requests
   public.bills public.bill_schedule_versions public.bill_occurrences public.bill_amount_adjustments public.payments
