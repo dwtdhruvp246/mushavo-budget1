@@ -366,3 +366,10 @@ At web baseline `79823756` and Android baseline `195f5801`, the narrow Analytics
 
 - Controls 10–24, 44–47, 58–59, 65–73, 79–80, 101–105 and 119–123 apply. Run the browser checks with fictional workspaces, including long names and emails. Check navigation, filters and pagination. Review the phone and desktop captures and the Development audit results for the candidate commit.
 - No database or permission changes. Verify the deployed staff assets. Keep Android 1.3.15 as the public download until the signed 1.3.16 upgrade has passed installation checks. Keep the existing update notice.
+
+## Super Admin email delivery
+
+At baseline `6f920b73`, the payment review queue selected both Finance and Super Admin. Daily reminders could also reach a customer who became a Super Admin. Migration 079 limits review emails to Finance, suppresses automated due emails for Super Admin and cancels only waiting deliveries of those kinds. Existing staff alerts, Finance access, customer receipts, sign-in and user-requested account verification stay available.
+
+- Engineering and QA cover controls 10–24, 41–49, 58–59, 65–73, 78–82, 96, 101–116 and 119–123. Run the payment notification, connected budget, inbox, staff alert and recovery fixtures before deployment. Test role changes between queueing and delivery. Confirm five Finance alerts and five owner messages with no Super Admin mail in the isolated inbox.
+- Verify the two internal recipient functions, existing execute permissions, pending queues and payment notification switch after deployment. Check the production site and isolated recovery runs against the release commit. Keep account identifiers, invitation links and credentials out of the repository.

@@ -124,7 +124,9 @@ try {
       end$$;
       commit;`);
     assert.equal(sql(`select quote_snapshot->>'payment_country' from public.invoices where id='${id}'`),'ZW');
-    await check([admin,finance],'Payment awaiting review','/admin',{tab:'Finance',record:id});
+    await check([finance],'Payment awaiting review','/admin',{tab:'Finance',record:id});
+    assert.equal(sql(`select count(*) from mushavo_internal.payment_mail
+      where invoice_id='${id}' and recipient='${admin}'`),'0','No Super Admin email should be queued');
     sql(`begin;
       ${session(reviewer)}
       select public.billing_review('${id}',${!decline},'Private decision');
@@ -155,11 +157,11 @@ try {
   // Both first Personal and subsequent renewal use the same 'renew' RPC action.
   assert.equal(await purchase(payPersonal,newReceipt,'USD 12.50'),personal);
   assert.equal(await purchase(payPersonal,'Subscription renewed successfully – Payment receipt','USD 12.50'),personal);
-  assert.equal(received.size,15);
+  assert.equal(received.size,10);
   // Only the genuine renewal is handled by the pre-existing subscription queue.
   assert.equal(sql(`select count(*),count(*) filter(where state='sent' and attempts=1)
     from mushavo_internal.payment_mail where invoice_id in
-    (select id from public.invoices where user_id='${owner}')`),'14|14');
+    (select id from public.invoices where user_id='${owner}')`),'9|9');
   assert.equal(sql(`select count(*),count(*) filter(where kind='approved' and state='sent' and attempts=1)
     from mushavo_internal.subscription_mail where owner_id='${owner}'`),'1|1');
 } finally {
@@ -181,4 +183,4 @@ try {
 }
 assert.equal(sql(`select not enabled and details='{}'::jsonb from mushavo_internal.payment_methods where country='ZW' and key='cash'`),'t');
 assert.equal(sql(`select count(*) from mushavo_internal.payment_method_changes where changed_by='${admin}'`),'0');
-console.log('Isolated inbox verified 10 private staff alerts and 5 owner decisions, including extra places, first Personal approval and a single renewal receipt.');
+console.log('Isolated inbox verified 5 Finance alerts, no Super Admin email and 5 owner decisions, including extra places, first Personal approval and a single renewal receipt.');
