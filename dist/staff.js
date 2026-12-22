@@ -845,11 +845,10 @@ async function adminPage(mode = 'reload') {
     } else {
       root.innerHTML = staffLayout(role,allowed,tab,body,now,customer);
     }
-    staffBell.mount();
+    staffBell.mount(mode);
     globalThis.policyReview?.mount(document.getElementById('staff-content'));
     if (tab==='Settings' && role==='Super Admin' && window.Capacitor?.isNativePlatform?.()) void loadStaffAndroidNotice(root.querySelector('[data-android-manage]'));
     if (financeDetail && result.finance) staffFinance.restore();
-    if (mode==='refresh' || mode==='reload' && hasShell) staffBell.refresh();
     if (direct && notice==='ticket' && mode==='alert') root.querySelector('#staff-content [data-thread]')?.click();
     const detailName=root.querySelector('.staff-record-name');
     document.title = (detailName?'Record details · ':'')+tab+' · Platform Admin | Mushavo Budget';
@@ -1455,10 +1454,11 @@ const staffBell=(()=>{
 
   let active;
   const reset=()=>{active?.stop();active=null;};
-  function mount(){
+  function mount(mode){
     const trigger=root.querySelector('[data-staff-bell]');
     if(!trigger || !adminData?.userId || adminData.userId!==session?.user?.id){reset();return;}
-    if(active?.current()){active.settings();return;}
+    const page=location.pathname+location.search;
+    if(active?.current()){active.visit(page,mode);return;}
     reset();
     const {userId,role}=adminData, panel=root.querySelector('[data-staff-notifications]');
     const current=()=>trigger.isConnected && adminData?.userId===userId && session?.user?.id===userId && adminData.role===role;
@@ -1466,7 +1466,8 @@ const staffBell=(()=>{
     const list=$('[data-alert-list]'), badge=trigger.querySelector('.staff-bell-count'),markAll=$('[data-alert-read-all]');
     const message=$('.inbox-message'), status=$('.inbox-footer span');
     const controller=new AbortController(),listen=(el,type,fn)=>el.addEventListener(type,fn,{signal:controller.signal});
-    let seq=0, writing=false, loading=false, unread=0, filter='All', prefs, watermark, rows=[], lastPoll=0;
+    let seq=0, writing=false, loading=false, unread=0, filter='All', prefs, watermark, rows=[];
+    let lastPage=page, lastRead=null, listTotal;
     const valid=()=>!controller.signal.aborted&&current();
     function denied(error){
       if(!valid())return true;
@@ -1505,6 +1506,7 @@ const staffBell=(()=>{
       const target=focus?.matches('[data-alert-read]')?'[data-alert-read]':'[data-alert-open]';
       rows=more?rows.concat(data.items):data.items;
       watermark=data.watermark;
+      listTotal=data.total;
       const seen=new Set();
       rows=rows.filter(r=>!seen.has(r.version)&&seen.add(r.version));
       const empty={'All':'No notifications yet','Unread':'You’re all caught up','Needs action':'Nothing needs action','Resolved':'No resolved items yet'};
@@ -1525,10 +1527,9 @@ const staffBell=(()=>{
       list.setAttribute('aria-busy',String(writing||loading));
       $('[data-alert-refresh]').disabled=writing||loading;
     }
-    async function refresh(more=false){
+    async function refresh(more=false,automatic=false){
       if(!valid()||writing)return;
       const request=++seq,mode=panel.open?filter:'Count',offset=more?rows.length:0;
-      lastPoll=Date.now();
       loading=true;
       busy();
       if(panel.open&&!rows.length){
@@ -1546,10 +1547,19 @@ const staffBell=(()=>{
           if(!valid()||request!==seq)return;
           if(!part?.role||!Number.isInteger(part.unread))throw Error('Invalid response');
           if(part.role!==role){reset();staffAlertAccessChanged();return;}
+          if(page===0) {
+            // Returning to unchanged history needs only the first page. Always
+            // apply the fresh badge, even if a later history page fails.
+            const unchanged=automatic && pages>1 && part.total===listTotal &&
+              part.watermark===watermark && part.unread===unread &&
+              JSON.stringify(part.items)===JSON.stringify(rows.slice(0,25));
+            lastRead=Date.now();
+            count(part);
+            if(unchanged){message.textContent='';return;}
+          }
           data=page?{...part,items:data.items.concat(part.items)}:part;
           if(mode==='Count'||data.items.length>=part.total||!part.items.length)break;
         }
-        count(data);
         message.textContent='';
         if(mode!=='Count' && panel.open)paint(data,more);
       }catch(error){
@@ -1671,15 +1681,26 @@ const staffBell=(()=>{
       const item=rows[button.closest('[data-alert-index]')?.dataset.alertIndex];
       if(item)mark(item,button.hasAttribute('data-alert-open'));
     });
-    function poll(){
+    // No background timer. Nearby visits and foreground events share a read.
+    // Explicit bell actions and refreshes after writes still run immediately.
+    function check(){
       if(!current()){reset();return;}
-      if(!document.hidden&&!loading&&!writing&&Date.now()-lastPoll>1000)refresh();
+      if(document.hidden||navigator.onLine===false||loading||writing)return;
+      const elapsed=Date.now()-lastRead;
+      if(lastRead===null||elapsed<0||elapsed>=3000)void refresh(false,true);
     }
-    listen(document,'visibilitychange',poll);
-    listen(window,'focus',poll);
-    const timer=setInterval(poll,60000);
-    active={current,settings,refresh,stop(){controller.abort();clearInterval(timer);dismiss();}};
-    refresh();
+    function visit(next,mode){
+      const changed=next!==lastPage;
+      lastPage=next;
+      settings();
+      if(mode==='refresh'||mode==='reload')void refresh();
+      else if(changed)check();
+    }
+    listen(document,'visibilitychange',check);
+    listen(window,'focus',check);
+    listen(window,'online',check);
+    active={current,visit,refresh,stop(){controller.abort();dismiss();}};
+    check();
   }
   return {header,preferences,mount,reset,refresh:()=>active?.refresh()};
 })();
