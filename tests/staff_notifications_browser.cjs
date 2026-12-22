@@ -123,6 +123,27 @@ async function checkStaffNotifications({frame,doc,q,go,until,expect,resize,fits,
   await preview('staff-notifications-mobile',375,900);
   q('[data-alert-more]').click();
   await until(()=>rows().length===29,'Notification history did not load its last four rows');
+  // Returning to an unchanged, multi-page inbox should keep the current
+  // scroll position and rows without requesting every history page again.
+  const win=frame.contentWindow, clock=win.Date.now, send=win.fetch;
+  let reads=0;
+  try {
+    win.Date.now=()=>clock()+4000;
+    win.fetch=(url,options)=>{
+      if(String(url).endsWith('/rest/v1/rpc/staff_notifications'))reads++;
+      return send.call(win,url,options);
+    };
+    const last=rows().at(-1);
+    doc().dispatchEvent(new win.Event('visibilitychange'));
+    win.dispatchEvent(new win.Event('focus'));
+    win.dispatchEvent(new win.Event('online'));
+    await until(()=>reads && ready(),'Returning to the staff inbox did not check for alerts');
+    expect(reads===1 && rows().length===29 && rows().at(-1)===last,
+      'Returning to unchanged notifications reloaded history or lost older rows');
+  } finally {
+    win.Date.now=clock;
+    win.fetch=send;
+  }
   await filter('Resolved',21);
   expect(rows().every(el=>el.dataset.alertKind==='enquiry'),'Resolved filter included active alerts');
   await filter('Unread',8);

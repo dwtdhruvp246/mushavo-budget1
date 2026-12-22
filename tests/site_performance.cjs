@@ -183,6 +183,20 @@ module.exports = async function checkSitePerformance(compareOnly) {
     const entryReads=await inboxReads();
     let reads=entryReads;
     check(reads>0,'Workspace entry did not check invitations');
+    // Move over a customer link before, during and after the old snapshot
+    // renewal window. Only choosing a page may start private data requests.
+    const cashLink=find('#workspace-navigation a[data-section="Cashbook"]');
+    check(cashLink,'Missing Personal Cashbook link');
+    const beforeHover=(await traffic()).paths.length;
+    for(const gap of [0,27500,32000]) {
+      frame.contentWindow.Date.now=()=>wallTime()+offset+gap;
+      for(const type of ['pointerover','focusin'])
+        cashLink.dispatchEvent(new frame.contentWindow.Event(type,{bubbles:true}));
+      await settle();
+    }
+    check((await traffic()).paths.length===beforeHover,'Customer link hover or focus read private data');
+    results.push({label:'Customer hover and focus, fresh through expired',apiRequests:0});
+    frame.contentWindow.Date.now=()=>wallTime()+offset;
     offset+=4000;
     find('[data-cc-add]').click();
     await wait(()=>find('dialog[open] [data-cc-existing]'),'Payment actions did not open');
@@ -227,6 +241,11 @@ module.exports = async function checkSitePerformance(compareOnly) {
   document.cookie = 'analytics_fixture=mixed; path=/';
   await measure('Staff Dashboard, cold', () => open('/admin'), readyFor('Dashboard'));
 
+  // Control the age of the bell independently of runner speed. Timings still
+  // use performance.now(), and every visit still has to check staff access.
+  const staffTime=frame.contentWindow.Date.now;
+  const rapidVisits=staffTime();
+  if(!compareOnly)frame.contentWindow.Date.now=()=>rapidVisits;
   for(const name of ['Users','Plans','Analytics','Workspaces','Finance','Enquiries','Support','Settings']) {
     const sample=await measure('First staff '+name, () => staffNav(name), readyFor(name), true);
     if(name==='Plans') planRequests(sample);
@@ -342,6 +361,17 @@ module.exports = async function checkSitePerformance(compareOnly) {
       await pause(10);
     }
     check(readyFor('Settings')(),'A late staff response replaced the selected screen');
+
+    const badgeReads=async()=> (await traffic()).paths.filter(p=>p==='/rest/v1/rpc/staff_notifications').length;
+    const beforeVisit=await badgeReads();
+    frame.contentWindow.Date.now=()=>staffTime()+4000;
+    staffNav('Support');
+    await wait(readyFor('Support'),'New staff visit did not open Support');
+    await paint();
+    await pause(200);
+    check(await badgeReads()===beforeVisit+1,'A spaced staff visit must refresh the badge once');
+    results.push({label:'Staff notification reads on a spaced visit',apiRequests:1});
+    frame.contentWindow.Date.now=staffTime;
 
     document.cookie = 'staff_fixture_role=Finance; path=/';
     staffNav('Users');

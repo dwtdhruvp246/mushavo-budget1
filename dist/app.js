@@ -675,15 +675,9 @@ function prepareWorkspaceLink(event) {
   if (url.searchParams.get('workspace') && url.searchParams.get('workspace')!==data.w.id) return;
   const section = url.searchParams.get('tab') || workspaceHome(data.w.kind);
   if (!workspaceSections().includes(section)) return;
-  if (freshWorkspace()) {
-    prefetchSection(data,section);
-    if (Date.now() - data.checkedAt < workspaceFreshMs - 3000) return;
-  }
-  // A hover or keyboard focus can validate the next snapshot without disturbing the current form.
-  const generation = loadGeneration;
-  beginWorkspaceRead(section).catch(error => {
-    if (generation === loadGeneration) redirectSessionError(error);
-  });
+  // Hover and keyboard focus can warm static assets. Access checks and
+  // workspace data belong to the actual visit, even near snapshot expiry.
+  ensureWorkspaceFeature(workspaceFeature(section,data.w.kind)).catch(()=>{});
 }
 document.addEventListener('pointerover',prepareWorkspaceLink);
 document.addEventListener('focusin',prepareWorkspaceLink);
