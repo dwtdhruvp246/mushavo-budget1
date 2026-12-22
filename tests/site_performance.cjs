@@ -164,6 +164,59 @@ module.exports = async function checkSitePerformance(compareOnly) {
     check(!find('[data-space] option[value="design-business"]') && !find('[data-budget]'),
       'A removed workspace retained its navigation data');
     document.cookie = 'personal_only=; max-age=0; path=/';
+
+    // Keep the navigation cost checks above. Now space out deliberate visits
+    // using the fixture clock and count only the invitation-list endpoint.
+    const inboxReads=async()=> (await traffic()).paths.filter(p=>p==='/rest/v1/rpc/family_notifications').length;
+    let offset=31000;
+    frame.contentWindow.Date.now=()=>wallTime()+offset;
+    const settle=async()=>{
+      const end=performance.now()+6000;
+      await paint();
+      await pause(60);
+      while ((await traffic()).pending) {
+        if (performance.now()>end) throw Error('Workspace requests did not settle');
+        await pause(20);
+      }
+    };
+    await settle();
+    const entryReads=await inboxReads();
+    let reads=entryReads;
+    check(reads>0,'Workspace entry did not check invitations');
+    offset+=4000;
+    find('[data-cc-add]').click();
+    await wait(()=>find('dialog[open] [data-cc-existing]'),'Payment actions did not open');
+    await settle();
+    check(await inboxReads()===reads,'Opening a dialog checked invitations');
+    find('dialog[open] [data-cc-existing]').click();
+    await wait(payments,'Choose bill did not navigate to Payments');
+    await settle();
+    check(await inboxReads()===++reads,'Button navigation must check invitations once');
+    offset+=4000;
+    workspaceNav('Payments');
+    await settle();
+    check(await inboxReads()===reads,'Reselecting the same page checked invitations');
+    find('#workspace-navigation a[data-section="Family & Members"]').click();
+    await wait(()=>find('.family-hub'),'Could not enter Family & Members');
+    await settle();
+    check(await inboxReads()===++reads,'Family & Members must check invitations once');
+    offset+=4000;
+    frame.contentWindow.history.back();
+    await wait(payments,'Back did not return to Payments');
+    await settle();
+    check(await inboxReads()===++reads,'History navigation must check invitations once');
+    offset+=4000;
+    doc().dispatchEvent(new frame.contentWindow.Event('visibilitychange'));
+    frame.contentWindow.dispatchEvent(new frame.contentWindow.Event('focus'));
+    frame.contentWindow.dispatchEvent(new frame.contentWindow.Event('online'));
+    await settle();
+    check(await inboxReads()===++reads,'Returning to a page sent duplicate invitation requests');
+    find('.workspace-topbar [data-workspace-bell]').click();
+    await wait(()=>find('dialog[open] .fh-notifications'),'Opening the bell failed');
+    await settle();
+    check(await inboxReads()===++reads,'Opening the bell must check invitations once');
+    frame.contentWindow.Date.now=wallTime;
+    results.push({label:'Invitation button, Family, history, return and bell',invitationReads:reads-entryReads});
   }
 
   // Switch the fixture identity only after leaving the authenticated customer document.
