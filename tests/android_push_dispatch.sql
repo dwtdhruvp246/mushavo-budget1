@@ -1,5 +1,8 @@
 begin;
 set local timezone='UTC';
+-- A real worker sees committed signups. Finish the deferred profile trigger
+-- in this rolled-back fixture before testing device eligibility.
+set constraints all immediate;
 do $$begin
  if public.android_push_credentials('wrong') is not null or public.android_push_credentials(null) is not null
     or has_function_privilege('anon','public.android_push_credentials(text)','execute')
@@ -56,6 +59,8 @@ begin
   end if;
   insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
     values(actor,'dispatch-fixture@example.invalid',now(),'{}');
+  if not mushavo_internal.push_identity(actor) then
+    raise exception 'Test customer has no eligible profile'; end if;
   insert into auth.sessions(id,user_id,created_at) values(sid,actor,now());
   insert into mushavo_internal.android_changes(event) values('signup:'||actor);
   update mushavo_internal.android_push_config set enabled=true;
@@ -86,9 +91,10 @@ begin
   perform pg_temp.check_wake(true,'wake lost before claim');
   batch:=public.claim_android_push(10);
   first_lease:=(batch->0->>'lease')::uuid;
-  if jsonb_array_length(batch)<>1 or (batch->0->>'id')::uuid is distinct from qid or first_lease is null
-     or exists(select from mushavo_internal.android_push_config where wake_pending_until is not null)
+  if exists(select from mushavo_internal.android_push_config where wake_pending_until is not null)
      then raise exception 'The claim did not consume its startup reservation'; end if;
+  if jsonb_array_length(batch)<>1 or (batch->0->>'id')::uuid is distinct from qid or first_lease is null
+     then raise exception 'Eligible test notification did not receive a delivery lease'; end if;
   perform pg_temp.check_wake(false,'in flight');
   if mushavo_internal.android_push_tick() is not null then raise exception 'Active lease woke sender'; end if;
   update mushavo_internal.android_push_queue set lease_until=now()-interval '1 second' where id=qid;
