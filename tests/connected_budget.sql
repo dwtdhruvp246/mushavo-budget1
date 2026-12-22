@@ -166,9 +166,12 @@ begin
  insert into public.staff(user_id,role) values(uid,'Super Admin');
  if exists(select from mushavo_internal.reminder_candidates(now(),pref.id))
    then raise exception 'Super Admin eligible for a daily reminder'; end if;
- if public.claim_bill_reminder(worker_token) is not null or not exists(
-   select from mushavo_internal.reminder_deliveries where bill_id=role_bill and state='cancelled' and attempts=0)
-   then raise exception 'Queued daily reminder handed off after promotion'; end if;
+ -- Inspect the row in a new statement after the claim updates its state.
+ job:=public.claim_bill_reminder(worker_token);
+ if job is not null then raise exception 'Queued daily reminder handed off after promotion'; end if;
+ if not exists(select from mushavo_internal.reminder_deliveries
+     where bill_id=role_bill and state='cancelled' and attempts=0)
+   then raise exception 'Existing reminder was not cancelled without an attempt'; end if;
  if not exists(select from public.reminder_preferences where id=pref.id and enabled)
    then raise exception 'A staff role change erased a reminder preference'; end if;
  delete from public.staff where user_id=uid;
