@@ -130,6 +130,15 @@ assert.equal(pageForms.size,6);
   assert.match(html,/data-family-action="accept"/);
   assert.match(html,/data-family-action="reject"/);
   assert.doesNotMatch(html,/Verify email/);
+  rows=[{...fixture[0],kind:'Business',workspace_name:'Sample company'}];
+  await c.openFamilyNotifications();
+  assert.match(html,/Sample company/);
+  assert.doesNotMatch(html,/Verify|next=invitations/);
+  rows=[];
+  await c.openFamilyNotifications();
+  assert.match(html,/No workspace invitations/);
+  assert.doesNotMatch(html,/Verify|next=invitations/);
+  rows=fixture;
   const previous=c.rpc;
   c.rpc=async name=>{
     if (name==='family_notifications') {c.session.access_token='renewed';c.rpc=previous;}

@@ -160,6 +160,11 @@ async function checkCustomer(immediate) {
   // did not itself open the signup email. Auto-confirm is not proof.
   const hub=success(await rpc('family_hub',session.access_token,{p_workspace:spaces[0].id}),'Check Family signup proof');
   assert.equal(hub.mailbox_verified,!immediate,'Family access should reuse only a confirmed email signup');
+  for (const token of [access,session.access_token]) {
+    assert.equal(success(await rpc('invitation_mailbox_verified',token),'Check an empty invitation bell'),!immediate,
+      'The bell should remember a confirmed signup before and after signing in again');
+    assert.deepEqual(success(await rpc('family_notifications',token),'Read an empty invitation bell'),[]);
+  }
   console.log(immediate ? 'Immediate signup retained separate Family verification.' :
     'Confirmed signup reused for Family access on a fresh password sign-in.');
   const saved = success(await call('/rest/v1/workspaces?select=id,currency,additional_currencies',

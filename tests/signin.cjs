@@ -13,6 +13,7 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
   const storage = new Map(saved ? [['mb.session',JSON.stringify(saved)]] : []);
   const store = {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const events = {}, redirects = [], calls = [], requests = [], replaced = [];
+  const mailbox={verified:false};
   const waits = new Map();
   function hold(path) {
     let release;
@@ -65,6 +66,13 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
         assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
         payload=true;
       }
+      else if (path==='/rest/v1/rpc/invitation_mailbox_verified') {
+        assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
+        assert.equal(opts.method,'POST');
+        assert.deepEqual(request.body,{});
+        if (mailbox.unavailable) throw Error('Offline');
+        payload=mailbox.verified;
+      }
       else if (path==='/rest/v1/rpc/app_access') {
         assert.equal(opts.headers.Authorization,'Bearer '+token.access_token);
         payload={customer,staff_role:role};
@@ -84,7 +92,7 @@ function harness(role, customer, saved = null, emailResponse = null, autoConfirm
     return form.querySelector('.error');
   }
   location.pathname='/signup.html';
-  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app,catalogue,hold};
+  return {location,storage,redirects,calls,requests,replaced,run,submit,emailForm,app,catalogue,hold,mailbox};
 }
 
 async function checkSessionRenewal() {
@@ -144,9 +152,77 @@ async function checkWorkspaceEntry() {
     assert.equal(fixture.calls.filter(path=>path===spaces).length,cached?1:0);
   }
 }
+async function checkInvitationEntry() {
+  const lookup='/rest/v1/rpc/invitation_mailbox_verified';
+  const entry='/sign-in/?next=invitations';
+  const proof=entry+'&proof=deletion';
+  async function open(fixture,path=entry) {
+    const url=new URL(path,fixture.location.origin);
+    fixture.location.pathname=url.pathname;
+    fixture.location.search=url.search;
+    await fixture.run('start()');
+  }
+  // Android opens the same URL in the browser, which may need its own sign-in.
+  for (const saved of [token,null]) {
+    const verified=harness(null,true,saved);
+    verified.mailbox.verified=true;
+    await open(verified);
+    if (!saved) {
+      assert.match(verified.app.innerHTML,/data-auth-mode="login"/);
+      assert.deepEqual(verified.calls,[]);
+      await verified.submit('login');
+      assert.equal(verified.redirects.at(-1),entry);
+      await open(verified,verified.redirects.at(-1));
+    }
+    assert.equal(verified.redirects.at(-1),'/workspace?invitations=1');
+    assert.equal(verified.calls.filter(path=>path===lookup).length,1);
+    assert.doesNotMatch(verified.app.innerHTML,/Send verification link/);
+    assert.ok(!verified.calls.includes('/auth/v1/otp'));
+    assert.ok(!verified.storage.has('mb.invitation-verifier'));
+  }
+  // Even a local confirmation timestamp is insufficient without a positive server answer.
+  for (const status of [{verified:false},{verified:null},{verified:'true'},{unavailable:true}]) {
+    const unknown=harness(null,true,token);
+    Object.assign(unknown.mailbox,status);
+    await open(unknown);
+    assert.deepEqual(unknown.calls,[lookup]);
+    assert.deepEqual(unknown.redirects,[]);
+    if (status.verified===false) assert.match(unknown.app.innerHTML,/Send verification link/);
+    else {
+      assert.doesNotMatch(unknown.app.innerHTML,/Send verification link/);
+      assert.match(unknown.app.innerHTML,/Try again/);
+    }
+  }
+  const changed=harness(null,true,token);
+  changed.mailbox.verified=true;
+  const release=changed.hold(lookup);
+  const reading=open(changed);
+  changed.run('setSession({...session,user:{...session.user,email:"changed@example.invalid"}})');
+  release();
+  await reading;
+  assert.deepEqual(changed.redirects,[]);
+  assert.doesNotMatch(changed.app.innerHTML,/Send verification link/);
+  assert.match(changed.app.innerHTML,/data-auth-mode="login"/);
+
+  const deletion=harness(null,true);
+  deletion.mailbox.verified=true;
+  await open(deletion,proof);
+  await deletion.submit('login');
+  assert.equal(deletion.redirects.at(-1),proof);
+  await open(deletion,proof);
+  assert.match(deletion.app.innerHTML,/Send verification link/);
+  assert.ok(!deletion.calls.includes(lookup));
+  assert.deepEqual(deletion.redirects,[proof]);
+  await deletion.submit('invitation-verification');
+  await open(deletion,'/account-link/?code=fixture-mailbox');
+  assert.ok(deletion.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
+  assert.match(deletion.app.innerHTML,/href="\/privacy#requests"/);
+  assert.doesNotMatch(deletion.app.innerHTML,/Review invitations/);
+}
 async function test() {
   await checkSessionRenewal();
   await checkWorkspaceEntry();
+  await checkInvitationEntry();
   const countries=harness(null,true);
   const rendered=countries.run('paymentCountryOptions()');
   const options=[...rendered.matchAll(/<option value="([A-Z]{2})">/g)].map(m=>m[1]);
