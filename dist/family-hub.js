@@ -62,6 +62,18 @@ function familyEmpty(title, detail) {
 function invitationVerificationLink() {
   return '<p><a class="btn" href="/sign-in/?next=invitations">Verify email for shared workspaces</a></p>';
 }
+function pendingFamilyNotice() {
+  return familyNotice('You have a Family invitation',
+    'Verify your email to see the family name and accept or reject the invitation in this browser.',
+    invitationVerificationLink());
+}
+function familyNeedsVerification(rows) {
+  return rows.some(row=>row.verification_required===true);
+}
+function pendingForCurrentSession() {
+  return familyNoticeCache?.user===session?.user?.id && familyNoticeCache?.token===session?.access_token &&
+    familyNoticeCache?.until>Date.now() && familyNeedsVerification(familyNoticeCache.rows);
+}
 function familyHubScreen(scope) {
   const w=scope.w,h=scope.familyHub;
   if (!h) return '<section class="fh-panel"><h1>Family &amp; Members</h1><p role="status">Loading family details…</p></section>';
@@ -73,14 +85,16 @@ function familyHubScreen(scope) {
     availability=familyNotice('All '+h.paid+' paid places are in use.','Buy additional places or cancel a pending invitation to free a place.');
   }
   if (h.pending_cleanup) void drainFamilyReceipts().catch(()=>{});
+  const pending=pendingForCurrentSession();
   return '<div class="family-hub"><header class="fh-heading"><div><p class="fh-eyebrow">Family workspace</p><h1>Family &amp; Members</h1><p>Manage the selected family, its people, and invitations.</p></div>'+
     familyButton('Invite member','invite',{tone:'fh-green',disabled:!h.editable||!h.available})+'</header>'+
+    (h.mailbox_verified===false?'<div data-family-pending role="status"'+(pending?'>'+pendingFamilyNotice():' hidden>')+'</div>':'')+
     (h.owner?familyOwnerSummary(w,h):'')+familyCreatePanel(w,h)+availability+
     '<div class="fh-ledgers"><section class="fh-panel"><p class="fh-eyebrow">Roster</p><h2>Family members</h2><p>Active people in the selected family.</p><div class="fh-list">'+
     (h.people.map(p=>familyRosterRow(p,h)).join('')||familyEmpty('No family members yet','Invite registered users and they will appear here after accepting.'))+
     '</div></section><section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p>'+
     (h.mailbox_verified===false?invitationVerificationLink():'')+'<div class="fh-list">'+
-    (h.invitations.map(familyInviteRow).join('')||familyEmpty('No family invitations','Invites you send or receive will appear here.'))+'</div></section></div></div>';
+    (h.invitations.map(familyInviteRow).join('')||(h.mailbox_verified===false?'':familyEmpty('No family invitations','Invites you send or receive will appear here.')))+'</div></section></div></div>';
 }
 
 let familyNoticeCache, familyNoticeRequest, familyNoticeVersion=0;
@@ -88,38 +102,74 @@ function applyFamilyCount(count) {
   for (const node of document.querySelectorAll('[data-notification-count]')) {
     node.textContent=String(count);
     node.hidden=!count;
+    node.closest?.('[data-workspace-bell]')?.setAttribute('aria-label',count?'Notifications ('+count+')':'Notifications');
+  }
+  const prompt=document.querySelector?.('[data-family-pending]');
+  if (prompt) {
+    const show=pendingForCurrentSession();
+    if (Boolean(show)===prompt.hidden) {
+      prompt.innerHTML=show?pendingFamilyNotice():'';
+      prompt.hidden=!show;
+    }
   }
   document.dispatchEvent(new CustomEvent('family-notifications-updated',{detail:{count}}));
 }
-async function refreshFamilyNotifications(force=false) {
+async function refreshFamilyNotifications(force=false,retry=true) {
   const user=session?.user?.id;
   const token=session?.access_token;
-  if (!user) {applyFamilyCount(0);return [];}
-  if (force) {familyNoticeVersion++; familyNoticeCache=null;}
+  if (!user) {familyNoticeCache=null;applyFamilyCount(0);return [];}
+  if (force) familyNoticeVersion++;
   const version=familyNoticeVersion;
-  if (familyNoticeCache?.user===user && familyNoticeCache.token===token && familyNoticeCache.until>Date.now()) {
+  if (!force && familyNoticeCache?.user===user && familyNoticeCache.token===token && familyNoticeCache.until>Date.now()) {
     applyFamilyCount(familyNoticeCache.rows.length);
     return familyNoticeCache.rows;
   }
   if (familyNoticeRequest?.user===user && familyNoticeRequest.token===token && familyNoticeRequest.version===version) return familyNoticeRequest.promise;
   const promise=rpc('family_notifications',{}).then(rows=>{
-    if (user!==session?.user?.id || token!==session?.access_token || version!==familyNoticeVersion) return [];
-    familyNoticeCache={user,token,rows,until:Date.now()+60000};
+    if (user!==session?.user?.id || version!==familyNoticeVersion) return [];
+    if (token!==session?.access_token) return retry?refreshFamilyNotifications(false,false):[];
+    const now=Date.now();
+    familyNoticeCache={user,token,rows,checked:now,until:now+30000};
     applyFamilyCount(rows.length);
+    const panel=document.querySelector?.('dialog[open] .fh-notifications');
+    if (panel) {
+      const next=familyNotificationContent(rows,panel.dataset.verified==='true');
+      if (panel.innerHTML!==next) panel.innerHTML=next;
+    }
     return rows;
   }).finally(()=>{if (familyNoticeRequest?.promise===promise) familyNoticeRequest=null;});
   familyNoticeRequest={user,token,promise,version};
   return promise;
 }
-async function openFamilyNotifications() {
+// A visible workspace may stay open long after the first badge read. Only
+// refresh the invitation surfaces, leaving other dialogs and drafts intact.
+function checkFamilyNotices() {
+  if (document.hidden || navigator.onLine===false || !session?.user?.id ||
+      !document.querySelector('[data-workspace-bell]') || familyNoticeRequest) return;
+  if (familyNoticeCache?.user===session.user.id && familyNoticeCache.token===session.access_token &&
+      Date.now()-familyNoticeCache.checked<3000) return;
+  void refreshFamilyNotifications(true).catch(()=>{});
+}
+if (typeof window!=='undefined') {
+  document.addEventListener('visibilitychange',checkFamilyNotices);
+  window.addEventListener?.('focus',checkFamilyNotices);
+  window.addEventListener?.('online',checkFamilyNotices);
+  window.setInterval?.(checkFamilyNotices,30000);
+}
+function familyNotificationContent(rows,verified) {
+  if (familyNeedsVerification(rows)) return pendingFamilyNotice();
+  if (!verified) return familyEmpty('Check for invitations','Verify your email to view invitations sent to your address.')+invitationVerificationLink();
+  return rows.length?rows.map(familyInviteRow).join(''):familyEmpty('No workspace invitations','Pending invitations appear here.');
+}
+async function openFamilyNotifications(retry=true) {
   try {
     const user=session?.user?.id, token=session?.access_token;
     const [rows,verified]=await Promise.all([refreshFamilyNotifications(familyNoticeRequest?.user!==user),rpc('invitation_mailbox_verified',{})]);
-    if (user!==session?.user?.id || token!==session?.access_token) return;
-    if (dlg.open) dlg.close();
-    const empty=verified ? familyEmpty('No workspace invitations','Pending invitations appear here.') :
-      familyEmpty('Check for invitations','Verify your email to view invitations sent to your address.')+invitationVerificationLink();
-    modal('Notifications','<section class="fh-list fh-notifications">'+(verified && rows.length?rows.map(familyInviteRow).join(''):empty)+'</section>');
+    if (!user || user!==session?.user?.id) return;
+    if (token!==session?.access_token) return retry?openFamilyNotifications(false):undefined;
+    if (dlg.open || document.querySelector?.('#policy-dialog[open]')) return;
+    modal('Notifications','<section class="fh-list fh-notifications" data-verified="'+(verified===true)+'">'+
+      familyNotificationContent(rows,verified===true)+'</section>');
   } catch(error) {notify(error.message||'Notifications could not be loaded.');}
 }
 
@@ -216,7 +266,7 @@ for (const action of ['invite','create','remove','rename','delete','cancel-invit
     }
     if (action==='invite') {
       await rpc('family_invite',{p_workspace:id,p_id:f.dataset.requestId,p_email:v.email,p_role:v.role});
-      await familyUpdated('Invitation sent.');
+      await familyUpdated('Invitation sent. The recipient can verify their email from the notification bell.');
     } else if (action==='create') {
       const created=await rpc('family_create',{p_id:f.dataset.requestId,p_name:v.name,p_expected:v.expected,p_currency:v.currency});
       await switchToWorkspaceScreen(created,'Family & Members',{refresh:true});

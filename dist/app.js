@@ -336,7 +336,10 @@ function isWorkspaceRoute(path = loc()) {
 }
 
 function wantedWorkspaceId() {
-  return new URLSearchParams(location.search).get('workspace') || localStorage.getItem('mb.workspace.'+session.user.id);
+  const params=new URLSearchParams(location.search);
+  // Invitation verification returns to Personal even when the last workspace was Business.
+  if (params.get('invitations')==='1' && !params.has('workspace')) return null;
+  return params.get('workspace') || localStorage.getItem('mb.workspace.'+session.user.id);
 }
 function freshWorkspace() {
   return data && (!wantedWorkspaceId() || wantedWorkspaceId() === data.w.id) && data.userId === session?.user?.id && data.generation === loadGeneration &&
@@ -577,6 +580,12 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     drawWorkspace();
     recordWorkspaceVisit(scope);
     if (subscriptionLink) return workspaceBilling.showEmailLink(scope,params);
+    if (params.get('invitations')==='1' && section==='Dashboard' && scope.w.kind==='Personal') {
+      history.replaceState(null,'',workspaceUrl(section,scope.w.id));
+      await ensureWorkspaceFeature('family-hub');
+      if (visit===workspaceVisit && data===scope && !dlg.open) await openFamilyNotifications();
+      return;
+    }
     if (verifyReminders) {
       await ensureWorkspaceFeature('budget-planner');
       if (visit===workspaceVisit && scope===data) await budgetPlanner.open('reminders');

@@ -96,7 +96,7 @@ function invitationEmailPage() {
   const email = session?.user?.email;
   if (!email) return authPage('login');
   return '<section class="auth">'+pagehead('Verify your email for shared workspaces')+
-    '<div class="panel"><p>We’ll email a one-time link to '+displayText(email)+'. Open it in this browser to see your invitations and shared workspaces.</p>'+
+    '<div class="panel"><p>We’ll email a one-time link to '+displayText(email)+'. Check that this is the invited account. Open the link in this same browser and review your invitations here, even if you started in the Android app.</p>'+
     form('invitation-verification','','Send verification link')+'</div></section>';
 }
 function base64Url(bytes) {
@@ -136,8 +136,8 @@ async function completeInvitationEmail(code) {
     await api('/rest/v1/rpc/verify_invitation_mailbox',{method:'POST',body:{},token:candidate.access_token},false);
     await checkAccess(candidate);
     localStorage.removeItem(invitationVerifierKey);
-    return linkMessage('Email verified','Open Notifications in your Personal workspace to review Family and Business invitations. Workspaces you have joined are available in the workspace menu.',
-      btn('Open my workspace','/workspace','primary'));
+    return linkMessage('Email verified','Review and respond to invitations in this browser. You can also find them under the notification bell in your Personal workspace.',
+      btn('Review invitations','/workspace?invitations=1','primary')+btn('Open my workspace','/workspace'));
   } catch { return unavailable(); }
 }
 

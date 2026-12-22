@@ -13,6 +13,10 @@ insert into public.workspaces(id,owner_id,name,kind,plan,currency,seats,term_sta
   values('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000001','Green family','Family','Family','USD',2,now(),now()+interval '1 year'),
         ('fa200000-0000-4000-a000-000000000002','fa100000-0000-4000-a000-000000000003','Blue family','Family','Family','USD',5,now(),now()+interval '1 year');
 insert into auth.sessions(id,user_id,created_at,updated_at) values('fa400000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000002',now(),now());
+insert into auth.sessions(id,user_id,created_at,updated_at,not_after) values
+ ('fa400000-0000-4000-a000-000000000002','fa100000-0000-4000-a000-000000000002',now(),now(),null),
+ ('fa400000-0000-4000-a000-000000000003','fa100000-0000-4000-a000-000000000002',now()-interval '2 hours',now()-interval '2 hours',now()-interval '1 hour'),
+ ('fa400000-0000-4000-a000-000000000004','fa100000-0000-4000-a000-000000000003',now(),now(),null);
 set local role authenticated;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000005',true);
 do $$begin
@@ -48,11 +52,71 @@ select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002'
 do $$begin
   assert not public.invitation_mailbox_verified();
   assert public.family_notifications()='[]'::jsonb;
+end$$;
+
+-- A confirmed customer signed in with a password can see one prompt, never
+-- invitation details. A stale token or somebody else's session gets nothing.
+select set_config('request.jwt.claims',jsonb_build_object('session_id','fa400000-0000-4000-a000-000000000002',
+  'email','family-member@example.invalid','amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',floor(extract(epoch from now())))))::text,true);
+do $$begin assert public.family_notifications()='[]'::jsonb, 'Unconfirmed account received a prompt'; end$$;
+reset role;
+update auth.users set email_confirmed_at=now() where id='fa100000-0000-4000-a000-000000000002';
+set local role authenticated;
+do $$declare claims jsonb:=auth.jwt(); invalid_claims jsonb;
+begin
+  for invalid_claims in select * from (values
+    (claims || '{"email":"family-other@example.invalid"}'::jsonb),
+    (claims || '{"session_id":"fa400000-0000-4000-a000-000000000003"}'::jsonb),
+    (claims || '{"session_id":"fa400000-0000-4000-a000-000000000004"}'::jsonb),
+    (claims - 'session_id')
+  ) cases(payload) loop
+    perform set_config('request.jwt.claims',invalid_claims::text,true);
+    assert public.family_notifications()='[]'::jsonb, 'Prompt leaked across addresses or sessions';
+  end loop;
+  perform set_config('request.jwt.claims',claims::text,true);
+  assert not public.invitation_mailbox_verified();
+  assert public.family_notifications()='[{"verification_required":true}]'::jsonb;
   assert public.family_hub((select id from public.workspaces where kind='Personal' and owner_id=auth.uid()))->'invitations'='[]'::jsonb;
   assert not exists(select from public.invites where id='fa300000-0000-4000-a000-000000000001');
   begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Unverified invitation accepted'; exception when no_data_found then null; end;
   begin perform public.manage_invite('fa300000-0000-4000-a000-000000000001','Declined'); raise exception 'Unverified invitation declined'; exception when no_data_found then null; end;
 end$$;
+
+-- Exercise withdrawal, duplicate pending invitations, and a change of email
+-- without changing the original invitation used by the acceptance tests.
+savepoint pending_invites;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000003',true);
+select public.family_invite('fa200000-0000-4000-a000-000000000002','fa300000-0000-4000-a000-000000000004','family-member@example.invalid','Adult');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$begin assert public.family_notifications()='[{"verification_required":true}]'::jsonb; end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000003',true);
+select public.manage_invite('fa300000-0000-4000-a000-000000000004','Cancelled');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
+select public.manage_invite('fa300000-0000-4000-a000-000000000001','Cancelled');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$begin assert public.family_notifications()='[]'::jsonb, 'Cancelled invitation still visible'; end$$;
+rollback to pending_invites;
+reset role;
+update public.workspaces set suspended=true where id='fa200000-0000-4000-a000-000000000001';
+set local role authenticated;
+do $$begin assert public.family_notifications()='[]'::jsonb, 'Suspended workspace sent a prompt'; end$$;
+rollback to pending_invites;
+reset role;
+update auth.users set banned_until=now()+interval '1 hour' where id='fa100000-0000-4000-a000-000000000002';
+set local role authenticated;
+do $$begin assert public.family_notifications()='[]'::jsonb, 'Blocked customer received a prompt'; end$$;
+rollback to pending_invites;
+reset role;
+update auth.users set email='replaced@example.invalid' where id='fa100000-0000-4000-a000-000000000002';
+set local role authenticated;
+do $$begin
+  assert public.family_notifications()='[]'::jsonb, 'Stale address still saw an invitation';
+  perform set_config('request.jwt.claims',(auth.jwt() || '{"email":"replaced@example.invalid"}'::jsonb)::text,true);
+  assert public.family_notifications()='[]'::jsonb, 'New address inherited a pending invitation';
+end$$;
+rollback to pending_invites;
+release savepoint pending_invites;
+do $$begin assert public.family_notifications()='[{"verification_required":true}]'::jsonb; end$$;
 do $$declare example record;
 begin
   for example in select * from (values ('password',now()),('otp',now()),('oauth',now()),('magiclink',now()-interval '11 minutes')) cases(method,at_time)
@@ -82,6 +146,15 @@ do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');
   assert exists(select 1 from public.command_roster('fa200000-0000-4000-a000-000000000001') where id=auth.uid() and relationship='Teen' and role='Member');
   assert public.family_notifications()='[]'::jsonb;
 end$$;
+savepoint other_session;
+select set_config('request.jwt.claims','{"email":"family-member@example.invalid","session_id":"fa400000-0000-4000-a000-000000000002"}',true);
+do $$begin
+  assert not public.invitation_mailbox_verified();
+  assert public.family_notifications()='[]'::jsonb, 'Accepted invitation still prompted a second session';
+  assert public.member_role('fa200000-0000-4000-a000-000000000001') is null;
+end$$;
+rollback to other_session;
+release savepoint other_session;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
 insert into public.bills(workspace_id,name,amount,currency,category,due_date,recurrence,responsible)
   values('fa200000-0000-4000-a000-000000000001','Household fixture',10,'USD','Other',current_date,'Once-off','fa100000-0000-4000-a000-000000000002');

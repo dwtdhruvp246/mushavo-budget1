@@ -141,6 +141,11 @@ async function verify() {
     }
     console.log('Verified the published agreement dialog and styles.');
     const signupScript=await get('/auth.js');
+    assert.equal(signupScript,fs.readFileSync('dist/auth.js','utf8'),'Waiting for the verification return link');
+    for(const asset of ['family-hub.js','app.js']) {
+      assert.equal(await get('/'+asset),fs.readFileSync('dist/'+asset,'utf8'),'Waiting for invitation changes in '+asset);
+    }
+    console.log('Verified the live invitation bell, Family page and verification return link.');
     assert.ok(signupScript.includes('By creating an account, you agree to our') &&
       signupScript.includes("signup_agreement:{action:'create_account',terms:'"+terms+"',privacy:'"+privacy+"'}"),
       'Waiting for the signup disclosure and matching agreement versions');

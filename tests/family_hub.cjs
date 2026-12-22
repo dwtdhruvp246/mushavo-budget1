@@ -56,5 +56,61 @@ assert.equal(pageForms.size,6);
   c.session={user:{id:'another'}};const next=c.refreshFamilyNotifications();
   assert.equal(calls.length,2);reply([]);await next;
   assert.ok(indicators.every(i=>i.hidden));
-  console.log('Family page states, relationship records and shared notification reads passed.');
+  const marker=[{verification_required:true}];
+  const hub={...base,owner:false,editable:false,mailbox_verified:false,invitations:[],people:[]};
+  const prompt={hidden:true},panel={dataset:{verified:'false'}};
+  let html='',rows=marker,verified=false;
+  c.dlg={open:false};
+  c.modal=(title,body)=>{assert.equal(title,'Notifications');html=body;};
+  c.navigator={onLine:true};
+  c.document.querySelector=query=>({'[data-workspace-bell]':{},'[data-family-pending]':prompt,
+    'dialog[open] .fh-notifications':c.dlg.open?panel:null})[query];
+  c.rpc=async name=>{
+    calls.push(name);
+    assert.ok(['family_notifications','invitation_mailbox_verified'].includes(name));
+    return name==='family_notifications'?rows:verified;
+  };
+  await c.openFamilyNotifications();
+  for (const content of [html,prompt.innerHTML,render({kind:'Personal'},hub),c.familyNotificationContent(marker,true)]) {
+    assert.match(content,/You have a Family invitation/);
+    assert.match(content,/href="\/sign-in\/\?next=invitations"/);
+    assert.doesNotMatch(content,/undefined|No family invitations|Green family|data-family-action="(accept|reject)"/);
+  }
+  assert.equal(prompt.hidden,false);
+  assert.ok(indicators.every(i=>i.textContent==='1'&&!i.hidden));
+  c.dlg.open=true;
+  rows=[];
+  const count=calls.length;
+  vm.runInContext('familyNoticeCache.checked-=31000',c);
+  c.document.hidden=true;
+  c.checkFamilyNotices();
+  assert.equal(calls.length,count);
+  c.document.hidden=false;
+  c.checkFamilyNotices();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,count+1);
+  assert.ok(prompt.hidden && indicators.every(i=>i.hidden));
+  assert.doesNotMatch(panel.innerHTML,/You have a Family invitation/);
+  c.dlg.open=false;
+  rows=fixture;
+  verified=true;
+  await c.openFamilyNotifications();
+  assert.match(html,/Green family/);
+  assert.match(html,/data-family-action="accept"/);
+  assert.match(html,/data-family-action="reject"/);
+  assert.doesNotMatch(html,/Verify email/);
+  const previous=c.rpc;
+  c.rpc=async name=>{
+    if (name==='family_notifications') {c.session.access_token='renewed';c.rpc=previous;}
+    return previous(name);
+  };
+  html='';
+  await c.openFamilyNotifications();
+  assert.match(html,/Green family/);
+  c.rpc=async name=>{c.session={user:{id:'different'}};return previous(name);};
+  html='';
+  await c.openFamilyNotifications();
+  assert.equal(html,'');
+  assert.doesNotMatch(render({kind:'Personal'},hub),/Green family|You have a Family invitation/);
+  console.log('Family page, invitation badge, verification, foreground refresh and account isolation passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
