@@ -193,5 +193,23 @@ jobs:
           meta.write_text(json.dumps(info,indent=2)+'\n')
           print('Using all 72 mobile assets from the signed 1.3.17 APK.')
           PY
+          # 1.3.17 uses explicit refresh and foreground events instead of an idle timer.
+          # Update the old trigger assertions only in this checkout of the 1.3.16 suite.
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace_once(filename, old, new):
+              path=Path(filename)
+              source=path.read_text()
+              assert source.count(old)==1
+              path.write_text(source.replace(old,new))
+          replace_once('entry.test.cjs',"  assert.equal(phone,original);","  // Only the second return-time Cashbook listener was removed on Android.\n  const oldListener = \"// A user can accept a Family invitation or renew a plan in another tab.\\ndocument.addEventListener('visibilitychange',async()=>{\\n  if(document.hidden || !data?.cashAccess || !document.getElementById('cashbook-ledger'))return;\\n  try { if(await checkCashAccess(data))cashShow(); }\\n  catch(error) { if(!redirectSessionError(error))notify('Could not check Cashbook access. Refresh to try again.'); }\\n});\\n\";\n  const oneCheck = \"// Android checks cashAccess with the rest of the open ledger on return.\\n// Explicit report generation still verifies access immediately.\\n\";\n  assert.equal(original.split(oldListener).length,2);\n  assert.equal(phone,original.replace(oldListener,oneCheck));\n  assert.ok(phone.includes('if(!await checkCashAccess(data))return;'));")
+          replace_once('phone.test.cjs',"const {page,plan,access,openPlan,updatePlan,resume,verify}=await livePhone(t);","const {page,paths,plan,access,openPlan,updatePlan,resume,verify}=await livePhone(t);")
+          replace_once('phone.test.cjs',"  await page.clock.fastForward(16000);\n  await plan.filter({hasText:'Personal'}).waitFor();","  const reads=()=>paths.filter(p=>p==='/rest/v1/workspaces'||p==='/rest/v1/rpc/billing_summary').length;\n  const baseline=reads();\n  await page.clock.fastForward(16000);\n  await page.waitForTimeout(250);\n  assert.equal(reads(),baseline,'no silent polling while the plan is open');\n  assert.equal(await plan.innerText(),'Free');\n  await page.getByRole('button',{name:'Refresh status',exact:true}).click();\n  await plan.filter({hasText:'Personal'}).waitFor();\n  assert.ok(reads()>baseline,'refresh must read the updated plan');")
+          replace_once('phone.test.cjs',"const {page,access,menu,updatePlan,verify}=await livePhone(t);","const {page,access,menu,updatePlan,resume,verify}=await livePhone(t);")
+          replace_once('phone.test.cjs',"  await page.clock.fastForward(16000);\n  await drawer.locator('[data-access]').filter({hasText:'Personal - Active'}).waitFor();","  await page.clock.fastForward(16000);\n  await page.waitForTimeout(250);\n  assert.match(await access.textContent(),/Free - Active/);\n  await resume();\n  await drawer.locator('[data-access]').filter({hasText:'Personal - Active'}).waitFor();")
+          replace_once('phone.test.cjs',"test('Phone • Cashbook actions stay in entry details","test('Phone • foreground events share one Cashbook access check and idle time causes none',async t=>{\n  const {page,paths,resume,verify}=await livePhone(t);\n  await page.locator('[data-shortcut=Cashbook]').click();\n  await page.locator('#cashbook-ledger').waitFor();\n  const calls=()=>paths.filter(p=>p==='/rest/v1/rpc/cashbook_access').length;\n  const before=calls();\n  assert.ok(before>=1);\n  await page.clock.fastForward(32000);\n  await page.waitForTimeout(250);\n  assert.equal(calls(),before);\n  await resume();\n  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));\n  await page.waitForTimeout(1000);\n  assert.equal(calls(),before+1);\n  await page.locator('#cashbook-ledger').waitFor();\n  await verify();\n});\n\ntest('Phone • Cashbook actions stay in entry details")
+          PY
+          node --check phone.test.cjs
+          node --check entry.test.cjs
           export CHROME_BIN="$(command -v google-chrome)"
           npm test
