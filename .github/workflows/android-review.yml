@@ -1,4 +1,4 @@
-name: Verify signed Android 1.3.17 upgrade
+name: Verify signed Android 1.3.18 upgrade
 on:
   push:
     branches: [mobile/review-135]
@@ -12,9 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 99ec22e214991b9f58b57afb5d1982d79a80f28b
+          ref: 2ef1f37a6ee53b0e0547c8ac370cfbcf022ef781
           persist-credentials: false
-      - name: Check signed packages and upgrade 1.3.16 in place on Android 15
+      - name: Check signed packages and upgrade 1.3.17 in place on Android 15
         shell: bash
         run: |
           #!/usr/bin/env bash
@@ -24,13 +24,13 @@ jobs:
           : "${ANDROID_HOME:?}" "${RUNNER_TEMP:?}"
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           package=com.mushavobudget.app
-          previous=dist/downloads/Mushavo-Budget-1.3.16.apk
-          candidate=dist/downloads/Mushavo-Budget-1.3.17.apk
+          previous=dist/downloads/Mushavo-Budget-1.3.17.apk
+          candidate=dist/downloads/Mushavo-Budget-1.3.18.apk
           expected=4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd
+          echo 'e4112fb8602cc143c916ee638b3becb756082306a2064fe05f87b688aaec6588  dist/downloads/Mushavo-Budget-1.3.18.apk' | sha256sum -c -
           echo 'e9e17aac40f3629958dddf28a1ee89a0f63210bebf4be78f978216a6faf27518  dist/downloads/Mushavo-Budget-1.3.17.apk' | sha256sum -c -
-          echo 'ab3000e0782f3b5a28c2014f54dae8f9c7b382e697e2665d8a6ba9cdf3848c75  dist/downloads/Mushavo-Budget-1.3.16.apk' | sha256sum -c -
           node tests/android_release.cjs
-          for code in 16 17; do
+          for code in 17 18; do
             apk=dist/downloads/Mushavo-Budget-1.3.$code.apk
             "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/check-$code"
             grep -E '^Verified using v2 scheme .*: true$' "$RUNNER_TEMP/check-$code"
@@ -84,19 +84,19 @@ jobs:
           adb install --no-incremental "$previous"
           adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
           adb shell dumpsys package "$package" > "$RUNNER_TEMP/previous-package"
-          grep -E 'versionCode=16 ' "$RUNNER_TEMP/previous-package"
+          grep -E 'versionCode=17 ' "$RUNNER_TEMP/previous-package"
           adb shell am start -W -n "$package/.MainActivity"
           sleep 4
           adb shell am force-stop "$package"
           adb install --no-incremental -r "$candidate"
           adb shell dumpsys package "$package" > "$RUNNER_TEMP/current-package"
-          grep -E 'versionCode=17 ' "$RUNNER_TEMP/current-package"
-          grep -F 'versionName=1.3.17' "$RUNNER_TEMP/current-package"
+          grep -E 'versionCode=18 ' "$RUNNER_TEMP/current-package"
+          grep -F 'versionName=1.3.18' "$RUNNER_TEMP/current-package"
           for report in previous current; do
             grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' "$RUNNER_TEMP/$report-package"
           done
           echo 'Confirmed notification permission survived the upgrade on the offline emulator.'
-          echo 'Android 15 installed 1.3.17 over the original 1.3.16 package.'
+          echo 'Android 15 installed 1.3.18 over the original 1.3.17 package.'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell am start -W -n com.mushavobudget.app/.MainActivity
@@ -149,7 +149,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 99ec22e214991b9f58b57afb5d1982d79a80f28b
+          ref: 2ef1f37a6ee53b0e0547c8ac370cfbcf022ef781
           path: release-files
           persist-credentials: false
           sparse-checkout: |
@@ -172,8 +172,8 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           from hashlib import sha256
-          apk=Path('../release-files/dist/downloads/Mushavo-Budget-1.3.17.apk')
-          assert sha256(apk.read_bytes()).hexdigest()=='e9e17aac40f3629958dddf28a1ee89a0f63210bebf4be78f978216a6faf27518'
+          apk=Path('../release-files/dist/downloads/Mushavo-Budget-1.3.18.apk')
+          assert sha256(apk.read_bytes()).hexdigest()=='e4112fb8602cc143c916ee638b3becb756082306a2064fe05f87b688aaec6588'
           root=Path('www')
           paths=[p for p in root.rglob('*') if p.is_file()]
           assert len(paths)==72
@@ -189,11 +189,11 @@ jobs:
                   assert package.read('assets/public/'+p.relative_to(root).as_posix())==p.read_bytes(),p
           meta=Path('package.json')
           info=json.loads(meta.read_text())
-          info.update(version='1.3.17',androidVersionCode=17)
+          info.update(version='1.3.18',androidVersionCode=18)
           meta.write_text(json.dumps(info,indent=2)+'\n')
-          print('Using all 72 mobile assets from the signed 1.3.17 APK.')
+          print('Using all 72 mobile assets from the signed 1.3.18 APK.')
           PY
-          # 1.3.17 uses explicit refresh and foreground events instead of an idle timer.
+          # 1.3.18 uses explicit refresh and foreground events instead of an idle timer.
           # Update the old trigger assertions only in this checkout of the 1.3.16 suite.
           python3 - <<'PY'
           from pathlib import Path
@@ -208,7 +208,62 @@ jobs:
           replace_once('phone.test.cjs',"const {page,access,menu,updatePlan,verify}=await livePhone(t);","const {page,access,menu,updatePlan,resume,verify}=await livePhone(t);")
           replace_once('phone.test.cjs',"  await page.clock.fastForward(16000);\n  await drawer.locator('[data-access]').filter({hasText:'Personal - Active'}).waitFor();","  await page.clock.fastForward(16000);\n  await page.waitForTimeout(250);\n  assert.match(await access.textContent(),/Free - Active/);\n  await resume();\n  await drawer.locator('[data-access]').filter({hasText:'Personal - Active'}).waitFor();")
           replace_once('phone.test.cjs',"test('Phone • Cashbook actions stay in entry details","test('Phone • foreground events share one Cashbook access check and idle time causes none',async t=>{\n  const {page,paths,resume,verify}=await livePhone(t);\n  await page.locator('[data-shortcut=Cashbook]').click();\n  await page.locator('#cashbook-ledger').waitFor();\n  const calls=()=>paths.filter(p=>p==='/rest/v1/rpc/cashbook_access').length;\n  const before=calls();\n  assert.ok(before>=1);\n  await page.clock.fastForward(32000);\n  await page.waitForTimeout(250);\n  assert.equal(calls(),before);\n  await resume();\n  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));\n  await page.waitForTimeout(1000);\n  assert.equal(calls(),before+1);\n  await page.locator('#cashbook-ledger').waitFor();\n  await verify();\n});\n\ntest('Phone • Cashbook actions stay in entry details")
+          # Exercise the signed Family page on a 360px mobile viewport. All RPCs
+          # in these tests use the same intercepted, synthetic backend as above.
+          replace_once('phone.test.cjs','{offline=false,live=false}={}', '{offline=false,live=false,familyList=null}={}')
+          replace_once('phone.test.cjs','  const errors=[], paths=[], payments=[];', """  if (familyList) {
+              if (familyList==='joined') spaces[1].owner_id='someone-else';
+              else spaces.push({...spaces[1],id:'second',owner_id:'someone-else',name:'Another household'});
+              spaces.push({...spaces[1],id:'office',name:'Sample company',kind:'Business',plan:'Business'});
+            }
+            const errors=[], paths=[], payments=[];""")
+          replace_once('phone.test.cjs',"    if (endpoint==='/rest/v1/rpc/member_role') return send('Owner');","""    if (familyList && endpoint==='/rest/v1/rpc/family_hub' && req.postDataJSON().p_workspace==='home') {
+                const owned=familyList==='joined'?0:1;
+                return send({owner:false,editable:false,owned,limit:owned,subscribed:owned===1,can_create:false,
+                  family_offer:'available',people:[],invitations:[],mailbox_verified:true});
+              }
+              if (familyList && endpoint==='/rest/v1/rpc/member_role' && req.postDataJSON().w==='group') {
+                return send(familyList==='joined'?'Member':'Owner');
+              }
+              if (familyList && endpoint==='/rest/v1/rpc/command_roster' && req.postDataJSON().p_workspace==='group' && familyList==='joined') {
+                return send([{id:'someone-else',name:'Owner',role:'Owner'},{id:user.id,name:'Test Customer',role:'Member'}]);
+              }
+              if (endpoint==='/rest/v1/rpc/member_role') return send('Owner');""")
           PY
+          cat >> phone.test.cjs <<'NODE'
+          for (const familyList of ['joined','owned']) {
+            test('Phone • Personal opens the '+familyList+' Family dashboard from Family & Members', async t=>{
+              const {page,errors,paths}=await phone(t,{customer:true},360,{familyList});
+              await page.locator('#cc-next-title').waitFor();
+              await page.evaluate(()=>{window.testBridge.firstDocument=true;});
+              await page.locator('[data-workspace-menu]:visible').first().tap();
+              await page.locator('#workspace-navigation [data-section="Family & Members"]').tap();
+              const list=page.locator('[data-family-workspaces]');
+              await list.waitFor();
+              const links=list.locator('a[data-open-family]');
+              assert.equal(await links.count(),familyList==='joined'?1:2);
+              assert.match(await list.innerText(),/Test household/);
+              assert.doesNotMatch(await list.innerText(),/Sample company|Test home/);
+              if(familyList==='owned') {
+                assert.match(await list.innerText(),/Another household/);
+                assert.equal(await list.locator('a[data-open-family="second"]').count(),1);
+              }
+              const open=list.locator('a[data-open-family="group"]');
+              assert.match(await open.innerText(),/Open workspace/i);
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Family list overflows the phone');
+              assert.equal(await page.locator('[data-space]').inputValue(),'home');
+              await open.tap();
+              await page.locator('.cc-item-name').filter({hasText:'Family water'}).first().waitFor();
+              assert.equal(await page.locator('[data-space]').inputValue(),'group');
+              assert.equal(new URL(page.url()).searchParams.get('workspace'),'group');
+              assert.equal(new URL(page.url()).searchParams.get('tab'),'Dashboard');
+              assert.equal(await page.evaluate(()=>window.testBridge.firstDocument),true);
+              assert.deepEqual(await page.evaluate(()=>window.testBridge.links),[]);
+              assert.equal(paths.filter(p=>p==='/auth/v1/token').length,1);
+              assert.deepEqual(errors,[]);
+            });
+          }
+          NODE
           node --check phone.test.cjs
           node --check entry.test.cjs
           export CHROME_BIN="$(command -v google-chrome)"
