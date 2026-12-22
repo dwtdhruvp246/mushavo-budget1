@@ -54,8 +54,8 @@ do $$begin
   assert public.family_notifications()='[]'::jsonb;
 end$$;
 
--- A confirmed customer signed in with a password can see one prompt, never
--- invitation details. A stale token or somebody else's session gets nothing.
+-- An auto-confirmed customer has no evidence of a signup email. A password
+-- session gets one prompt, while a stale or unrelated session gets nothing.
 select set_config('request.jwt.claims',jsonb_build_object('session_id','fa400000-0000-4000-a000-000000000002',
   'email','family-member@example.invalid','amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',floor(extract(epoch from now())))))::text,true);
 do $$begin assert public.family_notifications()='[]'::jsonb, 'Unconfirmed account received a prompt'; end$$;
@@ -81,6 +81,127 @@ begin
   begin perform public.accept_invite('fa300000-0000-4000-a000-000000000001'); raise exception 'Unverified invitation accepted'; exception when no_data_found then null; end;
   begin perform public.manage_invite('fa300000-0000-4000-a000-000000000001','Declined'); raise exception 'Unverified invitation declined'; exception when no_data_found then null; end;
 end$$;
+
+-- The same customer after a confirmed email signup. Keep both the password
+-- session and the original invitation, then restore the auto-confirm fixture.
+savepoint confirmed_signup;
+reset role;
+update auth.users set created_at=now()-interval '1 day',
+  confirmation_sent_at=now()-interval '23 hours',email_confirmed_at=now()-interval '22 hours',
+  confirmation_token='',raw_app_meta_data='{"provider":"email","providers":["email"]}'::jsonb,
+  is_anonymous=false,is_sso_user=false
+  where id='fa100000-0000-4000-a000-000000000002';
+insert into auth.sessions(id,user_id,created_at,updated_at) values
+  ('fa400000-0000-4000-a000-000000000005','fa100000-0000-4000-a000-000000000002',now()-interval '23 hours',now());
+-- Give the same mailbox a pending Business invitation. A true display flag
+-- on the installed app must never authorize the Business invitation.
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
+insert into public.workspaces(id,owner_id,kind,name,plan,paid_through,currency,seats) values
+  ('fa200000-0000-4000-a000-000000000010',auth.uid(),'Business','Private company','Business',now()+interval '1 year','USD',4);
+insert into public.invites(id,workspace_id,email,role) values
+  ('fa300000-0000-4000-a000-000000000010','fa200000-0000-4000-a000-000000000010','family-member@example.invalid','Member');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+set local role authenticated;
+do $$declare
+  claims jsonb:=auth.jwt(); invalid_claims jsonb; notices jsonb; hub jsonb;
+  family_inv uuid:='fa300000-0000-4000-a000-000000000001';
+  company_inv uuid:='fa300000-0000-4000-a000-000000000010';
+begin
+  for invalid_claims in select * from (values
+    (claims || '{"email":"family-other@example.invalid"}'::jsonb),
+    (claims || '{"session_id":"fa400000-0000-4000-a000-000000000003"}'::jsonb),
+    (claims || '{"session_id":"fa400000-0000-4000-a000-000000000004"}'::jsonb),
+    (claims - 'session_id')
+  ) cases(payload) loop
+    perform set_config('request.jwt.claims',invalid_claims::text,true);
+    assert not public.invitation_mailbox_verified();
+    assert public.family_notifications()='[]'::jsonb;
+    begin perform public.accept_invite(family_inv); raise exception 'Invalid session joined Family'; exception when no_data_found then null; end;
+  end loop;
+  perform set_config('request.jwt.claims',claims::text,true);
+  assert public.invitation_mailbox_verified(), 'Installed app cannot display a confirmed Family invitation';
+  notices:=public.family_notifications();
+  assert jsonb_array_length(notices)=1 and notices->0->>'id'=family_inv::text
+    and notices->0->>'workspace_name'='Green family' and notices->0->>'role'='Teen'
+    and notices->0->>'can_accept'='true';
+  hub:=public.family_hub((select id from public.workspaces where kind='Personal' and owner_id=auth.uid()));
+  assert hub->>'mailbox_verified'='true' and hub->'invitations'=notices;
+  assert public.member_role('fa200000-0000-4000-a000-000000000001') is null;
+  assert not exists(select from public.invites where id in (family_inv,company_inv)), 'Raw invitation rows became readable';
+  begin perform public.accept_invite(company_inv); raise exception 'Family prompt enabled Business acceptance'; exception when no_data_found then null; end;
+  begin perform public.manage_invite(company_inv,'Declined'); raise exception 'Family prompt enabled Business rejection'; exception when no_data_found then null; end;
+  perform public.accept_invite(family_inv);
+  perform public.accept_invite(family_inv);
+  assert public.family_notifications()='[]'::jsonb and not public.invitation_mailbox_verified();
+  assert public.member_role('fa200000-0000-4000-a000-000000000001')='Member';
+  assert public.member_role('fa200000-0000-4000-a000-000000000010') is null;
+  begin perform public.accept_invite(company_inv); raise exception 'Family membership enabled Business acceptance'; exception when no_data_found then null; end;
+end$$;
+
+-- Sign back in with another live password session. A retry consumed one
+-- Family seat, and the role, workspace list, hub and membership agree.
+select set_config('request.jwt.claims',(auth.jwt() || '{"session_id":"fa400000-0000-4000-a000-000000000001"}'::jsonb)::text,true);
+do $$declare w uuid:='fa200000-0000-4000-a000-000000000001'; hub jsonb; claims jsonb:=auth.jwt(); invalid_claims jsonb;
+begin
+  assert public.member_role(w)='Member';
+  assert exists(select from public.workspaces where id=w);
+  assert (select count(*) from public.members where workspace_id=w and user_id=auth.uid() and invitation_membership)=1;
+  hub:=public.family_hub(w);
+  assert hub->>'mailbox_verified'='true' and hub->>'active'='2' and hub->>'pending'='0';
+  assert public.family_notifications()='[]'::jsonb and not public.invitation_mailbox_verified();
+  for invalid_claims in select * from (values
+    (claims || '{"email":"family-other@example.invalid"}'::jsonb),
+    (claims || '{"session_id":"fa400000-0000-4000-a000-000000000003"}'::jsonb),
+    (claims || '{"session_id":"fa400000-0000-4000-a000-000000000004"}'::jsonb),
+    (claims || '{"session_id":"fa400000-0000-4000-a000-000000000005"}'::jsonb)
+  ) cases(payload) loop
+    perform set_config('request.jwt.claims',invalid_claims::text,true);
+    assert public.member_role(w) is null;
+    assert not exists(select from public.workspaces where id=w);
+    assert not exists(select from public.members where workspace_id=w);
+  end loop;
+  perform set_config('request.jwt.claims',claims::text,true);
+end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000003',true);
+select public.family_invite('fa200000-0000-4000-a000-000000000002','fa300000-0000-4000-a000-000000000011','family-member@example.invalid','Adult');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$declare scope jsonb:=public.account_deletion_preview()->'scope';
+begin
+  assert public.invitation_mailbox_verified() and jsonb_array_length(public.family_notifications())=1;
+  assert scope->>'restricted'='true' and scope->>'signature' is null and scope->>'review_session' is null,
+    'A pending Family invitation authorized a deletion preview';
+  perform public.manage_invite('fa300000-0000-4000-a000-000000000011','Declined');
+  assert public.family_notifications()='[]'::jsonb and not public.invitation_mailbox_verified();
+  assert public.member_role('fa200000-0000-4000-a000-000000000002') is null;
+end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000003',true);
+select public.family_invite('fa200000-0000-4000-a000-000000000002','fa300000-0000-4000-a000-000000000012','family-member@example.invalid','Adult');
+select public.manage_invite('fa300000-0000-4000-a000-000000000012','Cancelled');
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000002',true);
+do $$begin
+  assert public.family_notifications()='[]'::jsonb and not public.invitation_mailbox_verified();
+  begin
+    perform public.accept_invite('fa300000-0000-4000-a000-000000000012');
+    assert false, 'Cancelled invitation was accepted';
+  exception when no_data_found or raise_exception then null; end;
+  assert public.member_role('fa200000-0000-4000-a000-000000000002') is null;
+end$$;
+reset role;
+do $$begin
+  assert not exists(select from mushavo_internal.invitation_mailboxes where user_id=auth.uid());
+  assert (select status from public.invites where id='fa300000-0000-4000-a000-000000000010')='Pending';
+  assert (select status from public.invites where id='fa300000-0000-4000-a000-000000000011')='Declined';
+end$$;
+update auth.users set email='replacement@example.invalid' where id='fa100000-0000-4000-a000-000000000002';
+set local role authenticated;
+do $$begin
+  assert public.member_role('fa200000-0000-4000-a000-000000000001') is null;
+  perform set_config('request.jwt.claims',(auth.jwt() || '{"email":"replacement@example.invalid"}'::jsonb)::text,true);
+  assert public.member_role('fa200000-0000-4000-a000-000000000001') is null;
+end$$;
+rollback to confirmed_signup;
+release savepoint confirmed_signup;
+do $$begin assert public.family_notifications()='[{"verification_required":true}]'::jsonb; end$$;
 
 -- Exercise withdrawal, duplicate pending invitations, and a change of email
 -- without changing the original invitation used by the acceptance tests.
