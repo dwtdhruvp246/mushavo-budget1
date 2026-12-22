@@ -254,6 +254,12 @@ async function test() {
   invited.location.search='?code=fixture-mailbox';
   await invited.run('start()');
   assert.match(invited.app.innerHTML,/Email verified/);
+  assert.match(invited.app.innerHTML,/href="\/workspace\?invitations=1">Review invitations/);
+  invited.location.search='?invitations=1';
+  invited.storage.set('mb.workspace.fixture','previous-company');
+  assert.equal(invited.run('wantedWorkspaceId()'),null);
+  invited.location.search='';
+  assert.equal(invited.run('wantedWorkspaceId()'),'previous-company');
   assert.ok(invited.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
   assert.ok(!invited.storage.has('mb.invitation-verifier'));
   const productionOrigin=require('../config/production.json').siteOrigin;
