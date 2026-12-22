@@ -71,8 +71,27 @@ function familyNeedsVerification(rows) {
   return rows.some(row=>row.verification_required===true);
 }
 function pendingForCurrentSession() {
-  return familyNoticeCache?.user===session?.user?.id && familyNoticeCache?.token===session?.access_token &&
-    familyNoticeCache?.until>Date.now() && familyNeedsVerification(familyNoticeCache.rows);
+  return matchesFamilySession(familyNoticeCache) && familyNeedsVerification(familyNoticeCache.rows);
+}
+function familyInvitationList(h) {
+  return h.invitations.map(familyInviteRow).join('') ||
+    (h.mailbox_verified===false?'':familyEmpty('No family invitations','Invites you send or receive will appear here.'));
+}
+function syncFamilyInvitations(rows) {
+  // The hub can be reused across page changes. Only replace pending incoming
+  // Family rows. The bell also carries Business notices and private prompts.
+  const scope=typeof data==='undefined'?null:data;
+  const h=scope?.familyHub;
+  if (!h || scope.userId!==session?.user?.id) return;
+  const incoming=rows.filter(i=>i.incoming && i.status==='Pending' && i.kind!=='Business');
+  const keep=h.invitations.filter(i=>!i.incoming || i.status!=='Pending');
+  if (!incoming.length && keep.length===h.invitations.length) return;
+  h.invitations=[...incoming,...keep].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  const list=document.querySelector('[data-family-invitations]');
+  if (list) {
+    const next=familyInvitationList(h);
+    if (next!==list.innerHTML) list.innerHTML=next;
+  }
 }
 function familyHubScreen(scope) {
   const w=scope.w,h=scope.familyHub;
@@ -93,11 +112,17 @@ function familyHubScreen(scope) {
     '<div class="fh-ledgers"><section class="fh-panel"><p class="fh-eyebrow">Roster</p><h2>Family members</h2><p>Active people in the selected family.</p><div class="fh-list">'+
     (h.people.map(p=>familyRosterRow(p,h)).join('')||familyEmpty('No family members yet','Invite registered users and they will appear here after accepting.'))+
     '</div></section><section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p>'+
-    (h.mailbox_verified===false?invitationVerificationLink():'')+'<div class="fh-list">'+
-    (h.invitations.map(familyInviteRow).join('')||(h.mailbox_verified===false?'':familyEmpty('No family invitations','Invites you send or receive will appear here.')))+'</div></section></div></div>';
+    (h.mailbox_verified===false?invitationVerificationLink():'')+'<div class="fh-list" data-family-invitations>'+
+    familyInvitationList(h)+'</div></section></div></div>';
 }
 
 let familyNoticeCache, familyNoticeRequest, familyNoticeVersion=0;
+function matchesFamilySession(entry) {
+  return Boolean(entry && entry.user===session?.user?.id && entry.token===session?.access_token);
+}
+function restoreFamilyCount() {
+  if (matchesFamilySession(familyNoticeCache)) applyFamilyCount(familyNoticeCache.rows.length);
+}
 function applyFamilyCount(count) {
   for (const node of document.querySelectorAll('[data-notification-count]')) {
     node.textContent=String(count);
@@ -120,20 +145,22 @@ async function refreshFamilyNotifications(force=false,retry=true) {
   if (!user) {familyNoticeCache=null;applyFamilyCount(0);return [];}
   if (force) familyNoticeVersion++;
   const version=familyNoticeVersion;
-  if (!force && familyNoticeCache?.user===user && familyNoticeCache.token===token && familyNoticeCache.until>Date.now()) {
-    applyFamilyCount(familyNoticeCache.rows.length);
+  if (matchesFamilySession(familyNoticeRequest) && familyNoticeRequest.version===version) return familyNoticeRequest.promise;
+  // Focus, visibility and navigation can all fire together. Share one read
+  // without scheduling another call when this short window expires.
+  if (!force && matchesFamilySession(familyNoticeCache) && Date.now()-familyNoticeCache.checked<3000) {
+    restoreFamilyCount();
     return familyNoticeCache.rows;
   }
-  if (familyNoticeRequest?.user===user && familyNoticeRequest.token===token && familyNoticeRequest.version===version) return familyNoticeRequest.promise;
   const promise=rpc('family_notifications',{}).then(rows=>{
     if (user!==session?.user?.id || version!==familyNoticeVersion) return [];
     if (token!==session?.access_token) return retry?refreshFamilyNotifications(false,false):[];
-    const now=Date.now();
-    familyNoticeCache={user,token,rows,checked:now,until:now+30000};
+    familyNoticeCache={user,token,rows,checked:Date.now()};
     applyFamilyCount(rows.length);
+    syncFamilyInvitations(rows);
     const panel=document.querySelector?.('dialog[open] .fh-notifications');
     if (panel) {
-      const next=familyNotificationContent(rows,panel.dataset.verified==='true');
+      const next=familyNotificationContent(rows,panel.dataset.verified==='true' || rows.some(row=>row.incoming===true));
       if (panel.innerHTML!==next) panel.innerHTML=next;
     }
     return rows;
@@ -141,20 +168,17 @@ async function refreshFamilyNotifications(force=false,retry=true) {
   familyNoticeRequest={user,token,promise,version};
   return promise;
 }
-// A visible workspace may stay open long after the first badge read. Only
-// refresh the invitation surfaces, leaving other dialogs and drafts intact.
+// No background polling. These events and completed visits share the same read.
 function checkFamilyNotices() {
   if (document.hidden || navigator.onLine===false || !session?.user?.id ||
-      !document.querySelector('[data-workspace-bell]') || familyNoticeRequest) return;
-  if (familyNoticeCache?.user===session.user.id && familyNoticeCache.token===session.access_token &&
-      Date.now()-familyNoticeCache.checked<3000) return;
-  void refreshFamilyNotifications(true).catch(()=>{});
+      !document.querySelector('[data-workspace-bell]')) return;
+  void refreshFamilyNotifications().catch(()=>{});
 }
 if (typeof window!=='undefined') {
   document.addEventListener('visibilitychange',checkFamilyNotices);
   window.addEventListener?.('focus',checkFamilyNotices);
   window.addEventListener?.('online',checkFamilyNotices);
-  window.setInterval?.(checkFamilyNotices,30000);
+  window.addEventListener?.('pageshow',event=>{if(event.persisted)checkFamilyNotices();});
 }
 function familyNotificationContent(rows,verified) {
   if (familyNeedsVerification(rows)) return pendingFamilyNotice();
@@ -164,7 +188,7 @@ function familyNotificationContent(rows,verified) {
 async function openFamilyNotifications(retry=true) {
   try {
     const user=session?.user?.id, token=session?.access_token;
-    const [rows,verified]=await Promise.all([refreshFamilyNotifications(familyNoticeRequest?.user!==user),rpc('invitation_mailbox_verified',{})]);
+    const [rows,verified]=await Promise.all([refreshFamilyNotifications(!matchesFamilySession(familyNoticeRequest)),rpc('invitation_mailbox_verified',{})]);
     if (!user || user!==session?.user?.id) return;
     if (token!==session?.access_token) return retry?openFamilyNotifications(false):undefined;
     if (dlg.open || document.querySelector?.('#policy-dialog[open]')) return;

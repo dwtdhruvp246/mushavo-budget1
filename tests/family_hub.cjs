@@ -6,13 +6,17 @@ const path = require('node:path');
 
 const file=fs.readFileSync(path.join(__dirname,'../dist/family-hub.js'),'utf8');
 const pageForms=new Map(), indicators=[{},{}], calls=[];
+const events={},timers=[];
+const listen=(name,fn)=>{events[name]=fn;};
+const timer=(fn,delay)=>timers.push(delay);
 let reply, fixture=[{id:'i',workspace_id:'f',workspace_name:'Green family',incoming:true,role:'Teen',status:'Pending',created_at:'2026-09-10',can_accept:true}];
 const c=vm.createContext({
   session:{user:{id:'member'}},pageForms,currencies:new Map([['USD',{name:'US dollar'}]]),
   safe:s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),
   rpc:(name)=>{calls.push(name);return new Promise(resolve=>reply=resolve);},
   form:(name,inner,button)=>'<form data-form="'+name+'">'+inner+'<button>'+button+'</button></form>',
-  document:{addEventListener(){},querySelectorAll(){return indicators;},dispatchEvent(){}},CustomEvent:class {}
+  window:{addEventListener:listen,setInterval:timer,setTimeout:timer},setInterval:timer,setTimeout:timer,
+  document:{addEventListener:listen,querySelectorAll(){return indicators;},dispatchEvent(){}},CustomEvent:class {}
 });
 c.displayText=c.safe;
 vm.runInContext(file,c);
@@ -58,13 +62,13 @@ assert.equal(pageForms.size,6);
   assert.ok(indicators.every(i=>i.hidden));
   const marker=[{verification_required:true}];
   const hub={...base,owner:false,editable:false,mailbox_verified:false,invitations:[],people:[]};
-  const prompt={hidden:true},panel={dataset:{verified:'false'}};
+  const prompt={hidden:true},panel={dataset:{verified:'false'}},list={innerHTML:''};
   let html='',rows=marker,verified=false;
   c.dlg={open:false};
   c.modal=(title,body)=>{assert.equal(title,'Notifications');html=body;};
   c.navigator={onLine:true};
   c.document.querySelector=query=>({'[data-workspace-bell]':{},'[data-family-pending]':prompt,
-    'dialog[open] .fh-notifications':c.dlg.open?panel:null})[query];
+    '[data-family-invitations]':list,'dialog[open] .fh-notifications':c.dlg.open?panel:null})[query];
   c.rpc=async name=>{
     calls.push(name);
     assert.ok(['family_notifications','invitation_mailbox_verified'].includes(name));
@@ -91,6 +95,33 @@ assert.equal(pageForms.size,6);
   assert.equal(calls.length,count+1);
   assert.ok(prompt.hidden && indicators.every(i=>i.hidden));
   assert.doesNotMatch(panel.innerHTML,/You have a Family invitation/);
+  const age=()=>vm.runInContext('familyNoticeCache.checked-=61000',c);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  age();
+  await settle();
+  assert.deepEqual(timers,[],'An idle workspace must never schedule invitation reads');
+  assert.equal(calls.length,count+1);
+  const outgoing={...fixture[0],id:'sent',incoming:false,email:'outgoing@example.invalid',can_cancel:true};
+  const old={...fixture[0],id:'past',status:'Accepted'};
+  c.data={userId:'another',familyHub:{...hub,mailbox_verified:true,invitations:[outgoing,old]}};
+  rows=[...fixture,{...fixture[0],kind:'Business',id:'office',workspace_name:'Sample company'}];
+  events.visibilitychange();events.focus();events.online();events.pageshow({persisted:true});
+  await settle();
+  events.focus();await settle();
+  assert.equal(calls.length,count+2,'Returning to a tab must share overlapping checks');
+  assert.match(panel.innerHTML,/Sample company/);
+  assert.match(list.innerHTML,/data-family-action="accept"/);
+  assert.doesNotMatch(list.innerHTML,/Sample company/);
+  assert.match(list.innerHTML,/Cancel invitation/);
+  assert.match(list.innerHTML,/Accepted/);
+  rows=[];age();
+  c.navigator.onLine=false;events.focus();await settle();
+  assert.equal(calls.length,count+2);
+  c.navigator.onLine=true;events.online();await settle();
+  assert.equal(calls.length,count+3);
+  assert.doesNotMatch(list.innerHTML,/data-family-action="accept"/);
+  assert.equal(c.data.familyHub.invitations.length,2);
+  assert.deepEqual(timers,[]);
   c.dlg.open=false;
   rows=fixture;
   verified=true;
@@ -112,5 +143,5 @@ assert.equal(pageForms.size,6);
   await c.openFamilyNotifications();
   assert.equal(html,'');
   assert.doesNotMatch(render({kind:'Personal'},hub),/Green family|You have a Family invitation/);
-  console.log('Family page, invitation badge, verification, foreground refresh and account isolation passed.');
+  console.log('Invitation checks passed for idle tabs without polling, return events, updated Family lists, verification and account isolation.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

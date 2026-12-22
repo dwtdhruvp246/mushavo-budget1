@@ -436,16 +436,23 @@ function writeWorkspaceScreen(section, body, ready = true) {
     '<main class="workspace-content" id="workspace-content" data-workspace-page="'+safe(section)+'" tabindex="-1">'+heading+body+
     '</main></div>'+(business?workspaceBottomBar(section):'')+'</div>';
   if (ready) globalThis.policyReview?.mount(document.getElementById('workspace-content'));
-  if (!business) {
-    const scope=data;
-    const refresh=async()=>{try {
-      if(data!==scope)return;
-      await ensureWorkspaceFeature('family-hub');
-      if(data===scope)await refreshFamilyNotifications();
-    }catch { /* Notifications retry when the bell is opened. */ }};
-    if(window.requestIdleCallback)window.requestIdleCallback(refresh,{timeout:1600});
-    else setTimeout(refresh,250);
-  }
+  // A save can rebuild the header without changing pages.
+  if (!business && typeof restoreFamilyCount==='function') restoreFamilyCount();
+}
+
+// Run after navigation succeeds, including button routes and browser history.
+// Loading placeholders, hover prefetch, filters and redraws are not visits.
+let lastInvitationPage;
+async function checkPageInvitations(scope,section,params,openingBell) {
+  if (scope.w.kind==='Business') { lastInvitationPage=null;return; }
+  const page=JSON.stringify([scope.userId,scope.w.id,section,params.get('bill'),params.get('payment'),params.get('installment')]);
+  if (page===lastInvitationPage) return;
+  lastInvitationPage=page;
+  if (openingBell) return;
+  try {
+    await ensureWorkspaceFeature('family-hub');
+    if (data===scope && scope.userId===session?.user?.id && lastInvitationPage===page) checkFamilyNotices();
+  } catch { /* The next visit or opening the bell retries a failed download. */ }
 }
 
 function showUnavailableWorkspaceLink(section) {
@@ -579,8 +586,10 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     drawWorkspace();
     recordWorkspaceVisit(scope);
+    const openingBell=params.get('invitations')==='1' && section==='Dashboard' && scope.w.kind==='Personal';
+    void checkPageInvitations(scope,section,params,openingBell);
     if (subscriptionLink) return workspaceBilling.showEmailLink(scope,params);
-    if (params.get('invitations')==='1' && section==='Dashboard' && scope.w.kind==='Personal') {
+    if (openingBell) {
       history.replaceState(null,'',workspaceUrl(section,scope.w.id));
       await ensureWorkspaceFeature('family-hub');
       if (visit===workspaceVisit && data===scope && !dlg.open) await openFamilyNotifications();
