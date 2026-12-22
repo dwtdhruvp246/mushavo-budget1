@@ -93,6 +93,41 @@ function syncFamilyInvitations(rows) {
     if (next!==list.innerHTML) list.innerHTML=next;
   }
 }
+function familyInvitationPanel(h) {
+  return '<section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p>'+
+    (h.mailbox_verified===false?invitationVerificationLink():'')+'<div class="fh-list" data-family-invitations>'+
+    familyInvitationList(h)+'</div></section>';
+}
+// Use only the current customer's accessible workspaces. Invitation history can
+// outlive a membership and the role in the current workspace is Personal.
+function personalFamilies(scope) {
+  if (scope.w.kind!=='Personal' || !scope.userId || scope.userId!==session?.user?.id) return [];
+  return (scope.spaces||[]).filter(space=>space.kind==='Family' && space.id)
+    .sort((a,b)=>workspaceLabel(a).localeCompare(workspaceLabel(b)));
+}
+function familyWorkspaceRow(space,userId) {
+  const name=workspaceLabel(space);
+  const relationship=space.owner_id===userId?'You’re the owner':'You’re a member';
+  const status=workspaceAccessLabel(space);
+  return '<article class="fh-record fh-workspace"><div class="fh-person">'+
+    '<span class="fh-avatar" aria-hidden="true">'+safe(accountInitials(name))+'</span>'+
+    '<div><strong dir="auto">'+displayText(name)+'</strong><p>'+relationship+
+    (status==='Active'?'':' · '+safe(status)+' · Read only')+'</p></div></div>'+
+    '<a class="fh-button fh-green" data-open-family="'+safe(space.id)+'" href="'+safe(workspaceUrl('Dashboard',space.id))+
+    '" aria-label="Open workspace for '+safe(name)+'">Open workspace</a></article>';
+}
+function personalFamilyPage(scope,families,prompt) {
+  const h=scope.familyHub;
+  const create=!h.owned && !h.pending_new && !h.can_create && h.family_offer==='available'
+    ? familyNotice('Start your own family workspace','A Family subscription lets you create a separate workspace and invite others.',
+      familyButton('Purchase Family subscription','new-family'))
+    : familyCreatePanel(scope.w,h);
+  return '<div class="family-hub"><header class="fh-heading"><div><h1>Family &amp; Members</h1>'+
+    '<p>Open a family workspace to see its shared budget and members.</p></div></header>'+
+    '<section class="fh-panel" data-family-workspaces><h2>Your family workspaces</h2><div class="fh-list">'+
+    families.map(space=>familyWorkspaceRow(space,scope.userId)).join('')+'</div></section>'+
+    prompt+familyInvitationPanel(h)+create+'</div>';
+}
 function familyHubScreen(scope) {
   const w=scope.w,h=scope.familyHub;
   if (!h) return '<section class="fh-panel"><h1>Family &amp; Members</h1><p role="status">Loading family details…</p></section>';
@@ -105,15 +140,16 @@ function familyHubScreen(scope) {
   }
   if (h.pending_cleanup) void drainFamilyReceipts().catch(()=>{});
   const pending=pendingForCurrentSession();
+  const families=personalFamilies(scope);
+  const prompt=h.mailbox_verified===false?'<div data-family-pending role="status"'+(pending?'>'+pendingFamilyNotice():' hidden>')+'</div>':'';
+  if (families.length) return personalFamilyPage(scope,families,prompt);
   return '<div class="family-hub"><header class="fh-heading"><div><p class="fh-eyebrow">Family workspace</p><h1>Family &amp; Members</h1><p>Manage the selected family, its people, and invitations.</p></div>'+
     familyButton('Invite member','invite',{tone:'fh-green',disabled:!h.editable||!h.available})+'</header>'+
-    (h.mailbox_verified===false?'<div data-family-pending role="status"'+(pending?'>'+pendingFamilyNotice():' hidden>')+'</div>':'')+
+    prompt+
     (h.owner?familyOwnerSummary(w,h):'')+familyCreatePanel(w,h)+availability+
     '<div class="fh-ledgers"><section class="fh-panel"><p class="fh-eyebrow">Roster</p><h2>Family members</h2><p>Active people in the selected family.</p><div class="fh-list">'+
     (h.people.map(p=>familyRosterRow(p,h)).join('')||familyEmpty('No family members yet','Invite registered users and they will appear here after accepting.'))+
-    '</div></section><section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p>'+
-    (h.mailbox_verified===false?invitationVerificationLink():'')+'<div class="fh-list" data-family-invitations>'+
-    familyInvitationList(h)+'</div></section></div></div>';
+    '</div></section>'+familyInvitationPanel(h)+'</div></div>';
 }
 
 let familyNoticeCache, familyNoticeRequest, familyNoticeVersion=0;

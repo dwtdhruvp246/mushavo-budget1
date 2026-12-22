@@ -50,6 +50,40 @@ const granted=render({kind:'Family',name:'Green family',currency:'USD'},{...base
 assert.match(granted,/Create another family/); assert.match(granted,/US dollar/);
 const member=render({kind:'Family',name:'Green family'},{...base,owner:false,editable:false,owned:0});
 assert.match(member,/Only a family owner can manage members/);
+// Workspace access, not invitation history, identifies current memberships.
+// A personal role of Owner does not make the customer the owner of a family.
+c.workspaceLabel=w=>w.name||w.kind;
+c.workspaceUrl=(tab,id)=>'/workspace?workspace='+encodeURIComponent(id)+'&tab='+encodeURIComponent(tab);
+c.workspaceAccessLabel=w=>w.suspended?'Suspended':w.expired?'Expired':'Active';
+c.accountInitials=name=>name[0];
+const home={kind:'Personal',id:'home',owner_id:'member',currency:'USD'};
+const joined={kind:'Family',id:'joined',owner_id:'other',name:'Zola & <Friends>'};
+const mine={kind:'Family',id:'mine',owner_id:'member',name:'A household'};
+const company={kind:'Business',id:'company',owner_id:'member',name:'Private company'};
+const memberScope={w:home,userId:'member',role:'Owner',spaces:[home,joined,company],
+  familyHub:{...base,owner:false,owned:0,subscribed:false,editable:false,people:[],mailbox_verified:true,
+    invitations:[{...fixture[0],id:'pending',status:'Pending'},{...fixture[0],id:'former',workspace_id:'old',status:'Accepted'}]}};
+const joinedPage=c.familyHubScreen(memberScope);
+assert.match(joinedPage,/data-family-workspaces/);
+assert.match(joinedPage,/Zola &amp; &lt;Friends&gt;/);
+assert.match(joinedPage,/You’re a member/);
+assert.match(joinedPage,/href="\/workspace\?workspace=joined&amp;tab=Dashboard"/);
+assert.match(joinedPage,/Open workspace/);
+assert.match(joinedPage,/data-family-action="accept"/);
+assert.doesNotMatch(joinedPage,/Private company|<Friends>|No family members yet|Active subscription required|management is locked|data-family-action="invite"|You’re the owner/);
+assert.deepEqual([...joinedPage.matchAll(/data-open-family="([^"]+)"/g)].map(m=>m[1]),['joined']);
+assert.ok(joinedPage.indexOf('data-open-family')<joinedPage.indexOf('data-family-action="new-family"'));
+const combined=c.familyHubScreen({...memberScope,spaces:[home,joined,mine,company],familyHub:{...memberScope.familyHub,owned:1,subscribed:true}});
+assert.deepEqual([...combined.matchAll(/data-open-family="([^"]+)"/g)].map(m=>m[1]),['mine','joined']);
+assert.match(combined,/You’re the owner/);
+assert.match(combined,/You’re a member/);
+for (const [flag,label] of [['suspended','Suspended'],['expired','Expired']]) {
+  assert.ok(c.familyHubScreen({...memberScope,spaces:[home,{...joined,[flag]:true}]}).includes(label));
+}
+assert.doesNotMatch(c.familyHubScreen({...memberScope,spaces:[home,company]}),/data-open-family|data-family-workspaces/);
+assert.doesNotMatch(c.familyHubScreen({...memberScope,w:joined}),/data-open-family/);
+assert.doesNotMatch(c.familyHubScreen({...memberScope,userId:'different'}),/data-open-family/);
+assert.equal(calls.length,0,'The family list must not fetch a roster per workspace.');
 assert.equal(pageForms.size,6);
 (async()=>{
   const a=c.refreshFamilyNotifications(),b=c.refreshFamilyNotifications();
