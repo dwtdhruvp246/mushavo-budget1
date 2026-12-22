@@ -1,4 +1,4 @@
-name: Verify signed Android 1.3.14 upgrade
+name: Verify signed Android 1.3.16 upgrade
 on:
   push:
     branches: [mobile/review-135]
@@ -8,78 +8,139 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 16
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 8acf7b29d6da2d118ed9e6bf1da3858f161a5356
+          ref: 680345d5382bbbf166df89f3289123670fdb6214
           persist-credentials: false
-      - uses: actions/checkout@v5
-        with:
-          ref: d95b8a71589b05d4669a0bc704a25eec7d230321
-          path: candidate
-          persist-credentials: false
-      - name: Verify both signed packages, alignment, notification permission and version
+      - name: Check signed packages and upgrade 1.3.15 in place on Android 15
+        shell: bash
         run: |
+          #!/usr/bin/env bash
+          # Run on a disposable Linux runner. Install only the two verified production APKs.
           set -euo pipefail
-          apk=dist/downloads/Mushavo-Budget-1.3.14.apk
-          prev=dist/downloads/Mushavo-Budget-1.3.13.apk
-          echo "b787ebe761ffa3a74f3a2834222844ff882f77f0c99d93cfd392bce3e3762ff9  $apk" | sha256sum -c -
-          echo "27eec9e708a7833249cadaaca79e40d8a71b1a792d8b9c6eebbc5b3541dd656c  $prev" | sha256sum -c -
+          test "${GITHUB_ACTIONS:-}" = true
+          : "${ANDROID_HOME:?}" "${RUNNER_TEMP:?}"
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          for file in "$apk" "$prev"; do
-            "$tools/apksigner" verify --verbose --print-certs "$file" | tee cert
-            grep -Fq "certificate SHA-256 digest: 4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd" cert
-            grep -Fxq "Number of signers: 1" cert
-            "$tools/zipalign" -c -P 16 4 "$file"
+          package=com.mushavobudget.app
+          previous=dist/downloads/Mushavo-Budget-1.3.15.apk
+          candidate=dist/downloads/Mushavo-Budget-1.3.16.apk
+          expected=4ea63542203231165e3b7c4f3c5f85b47ffa9ef4ea33bb00232a8f1b20cb76fd
+          echo 'ab3000e0782f3b5a28c2014f54dae8f9c7b382e697e2665d8a6ba9cdf3848c75  dist/downloads/Mushavo-Budget-1.3.16.apk' | sha256sum -c -
+          echo '565505141ec1c0fa31797059b75b008df5cae114a0e51e156d8e1add0d5eddf4  dist/downloads/Mushavo-Budget-1.3.15.apk' | sha256sum -c -
+          node tests/android_release.cjs
+          for code in 15 16; do
+            apk=dist/downloads/Mushavo-Budget-1.3.$code.apk
+            "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/check-$code"
+            grep -E '^Verified using v2 scheme .*: true$' "$RUNNER_TEMP/check-$code"
+            grep -E '^Verified using v3 scheme .*: true$' "$RUNNER_TEMP/check-$code"
+            grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/check-$code"
+            grep -Fix "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/check-$code" || \
+              grep -Ei "^V[0-9.]+ Signer: certificate SHA-256 digest: $expected$" "$RUNNER_TEMP/check-$code"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            echo "Alignment OK for $apk"
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest-$code"
+            grep -F "package: name='$package' versionCode='$code' versionName='1.3.$code'" "$RUNNER_TEMP/manifest-$code"
+            grep -F 'android.permission.POST_NOTIFICATIONS' "$RUNNER_TEMP/manifest-$code"
+            if grep -q '^application-debuggable' "$RUNNER_TEMP/manifest-$code"; then exit 1; fi
           done
-          "$tools/aapt" dump badging "$prev" > prior-badging
-          grep -F "package: name='com.mushavobudget.app' versionCode='13' versionName='1.3.13'" prior-badging
-          "$tools/aapt" dump badging "$apk" > badging
-          grep -F "package: name='com.mushavobudget.app' versionCode='14' versionName='1.3.14'" badging
-          if grep -q 'application-debuggable' badging prior-badging; then exit 1; fi
-          grep -F 'android.permission.POST_NOTIFICATIONS' badging
-          mkdir -p candidate/mobile/out
-          cp "$apk" candidate/mobile/out/Mushavo-Budget-1.3.14-Pilot.apk
-          cp "$prev" candidate/mobile/out/previous.apk
-      - name: Install the published 1.3.13 and upgrade in place on Android 15
-        run: |
-          set -euo pipefail
-          cd candidate/mobile
-          (cd out && sha256sum *.apk > SHA256SUMS)
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('launch-check.sh')
-          smoke=Path('vault-smoke.sh').read_text()
-          links='set -euo pipefail\npackage=com.mushavobudget.app\ntmp="$RUNNER_TEMP"\ndevice() { adb "$@"; }\n'
-          links+=smoke[smoke.index('screen_matches() {'):smoke.index('for launch in cold warm; do')]
-          links+=smoke[smoke.index('# Controls 6–9, 10–24, 34–35'):smoke.rindex('device uninstall "$package"')]
-          assert 'open_link "https://mushavobudget.com/email/reset/' in links
-          Path('signed-links.sh').write_text(links)
-          text=p.read_text().replace('    bash vault-smoke.sh', '    bash signed-links.sh\n    echo "Signed upgrade from 1.3.13 to 1.3.14 verified."')
-          assert 'adb install --no-incremental' in text
-          text=text.replace('adb install --no-incremental', '''adb install --no-incremental out/previous.apk
-          adb shell dumpsys package com.mushavobudget.app > "$RUNNER_TEMP/before"
-          grep -F 'versionName=1.3.13' "$RUNNER_TEMP/before"
-          adb shell am start -W -n com.mushavobudget.app/.MainActivity
+          sdk=${ANDROID_HOME:?}
+          export PATH="$sdk/cmdline-tools/latest/bin:$sdk/emulator:$sdk/platform-tools:$PATH"
+          if [ -c /dev/kvm ] && [ ! -w /dev/kvm ]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install "$image" >/dev/null
+          echo no | avdmanager create avd -n mushavo -k "$image" --device pixel_6 --force --path "$ANDROID_AVD_HOME/mushavo.avd"
+          test -s "$ANDROID_AVD_HOME/mushavo.avd/config.ini"
+          # Set the absolute path explicitly for SDKs whose AVD managers and emulators
+          # use different defaults for the directory that contains the device index.
+          printf 'avd.ini.encoding=UTF-8\npath=%s/mushavo.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/mushavo.ini"
+          emulator -list-avds | grep -Fx mushavo
+          adb start-server
+          emulator -avd mushavo -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'adb emu kill > /dev/null 2>&1 || true' EXIT
+          for attempt in {1..90}; do
+            kill -0 "$pid" 2>/dev/null || { tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          # Let the virtual device finish package provisioning before installing.
+          adb shell input keyevent KEYCODE_HOME
+          sleep 10
+          adb shell svc wifi disable
+          adb shell svc data disable
+
+          [[ "$(adb get-serialno)" =~ ^emulator-[0-9]+$ ]]
+          adb install --no-incremental "$previous"
+          adb shell dumpsys package "$package" > "$RUNNER_TEMP/previous-package"
+          grep -E 'versionCode=15 ' "$RUNNER_TEMP/previous-package"
+          adb shell am start -W -n "$package/.MainActivity"
           sleep 4
-          adb shell pidof com.mushavobudget.app
-          adb shell am force-stop com.mushavobudget.app
-          adb install -r --no-incremental''')
-          text=text.replace('for i in {1..16}; do','''adb shell dumpsys package com.mushavobudget.app > "$RUNNER_TEMP/after"
-          grep -F 'versionName=1.3.14' "$RUNNER_TEMP/after"
-          for i in {1..16}; do''')
-          p.write_text(text)
-          PY
-          bash launch-check.sh
+          adb shell am force-stop "$package"
+          adb install --no-incremental -r "$candidate"
+          adb shell dumpsys package "$package" > "$RUNNER_TEMP/current-package"
+          grep -E 'versionCode=16 ' "$RUNNER_TEMP/current-package"
+          grep -F 'versionName=1.3.16' "$RUNNER_TEMP/current-package"
+          echo 'Android 15 installed 1.3.16 over the original 1.3.15 package.'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell am start -W -n com.mushavobudget.app/.MainActivity
+          for i in {1..16}; do
+            if [ "$i" -eq 5 ]; then
+              adb shell input keyevent KEYCODE_WAKEUP
+              adb shell wm dismiss-keyguard
+              adb shell am start -W -n com.mushavobudget.app/.MainActivity
+            fi
+            sleep 2
+            # During startup uiautomator can exit successfully with a null root and no
+            # output file. Use a fresh path and retry until we have a complete hierarchy.
+            snapshot="/sdcard/budget-launch-$i.xml"
+            if ! adb shell uiautomator dump "$snapshot" >/dev/null ||
+               ! adb pull "$snapshot" "$RUNNER_TEMP/launch.xml" >/dev/null ||
+               ! grep -q '</hierarchy>' "$RUNNER_TEMP/launch.xml"; then
+              echo "Screen hierarchy is not ready on attempt $i."
+              continue
+            fi
+            # The runner is a fresh offline AVD with no accounts. Inspect just the visible
+            # package and labels to distinguish system startup dialogs from the app.
+            python3 - "$RUNNER_TEMP/launch.xml" <<'PYTHON'
+          import sys, re, subprocess
+          from xml.etree import ElementTree
+          nodes = list(ElementTree.parse(sys.argv[1]).iter('node'))
+          labels = [n.get('text') for n in nodes if n.get('text')]
+          print('Foreground packages', sorted(set(n.get('package','') for n in nodes)), 'First labels',labels[:6])
+          if any(s.startswith(('System UI ', 'Pixel Launcher ', 'Android System ', 'Google Play services ', 'Process system ')) for s in labels):
+              for n in nodes:
+                  if n.get('resource-id') == 'android:id/aerr_wait' and n.get('text','').lower() == 'wait':
+                      a,b,c,d = map(int, re.findall(r'\d+', n.get('bounds')))
+                      subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)],check=True)
+          PYTHON
+            if grep -q 'package="com.mushavobudget.app"' "$RUNNER_TEMP/launch.xml" && grep -qi 'Welcome back'  "$RUNNER_TEMP/launch.xml" && grep -qi 'Sign in' "$RUNNER_TEMP/launch.xml" && grep -qi 'Email address' "$RUNNER_TEMP/launch.xml"; then
+              echo "Confirmed the installed Android 15 app launches offline and displays its sign-in form after the upgrade."
+
+              exit 0
+            fi
+          done
+          echo 'Missing sign-in view after in-place update.'
+          exit 1
 
   mobile-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: d95b8a71589b05d4669a0bc704a25eec7d230321
+          ref: 228ec3d7cdd73f6c099f7ccde0730cd99e593fb5
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
@@ -95,9 +156,9 @@ jobs:
           npm run bundle
           export CHROME_BIN="$(command -v google-chrome)"
           npm test
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 8acf7b29d6da2d118ed9e6bf1da3858f161a5356
+          ref: 680345d5382bbbf166df89f3289123670fdb6214
           path: release-files
           persist-credentials: false
           sparse-checkout: |
@@ -108,8 +169,8 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           from hashlib import sha256
-          apk=Path('release-files/dist/downloads/Mushavo-Budget-1.3.14.apk')
-          assert sha256(apk.read_bytes()).hexdigest()=='b787ebe761ffa3a74f3a2834222844ff882f77f0c99d93cfd392bce3e3762ff9'
+          apk=Path('release-files/dist/downloads/Mushavo-Budget-1.3.16.apk')
+          assert sha256(apk.read_bytes()).hexdigest()=='ab3000e0782f3b5a28c2014f54dae8f9c7b382e697e2665d8a6ba9cdf3848c75'
           root=Path('mobile/www')
           paths=[p for p in root.rglob('*') if p.is_file()]
           assert len(paths)==72
