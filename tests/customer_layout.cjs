@@ -395,8 +395,12 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   // Simulate the recipient's one-time link entirely inside the local test server.
   document.cookie='invitation_fixture=1; path=/';
   await resize(360);
-  await open('/workspace?workspace=currency-personal&tab=Family+%26+Members','[data-family-pending] a');
+  const personalFamilies='/workspace?workspace=currency-personal&tab=Family+%26+Members';
+  const joinedFamily='[data-family-workspaces] a[data-open-family="design-family"]';
+  await open(personalFamilies,'[data-family-pending] a');
   const bell='.workspace-topbar [data-workspace-bell]';
+  expect(!q(joinedFamily) && !q('.family-hub').textContent.includes('Mokoena household'),
+    'A pending invitation appeared as a joined family');
   expect(q(bell+' [data-notification-count]').textContent==='1' && !q('.family-hub').textContent.includes('No family invitations'),
     'The pending invitation was hidden before verification');
   q(bell).click();
@@ -419,6 +423,27 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   q(accept).click();
   await until(()=>doc().location.search.includes('workspace=design-family') && q('.family-hub') &&
     q(bell+' [data-notification-count]')?.textContent==='0','Accept did not open the family and clear the bell');
+  await resize(360);
+  await open(personalFamilies,'.family-hub');
+  const families=q('[data-family-workspaces]');
+  expect(visible(families) && families.querySelectorAll('a[data-open-family]').length===2 &&
+    visible(q(joinedFamily)) && visible(q('[data-family-workspaces] a[data-open-family="owned-family"]')),
+    'Personal did not show both joined and owned families');
+  expect(['Mokoena household','You’re a member','Mokoena family','You’re the owner'].every(t=>families.textContent.includes(t)) &&
+    !families.textContent.includes('Studio budget'),'Family membership names or roles do not match the available workspaces');
+  expect(!q('.family-hub [data-family-action=invite]') && !q('.family-hub').textContent.includes('No family members yet'),
+    'Personal offers misleading roster controls for an existing family');
+  const familyLink=q(joinedFamily);
+  expect(familyLink.textContent.includes('Open workspace') && familyLink.getBoundingClientRect().height>=44 &&
+    families.scrollWidth<=families.clientWidth+1,'Family workspace action is missing, cramped or clipped on a phone');
+  checkFit('Personal Family & Members',360);
+  await preview('personal-family-workspaces-mobile',360,924);
+  familyLink.click();
+  await until(()=>q('#command-center') && profileIncludes('Mokoena household') &&
+    localStorage.getItem('mb.workspace.currency-owner')==='design-family','Open workspace did not switch to the joined family dashboard');
+  frame.contentWindow.history.back();
+  await until(()=>q(joinedFamily) && profileIncludes('Personal'),'Back did not return to Family & Members in Personal');
+  await resize(1440);
   document.cookie='invitation_fixture=; path=/; Max-Age=0';
   localStorage.setItem('mb.workspace.currency-owner','currency-personal');
   await open('/workspace?tab=Dashboard','#command-center');

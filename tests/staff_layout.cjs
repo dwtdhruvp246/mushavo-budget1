@@ -925,6 +925,7 @@ const previewSizes = {
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
   'company-overview-desktop':[1440,924], 'company-overview-mobile':[390,900],
+  'personal-family-workspaces-mobile':[360,924],
   'family-members-desktop':[1440,924], 'family-members-mobile':[390,900], 'family-subscription-desktop':[1440,924],
   'public-home-desktop':[1536,924], 'customer-dashboard-desktop':[1536,924],
   'customer-dashboard-mobile':[390,900], 'customer-menu-mobile':[390,900], 'customer-reports-desktop':[1536,924]
@@ -1065,6 +1066,8 @@ async function run() {
       const editing=/\bpersonal_edit_fixture=1\b/.test(req.headers.cookie || '');
       const installmentFixture=/\binstallment_fixture=1\b/.test(req.headers.cookie || '');
       const leftFamily=familyHistory && /\bhistory_family_left=1\b/.test(req.headers.cookie || '');
+      // Match the workspace access policy. An invitation alone is not a membership.
+      const hideFamily=leftFamily || (invitationFixture && invitationStep!=='accepted');
       const textLayout=/\btext_layout=1\b/.test(req.headers.cookie || '');
       function send(type, body, status = 200) {
         res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store'});
@@ -1195,7 +1198,7 @@ async function run() {
           const params=JSON.parse(Buffer.concat(chunks).toString() || '{}');
           const selected=[personal,family,ownedFamily,business,reminder.workspace].find(w=>w.id===(params.p_workspace || params.w)) || personal;
           const owner=selected.owner_id===personal.owner_id;
-          const role=owner?'Owner':leftFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
+          const role=owner?'Owner':hideFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
             cashbook_access:{allowed:true,reason:'family',days_left:30,server_time:new Date().toISOString(),expires_at:null},
             cashbook_payments:{paid:[{id:'rent-paid',bill_id:'rent',name:'Apartment rent',category:'Housing',currency:'USD',
@@ -1256,7 +1259,7 @@ async function run() {
           }
           const accounts = req.method === 'PATCH' || /personal_only=1/.test(req.headers.cookie || '') ? [personal] : [personal,family,ownedFamily,business];
           if(reminderAccess)accounts.push(reminder.workspace);
-          return send('application/json', JSON.stringify(leftFamily?accounts.filter(w=>w.id!==family.id):accounts));
+          return send('application/json', JSON.stringify(hideFamily?accounts.filter(w=>w.id!==family.id):accounts));
         }
         if (url.pathname==='/api/exchange-rates') {
           const requested=url.searchParams.get('currencies')?.split(',') || [];

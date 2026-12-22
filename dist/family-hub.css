@@ -136,3 +136,21 @@
   .fh-metrics > div:last-child { grid-column: 1/-1; flex-direction: row; align-items: center; justify-content: space-between; }
 }
 @media (max-width: 380px) { .fh-owner-actions, .fh-dialog .fh-actions { grid-template-columns: minmax(0, 1fr); } }
+
+/* The same dashboard link works with the drawer, browser history and Android. */
+.fh-workspace:last-child { padding-bottom: 0; }
+.fh-workspace .fh-avatar { background: var(--mb-mint); color: var(--mb-green); border-radius: 14px; }
+.fh-workspace .fh-person > div { min-width: 0; }
+.fh-workspace [data-open-family] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  text-decoration: none;
+}
+.fh-workspace [data-open-family]:focus-visible { outline: 3px solid var(--mb-green); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .family-hub .fh-workspace [data-open-family]:hover { background: var(--mb-dark); }
+}
+@container (max-width: 28rem) { .fh-workspace [data-open-family] { width: 100%; } }
