@@ -392,6 +392,35 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
     user:{id:'currency-owner',email:'owner@example.invalid',user_metadata:{full_name:'Jamie Mokoena'}},
     access_token:'currency-customer',refresh_token:'fixture-refresh'
   }));
+  // Simulate the recipient's one-time link entirely inside the local test server.
+  document.cookie='invitation_fixture=1; path=/';
+  await resize(360);
+  await open('/workspace?workspace=currency-personal&tab=Family+%26+Members','[data-family-pending] a');
+  const bell='.workspace-topbar [data-workspace-bell]';
+  expect(q(bell+' [data-notification-count]').textContent==='1' && !q('.family-hub').textContent.includes('No family invitations'),
+    'The pending invitation was hidden before verification');
+  q(bell).click();
+  const link='dialog[open] a[href="/sign-in/?next=invitations"]';
+  await until(()=>q(link),'Invitation bell did not offer verification');
+  const panel=q('dialog[open]');
+  expect(panel.textContent.includes('You have a Family invitation') && !panel.querySelector('[data-family-action]') &&
+    !panel.textContent.includes('Mokoena household') && panel.scrollWidth<=panel.clientWidth+1,'Invitation prompt exposed details or overflowed');
+  q(link).click();
+  await until(()=>q('form[data-form=invitation-verification]'),'Invitation verification form missing');
+  q('form[data-form=invitation-verification]').requestSubmit();
+  await until(()=>q('form[data-form=invitation-verification] [role=status]'),'No verification link requested');
+  localStorage.setItem('mb.workspace.currency-owner','design-business');
+  await open('/account-link/?code=fixture-invitation','a[href="/workspace?invitations=1"]');
+  q('a[href="/workspace?invitations=1"]').click();
+  const accept='dialog[open] [data-family-action=accept]';
+  await until(()=>q(accept) && q('dialog[open] [data-family-action=reject]'),'Verified recipient did not see both actions');
+  expect(doc().location.search.includes('workspace=currency-personal'),'Invitation link opened the wrong workspace');
+  await resize(1440);
+  q(accept).click();
+  await until(()=>doc().location.search.includes('workspace=design-family') && q('.family-hub') &&
+    q(bell+' [data-notification-count]')?.textContent==='0','Accept did not open the family and clear the bell');
+  document.cookie='invitation_fixture=; path=/; Max-Age=0';
+  localStorage.setItem('mb.workspace.currency-owner','currency-personal');
   await open('/workspace?tab=Dashboard','#command-center');
   chooseMonth();
   await until(()=>q('#command-center h1')?.textContent==='November 2026' && q('.cc-item'),'November bills and estimates did not render');

@@ -1049,6 +1049,7 @@ async function run() {
     subject:'Household reminder question',message:'Can we change the reminder date?',status:'Open'};
   const familyHistoryRows={bills:[familyBill],payments:familyPayments,tickets:[familyTicket]};
   const assignedMember={id:'assigned-family',name:'Nandi Mokoena',role:'Member'};
+  let invitationStep='pending';
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, origin);
@@ -1059,6 +1060,7 @@ async function run() {
         return res.end(JSON.stringify({code:'MB410',message:'This ticket is closed.'}));
       }
       const reminderFixture=/\breminder_fixture=1\b/.test(req.headers.cookie || '');
+      const invitationFixture=/\binvitation_fixture=1\b/.test(req.headers.cookie || '');
       const reminderAccess=reminderFixture && !/\breminder_access=revoked\b/.test(req.headers.cookie || '');
       const editing=/\bpersonal_edit_fixture=1\b/.test(req.headers.cookie || '');
       const installmentFixture=/\binstallment_fixture=1\b/.test(req.headers.cookie || '');
@@ -1137,6 +1139,18 @@ async function run() {
       }
       if (url.pathname==='/fixture/unauthorized-requests') return send('application/json',JSON.stringify(forbiddenRequests));
       if (url.pathname==='/fixture/grant-counts') return send('application/json',JSON.stringify({writes:grantWrites}));
+      if (invitationFixture && req.method==='POST' && url.pathname.startsWith('/auth/v1/')) {
+        if (url.pathname==='/auth/v1/otp' && invitationStep==='pending') {
+          invitationStep='requested';
+          return send('application/json','{}');
+        }
+        if (url.pathname==='/auth/v1/token' && invitationStep==='requested' && url.searchParams.get('grant_type')==='pkce') {
+          invitationStep='exchanged';
+          return send('application/json',JSON.stringify({user:{id:personal.owner_id,email:'owner@example.invalid',
+            user_metadata:{full_name:'Jamie Mokoena'}},access_token:'currency-customer',refresh_token:'fixture-refresh'}));
+        }
+        return send('application/json','{}',400);
+      }
       if (reminderFixture && url.pathname==='/fixture/reminder-inbox') return send('application/json',JSON.stringify(await reminder.inbox()));
       if (url.pathname==='/fixture/signup-currencies') return send('application/json',JSON.stringify(signupCurrencies||{}));
       if (url.pathname === '/config.js') return send('text/javascript','window.MUSHAVO_CONFIG='+JSON.stringify({url:origin,key:'local-test'})+';');
@@ -1199,6 +1213,22 @@ async function run() {
               value_date:'2026-11-16',party:'Example customer',source:'Bank transfer'}],budgets:[],setup:null}
           };
           const method=url.pathname.split('/').pop();
+          if (invitationFixture) {
+            if (method==='verify_invitation_mailbox' && invitationStep==='exchanged') {
+              invitationStep='verified';
+              return send('application/json','true');
+            }
+            const proven=['verified','accepted'].includes(invitationStep);
+            replies.invitation_mailbox_verified=proven;
+            replies.family_hub.mailbox_verified=proven;
+            replies.family_notifications=invitationStep==='accepted'?[]:!proven?[{verification_required:true}]:[
+              {id:'pending-family',workspace_id:family.id,workspace_name:family.name,incoming:true,status:'Pending',
+                role:'Adult',created_at:'2026-11-03',can_accept:true}];
+            if (method==='accept_invite' && invitationStep==='verified' && params.p_id==='pending-family') {
+              invitationStep='accepted';
+              return send('application/json','null');
+            }
+          }
           if (['personal_payment_edit_info','edit_personal_payment','save_dashboard_schedule'].includes(method))
             return edits.reply(method,params,editing && req.method==='POST',send);
           if (reminderFixture && method==='reminder_settings') return send('application/json',JSON.stringify(reminder.settings(params)));
