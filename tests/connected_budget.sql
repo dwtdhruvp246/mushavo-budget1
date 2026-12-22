@@ -96,7 +96,7 @@ begin
 end $$;
 reset role;
 -- Use synthetic verification mail only. The test transaction is rolled back.
-do $$ declare pref public.reminder_preferences; challenge text; code text; job jsonb; worker_token text; due_bill uuid:=gen_random_uuid(); uid uuid:='a6500000-0000-4000-8000-000000000001';
+do $$ declare pref public.reminder_preferences; challenge text; code text; job jsonb; worker_token text; due_bill uuid:=gen_random_uuid(); role_bill uuid:=gen_random_uuid(); uid uuid:='a6500000-0000-4000-8000-000000000001';
  family uuid:='a6500000-0000-4000-8000-000000000020'; stale_job uuid:=gen_random_uuid();
  family_pref uuid; previous_code text; current_code text; legacy_code constant text:='A0B1C2D3E4';
  fixture_endpoint constant text:='https://verification-dispatch.example.invalid/job';
@@ -157,6 +157,26 @@ begin
  perform public.finish_bill_reminder((job->>'id')::uuid,(job->>'lease')::uuid,'sent','fictional provider receipt');
  if public.claim_bill_reminder(worker_token) is not null then raise exception 'Delivery was claimed again'; end if;
  if exists(select from mushavo_internal.reminder_deliveries where preference=pref.id and kind='due' group by bill_id,nominal,local_day having count(*)>1) then raise exception 'Duplicate daily reminder'; end if;
+ -- A customer may also be assigned to staff. Keep saved preferences but
+ -- suppress routine mail when Super Admin access is assigned after queueing.
+ perform public.save_dashboard_schedule(role_bill,false,pref.workspace_id,'Role change reminder',1,'USD','Other',null,'Once-off',1,current_date,0,'');
+ perform mushavo_internal.enqueue_reminders();
+ if not exists(select from mushavo_internal.reminder_deliveries where bill_id=role_bill and state='waiting')
+   then raise exception 'Incomplete role change fixture'; end if;
+ insert into public.staff(user_id,role) values(uid,'Super Admin');
+ if exists(select from mushavo_internal.reminder_candidates(now(),pref.id))
+   then raise exception 'Super Admin eligible for a daily reminder'; end if;
+ -- Inspect the row in a new statement after the claim updates its state.
+ job:=public.claim_bill_reminder(worker_token);
+ if job is not null then raise exception 'Queued daily reminder handed off after promotion'; end if;
+ if not exists(select from mushavo_internal.reminder_deliveries
+     where bill_id=role_bill and state='cancelled' and attempts=0)
+   then raise exception 'Existing reminder was not cancelled without an attempt'; end if;
+ if not exists(select from public.reminder_preferences where id=pref.id and enabled)
+   then raise exception 'A staff role change erased a reminder preference'; end if;
+ delete from public.staff where user_id=uid;
+ if not exists(select from mushavo_internal.reminder_candidates(now(),pref.id) where bill_id=role_bill)
+   then raise exception 'Customer eligibility did not resume'; end if;
  update public.bills set paused=true where id='a6500000-0000-4000-8000-000000000011';
  perform public.manage_set_aside(gen_random_uuid(),'a6500000-0000-4000-8000-000000000011',current_date+2,'release',jsonb_build_object('amount',300));
  if (select sum(amount) from public.set_aside_entries where target_id='a6500000-0000-4000-8000-000000000013')<>0 then raise exception 'Paused schedule trapped an account earmark'; end if;

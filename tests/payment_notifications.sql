@@ -44,14 +44,32 @@ begin
   insert into public.staff(user_id,role) values(buyer,'Finance');
   perform mushavo_internal.enqueue_payment_mail();
   perform mushavo_internal.enqueue_payment_mail();
-  if (select count(*) from mushavo_internal.payment_mail)<>2
-     or exists(select from mushavo_internal.payment_mail where recipient=buyer or invoice_id<>draft)
-    then raise exception 'Wrong reviewers or duplicate alert'; end if;
+  if (select count(*) from mushavo_internal.payment_mail)<>1
+     or not exists(select from mushavo_internal.payment_mail
+       where recipient=reviewer and invoice_id=draft and kind='review' and state='waiting')
+    then raise exception 'Expected one Finance email and none for the buyer or Super Admin'; end if;
   delete from public.staff where user_id=buyer;
-  update public.staff set role='Support' where user_id=other;
+
+  -- Promote a queued Finance reviewer before the worker claims the message.
+  -- This also reproduces a waiting Super Admin email left by the old policy.
+  update public.staff set role='Finance' where user_id=other;
+  perform mushavo_internal.enqueue_payment_mail();
+  if not exists(select from mushavo_internal.payment_mail
+    where recipient=other and invoice_id=draft and kind='review' and state='waiting')
+    then raise exception 'Missing Finance alert before role change'; end if;
+  update public.staff set role='Super Admin' where user_id=other;
   update auth.users set banned_until=now()+interval '1 day' where id=reviewer;
-  if public.claim_subscription_mail(token) is not null then raise exception 'Revoked staff still notified'; end if;
+  if public.claim_subscription_mail(token) is not null then raise exception 'Super Admin or banned reviewer notified'; end if;
   update auth.users set banned_until=null where id=reviewer;
+  update public.staff set role='Support' where user_id=reviewer;
+  if public.claim_subscription_mail(token) is not null then raise exception 'Revoked staff still notified'; end if;
+  update public.staff set role='Finance' where user_id=reviewer;
+  perform mushavo_internal.enqueue_payment_mail();
+  if not exists(select from mushavo_internal.payment_mail where recipient=other and invoice_id=draft
+     and kind='review' and state='cancelled' and attempts=0 and lease is null)
+    then raise exception 'Old Super Admin review was leased or left waiting'; end if;
+  if not exists(select from mushavo_internal.staff_alerts where kind='invoice' and source=draft::text and state='action')
+    then raise exception 'Email suppression hid the in-app payment alert'; end if;
   begin
     perform public.claim_subscription_mail('bad-token');
     raise exception 'Claimed payment mail without scheduler permission';
@@ -108,6 +126,8 @@ begin
       end if;
     end if;
     perform mushavo_internal.enqueue_payment_mail();
+    if exists(select from mushavo_internal.payment_mail where invoice_id=inv and recipient=other)
+      then raise exception 'Super Admin received a review email for %',event; end if;
     perform set_config('request.jwt.claim.sub',reviewer::text,true);
     perform public.billing_review(inv,true,null);
     perform public.billing_review(inv,true,null);

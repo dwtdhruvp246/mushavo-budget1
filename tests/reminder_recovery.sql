@@ -42,10 +42,16 @@ begin
     'Recovery review fixture',null,null,'Fictional payer');
   reset role;
   perform mushavo_internal.enqueue_payment_mail();
+  -- The recovery fixture includes a verified Finance reviewer. Preserve an
+  -- unsent message for the restore test while keeping Super Admin out of mail.
   if not exists(select from mushavo_internal.payment_review_entry e
     join mushavo_internal.payment_mail m using(invoice_id)
-    where e.invoice_id=invoice and m.recipient=admin_id and m.kind='review' and m.state='waiting')
-    then raise exception 'Missing queued payment review before backup'; end if;
+    join public.staff s on s.user_id=m.recipient and s.role='Finance'
+    where e.invoice_id=invoice and m.kind='review' and m.state='waiting')
+    then raise exception 'Missing queued Finance review before backup'; end if;
+  if exists(select from mushavo_internal.payment_mail m join public.staff s on s.user_id=m.recipient
+    where m.invoice_id=invoice and s.role='Super Admin')
+    then raise exception 'Super Admin review queued before backup'; end if;
 end$$;
 select :'preference'::uuid;
 \else
