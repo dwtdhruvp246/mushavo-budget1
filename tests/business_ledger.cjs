@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const listeners=new Map(), forms=new Map();
 const document={addEventListener:(name,fn)=>listeners.set(name,fn),querySelector:()=>({})};
-const ctx=vm.createContext({document,window:{},navigator:{},location:{},Intl,URLSearchParams,Date,pageForms:forms,
+const ctx=vm.createContext({document,window:{},navigator:{},location:{},Intl,URLSearchParams,Date:class extends Date {constructor(...a){super(...(a.length?a:['2026-12-12T10:00:00Z']));}},pageForms:forms,
   safe:s=>String(s??'').replaceAll('<','&lt;'),workspaceUrl:t=>'/workspace?company=c&tab='+encodeURIComponent(t),
   localStorage:{getItem:()=>null},today:()=>'2026-11-30'});
 ctx.displayText=ctx.safe;

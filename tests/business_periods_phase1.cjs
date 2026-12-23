@@ -21,7 +21,9 @@ const date11='2026-11-10', date12='2026-12-01';
 {
 const b=bill('Materials',date11,'90.00');const rows={...empty(),bills:[b],payments:[pay('T1',b,'90.00',date11)],budgets:[budget()]};
 const before=model(rows).budgets[0];assert.equal(before.available,1000n);assert.equal(before.warn,true);
-log('Past month in overview still flagged',api.render('Overview').match(/Budget warnings<\/span><strong>([^<]*)/)[1]);
+assert.equal(api.render('Overview').match(/Budget warnings<\/span><strong>([^<]*)/)[1],'0',
+  'Historical warnings stay in budget history only');
+log('Prior budget history is separate from active warnings');
 scope.w.business_preferences.period_start=25;const after=model(rows).budgets[0];assert.equal(after.available,1000n);assert.equal(after.warn,true);log('Same saved budget, only company period changed',[before,after]);scope.w.business_preferences.period_start=1;
 }
 {
@@ -39,7 +41,10 @@ log('Invoice represented in output',{csvHasPO:csv.includes('PO-600'),csvHasINV:c
 }
 {
 let r={...empty(),bills:[bill('Monthly','2027-01-25','80.00',{recurrence:'Monthly'}),bill('Single','2027-01-25','20.00')],budgets:[budget('2027-01','200.00')]};
-let m=model(r),t=report(m,{from:'2027-01-01',to:'2027-01-31'});assert.equal(t.totals[0].unpaid,2000n);assert.equal(m.budgets[0].committed,10000n);
+let m=model(r),t=report(m,{from:'2027-01-01',to:'2027-01-31'});
+assert.equal(report(m,{period:'all'}).totals[0].unpaid,2000n,'Unbounded view keeps the rolling forecast');
+assert.equal(m.budgets[0].committed,10000n);
+assert.equal(t.totals[0].unpaid,m.budgets[0].committed,'Bounded report includes the full selected period');
 log('Forecast scope, as of Dec 23',{janBudget:m.budgets[0].committed,janReport:t.totals[0].unpaid,jan23Report:report(model(r,'2026-12-26')).totals[0].unpaid});
 }
 {

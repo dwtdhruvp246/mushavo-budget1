@@ -247,3 +247,27 @@
   .biz-report-print .biz-report-grid strong{font-size:9pt}
   .biz-report-print .biz-report-grid small,.biz-report-print .biz-meta{color:#222;font-size:8pt}
 }
+
+/* Budget periods and revision history */
+.biz-budget-periods{display:flex;gap:6px;flex-wrap:wrap}
+.biz-budget-periods .biz-btn[aria-pressed=true]{background:var(--mb-dark);color:white;border-color:var(--mb-dark)}
+.biz-budget-periods+.biz-meta{margin:10px 0 14px}
+.biz-budget-history{list-style:none;padding:0;overflow-wrap:anywhere}
+.biz-budget-history li{padding:12px 0;border-top:1px solid var(--mb-border)}
+.biz-budget-history p{margin:6px 0 0;white-space:pre-wrap}
+.biz-dialog [data-form=biz-revise-budget] output{margin:0;overflow-wrap:anywhere}
+@media(max-width:480px){
+  .biz-budget-periods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .biz-budget-periods .biz-btn{padding-inline:4px}
+}
+.biz-period{width:100%;min-width:0;margin:0;grid-template-columns:minmax(210px,1.5fr) repeat(2,minmax(140px,1fr)) auto}
+.biz-period>.biz-filters,.biz-period>.error{grid-column:1/-1;min-width:0}
+.biz-period>div{display:flex;gap:6px;flex-wrap:wrap}
+.biz-period select,.biz-period input{width:100%;box-sizing:border-box}
+@media(max-width:1100px){
+  .biz-period{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .biz-period>label:first-of-type,.biz-period>div{grid-column:1/-1}
+}
+@media(max-width:420px){
+  .biz-period{grid-template-columns:minmax(0,1fr)}
+}
