@@ -50,7 +50,7 @@ const response=await runReminderJob(request,key=>env[key],async(url,opts)=>{
   const action=new URL(url).pathname.split('/').at(-1);
   if(action==='reminder_job_authorized')return Response.json(true);
   if(action==='token')return Response.json({access_token:'fixture'});
-  if(action==='reminder_sender_online'||action==='claim_bill_reminder')return Response.json(null);
+  if(action==='reminder_sender_online'||action==='claim_bill_reminder'||action==='claim_notice_mail')return Response.json(null);
   if(action==='claim_subscription_mail')return Response.json(queue.shift()||null);
   if(action==='messages'){
     sent.push(JSON.parse(opts.body));

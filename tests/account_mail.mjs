@@ -93,6 +93,10 @@ async function exercise(Webhook) {
   for(const bad of ['https://example.invalid/account-link/',brand+'/account-link/?next=elsewhere',brand+'/','https://mushavobudget.com@untrusted.invalid/account-link/']){
     await run(request('magiclink',{data:{redirect_to:bad}}),400);
   }
+  for(const bad of [brand+'/confirm-email/?next=elsewhere',brand+'/confirm-email/#deletion',
+      'https://untrusted.invalid/confirm-email/',brand+'/account-link/?intent=deletion']){
+    await run(request('magiclink',{data:{redirect_to:bad}}),400);
+  }
   await run(request('other'),400);
   config.ACCOUNT_EMAIL_HOOK_SECRET='';
   await run(request(),500);
@@ -105,18 +109,34 @@ async function exercise(Webhook) {
   config.ZOHO_REGION='EU';
   assert.equal(sent.length+oauth.length,0);
   const id=randomUUID();
-  await Promise.all([run(request('signup',{id}),200),run(request('signup',{id}),200)]);
+  const signup={id,data:{redirect_to:brand+'/confirm-email/'}};
+  await Promise.all([run(request('signup',signup),200),run(request('signup',signup),200)]);
   assert.equal(sent.length,1);
   assert.equal(link(),brand+'/email/confirm/#token_hash=pkce_'+'e'.repeat(56));
+  assert.equal(sent.at(-1).subject,'Confirm your Mushavo Budget email');
+  assert.doesNotMatch(sent.at(-1).content,/deletion/i);
   config.ACCOUNT_EMAIL_HOOK_SECRET='whsec_'+key;
   await run(request('recovery',{data:{token_hash:'a'.repeat(56),redirect_to:'https://untrusted.invalid/'}}),200);
   assert.equal(link(),brand+'/email/reset/#token_hash='+'a'.repeat(56));
   config.ACCOUNT_EMAIL_HOOK_SECRET=env.ACCOUNT_EMAIL_HOOK_SECRET;
   for(const route of [brand+'/account-link/',legacy+'/account-link/',legacy+'/account-link/?intent=invitation']){
-    await run(request('magiclink',{data:{redirect_to:route}}),200);
+    await run(request('magiclink',{user:{user_metadata:{proof:'deletion'}},data:{redirect_to:route}}),200);
+    assert.equal(sent.at(-1).subject,'Verify your email for Mushavo Budget invitations');
+    assert.doesNotMatch(sent.at(-1).content,/deletion/i);
     const url=new URL(link());
     assert.equal(url.origin+url.pathname,project+'/auth/v1/verify');
     assert.deepEqual(Object.fromEntries(url.searchParams),{token:'pkce_'+'e'.repeat(56),type:'magiclink',redirect_to:route});
+  }
+  for(const origin of [brand,legacy]){
+    await run(request('magiclink',{data:{redirect_to:origin+'/confirm-email/'}}),200);
+    const message=sent.at(-1),url=new URL(link());
+    assert.equal(message.subject,'Verify your email to review account deletion in Mushavo Budget');
+    assert.match(message.content,/does not submit a request or delete your account/);
+    assert.match(message.content,/browser where you requested it/);
+    assert.doesNotMatch(message.content,/invitation|request_account_deletion/i);
+    assert.equal(url.origin+url.pathname,project+'/auth/v1/verify');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{token:'pkce_'+'e'.repeat(56),type:'magiclink',
+      redirect_to:origin+'/account-link/'});
   }
   assert.equal(oauth.length,1);
   const uncertain=randomUUID();
@@ -124,7 +144,7 @@ async function exercise(Webhook) {
     fault=problem;
     await run(request('signup',problem==='timeout'?{id:uncertain}:{}),502);
   }
-  assert.equal(sent.length,8);
+  assert.equal(sent.length,10);
   assert.equal(oauth.length,2);
   fault='';
   await run(request(),200);
@@ -145,4 +165,4 @@ if(process.env.GITHUB_ACTIONS==='true'){
     console.log('Signed account email events verified with the deployed Standard Webhooks dependency.');
   } finally {rmSync(temp,{recursive:true,force:true});}
 }
-console.log('Account email verification, reset, invitations, duplicate delivery, provider failure and private responses passed.');
+console.log('Account email verification, reset, invitations, deletion review, duplicate delivery, provider failure and private responses passed.');

@@ -126,7 +126,7 @@ async function invitationEmailPage() {
     if (verified!==false) return linkMessage('Couldn’t check invitations',
       'Check your connection and try again.',btn('Try again',invitationEntry,'primary')+btn('Open my workspace','/workspace'));
   }
-  const instructions=deletion ? 'Open the link in this browser to return to account deletion review.' :
+  const instructions=deletion ? 'Open the link in this browser to review account deletion. Verifying your email does not submit a request or delete your account.' :
     'Check that this is the invited account. Open the link in this same browser and review your invitations here, even if you started in the Android app.';
   return '<section class="auth">'+pagehead(deletion?'Verify your email for account deletion review':'Verify your email for shared workspaces')+
     '<div class="panel"><p>We’ll email a one-time link to '+displayText(email)+'. '+instructions+'</p>'+
@@ -162,8 +162,9 @@ async function completeInvitationEmail(code) {
     deletion ? btn('Request a new link',deletionProofEntry,'primary') : btn('Check for invitations',invitationEntry,'primary'));
   try {
     const saved=JSON.parse(localStorage.getItem(invitationVerifierKey) || 'null');
-    if (!saved || session?.user?.id!==saved.userId) return unavailable();
-    deletion=saved.deletion===true;
+    deletion=saved?.deletion===true;
+    if (!saved || !saved.userId || session?.user?.id!==saved.userId ||
+        session.user.email?.toLowerCase()!==saved.email) return unavailable();
     const candidate=await api('/auth/v1/token?grant_type=pkce',{method:'POST',token:null,
       body:{auth_code:code,code_verifier:saved.verifier}},false);
     if (candidate?.user?.id!==saved.userId || candidate.user.email?.toLowerCase()!==saved.email ||
@@ -171,7 +172,7 @@ async function completeInvitationEmail(code) {
     await api('/rest/v1/rpc/verify_invitation_mailbox',{method:'POST',body:{},token:candidate.access_token},false);
     await checkAccess(candidate);
     localStorage.removeItem(invitationVerifierKey);
-    if (deletion) return linkMessage('Email verified','You can now review your shared workspaces.',
+    if (deletion) return linkMessage('Email verified','You can now review the affected workspaces. No deletion request was submitted by this link.',
       btn('Return to account deletion review','/privacy#requests','primary'));
     return linkMessage('Email verified','Review and respond to invitations in this browser. You can also find them under the notification bell in your Personal workspace.',
       btn('Review invitations',invitationReview,'primary')+btn('Open my workspace','/workspace'));
@@ -285,15 +286,21 @@ if (type === 'login') {
 if (type==='invitation-verification') {
   const user=session?.user;
   if (!user?.email) throw Error('Sign in again to request a verification link.');
+  const deletion=deletionProofRequested();
   const challenge=await emailChallenge(), email=user.email.toLowerCase();
-  const useLegacyBridge=location.origin===invitationDomain && config.siteOrigin===invitationCallbackHost;
-  const callback=new URL('/account-link/',useLegacyBridge ? invitationCallbackHost : location.origin);
+  const useLegacyBridge=!deletion && location.origin===invitationDomain && config.siteOrigin===invitationCallbackHost;
+  // A magic link requested with the existing confirmation URL selects the
+  // deletion-review template. The mail hook always sends its PKCE code back
+  // to /account-link/ on the original host, separate from signup confirmation.
+  const callback=new URL(deletion?'/confirm-email/':'/account-link/',useLegacyBridge ? invitationCallbackHost : location.origin);
   if (useLegacyBridge) callback.searchParams.set('intent','invitation');
   await api('/auth/v1/otp?redirect_to='+encodeURIComponent(callback),{method:'POST',token:null,
     body:{email,create_user:false,...challenge.fields}});
-  if (session?.user?.id!==user.id) throw Error('The signed-in account changed.');
-  localStorage.setItem(invitationVerifierKey,JSON.stringify({userId:user.id,email,verifier:challenge.verifier,deletion:deletionProofRequested()}));
-  f.innerHTML='<p role="status">Check your inbox and open the latest link in this browser.</p>';
+  if (session?.user?.id!==user.id || session.user.email?.toLowerCase()!==email) throw Error('The signed-in account changed.');
+  localStorage.setItem(invitationVerifierKey,JSON.stringify({userId:user.id,email,verifier:challenge.verifier,deletion}));
+  f.innerHTML=deletion
+    ? '<p role="status">Check your inbox for the account deletion review email. Open the link in this browser to continue.</p>'
+    : '<p role="status">Check your inbox and open the latest link in this browser.</p>';
   return;
 }
 if(type==='forgot'||type==='resend'){

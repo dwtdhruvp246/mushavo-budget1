@@ -88,7 +88,7 @@ for(const failure of ['claim','finish','timeout','rate','invalid']){
     const action=new URL(url).pathname.split('/').at(-1);
     if(action==='reminder_job_authorized')return Response.json(true);
     if(action==='token')return Response.json({access_token:'fixture'});
-    if(action==='reminder_sender_online')return new Response(null,{status:204});
+    if(action==='reminder_sender_online'||action==='claim_notice_mail')return new Response(null,{status:204});
     if(action==='claim_bill_reminder')return Response.json(billCount<2?
       {...base,id:'bill-'+billCount,kind:'verify',unsubscribe:'test',code:'000111'}:null);
     if(action==='finish_bill_reminder'){

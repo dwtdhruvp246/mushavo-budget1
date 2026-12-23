@@ -8,6 +8,13 @@ const legacy='https://mushavo-budget1.pages.dev';
 const mailboxRoutes=new Set([
   brand+'/account-link/',legacy+'/account-link/',legacy+'/account-link/?intent=invitation'
 ]);
+// Only the combination of magiclink and an exact approved confirmation URL
+// requests deletion review. Keep its verifier on the mailbox callback. Never
+// infer the action from user metadata or allow a caller-selected destination.
+const deletionCallbacks=new Map([
+  [brand+'/confirm-email/',brand+'/account-link/'],
+  [legacy+'/confirm-email/',legacy+'/account-link/']
+]);
 const regions={
   US:['accounts.zoho.com','mail.zoho.com'], EU:['accounts.zoho.eu','mail.zoho.eu'],
   IN:['accounts.zoho.in','mail.zoho.in'], AU:['accounts.zoho.com.au','mail.zoho.com.au'],
@@ -35,14 +42,19 @@ function mailFor(event) {
       destination=brand+'/email/reset/#token_hash='+hash;
       break;
     case 'magiclink': {
-      // Workspace invitation verification uses the requesting browser's PKCE
-      // verifier. It must keep the original hosted verification endpoint.
-      if(!mailboxRoutes.has(data.redirect_to))return;
-      title='Verify your email for Mushavo Budget invitations';
-      intro='Open this link in the browser where you requested it to review invitations to shared workspaces.';
-      button='Verify email';
+      const deletionCallback=deletionCallbacks.get(data.redirect_to);
+      if(!deletionCallback && !mailboxRoutes.has(data.redirect_to))return;
+      if(deletionCallback){
+        title='Verify your email to review account deletion in Mushavo Budget';
+        intro='Open this link in the browser where you requested it to review the workspaces affected by account deletion. Verifying your email does not submit a request or delete your account.';
+        button='Verify email to continue';
+      }else{
+        title='Verify your email for Mushavo Budget invitations';
+        intro='Open this link in the browser where you requested it to review invitations to shared workspaces.';
+        button='Verify email';
+      }
       destination=service+'/auth/v1/verify?'+new URLSearchParams({
-        token:hash,type:'magiclink',redirect_to:data.redirect_to
+        token:hash,type:'magiclink',redirect_to:deletionCallback||data.redirect_to
       }).toString();
       break;
     }

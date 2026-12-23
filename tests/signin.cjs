@@ -213,11 +213,35 @@ async function checkInvitationEntry() {
   assert.match(deletion.app.innerHTML,/Send verification link/);
   assert.ok(!deletion.calls.includes(lookup));
   assert.deepEqual(deletion.redirects,[proof]);
+  deletion.storage.set('mb.email-verifier','independent-signup-verifier');
   await deletion.submit('invitation-verification');
+  const requested=deletion.requests.find(r=>r.url.pathname==='/auth/v1/otp');
+  assert.equal(requested.url.searchParams.get('redirect_to'),deletion.location.origin+'/confirm-email/');
+  assert.equal(requested.body.create_user,false);
+  assert.equal(requested.body.code_challenge_method,'s256');
+  const stored=JSON.parse(deletion.storage.get('mb.invitation-verifier'));
+  assert.equal(stored.deletion,true);
   await open(deletion,'/account-link/?code=fixture-mailbox');
+  const exchange=deletion.requests.find(r=>r.url.searchParams.get('grant_type')==='pkce');
+  assert.equal(exchange.body.code_verifier,stored.verifier);
+  assert.equal(deletion.storage.get('mb.email-verifier'),'independent-signup-verifier');
+  assert.ok(!deletion.storage.has('mb.invitation-verifier'));
   assert.ok(deletion.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
   assert.match(deletion.app.innerHTML,/href="\/privacy#requests"/);
-  assert.doesNotMatch(deletion.app.innerHTML,/Review invitations/);
+  assert.match(deletion.app.innerHTML,/No deletion request was submitted/);
+  assert.doesNotMatch(deletion.app.innerHTML,/Review invitations|delete my account/i);
+  assert.ok(!deletion.calls.includes('/rest/v1/rpc/request_account_deletion'));
+  for(const change of [{email:'changed@example.invalid'},{id:'different'}]){
+    const mismatch=harness(null,true,token);
+    mismatch.location.origin='https://mushavobudget.com';
+    await open(mismatch,proof);
+    await mismatch.submit('invitation-verification');
+    mismatch.run('setSession({...session,user:{...session.user,...'+JSON.stringify(change)+'}})');
+    await open(mismatch,'/account-link/?code=fixture-mailbox');
+    assert.match(mismatch.app.innerHTML,/Verification link unavailable/);
+    assert.doesNotMatch(mismatch.app.innerHTML,/Review invitations|Return to account deletion review/);
+    assert.ok(!mismatch.calls.includes('/auth/v1/token') && !mismatch.calls.includes('/rest/v1/rpc/verify_invitation_mailbox'));
+  }
 }
 async function test() {
   await checkSessionRenewal();
@@ -238,13 +262,16 @@ async function test() {
     billingLink+'&renew=1&expires=2026-12-20T10%3A30%3A00.123456%2B00%3A00',
     billingLink+'&receipt='+receipt,
     billingLink+'&review='+receipt,
+    'workspace='+receipt+'&tab=Cashbook',
+    'workspace='+receipt+'&tab=Family+%26+Members',
+    'workspace='+receipt+'&tab=Support',
     'workspace=family&tab=Payments&bill=rent&installment=2026-11-30',
     'workspace=family&tab=Settings&reminders=verify',
     'workspace=family&tab=Settings' // Verification emails sent before the dialog link was added.
   ]) {
     const opened=harness(null,true);
     opened.location.pathname='/workspace';
-    opened.location.search='?'+query+'&ignored=unused';
+    opened.location.search='?'+query+(/tab=(Cashbook|Family|Support)/.test(query)?'':'&ignored=unused');
     await opened.run('start()');
     const signIn='/app.html?next=reminder&'+query, destination='/workspace?'+query;
     assert.deepEqual(opened.redirects,[signIn]);
@@ -269,6 +296,9 @@ async function test() {
   const malformed=harness(null,true);
   malformed.location.pathname='/app.html';
   for (const query of ['?next=https://example.invalid','?next=reminder&workspace=family&tab=Payments&bill=rent',
+    '?next=reminder&workspace='+receipt+'&tab=Support&tab=Cashbook',
+    '?next=reminder&workspace='+receipt+'&tab=Support&redirect=outside',
+    '?next=reminder&workspace=not-valid&tab=Cashbook',
     '?next=reminder&'+billingLink+'&receipt=bad',
     '?next=reminder&'+billingLink+'&review=bad',
     '?next=reminder&'+billingLink+'&review='+receipt+'&receipt='+receipt,

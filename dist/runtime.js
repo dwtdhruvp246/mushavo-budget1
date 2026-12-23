@@ -109,6 +109,13 @@ function sessionError(message, code) {
 function reminderReturnParams() {
   const source=new URLSearchParams(location.search);
   const workspace=source.get('workspace'), tab=source.get('tab');
+  if (['Support','Cashbook','Family & Members'].includes(tab)) {
+    if (source.getAll('tab').length!==1 || source.getAll('workspace').length>1 ||
+        [...source.keys()].some(key=>!['workspace','tab','next'].includes(key))) return null;
+    if (!workspace && tab==='Family & Members' && !source.has('workspace')) return new URLSearchParams({tab});
+    return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(workspace||'') ?
+      new URLSearchParams({workspace,tab}) : null;
+  }
   if (!workspace || !/^[a-zA-Z0-9_-]{1,64}$/.test(workspace)) return null;
   const destination=new URLSearchParams({workspace,tab});
   if (tab==='Subscription' || tab==='Subscription & Billing') {

@@ -55,7 +55,7 @@ begin
     or exists(select from mushavo_internal.android_push_queue where route='staff_ticket' and recipient not in (support_user,manager))
     or not exists(select from mushavo_internal.android_push_queue where route='staff_signup' and recipient=manager)
     or not exists(select from mushavo_internal.android_push_queue where route='payment_submitted' and recipient=buyer)
-    or not exists(select from mushavo_internal.android_push_queue where route='invitation' and recipient=guest and reference='')
+    or exists(select from mushavo_internal.android_push_queue where route='invitation' and recipient=guest)
     or (select count(*) from mushavo_internal.android_push_queue where route='bill_due' and recipient=buyer)<>1
     or not exists(select from mushavo_internal.android_push_queue where route='expiring' and recipient=buyer and reference=family::text)
     then raise exception 'Incorrect event recipients or duplicates'; end if;
