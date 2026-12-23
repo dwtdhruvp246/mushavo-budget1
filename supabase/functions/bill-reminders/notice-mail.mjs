@@ -19,8 +19,55 @@ function endDate(value) {
     throw Error('Missing trial deadline');
   return new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC'}).format(new Date(value))+' UTC';
 }
+function businessDetails(item) {
+  // Only an allow-listed event and a digest count may affect the wording.
+  // Resolve names, decisions, receipt details and balances after sign-in.
+  if (item.event==='access'||item.event==='removed') {
+    return ['Your Business access has changed','Business access update',
+      item.event==='removed'?'Your access to a Business workspace has been removed.':
+        'Your role in a Business workspace has changed.',
+      'Sign in to your private notifications to review the change.',
+      'Open notifications','/workspace?invitations=1'];
+  }
+  const variants={
+    review:['Business review reminder','A submission has been waiting for a decision for at least 24 hours.'],
+    decision:['Business decision recorded','A decision has been recorded for your submission.'],
+    reimbursement_due:['Business reimbursement pending','An approved reimbursement is waiting to be recorded.'],
+    reimbursed:['Business reimbursement recorded','The full reimbursement has been recorded in Mushavo. Check your payment records to confirm receipt of funds.'],
+    reversal:['Business reimbursement reversed','A reimbursement record has been reversed. Check the outstanding balance.'],
+    supplier_due:['Outstanding supplier bill','A supplier bill needs your attention. Check the current balance before recording a payment.'],
+    budget_warning:['Business budget exceeded','A budget has been exceeded. Review the current period and outstanding commitments.'],
+    account_difference:['Unresolved account difference','An account difference remains open after 24 hours.'],
+    account_signoff:['Business account check','An account check needs your attention.'],
+    schedule_ended:['Recurring supplier schedule ended','A recurring schedule has ended. Check whether any earlier bills remain outstanding.'],
+    payment_reversed:['Business payment reversed','A payment was reversed. Check the current amount outstanding.'],
+    income_voided:['Business income entry voided','An income entry was voided. Check the original record and the correction.'],
+    fee_corrected:['Business fee corrected','A transfer fee was corrected. Check the original record and the correction.'],
+    blocked:['Business review blocked','There is no eligible reviewer for a submission. Check your team settings.'],
+    capacity:['Business workspace at capacity','All available places are in use. Check pending invitations and current members.']
+  };
+  let subject,description;
+  if(item.event==='business_digest') {
+    if(!Number.isSafeInteger(item.total)||item.total<=0) throw Error('Invalid summary');
+    subject='Your daily Business summary';
+    description=item.total===1?'You have one Business item to review.':'You have '+item.total+' Business items to review.';
+  } else {
+    if(typeof item.event!=='string'||!Object.hasOwn(variants,item.event)) throw Error('Unknown Business event');
+    [subject,description]=variants[item.event];
+  }
+  return [subject,subject,description,
+    'Sign in to review the latest details. You can change notification preferences in this Business workspace.',
+    'Open Business notifications',workspaceLink(item.workspace,'Overview')+'&notices=1'];
+}
 function details(item) {
   switch(item.kind) {
+    case 'business':
+      return businessDetails(item);
+    case 'business_invite':
+      return ['You’ve been invited to a Business workspace','Business workspace invitation',
+        'Sign in to Mushavo Budget and open the notification bell in your Personal workspace to review the company and your proposed role.',
+        'You can accept or decline in the app. Opening this email does not change your access.',
+        'View invitations','/sign-in/?next=invitations'];
     case 'welcome':
       return ['Welcome to Mushavo Budget',greeting(item.name),
         'Start in Personal by adding a bill under Payments. Set its due date and choose when you want a reminder.',
