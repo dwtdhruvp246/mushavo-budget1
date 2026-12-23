@@ -17,7 +17,7 @@ declare
 begin
   assert not exists(select from unnest(array['anon','authenticated','service_role']) as x(role_name)
     where has_function_privilege(role_name,'mushavo_internal.business_notice_tick()','execute')
-      or has_function_privilege(role_name,'mushavo_internal.business_delivery(timestamptz)','execute')
+      or has_function_privilege(role_name,'mushavo_internal.business_delivery(timestamptz,uuid)','execute')
       or has_function_privilege(role_name,'mushavo_internal.capture_business_invite()','execute')
       or has_function_privilege(role_name,'mushavo_internal.business_mail_payload(mushavo_internal.notice_mail,text)','execute'));
   assert exists(select from cron.job where active and jobname='mushavo-android-push'

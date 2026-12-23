@@ -41,7 +41,8 @@ const workspaceFeatures = {
   cashbook: () => typeof cashbook === 'function',
   'family-hub': () => typeof familyHubScreen === 'function',
   'workspace-billing': () => typeof readWorkspaceBilling === 'function',
-  'business-ledger': () => typeof businessLedger !== 'undefined'
+  'business-ledger': () => typeof businessLedger !== 'undefined',
+  'business-notices': () => typeof businessNotices !== 'undefined'
 };
 
 function ensureWorkspaceFeature(feature) {
@@ -100,6 +101,52 @@ function workspaceBell(full) {
     (full ? '<span>Notifications</span>' : '')+'<span data-notification-count hidden></span></button>';
 }
 
+// Only the unread count is kept on the current workspace snapshot. An old
+// account, role or workspace must not repaint a newer bell after navigation.
+function updateWorkspaceBadge(scope,count) {
+  if (!scope || scope!==data || scope.userId!==session?.user?.id || !Number.isInteger(count)) return;
+  scope.noticeCount=count;
+  scope.noticeChecked=Date.now();
+  scope.noticeRequest=null;
+  const total=count+(scope.w.kind==='Business'?0:scope.invitationCount||0);
+  for(const node of document.querySelectorAll('[data-notification-count]')) {
+    node.textContent=total>99?'99+':String(total);
+    node.hidden=!total;
+    node.closest('[data-workspace-bell]').setAttribute('aria-label',total?'Notifications ('+total+')':'Notifications');
+  }
+}
+function checkWorkspaceBadge() {
+  if (!data?.w || !session?.user?.id || data.userId!==session.user.id ||
+      document.hidden || navigator.onLine===false || data.noticeRequest ||
+      Date.now()-data.noticeChecked<30000 || !document.querySelector('[data-workspace-bell]'))return;
+  const scope=data;
+  const request=rpc('business_notice_count',{p_workspace:scope.w.kind==='Business'?scope.w.id:null},{priority:'low'});
+  scope.noticeRequest=request;
+  request.then(count=>{
+    if(scope.noticeRequest===request)updateWorkspaceBadge(scope,count);
+  }).catch(()=>{}).finally(()=>{
+    if(scope.noticeRequest===request){scope.noticeRequest=null;scope.noticeChecked=Date.now();}
+  });
+}
+document.addEventListener('visibilitychange',checkWorkspaceBadge);
+window.addEventListener?.('focus',checkWorkspaceBadge);
+window.addEventListener?.('online',checkWorkspaceBadge);
+
+async function openWorkspaceNotifications(target) {
+  const scope=data;
+  const company=scope?.w?.kind==='Business';
+  const valid=()=>scope===data && scope?.userId && scope.userId===session?.user?.id &&
+    (company?scope.w.id: 'private')===target && !dlg.open && !document.querySelector('#policy-dialog[open]');
+  if(!valid())return;
+  setWorkspaceDrawer(false);
+  try {
+    await ensureWorkspaceFeature(company?'business-notices':'family-hub');
+    if(valid())await (company?businessNotices.open(scope):openFamilyNotifications());
+  } catch(error) {
+    if(valid()&&!redirectSessionError(error))notify('Notifications could not be loaded. Please try again.');
+  }
+}
+
 function workspaceHeader(w) {
   if (!w) return '<div class="workspace-opening-brand">'+workspaceLogo+'</div>';
   const business = w.kind === 'Business';
@@ -107,7 +154,7 @@ function workspaceHeader(w) {
   return '<a class="pub-skip" href="#workspace-content">Skip to content</a><header class="workspace-topbar">'+
     workspaceWordmark(w)+'<div class="workspace-top-name"><strong dir="auto" title="'+safe(workspaceLabel(w))+'">'+displayText(workspaceLabel(w))+
     '</strong><small>'+(business?'Business workspace':'Payment workspace')+'</small></div>'+
-    (!business?workspaceBell(false):'')+
+    workspaceBell(false)+
     '<div class="workspace-account"><strong dir="auto">'+displayText(userName)+'</strong>'+
     '<span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+'</span></div>'+
     workspaceMenuButton()+'</header>';
@@ -148,7 +195,7 @@ function workspaceSidebar(w,current) {
     (data.staff?.length || data.staffMfaRequired ? accountSwitchLink(true) : '')+
     '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,managementStart))+
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(managementStart)):links(tabs))+'</nav>'+
-    profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+
+    profile+workspaceBell(true)+(business&&personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':'')+
     (globalThis.mushavoTheme?.control()||'')+
     '<button type="button" class="rail-action" data-signout>'+workspaceIcon('signout')+'Sign out</button>'+
     '<footer>'+(business?(personalId?'<a href="'+workspaceUrl('Support',personalId)+'">Private support</a>':''):
@@ -213,12 +260,7 @@ document.addEventListener('click',async event=>{
   try {
     if(b.hasAttribute('data-workspace-menu'))setWorkspaceDrawer(true,b);
     if(b.hasAttribute('data-workspace-dismiss'))setWorkspaceDrawer(false);
-    if(b.hasAttribute('data-workspace-bell')){
-      setWorkspaceDrawer(false);
-      const id=session.user.id;
-      await ensureWorkspaceFeature('family-hub');
-      if(id===session?.user?.id)await openFamilyNotifications();
-    }
+    if(b.hasAttribute('data-workspace-bell'))await openWorkspaceNotifications(data?.w?.kind==='Business'?data.w.id:'private');
     if(b.hasAttribute('data-business-quick-add')){
       const scope=data;
       if(scope?.w.kind!=='Business')return;

@@ -155,6 +155,47 @@ create trigger business_schedule_end_notice after update of business_stopped_at 
   for each row when (old.business_stopped_at is null and new.business_stopped_at is not null)
   execute function mushavo_internal.business_finance_change();
 
+-- A payment, correction or sign-off may commit between the last sweep and
+-- a send. The sender checks this projection again on every claim. A reversal
+-- email is a record of a correction, whereas the push needs an unpaid sum.
+create function mushavo_internal.business_finance_current(
+  n mushavo_internal.business_notices,p_clock timestamptz,p_mail boolean default false)
+returns boolean language plpgsql stable security invoker set search_path='' as $$
+declare
+  local_day date; latest mushavo_internal.business_checks;
+begin
+  if n.kind not in ('budget_warning','account_difference','payment_reversed') then return true; end if;
+  select (p_clock at time zone coalesce(w.business_preferences->>'timezone','UTC'))::date
+    into local_day from public.workspaces w
+    where w.id=n.workspace_id and w.kind='Business' and not w.suspended and w.paid_through>p_clock
+      and w.business_setup_complete;
+  if not found then return false; end if;
+  if n.kind='payment_reversed' then
+    return exists(select from public.payments p join public.bills b on b.id=p.bill_id
+      where b.workspace_id=n.workspace_id and n.ref='payment/'||p.id and p.voided_at is not null
+        and (p_mail or (not b.paused and not b.purchase and p.due_date<local_day
+          and b.amount>coalesce((select sum(t.amount) from public.payments t where t.bill_id=b.id
+            and t.due_date=p.due_date and t.voided_at is null),0))));
+  elsif n.kind='budget_warning' then
+    return exists(
+      select from public.budgets b cross join lateral mushavo_internal.business_budget_used(
+        b.workspace_id,b.currency,b.business_period_start,b.business_period_end) u
+      where b.workspace_id=n.workspace_id and n.ref='budget/'||b.id
+        and local_day between b.business_period_start and b.business_period_end
+        and u.used>0 and (u.used>b.amount or (not p_mail and u.used=b.amount)));
+  end if;
+  select c.* into latest from mushavo_internal.business_checks c
+    join mushavo_internal.business_accounts a on a.id=c.account_id
+    where a.workspace_id=n.workspace_id and not a.archived and n.ref='account/'||a.id
+      and n.event_key='fin:check:'||a.id||':'||c.as_of
+    order by c.created_at desc,c.id desc limit 1;
+  return found and latest.status='draft' and latest.actual<>latest.expected and not exists(
+    select from mushavo_internal.business_checks d
+    where d.account_id=latest.account_id and d.status='closed' and d.as_of>=latest.as_of);
+end$$;
+revoke all on function mushavo_internal.business_finance_current(mushavo_internal.business_notices,timestamptz,boolean)
+  from public,anon,authenticated,service_role;
+
 -- Called by both inbox and delivery refreshes. A new stage gets its own
 -- delivery identity. Reading the same stage or making a partial payment
 -- changes neither its identity nor the obligation.
@@ -186,13 +227,7 @@ begin
   -- If that payment has cleared the balance, cancel the pending phone alert.
   update mushavo_internal.business_notices n set push=false
     where n.workspace_id=p_workspace and n.kind='payment_reversed' and n.active and n.push
-      and not exists(
-        select from public.payments p join public.bills b on b.id=p.bill_id
-        where b.workspace_id=p_workspace and n.ref='payment/'||p.id and p.voided_at is not null
-          and p.due_date<today_local and not b.paused and not b.purchase
-          and b.amount>(select coalesce(sum(t.amount),0) from public.payments t
-            where t.bill_id=b.id and t.due_date=p.due_date and t.voided_at is null)
-      );
+      and not mushavo_internal.business_finance_current(n,p_clock);
 
   for x in
     select b.id,b.name,b.currency,b.amount,b.reminder,s.due,

@@ -158,6 +158,12 @@ begin
     end if;
   elsif tg_table_name='invoices' then
     if w.owner_id=new.user_id and new.status in ('In review','Approved','Declined') then
+      if new.status='Approved' then
+        update mushavo_internal.business_notices n set action=false,read_at=coalesce(read_at,now())
+          from public.invoices i where n.workspace_id=company and n.kind='plan_payment' and n.action and
+            n.event_key='plan:'||i.id and i.workspace_id=company and i.purchase_type=new.purchase_type
+            and i.created_at<=new.created_at and i.status='Declined';
+      end if;
       perform mushavo_internal.put_business_notice(company,w.owner_id,'plan:'||new.id,'plan_payment',
         'Plan payment '||lower(new.status),case new.status when 'Approved' then 'View your receipt in billing.'
           when 'Declined' then 'Check the reason in billing before resubmitting.' else 'Waiting for Mushavo Finance review.' end,
@@ -187,7 +193,7 @@ declare w public.workspaces; zone_name text; today date; days_left int; financia
 begin
   select * into w from public.workspaces where id=p_workspace and kind='Business' and not suspended;
   if not found then return; end if;
-  zone_name:=coalesce(w.business_preferences->>'timezone','UTC');
+  zone_name:=mushavo_internal.business_term_zone(w);
   today:=(p_clock at time zone zone_name)::date;
   current_day:=(today+time '08:00') at time zone zone_name;
   days_left:=(w.paid_through at time zone zone_name)::date-today;
@@ -197,9 +203,9 @@ begin
   if not active_plan then
     insert into mushavo_internal.business_notices(workspace_id,recipient,event_key,kind,title,body,action,tab,version)
       select w.id,p.uid,'plan:readonly','plan_readonly','This company is read-only',
-        'Contact the Owner about restoring access.',false,'',w.paid_through::text
+        'Contact the Owner about restoring access.',false,'',coalesce(w.paid_through::text,'unpaid')
       from mushavo_internal.business_people(p_workspace) p where p.role not in ('Owner','Viewer')
-      on conflict(workspace_id,recipient,event_key) do update set active=true,version=excluded.version
+      on conflict(workspace_id,recipient,event_key) do update set active=true,version=excluded.version,read_at=null,created_at=p_clock,id=excluded.id
         where not business_notices.active;
   else
     update mushavo_internal.business_notices set active=false where workspace_id=p_workspace and kind='plan_readonly' and active;
@@ -219,7 +225,7 @@ begin
   end if;
   -- Generate one daily summary envelope per opted-in person, with no
   -- balances or names. It is not a second inbox item.
-  if active_plan and p_clock>=current_day then
+  if active_plan and p_clock>=current_day and p_clock<current_day+interval '10 minutes' then
     for financial in select p.uid from mushavo_internal.business_people(w.id) p
       join mushavo_internal.business_notice_preferences f on f.recipient=p.uid and f.workspace_id=w.id
       where p.role in ('Owner','Reviewer') and f.digest and f.email and f.enabled_from<=current_day
@@ -247,11 +253,14 @@ begin
   end loop;
 end$$;
 
-create function mushavo_internal.business_outbox(p_clock timestamptz)
+create function mushavo_internal.business_outbox(p_clock timestamptz,p_only uuid default null)
 returns table(id uuid,recipient uuid,workspace_id uuid,kind text,push boolean,mail boolean,total integer)
 language sql stable set search_path='' as $$
   with events as (
-    select n.*,n.kind in ('access','removed') as private_notice,
+    select n.*,
+      case when n.push then mushavo_internal.business_finance_current(n,p_clock,false) else false end as fresh_push,
+      case when n.mail then mushavo_internal.business_finance_current(n,p_clock,true) else false end as fresh_mail,
+      n.kind in ('access','removed') as private_notice,
       p_clock at time zone coalesce(w.business_preferences->>'timezone','UTC') as local_time,
       coalesce(f.push,false) as push_on,coalesce(f.email,true) as email_on,
       coalesce(f.decisions,false) as want_decisions,coalesce(f.digest,false) as want_digest,
@@ -263,7 +272,7 @@ language sql stable set search_path='' as $$
       from mushavo_internal.business_notices n join public.workspaces w on w.id=n.workspace_id
       left join mushavo_internal.business_notice_preferences f on f.recipient=n.recipient and f.workspace_id=w.id
       left join lateral mushavo_internal.business_people(n.workspace_id) p on p.uid=n.recipient
-      where n.active and (n.push or n.mail) and n.send_after<=p_clock and n.send_after>p_clock-interval '48 hours'
+      where (p_only is null or n.id=p_only) and n.active and (n.push or n.mail) and n.send_after<=p_clock and n.send_after>p_clock-interval '48 hours'
         and n.send_after>=mushavo_internal.business_launch()
         and (n.kind not in ('review','reimbursement_due') or exists(select from public.requests q
           where q.workspace_id=n.workspace_id and n.ref='request/'||q.id and q.creator<>n.recipient
@@ -278,9 +287,9 @@ language sql stable set search_path='' as $$
               where t.bill_id=b.id and t.due_date=split_part(n.ref,'/',3)::date and t.voided_at is null),0)))
   )
   select e.id,e.recipient,e.workspace_id,e.kind,
-    e.push and (e.private_notice or (e.push_on and e.send_after>=e.enabled_from))
+    e.fresh_push and (e.private_notice or (e.push_on and e.send_after>=e.enabled_from))
       and e.local_time::time>=time '08:00' and e.local_time::time<time '20:00',
-    e.mail and (e.private_notice or e.email_on) and (e.kind<>'decision' or e.want_decisions)
+    e.fresh_mail and (e.private_notice or e.email_on) and (e.kind<>'decision' or e.want_decisions)
       and (e.kind<>'business_digest' or (e.want_digest and e.amount>0 and e.version=e.local_time::date::text)),e.amount
   from events e where e.private_notice or (not e.suspended and e.paid_through>p_clock
     and (e.role in ('Owner','Reviewer') or (e.role='Member' and e.kind in ('reimbursed','reversal','decision'))))
@@ -407,7 +416,7 @@ return (case when p_workspace is null then mushavo_internal.business_access_noti
 
 revoke all on function mushavo_internal.business_request_tasks(uuid,timestamptz),mushavo_internal.business_event(),
  mushavo_internal.refresh_business_inbox(uuid,timestamptz),mushavo_internal.refresh_business_outbox(timestamptz),
- mushavo_internal.business_outbox(timestamptz),mushavo_internal.business_visible(mushavo_internal.business_notices,text,boolean),
+ mushavo_internal.business_outbox(timestamptz,uuid),mushavo_internal.business_visible(mushavo_internal.business_notices,text,boolean),
  mushavo_internal.business_notice_json(mushavo_internal.business_notices),
  mushavo_internal.business_notifications(uuid,text,jsonb,boolean),mushavo_internal.business_access_notices(text,boolean,boolean),
  public.business_notifications(uuid,text,jsonb),public.business_access_notices(text,boolean),public.business_notice_count(uuid)

@@ -108,4 +108,16 @@ revoke all on function mushavo_internal.business_launch(),mushavo_internal.busin
  mushavo_internal.business_people(uuid),mushavo_internal.business_lead(uuid,uuid,boolean),
  mushavo_internal.put_business_notice(uuid,uuid,text,text,text,text,boolean,text,text,boolean,boolean,text,timestamptz)
  from public,anon,authenticated,service_role;
+-- A configured company clock takes precedence. Unconfigured companies use the
+-- same owner preference fallback on both channels, including during DST.
+create function mushavo_internal.business_term_zone(w public.workspaces) returns text
+language sql stable security invoker set search_path='' as $$
+  select coalesce(w.business_preferences->>'timezone',
+    (select r.timezone from public.reminder_preferences r where r.workspace_id=w.id and r.recipient=w.owner_id),
+    (select r.timezone from public.workspaces h join public.reminder_preferences r
+      on r.workspace_id=h.id and r.recipient=w.owner_id where h.kind='Personal' and h.owner_id=w.owner_id),'UTC')
+$$;
+
+revoke all on function mushavo_internal.business_term_zone(public.workspaces)
+  from public,anon,authenticated,service_role;
 commit;

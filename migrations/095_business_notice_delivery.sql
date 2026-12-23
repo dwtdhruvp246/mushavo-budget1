@@ -44,19 +44,9 @@ create trigger zz_business_invite_confirmed after update of email_confirmed_at o
   for each row when (old.email_confirmed_at is null and new.email_confirmed_at is not null)
   execute function mushavo_internal.capture_business_invite('confirmed');
 
--- A configured company clock takes precedence. Unconfigured companies use the
--- same owner preference fallback on both channels, including during DST.
-create function mushavo_internal.business_term_zone(w public.workspaces) returns text
-language sql stable security invoker set search_path='' as $$
-  select coalesce(w.business_preferences->>'timezone',
-    (select r.timezone from public.reminder_preferences r where r.workspace_id=w.id and r.recipient=w.owner_id),
-    (select r.timezone from public.workspaces h join public.reminder_preferences r
-      on r.workspace_id=h.id and r.recipient=w.owner_id where h.kind='Personal' and h.owner_id=w.owner_id),'UTC')
-$$;
-
 -- The same current, private recipient projection drives discovery and claim.
 -- An access notice after removal carries no link back to the company.
-create function mushavo_internal.business_delivery(p_clock timestamptz)
+create function mushavo_internal.business_delivery(p_clock timestamptz,p_only uuid default null)
 returns table(id uuid,recipient uuid,workspace_id uuid,kind text,push boolean,mail boolean,
               total integer,category text,route text,reference text)
 language sql stable security invoker set search_path='' as $$
@@ -71,7 +61,7 @@ language sql stable security invoker set search_path='' as $$
          when o.kind='supplier_due' then 'bills' else 'payments' end,
     case when o.kind in ('access','removed') then 'business_access' else 'business_notice' end,
     case when o.kind in ('access','removed') then '' else o.workspace_id::text end
-  from mushavo_internal.business_outbox(p_clock) o
+  from mushavo_internal.business_outbox(p_clock,p_only) o
   join auth.users u on u.id=o.recipient
   where (o.push or o.mail) and mushavo_internal.notice_customer(o.recipient)
     and mushavo_internal.push_identity(o.recipient)
@@ -85,7 +75,7 @@ language sql stable security invoker set search_path='' as $$
   select jsonb_strip_nulls(jsonb_build_object('to',dest,'kind','business','event',b.kind,
     'workspace',case when b.route='business_notice' then b.workspace_id end,
     'total',case when b.kind='business_digest' then b.total end))
-  from mushavo_internal.business_delivery(now()) b
+  from mushavo_internal.business_delivery(now(),d.source) b
   where b.id=d.source and b.recipient=d.recipient and b.mail
 $$;
 
@@ -147,8 +137,7 @@ exception when others then
 end $$;
 
 revoke all on function mushavo_internal.capture_business_invite(),
-  mushavo_internal.business_term_zone(public.workspaces),
-  mushavo_internal.business_delivery(timestamptz),
+  mushavo_internal.business_delivery(timestamptz,uuid),
   mushavo_internal.business_mail_payload(mushavo_internal.notice_mail,text),
   mushavo_internal.business_push_copy(text),mushavo_internal.business_notice_tick()
   from public,anon,authenticated,service_role;
@@ -173,7 +162,7 @@ begin
     ('mushavo_internal.android_change_targets(text,uuid)'::regprocedure,
       $old$      where i.id=keypart::uuid and i.status='Pending' and not i.family_invitation$old$,
       $new$      where i.id=keypart::uuid and i.status='Pending' and not i.family_invitation
-        and mushavo_internal.business_invite_push(i.recipient_id)
+        and i.created_at>=mushavo_internal.business_launch() and mushavo_internal.business_invite_push(i.recipient_id)
         and not exists(select from mushavo_internal.notice_mail m where m.kind='business_invite'
           and m.source=i.id and m.revision=0 and m.state in ('sent','sending','unknown'))$new$),
     ('mushavo_internal.check_android_event(uuid,text,text,text,text,text,uuid)'::regprocedure,
@@ -183,7 +172,7 @@ begin
       $old$  if p_route='subscription_changed' then$old$,
       $new$  if p_route in ('business_notice','business_access') then
     return string_to_array(p_version,'.')::int[]>=array[1,3,20] and exists(
-      select from mushavo_internal.business_delivery(now()) b
+      select from mushavo_internal.business_delivery(now(),split_part(p_event,':',2)::uuid) b
       where b.id=split_part(p_event,':',2)::uuid and b.recipient=p_recipient and b.push
         and b.route=p_route and b.reference=p_reference and b.category=p_kind
         and p_event='business:'||b.id||':'||b.kind);

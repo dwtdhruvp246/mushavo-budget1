@@ -90,6 +90,9 @@ begin
     from mushavo_internal.business_notices where workspace_id=co and active and kind='budget_warning');
   select id into strict item from mushavo_internal.business_notices where workspace_id=co and recipient=boss
     and active and kind='budget_warning';
+  assert (select mushavo_internal.business_finance_current(n,at_nine+interval '3 days')
+    and not mushavo_internal.business_finance_current(n,at_nine+interval '3 days',true)
+    from mushavo_internal.business_notices n where n.id=item);
   perform public.business_record(co,gen_random_uuid(),'Supplier bill',args||'{"title":"Cleaning","amount":"0.01"}');
   perform public.business_record(co,gen_random_uuid(),'Supplier bill',args||
     '{"title":"Import","currency":"KWD","amount":"1.001","reporting_amount":"3.24"}');
@@ -124,6 +127,9 @@ begin
   assert (select count(*)=2 and bool_and(recipient<>rev and push=(recipient=boss) and mail=(recipient=boss))
     from mushavo_internal.business_notices where ref='payment/'||rev_payment and kind='payment_reversed');
   perform public.business_record(co,gen_random_uuid(),'settle',pay);
+  assert (select not mushavo_internal.business_finance_current(n,now())
+    and mushavo_internal.business_finance_current(n,now(),true)
+    from mushavo_internal.business_notices n where n.ref='payment/'||rev_payment and n.recipient=boss);
   perform mushavo_internal.sync_business_finance(co,now());
   assert not exists(select from mushavo_internal.business_notices where ref='payment/'||rev_payment and push);
   perform public.business_record(co,income,'Income received',jsonb_build_object('title','Sale','party','Example',
@@ -167,6 +173,9 @@ begin
     where workspace_id=co and kind='account_difference' and active);
   check_args:=check_args||jsonb_build_object('version',discrepancy,'actual','200','notes','Verified');
   perform public.business_account_action(co,fixed,'check',check_args);
+  assert (select not mushavo_internal.business_finance_current(n,clock_timestamp(),true)
+    from mushavo_internal.business_notices n where n.recipient=boss and n.kind='account_difference'
+      and n.workspace_id=co and n.active);
   perform mushavo_internal.sync_business_finance(co,clock_timestamp());
   assert not exists(select from mushavo_internal.business_notices where workspace_id=co
     and kind='account_difference' and (active or action or push or mail));

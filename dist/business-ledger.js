@@ -368,7 +368,7 @@ const businessLedger = (() => {
     const onlyDue=focus()==='due';
     const openBills=onlyDue?m.reminders:m.liabilities.filter(r=>r.bill);
     const scope='<p class="biz-meta">Outstanding includes all one-off bills and recurring amounts through '+safe(labelDate(plusDays(m.asOf,30)))+
-      '. Supplier reminders appear in Overview and here only. No email or phone alerts are sent for these bills.</p>';
+      '. Supplier reminders also appear in Overview. Finance users can check the notification bell and choose email and Android alerts in Preferences.</p>';
     return summary+scope+group('Upcoming and overdue',onlyDue?'Bills due soon or overdue':'Outstanding bills',rowList(openBills,onlyDue?'No bills need attention.':'No outstanding bills.'),onlyDue?link('All bills','Bills & Recurring'):finance()?button('Add supplier bill','new','Supplier bill','biz-primary'):'')+
       group('Company records','Supplier bills and recurring schedules',listScreen('Bills & Recurring',m.activity.filter(r=>r.type==='Supplier bill')));
   }
@@ -666,8 +666,8 @@ const businessLedger = (() => {
       (cash||claim?choices(claim?'Employee payment source':'Payment source','source',sources):'')+category+
       (tagOptions.length?choices('Organisation tag','tag',tagOptions,'','No tag'):'')+
       (bill?choices('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly'])+
-        fieldValue('In-app reminder (days before due)','reminder','3','number','min="0" max="30"')+
-        '<small>Choose 0 to flag the bill on its due date. Check Overview or Bills &amp; Recurring for reminders. No email or phone alerts are sent.</small>':'')+
+        fieldValue('Reminder (days before due)','reminder','3','number','min="0" max="30"')+
+        '<small>Choose 0 to flag the bill on its due date. The person handling bills can enable phone alerts under Notifications → Preferences.</small>':'')+
       fieldValue('Reference (optional)','reference','','text','maxlength="160"',false)+
       '<label>Details<textarea name="notes" maxlength="1000"></textarea></label>'+
       (cash?'<div data-income-review hidden aria-live="polite"><b>Matching income already recorded</b><small></small>'+
@@ -759,7 +759,7 @@ const businessLedger = (() => {
     if(supplierItem) {
       const lead=reminderDays(bill);
       pairs.push(['Recurrence',bill.recurrence],['First due date',labelDate(bill.due_date)],
-        ['In-app reminder',lead?lead+(lead===1?' day':' days')+' before due':'On the due date']);
+        ['Reminder',lead?lead+(lead===1?' day':' days')+' before due':'On the due date']);
       if(bill.business_repeat_through)pairs.push(['Schedule end (inclusive)',labelDate(bill.business_repeat_through)],
         ['End date set by',bill.business_stopped_name||'Finance user'],
         ['Recorded on',bill.business_stopped_at&&new Date(bill.business_stopped_at).toLocaleString('en-GB',{timeZone:settings().timezone||'UTC',timeZoneName:'short'})],
@@ -1671,5 +1671,29 @@ const businessLedger = (() => {
       if(op==='renew') {await ensureWorkspaceFeature('workspace-billing');await openWorkspaceBilling('renew',data.w.id);}
     } catch(error) {notify(error.message);} finally {el.disabled=false;}
   });
-  return {resources,read,render,add,configuring,model,filtered};
+  // Called only after a fresh company read. Never dispatch a financial
+  // command from a notification. Resolve the reference against this snapshot.
+  function openNotification(ref) {
+    if(!data?.businessBook || data.w.kind!=='Business' || data.w.business_setup_complete===false ||
+        data.w.suspended || data.userId!==session?.user?.id || dlg.open)return false;
+    const [type,id]=ref.split('/');
+    if(type==='account') {
+      if(!finance() || !book().cashbook?.accounts.some(a=>a.id===id))return false;
+      accountAction('acct-view',id);
+    } else if(type==='budget') {
+      if(!finance())return false;
+      const b=snapshot().budgets.find(b=>b.id===id);
+      if(!b)return false;
+      const amount=v=>money(decimalAmount(v,b.currency),b.currency);
+      layoutDialog('Budget',labelDate(b.periodStart)+' – '+labelDate(b.periodEnd),
+        detailList([['Target',money(b.amount,b.currency)],['Paid',amount(b.paid)],
+          ['Committed',amount(b.committed)],['Available',amount(b.available)]]));
+    } else {
+      const row=findRecord(ref);
+      if(!row || !finance() && (type!=='request' || row.raw.creator!==session.user.id))return false;
+      detail(ref);
+    }
+    return true;
+  }
+  return {resources,read,render,add,configuring,model,filtered,openNotification};
 })();

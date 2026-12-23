@@ -26,6 +26,7 @@ assert.ok(token.length>=32);
 const env={SUPABASE_URL:db,SUPABASE_SERVICE_ROLE_KEY:status.SERVICE_ROLE_KEY,
   ZOHO_CLIENT_ID:'fixture',ZOHO_CLIENT_SECRET:'fixture',ZOHO_REFRESH_TOKEN:'fixture',ZOHO_MAIL_ACCOUNT_ID:'1'};
 const owner=randomUUID(), email='notices-'+owner+'@example.invalid';
+const inviter=randomUUID(), company=randomUUID();
 const attempts=[];
 async function mailbox(path,body) {
   const res=await fetch(inbox+'/api/v1/'+path,{method:body?'POST':'GET',redirect:'error',
@@ -66,12 +67,32 @@ try {
   const item=await mailbox('message/'+found[0].ID);
   assert.match(item.HTML,/Welcome, Kuda!/);
   assert.equal(sql(`select state from mushavo_internal.notice_mail where recipient='${owner}'`),'sent');
+  // Run the verified Business invitation through the same disposable
+  // PostgREST and mailbox path, with two simultaneous worker claims.
+  sql(`begin;
+    insert into auth.users(id,email,created_at,email_confirmed_at,raw_app_meta_data)
+      values('${inviter}','owner-${inviter}@example.invalid',now()-interval '3 days',now(),'{}');
+    insert into public.workspaces(id,owner_id,name,kind,plan,currency,seats,paid_through,business_setup_complete)
+      values('${company}','${inviter}','Private company','Business','Business','USD',5,now()+interval '1 year',true);
+    select set_config('request.jwt.claim.sub','${inviter}',true);
+    insert into public.invites(workspace_id,email,role) values('${company}','${email}','Reviewer');
+    commit;`);
+  await Promise.all([deliver(),deliver()]);
+  await deliver();
+  assert.deepEqual(attempts.slice(1),[['notifications@mushavobudget.com',email,'You’ve been invited to a Business workspace','html']]);
+  const invitations=(await mailbox('messages')).messages.filter(m=>m.ID!==found[0].ID && m.To.some(to=>to.Address===email));
+  assert.equal(invitations.length,1);
+  const invitation=await mailbox('message/'+invitations[0].ID);
+  assert.ok(invitation.HTML.includes('https://mushavobudget.com/sign-in/?next=invitations'));
+  assert.doesNotMatch(invitation.HTML,/Private company|Reviewer|example\.invalid/);
+  assert.equal(sql(`select state from mushavo_internal.notice_mail where recipient='${owner}' and kind='business_invite'`),'sent');
 }finally{
   sql(`begin;
     update mushavo_internal.notice_mail_config set enabled_at=null,last_wake_tx=null;
-    delete from mushavo_internal.notice_mail where recipient='${owner}';
-    delete from public.workspaces where owner_id='${owner}';
-    delete from auth.users where id='${owner}';
+    delete from mushavo_internal.notice_mail where recipient in ('${owner}','${inviter}');
+    delete from public.invites where workspace_id='${company}';
+    delete from public.workspaces where owner_id in ('${owner}','${inviter}');
+    delete from auth.users where id in ('${owner}','${inviter}');
     commit;`);
 }
-console.log('Disposable inbox received one personalised welcome after verification, including simultaneous sender runs.');
+console.log('Disposable inbox received one welcome and one private Business invitation, including simultaneous sender runs.');
