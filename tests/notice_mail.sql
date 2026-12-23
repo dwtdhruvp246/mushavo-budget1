@@ -154,6 +154,13 @@ begin
   insert into public.tickets(id,workspace_id,subject,message) values(temp_ticket,family,'Private fixture','Private fixture test');
   delete from public.members where user_id=member_id_ and workspace_id=family;
   perform pg_temp.no_mail('removed member');
+  -- The same fixture's trial expired at now() while Family still covered it.
+  -- Removal ends that coverage, so the next sweep should send exactly one
+  -- expiry notification to the newly ineligible member, not a ticket email.
+  perform mushavo_internal.enqueue_notice_mail();
+  perform pg_temp.accept_mail('cashbook_expired','member-notice@example.invalid');
+  perform mushavo_internal.enqueue_notice_mail();
+  perform pg_temp.no_mail('duplicate expiration after membership removal');
 
   if exists(select from mushavo_internal.notice_mail where kind='deletion_completed') then
     raise exception 'Premature deletion notice'; end if;
