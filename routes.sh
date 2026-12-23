@@ -53,3 +53,8 @@ node tests/service_worker.cjs
 node tests/release_update.cjs
 node tests/android_release.cjs
 node tests/android_sender.mjs
+# Run a real in-place installation test once per Android release candidate.
+case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in
+  push/audit/business-phase-one-1319/github-hosted|push/audit/android-*/github-hosted)
+    bash tests/android_upgrade.sh ;;
+esac

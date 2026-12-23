@@ -80,7 +80,29 @@ if (process.env.GITHUB_ACTIONS==='true') {
   const signer=file=>{
     const result=sdk('apksigner',['verify','--verbose','--print-certs',file]);
     for(const v of [2,3])assert.ok(result.includes('Verified using v'+v+' scheme (APK Signature Scheme v'+v+'): true'));
-    return result.match(/Signer #1 certificate SHA-256 digest: ([0-9a-f]+)/i)[1].toLowerCase();
+    // Read the verified v2 signer directly, independent of SDK log wording.
+    const b=fs.readFileSync(file),end=b.lastIndexOf(Buffer.from('504b0506','hex'));
+    const cd=b.readUInt32LE(end+16);
+    assert.equal(b.subarray(cd-16,cd).toString(),'APK Sig Block 42');
+    let at=cd-Number(b.readBigUInt64LE(cd-24));
+    while(at<cd-24){
+      const len=Number(b.readBigUInt64LE(at));
+      assert.ok(len>=4&&at+8+len<=cd-24);
+      if(b.readUInt32LE(at+8)===0x7109871a){
+        let offset=at+12;
+        const next=()=>{const size=b.readUInt32LE(offset);offset+=4;return size;};
+        const list=next(),single=next();
+        assert.equal(single+4,list,'Expected a single APK signer');
+        next(); // signed data
+        const digests=next();offset+=digests;
+        next(); // certificate chain
+        const size=next();
+        const x509=new (require('node:crypto').X509Certificate)(b.subarray(offset,offset+size));
+        return x509.fingerprint256.replaceAll(':','').toLowerCase();
+      }
+      at+=8+len;
+    }
+    assert.fail('Missing Android v2 signing certificate');
   };
   const previous='dist/downloads/'+filename(versions.at(-2));
   const fresh=manifest(apk),prior=manifest(previous);
