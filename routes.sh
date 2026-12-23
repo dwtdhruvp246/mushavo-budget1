@@ -34,7 +34,7 @@ node tests/traffic_budget.cjs
 node tests/estimated_payments.cjs
 node tests/payment_drafts.cjs
 node tests/cashbook_edits.cjs
-for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links business_reports; do
+for suite in command_center cashbook_ledger family_hub business_ledger business_purchases business_settlements business_claimant business_expiry business_account_links business_reports business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_public_phase1 business_links_phase1 business_income_phase1; do
   node "tests/$suite.cjs"
 done
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
@@ -53,3 +53,8 @@ node tests/service_worker.cjs
 node tests/release_update.cjs
 node tests/android_release.cjs
 node tests/android_sender.mjs
+# Run a real in-place installation test once per Android release candidate.
+case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in
+  push/audit/business-phase-one-1319/github-hosted|push/audit/android-*/github-hosted)
+    bash tests/android_upgrade.sh ;;
+esac

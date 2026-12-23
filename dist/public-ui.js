@@ -85,7 +85,9 @@ function updatePricingView() {
     const name = card.dataset.plan;
     const detail = publicPlanDetails.get(name);
     const offer = planOffer(name, selection, rows, Boolean(session));
-    if (detail) {
+    if (!detail && name==='Business') {
+      card.querySelector('[data-plan-seats]').textContent = publicPriceState==='loading'?'Checking…':'Unavailable';
+    } else if (detail) {
       const price = offer.annualPrice || rows.find(p=>p.plan===name && p.cycle===selection.cycle && p.currency===selection.currency);
       card.querySelector('[data-plan-seats]').textContent = String(price?.included_seats ?? detail.included_seats);
     }

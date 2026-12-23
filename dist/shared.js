@@ -157,6 +157,18 @@ function loadWorkspaceResource(name, scope) {
   return scope.pending.get(name);
 }
 
+// Only use the active owner's existing roster and invitation history. A
+// person may share a display name with another member of this company.
+function companyMemberLabel(member) {
+  const name=member.name?.trim() || 'Team member';
+  const accepted=data.invites?.find(i=>i.workspace_id===data.w.id && i.status==='Accepted' && i.recipient_id===member.id);
+  if(accepted?.email && accepted.email!==name)return name+' · Invited as '+accepted.email;
+  const others=data.roster.filter(m=>m.id!==member.id);
+  let size=8;
+  while(size<member.id.length && others.some(m=>m.id.slice(-size)===member.id.slice(-size)))size+=4;
+  return name+' · ID '+member.id.slice(-size);
+}
+const companyRoleHelp='<p class="muted">Reviewers can see company finances, approve other people’s submissions and record payments. Members submit expenses, requests and claims. Viewers can only read records available to them.</p>';
 function extraBody(section,body) {
   if(section!=='Team')return body;
   const w=data.w;
@@ -168,10 +180,10 @@ function extraBody(section,body) {
   const places=Math.min(effective||1,w.next_seats||100)-active-pending;
   const invitation=form('invite',field('Email address','email','email','maxlength="254"')+
     select('Role','role',['Member','Viewer','Reviewer']),'Send workspace invitation');
-  const people=data.roster.map(member=>line(member.name,member.role,member.id!==w.owner_id?
+  const people=data.roster.map(member=>line(companyMemberLabel(member),member.role,member.id!==w.owner_id?
     action('Change role','company-role',member.id)+action('Remove','company-remove',member.id):'')).join('');
   return box(heading('Company team')+'<p>'+active+' active · '+pending+' invited · '+Math.max(0,places)+' available places</p>')+
-    box(heading('Invite a member')+(places>0?'<p>The recipient can verify this email in Notifications to view and accept the invitation.</p>'+invitation:
+    box(heading('Invite a member')+(places>0?'<p>The recipient can accept the invitation from Notifications in their Personal workspace.</p>'+companyRoleHelp+invitation:
       workspaceEmpty('All available places are in use.')))+
     box(heading('Company invitations')+(invites.map(row=>line(row.email,row.role+' · '+row.status,
       row.status==='Pending'?action('Cancel','cancel-invite',row.id):'')).join('')||workspaceEmpty('No company invitations.')))+
@@ -185,7 +197,8 @@ document.addEventListener('click',event=>{
   if(!member || member.id===data.w.owner_id)return;
   const target=hidden('workspace',data.w.id)+hidden('member',member.id);
   modal(remove?'Remove team member?':'Change company role',
-    '<p>'+safe(member.name)+(remove?' will lose access to this company. Their finance history will be retained.':'')+'</p>'+
+    '<p>'+safe(companyMemberLabel(member))+' · '+safe(member.role)+'</p>'+
+    (remove?'<p>This person will lose access to this company. Their finance history will be retained.</p>':companyRoleHelp)+
     form(remove?'company-remove':'company-role',target+(remove?'':select('Role','role',['Member','Viewer','Reviewer'],member.role)),
       remove?'Remove member':'Save role'));
 });

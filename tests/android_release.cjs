@@ -64,3 +64,71 @@ if (process.env.GITHUB_ACTIONS==='true') {
   }
 }
 console.log('Website menus and Super Admin download match signed Android '+newest+'.');
+
+// Exercise the signed package separately from the website. Only public files
+// are verified here. CI never receives the Android signing material.
+if (process.env.GITHUB_ACTIONS==='true') {
+  const {execFileSync}=require('node:child_process');
+  const path=require('node:path'),os=require('node:os');
+  const buildTools=path.join(process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT,'build-tools');
+  const selected=fs.readdirSync(buildTools).filter(validVersion).sort(compare).at(-1);
+  const sdk=(tool,args)=>execFileSync(path.join(buildTools,selected,tool),args,{encoding:'utf8'});
+  const apk='dist/downloads/'+filename(newest);
+  const manifest=file=>sdk('aapt',['dump','badging',file]).split('\n')[0];
+  const id=row=>row.match(/name='([^']+)'/)[1];
+  const code=row=>Number(row.match(/versionCode='(\d+)'/)[1]);
+  const signer=file=>{
+    const result=sdk('apksigner',['verify','--verbose','--print-certs',file]);
+    for(const v of [2,3])assert.ok(result.includes('Verified using v'+v+' scheme (APK Signature Scheme v'+v+'): true'));
+    // Read the verified v2 signer directly, independent of SDK log wording.
+    const b=fs.readFileSync(file),end=b.lastIndexOf(Buffer.from('504b0506','hex'));
+    const cd=b.readUInt32LE(end+16);
+    assert.equal(b.subarray(cd-16,cd).toString(),'APK Sig Block 42');
+    let at=cd-Number(b.readBigUInt64LE(cd-24));
+    while(at<cd-24){
+      const len=Number(b.readBigUInt64LE(at));
+      assert.ok(len>=4&&at+8+len<=cd-24);
+      if(b.readUInt32LE(at+8)===0x7109871a){
+        let offset=at+12;
+        const next=()=>{const size=b.readUInt32LE(offset);offset+=4;return size;};
+        const list=next(),single=next();
+        assert.equal(single+4,list,'Expected a single APK signer');
+        next(); // signed data
+        const digests=next();offset+=digests;
+        next(); // certificate chain
+        const size=next();
+        const x509=new (require('node:crypto').X509Certificate)(b.subarray(offset,offset+size));
+        return x509.fingerprint256.replaceAll(':','').toLowerCase();
+      }
+      at+=8+len;
+    }
+    assert.fail('Missing Android v2 signing certificate');
+  };
+  const previous='dist/downloads/'+filename(versions.at(-2));
+  const fresh=manifest(apk),prior=manifest(previous);
+  assert.equal(id(fresh),id(prior));
+  assert.ok(code(fresh)>code(prior)&&fresh.includes("versionName='"+newest+"'"));
+  const current=signer(apk);
+  assert.equal(current,signer(previous));
+  const link=JSON.parse(fs.readFileSync('dist/.well-known/assetlinks.json','utf8')).find(i=>i.target.package_name===id(fresh));
+  assert.ok(link.target.sha256_cert_fingerprints.some(v=>v.replaceAll(':','').toLowerCase()===current));
+  sdk('zipalign',['-c','-P','16','4',apk]);
+  console.log('Android SDK verified package identity, version increase, signing certificate continuity, v2/v3 signatures and alignment for '+newest);
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'business-apk-'));
+  try {
+    fs.mkdirSync(path.join(root,'tests'));
+    fs.mkdirSync(path.join(root,'dist'));
+    for(const file of ['currency-data','currency-core','exchange','currencies','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends']){
+      const bytes=execFileSync('unzip',['-p',apk,'assets/public/'+file+'.js']);
+      const dest=path.join(root,'dist',file+'.js');
+      fs.writeFileSync(dest,bytes);
+      execFileSync(process.execPath,['--check',dest]);
+    }
+    for(const suite of ['approvals','periods','reconcile','income','schedules']){
+      const name='business_'+suite+'_phase1.cjs',test=path.join(root,'tests',name);
+      fs.copyFileSync(path.join(__dirname,name),test);
+      execFileSync(process.execPath,[test],{stdio:'inherit'});
+    }
+    console.log('Signed Android Business controls passed directly from packaged scripts.');
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+}

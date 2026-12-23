@@ -91,7 +91,15 @@ begin
   other:=(public.business_book(w)#>>'{setup,draft_version}')::uuid;
   perform public.business_record(w,version,'Income received',sale);
   assert public.business_book(w)#>>'{setup,draft_version}'=other::text;
-  perform public.business_record(w,other,'Income received',sale);
+  begin
+    perform public.business_record(w,other,'Income received',sale);
+    assert false,'A duplicate sale needs confirmation';
+  exception when sqlstate 'MB412' then null; end;
+  assert public.business_book(w)#>>'{setup,draft_version}'=other::text;
+  assert public.business_book(w)#>>'{setup,draft,draft_title}'='Sale';
+  assert jsonb_array_length(public.business_book(w)#>'{cashbook,entries}')=1;
+  perform public.business_record(w,other,'Income received',sale||'{"separate_income":"yes"}');
+  perform public.business_record(w,other,'Income received',sale||'{"separate_income":"yes"}');
   book:=public.business_book(w);
   assert jsonb_array_length(book->'income')=2 and (book#>>'{cashbook,accounts,0,balance}')::numeric=2900;
 end $$;
