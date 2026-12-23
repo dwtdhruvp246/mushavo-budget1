@@ -151,7 +151,8 @@ function workspaceSidebar(w,current) {
     profile+(business?(personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':''):workspaceBell(true))+
     (globalThis.mushavoTheme?.control()||'')+
     '<button type="button" class="rail-action" data-signout>'+workspaceIcon('signout')+'Sign out</button>'+
-    '<footer>'+(business?'':'<a href="'+workspaceUrl('Support')+'">Contact support</a>')+appVersionLabel()+'</footer></aside>';
+    '<footer>'+(business?(personalId?'<a href="'+workspaceUrl('Support',personalId)+'">Private support</a>':''):
+      '<a href="'+workspaceUrl('Support')+'">Contact support</a>')+appVersionLabel()+'</footer></aside>';
 }
 
 function workspaceNavLink(name,current,label=name) {

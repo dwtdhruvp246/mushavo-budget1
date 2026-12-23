@@ -237,7 +237,7 @@ const publicSite = (() => {
         <a class="btn ${free ? 'dark' : ''}" data-plan-cta hidden aria-disabled="true"${!free ? ` aria-describedby="activation-${name}"` : ''}></a>${name==='Business' ? `<button type="button" class="btn" data-annual-pricing hidden>${comparisonData().annualNotice.action}</button>` : ''}</div>
       <dl class="plan-limits">
         <div><dt>Active schedules</dt><dd data-plan-limit>${planLimit(plan.item_limit)}</dd></div>
-        <div><dt>Included people</dt><dd data-plan-seats>${plan.included_seats}</dd></div>
+        <div><dt>Included people</dt><dd data-plan-seats>${name==='Business'?'—':plan.included_seats}</dd></div>
       </dl>
       <ul class="plan-features" aria-label="${name} plan features" data-plan-features="${name}">${planFeatures(name, plan.features)}</ul>
     </article>`;

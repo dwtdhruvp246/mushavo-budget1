@@ -337,8 +337,12 @@ function isWorkspaceRoute(path = loc()) {
 
 function wantedWorkspaceId() {
   const params=new URLSearchParams(location.search);
-  // Invitation verification returns to Personal even when the last workspace was Business.
-  if (params.get('invitations')==='1' && !params.has('workspace')) return null;
+  // Public links carry no company ID. Always open the customer's own workspace,
+  // including a warm return from a Business tab. Explicit email links stay scoped.
+  if (!params.has('workspace') && (params.get('invitations')==='1' || params.get('tab')==='Support' ||
+      (params.get('tab')==='Subscription' && params.has('price')))) {
+    return data?.userId===session.user.id && data.spaces?.find(w=>w.kind==='Personal' && w.owner_id===session.user.id)?.id || null;
+  }
   return params.get('workspace') || localStorage.getItem('mb.workspace.'+session.user.id);
 }
 function freshWorkspace() {

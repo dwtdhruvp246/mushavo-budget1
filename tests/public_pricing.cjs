@@ -47,7 +47,10 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
       }
     }
     const seats = plan.plan==='Family'?familySeats:plan.included_seats;
-    expect(card.querySelector('[data-plan-seats]')?.textContent.match(/\d+/)?.[0]===String(seats), 'Wrong included people on '+plan.plan);
+    const people=card.querySelector('[data-plan-seats]')?.textContent;
+    if(plan.plan==='Business' && (page.defaultView===null || !page.querySelector('[data-retry-prices]').hidden)) {
+      expect(['—','Unavailable'].includes(people),'An unverified Business allowance was displayed');
+    } else expect(people?.match(/\d+/)?.[0]===String(seats), 'Wrong included people on '+plan.plan);
     const limit=card.querySelector('[data-plan-limit]')?.textContent || '';
     expect(plan.item_limit===null?/unlimited/i.test(limit):limit.includes(String(plan.item_limit)), 'Wrong payment limit on '+plan.plan);
     const choice=card.querySelector('[data-plan-cta]');

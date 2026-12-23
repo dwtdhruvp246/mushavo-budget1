@@ -18,7 +18,7 @@ const businessReceipts=(()=>{
     const paid=data.w.paid_through&&Date.parse(data.w.paid_through)>Date.now();
     const permitted=['Owner','Reviewer'].includes(data.role)||
       (kind==='request'&&data.role==='Member'&&row.creator===session.user.id);
-    const writable=permitted&&paid&&!book.read_only&&!row.voided_at&&row.status!=='Declined';
+    const writable=permitted&&paid&&!book.read_only&&!row.voided_at&&!['Declined','Withdrawn'].includes(row.status);
     return {kind,id,row,canAttach:writable&&!row.proof_path};
   }
 
