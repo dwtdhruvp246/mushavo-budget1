@@ -152,6 +152,8 @@ do $$begin
      or exists(select from vault.secrets where name='mushavo_reminder_endpoint')
      or not exists(select from mushavo_internal.payment_mail_config where singleton and enabled_at is null)
      or not exists(select from mushavo_internal.subscription_mail_config where singleton and enabled_at is null)
+     or not exists(select from mushavo_internal.notice_mail_config where singleton and enabled_at is null)
+     or exists(select from mushavo_internal.notice_mail)
      or exists(select from mushavo_internal.staff_grant_reviews)
      or exists(select from mushavo_internal.billing_history) then
     raise exception 'Recovery destination must be a newly migrated, empty fixture'; end if;
@@ -196,7 +198,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
@@ -204,6 +206,7 @@ for suite in payment_methods payment_countries payment_instruction_requests paym
     echo "::error::$suite SQL checks failed."
   fi
 done
+node "$repo/tests/notice_inbox.mjs" "$sandbox/$active.json" "$active"
 node "$repo/tests/payment_inbox.mjs" "$sandbox/$active.json" "$active"
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" confirm-email
 node "$repo/tests/subscription_inbox.mjs" "$sandbox/$active.json" "$active"
