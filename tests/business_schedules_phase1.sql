@@ -1,5 +1,6 @@
 -- Disposable local database only. Exercise both Business payment routes.
 begin;
+set local plpgsql.check_asserts=on;
 set constraints all immediate;
 insert into auth.users(id,email) values
   ('b8900000-0000-4000-8000-000000000001','end-owner@example.invalid'),

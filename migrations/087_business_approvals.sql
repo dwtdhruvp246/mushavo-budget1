@@ -70,7 +70,9 @@ begin
   if new.status<>'Pending' then return new; end if;
   perform from public.workspaces w where w.id=new.workspace_id and w.kind='Business'
     and public.member_role(w.id) in ('Owner','Reviewer','Member') for update;
-  if not found or new.creator is distinct from auth.uid() then
+  if not found or new.creator is distinct from auth.uid()
+    or coalesce(public.member_role(new.workspace_id),'') not in ('Owner','Reviewer','Member')
+    or not coalesce(public.workspace_writable(new.workspace_id),false) then
     raise insufficient_privilege using message='Company submission unavailable.';
   end if;
   if not public.business_can_submit_for_review(new.workspace_id) then
@@ -82,6 +84,26 @@ revoke all on function mushavo_internal.guard_company_review() from public,anon,
 create trigger business_independent_review before insert or update of status on public.requests
   for each row execute function mushavo_internal.guard_company_review();
 
+-- Older clients used to lock the request first. Acquire the company lock
+-- first like business_record and withdrawal, then re-read permission and
+-- pending state after any concurrent role change or withdrawal commits.
+create or replace function public.review_request(p_id uuid,p_approve boolean)
+returns void language plpgsql security definer set search_path='' as $$
+declare company uuid; r public.requests; b uuid;
+begin
+  select w.id into strict company from public.workspaces w join public.requests q on q.workspace_id=w.id
+    where q.id=p_id and q.status='Pending' and q.creator<>auth.uid() and w.kind='Business'
+      and public.member_role(w.id) in ('Owner','Reviewer') for update of w;
+  select * into strict r from public.requests where workspace_id=company and id=p_id
+    and status='Pending' and creator<>auth.uid() and public.workspace_writable(company)
+    and public.member_role(company) in ('Owner','Reviewer') for update;
+  if p_approve then
+    insert into public.bills(workspace_id,name,amount,currency,category,due_date,recurrence)
+      values(r.workspace_id,r.title,r.amount,r.currency,'Business request',current_date,'Once-off') returning id into b;
+  end if;
+  update public.requests set status=case when p_approve then 'Approved' else 'Declined' end,bill_id=b where id=p_id;
+end$$;
+
 -- Role changes and removal already take the same company lock as posting.
 -- Check the team remaining after the change, disregarding the departing
 -- reviewer's own submissions. This does not alter Family member management.
@@ -91,12 +113,26 @@ begin
   if tg_op='UPDATE' and new.role='Reviewer' then return new; end if;
   perform from public.workspaces w where w.id=old.workspace_id and w.kind='Business'
     and w.owner_id=auth.uid() for update;
-  if found and exists(
-    select from public.requests r where r.workspace_id=old.workspace_id and r.status='Pending'
-      and r.creator<>old.user_id
-      and not mushavo_internal.has_company_reviewer(r.workspace_id,r.creator,old.user_id)
-  ) then
-    raise exception 'This change would leave pending submissions without an independent reviewer. Assign another Reviewer or withdraw your pending submissions first.';
+  if found then
+    if exists(
+      select from public.requests r where r.workspace_id=old.workspace_id and r.status='Pending'
+        and r.creator<>old.user_id
+        and not mushavo_internal.has_company_reviewer(r.workspace_id,r.creator,old.user_id)
+    ) then
+      raise exception 'This change would leave pending submissions without an independent reviewer. Assign another Reviewer or withdraw your pending submissions first.';
+    end if;
+    -- Under 045 the claimant cannot settle their own claim. An approved
+    -- claim stays Approved after payment, so use the actual unreversed sum.
+    if not mushavo_internal.has_company_reviewer(old.workspace_id,auth.uid(),old.user_id)
+      and exists(
+        select from public.requests r join public.bills b on b.id=r.bill_id and b.workspace_id=r.workspace_id
+        where r.workspace_id=old.workspace_id and r.creator=auth.uid()
+          and r.record_type='Employee claim' and r.status='Approved'
+          and b.amount>coalesce((select sum(p.amount) from public.payments p
+            where p.bill_id=b.id and p.due_date=b.due_date and p.voided_at is null),0)
+      ) then
+      raise exception 'Your approved claim still has a balance. Assign another Reviewer or have the current Reviewer record the reimbursement before changing the team.';
+    end if;
   end if;
   if tg_op='DELETE' then return old; end if;
   return new;
@@ -119,7 +155,12 @@ begin
   perform from public.workspaces w where w.id=p_workspace and w.kind='Business'
     and w.business_setup_complete and public.workspace_writable(w.id)
     and public.member_role(w.id) in ('Owner','Reviewer','Member') for update;
-  if not found then raise insufficient_privilege using message='Company submission unavailable.'; end if;
+  -- The role or access may have changed while the workspace lock was held
+  -- by a team update. Recheck with the next statement's snapshot.
+  if not found or coalesce(public.member_role(p_workspace),'') not in ('Owner','Reviewer','Member')
+    or not coalesce(public.workspace_writable(p_workspace),false) then
+    raise insufficient_privilege using message='Company submission unavailable.';
+  end if;
   select * into submission from public.requests r where r.workspace_id=p_workspace
     and r.id=p_request and r.creator=actor for update;
   if not found then raise insufficient_privilege using message='Company submission unavailable.'; end if;

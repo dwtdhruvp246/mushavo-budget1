@@ -1,4 +1,6 @@
 begin;
+set constraints all immediate;
+set local plpgsql.check_asserts=on;
 insert into auth.users(id,email) values
  ('dc190000-0000-4000-8000-000000000001','period-owner@example.invalid'),
  ('dc190000-0000-4000-8000-000000000002','period-member@example.invalid');

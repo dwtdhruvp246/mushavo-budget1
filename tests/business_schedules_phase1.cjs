@@ -65,6 +65,7 @@ async function test(){
     const fixture={...empty,bills:[{...future,reminder,recurrence:"Once-off"}]};
     const result=model(fixture);
     assert.equal(result.due.length,1);assert.equal(result.reminders.length,reminder===30?1:0);
+    assert.equal(Boolean(result.activity[0].dueSoon),reminder===30);
     assert.equal(model(fixture,'2026-12-27').reminders.length,reminder===0?0:1);
     assert.equal(model(fixture,'2026-12-30').reminders.length,1);
     assert.equal(model(fixture,'2026-12-31').reminders.length,1);

@@ -41,6 +41,16 @@ async function click(biz,value) {
   return dialog;
 }
 async function test(){
+  w.business_preferences={categories:'Sales, Services, Operating expense, Travel, Supplies'};
+  for(const kind of ['Income received','Company expense','Employee claim','Supplier bill','Spending request']){
+    const html=await click('new',kind);
+    const match=html.match(/<select name="category" required>(.*?)<\/select>/);
+    assert.ok(match,kind+' has no required category');
+    assert.doesNotMatch(match[1],/selected>Sales/);
+    if(kind!=='Income received')assert.match(match[1],/selected>Operating expense/);
+    else assert.match(match[1],/<option value="">Choose a category/);
+  }
+  delete w.business_preferences;
   await forms.get('biz-filter')('',{screen:'Requests & Approvals',businessStatus:'Declined',search:'Already'});
   assert.match(queue(),/Already declined/);
   assert.doesNotMatch(queue(),/Travel fare/);

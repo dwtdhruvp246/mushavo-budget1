@@ -13,7 +13,7 @@ execute('const money=formattedAmount;');execute(read('business-ledger').replace(
 const api=execute('businessLedger'),empty=()=>({bills:[],payments:[],budgets:[],requests:[],income:[]});
 const bill=(id,dt,amount,attrs={})=>({id,name:id,amount,currency:'USD',due_date:dt,recurrence:'Once-off',supplier:'Paper Shop',...attrs});
 const pay=(id,b,amt,dt,attrs={})=>({id,bill_id:b.id,amount:amt,paid_date:dt,due_date:b.due_date,method:'Cash',reference:id,created_at:dt,...attrs});
-const budget=(month='2026-11',amount='100.00')=>({month:month+'-01',currency:'USD',amount,business_period_start:month+'-01',business_period_end:month==='2026-11'?'2026-11-30':'2027-01-31'});
+const budget=(month='2026-11',amount='100.00')=>({month:month+'-01',currency:'USD',amount,business_period_start:month+'-01',business_period_end:new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10)});
 const model=(r,asOf=fixed,cc=scope.w.currency,rates=null)=>{scope.businessBook=r;return api.model(r,asOf,cc,rates)};
 const report=(m,f={})=>api.reportData(m,f);
 const log=label=>console.log('Checked',label);

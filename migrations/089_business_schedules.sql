@@ -33,7 +33,12 @@ begin
   select * into company from public.workspaces w where w.id=p_workspace and w.kind='Business'
     and w.business_setup_complete and public.workspace_writable(w.id)
     and public.member_role(w.id) in ('Owner','Reviewer') for update;
-  if not found then raise insufficient_privilege using message='Active company finance access required.'; end if;
+  -- A membership change can commit while this statement waits on the company.
+  -- Recheck permissions with a fresh snapshot after acquiring its lock.
+  if not found or coalesce(public.member_role(company.id),'') not in ('Owner','Reviewer')
+    or not coalesce(public.workspace_writable(company.id),false) then
+    raise insufficient_privilege using message='Active company finance access required.';
+  end if;
   select * into bill from public.bills b where b.workspace_id=company.id and b.id=p_bill
     and not b.paused and not b.purchase and b.supplier is not null and b.recurrence<>'Once-off'
     for update;

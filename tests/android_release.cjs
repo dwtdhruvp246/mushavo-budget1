@@ -64,3 +64,49 @@ if (process.env.GITHUB_ACTIONS==='true') {
   }
 }
 console.log('Website menus and Super Admin download match signed Android '+newest+'.');
+
+// Exercise the signed package separately from the website. Only public files
+// are verified here. CI never receives the Android signing material.
+if (process.env.GITHUB_ACTIONS==='true') {
+  const {execFileSync}=require('node:child_process');
+  const path=require('node:path'),os=require('node:os');
+  const buildTools=path.join(process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT,'build-tools');
+  const selected=fs.readdirSync(buildTools).filter(validVersion).sort(compare).at(-1);
+  const sdk=(tool,args)=>execFileSync(path.join(buildTools,selected,tool),args,{encoding:'utf8'});
+  const apk='dist/downloads/'+filename(newest);
+  const manifest=file=>sdk('aapt',['dump','badging',file]).split('\n')[0];
+  const id=row=>row.match(/name='([^']+)'/)[1];
+  const code=row=>Number(row.match(/versionCode='(\d+)'/)[1]);
+  const signer=file=>{
+    const result=sdk('apksigner',['verify','--verbose','--print-certs',file]);
+    for(const v of [2,3])assert.ok(result.includes('Verified using v'+v+' scheme (APK Signature Scheme v'+v+'): true'));
+    return result.match(/Signer #1 certificate SHA-256 digest: ([0-9a-f]+)/i)[1].toLowerCase();
+  };
+  const previous='dist/downloads/'+filename(versions.at(-2));
+  const fresh=manifest(apk),prior=manifest(previous);
+  assert.equal(id(fresh),id(prior));
+  assert.ok(code(fresh)>code(prior)&&fresh.includes("versionName='"+newest+"'"));
+  const current=signer(apk);
+  assert.equal(current,signer(previous));
+  const link=JSON.parse(fs.readFileSync('dist/.well-known/assetlinks.json','utf8')).find(i=>i.target.package_name===id(fresh));
+  assert.ok(link.target.sha256_cert_fingerprints.some(v=>v.replaceAll(':','').toLowerCase()===current));
+  sdk('zipalign',['-c','-P','16','4',apk]);
+  console.log('Android SDK verified package identity, version increase, signing certificate continuity, v2/v3 signatures and alignment for '+newest);
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'business-apk-'));
+  try {
+    fs.mkdirSync(path.join(root,'tests'));
+    fs.mkdirSync(path.join(root,'dist'));
+    for(const file of ['currency-data','currency-core','exchange','currencies','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends']){
+      const bytes=execFileSync('unzip',['-p',apk,'assets/public/'+file+'.js']);
+      const dest=path.join(root,'dist',file+'.js');
+      fs.writeFileSync(dest,bytes);
+      execFileSync(process.execPath,['--check',dest]);
+    }
+    for(const suite of ['approvals','periods','reconcile','income','schedules']){
+      const name='business_'+suite+'_phase1.cjs',test=path.join(root,'tests',name);
+      fs.copyFileSync(path.join(__dirname,name),test);
+      execFileSync(process.execPath,[test],{stdio:'inherit'});
+    }
+    console.log('Signed Android Business controls passed directly from packaged scripts.');
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+}

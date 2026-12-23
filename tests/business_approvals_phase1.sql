@@ -39,7 +39,7 @@ do $$
 declare
   w uuid:=pg_temp.ap(10); other uuid:=pg_temp.ap(11);
   item jsonb:='{"title":"Courier","amount":"12.50","currency":"USD","date":"2020-02-01","source":"Cash"}';
-  action text; request_id uuid:=pg_temp.ap(30); prior jsonb;
+  action text; request_id uuid:=pg_temp.ap(30); prior jsonb; payment jsonb;
 begin
   perform pg_temp.as_person(1);
   assert not public.business_can_submit_for_review(w);
@@ -145,6 +145,46 @@ begin
   end;
   assert (select count(*)=2 from public.bills where workspace_id=w);
   assert exists(select from public.requests where id=pg_temp.ap(31) and status='Approved' and reviewed_by=pg_temp.ap(3));
+  -- The Owner is the claimant. Their last independent Reviewer is still
+  -- needed until all reimbursements, net of any reversals, cover the claim.
+  select jsonb_build_object('bill',bill_id,'due','2020-02-01','date','2020-02-02',
+    'source','Cash','amount','5.00','reference','Fare A') into strict payment
+    from public.requests where id=pg_temp.ap(31);
+  begin
+    perform public.company_member_role(w,pg_temp.ap(3),'Member');
+    assert false, 'Demoted the only reviewer before reimbursement';
+  exception when raise_exception then
+    if sqlerrm not like 'Your approved claim still has a balance%' then raise; end if;
+  end;
+  begin
+    perform public.business_record(w,pg_temp.ap(40),'settle',payment);
+    assert false, 'Claimant recorded their own reimbursement';
+  exception when raise_exception then
+    if sqlerrm<>'Another Owner or Reviewer must record or reverse your reimbursement.' then raise; end if;
+  end;
+  perform pg_temp.as_person(3);
+  perform public.business_record(w,pg_temp.ap(40),'settle',payment);
+  perform pg_temp.as_person(1);
+  begin
+    perform public.remove_member(w,pg_temp.ap(3));
+    assert false, 'Removed the only reviewer after partial reimbursement';
+  exception when raise_exception then
+    if sqlerrm not like 'Your approved claim still has a balance%' then raise; end if;
+  end;
+  perform pg_temp.as_person(3);
+  perform public.business_record(w,pg_temp.ap(41),'settle',payment||'{"amount":"7.50","reference":"Fare B"}'::jsonb);
+  perform public.business_record(w,pg_temp.ap(42),'reverse_settlement',
+    jsonb_build_object('record',pg_temp.ap(40),'reason','Correct reference'));
+  perform pg_temp.as_person(1);
+  begin
+    perform public.company_member_role(w,pg_temp.ap(3),'Viewer');
+    assert false, 'A reversed reimbursement counted towards the claim';
+  exception when raise_exception then
+    if sqlerrm not like 'Your approved claim still has a balance%' then raise; end if;
+  end;
+  perform pg_temp.as_person(3);
+  perform public.business_record(w,pg_temp.ap(43),'settle',payment||'{"reference":"Fare C"}'::jsonb);
+  perform pg_temp.as_person(1);
   -- A Member can submit to the Owner, and withdraw their own claim.
   perform public.company_member_role(w,pg_temp.ap(3),'Member');
   perform pg_temp.as_person(3);
@@ -170,5 +210,23 @@ reset role;
 update public.workspaces set paid_through=now()+interval '1 year',suspended=true where id=pg_temp.ap(10);
 set local role authenticated;
 select pg_temp.no_withdraw(pg_temp.ap(10),pg_temp.ap(33));
+reset role;
+update public.workspaces set suspended=false where id=pg_temp.ap(10);
+set local role authenticated;
+-- An open form cannot survive a change to Viewer or removal.
+select pg_temp.as_person(1);
+select public.company_member_role(pg_temp.ap(10),pg_temp.ap(3),'Viewer');
+select pg_temp.as_person(3);
+select pg_temp.no_withdraw(pg_temp.ap(10),pg_temp.ap(33));
+select pg_temp.as_person(1);
+select public.remove_member(pg_temp.ap(10),pg_temp.ap(3));
+select pg_temp.as_person(3);
+select pg_temp.no_withdraw(pg_temp.ap(10),pg_temp.ap(33));
+select pg_temp.as_person(1);
+select public.review_request(pg_temp.ap(33),false);
+do $$begin
+  assert exists(select from public.requests where id=pg_temp.ap(33)
+    and status='Declined' and reviewed_by=pg_temp.ap(1) and withdrawn_at is null);
+end$$;
 reset role;
 rollback;

@@ -45,7 +45,7 @@ const businessLedger = (() => {
   const commands = ['Income received','Company expense','Supplier bill','Spending request','Employee claim'];
   const operationOptions = () => finance() ? commands : data.role==='Member'?['Company expense','Spending request','Employee claim']:[];
   const metricLabels = ['Paid expenses','Income received','Payments recorded','Committed, unpaid'];
-  const metricNotes = ['Includes reimbursements and transfer fees','All recorded dates · excludes voided income','Company expenses, payments and transfer fees','Approved requests, expenses and outstanding bills'];
+  const metricNotes = ['Includes reimbursements and transfer fees','All recorded dates · excludes voided income','Company expenses, payments and transfer fees','All one-off balances · recurring bills overdue or due within 30 days'];
 
   // The inclusive cutoff never moves the first due date or erases older
   // unpaid occurrences. Budgets use this same rule beyond the 30-day view.
@@ -167,6 +167,7 @@ const businessLedger = (() => {
           const original=convertedUnits(full,bill,reportCode,rates),settled=convertedUnits(paid,bill,reportCode,rates);
           const overdue=date<asOf,dueSoon=!overdue&&date<=remindThrough;
           if(overdue)flags.overdue=true;
+          if(dueSoon&&bill.supplier)flags.dueSoon=true;
           if(paid)flags.partial=true;
           liabilities.push({key:'due/'+bill.id+'/'+date,title:bill.name,type:request?.record_type || 'Supplier bill',date,overdue,
             status:paid?'Partial':overdue?'Overdue':dueSoon?'Due soon':'Open',dueSoon,amount:decimalAmount(full-paid,bill.currency),

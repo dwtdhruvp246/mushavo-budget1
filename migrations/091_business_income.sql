@@ -29,9 +29,8 @@ begin
     perform from public.workspaces w where w.id=p_workspace and w.kind='Business'
       and w.business_setup_complete and public.workspace_writable(w.id)
       and public.member_role(w.id) in ('Owner','Reviewer') for update;
-    if found then
-      check_income:=not exists(select from mushavo_internal.business_commands c where c.actor=actor_id and c.request_id=p_id);
-    end if;
+    if not found then raise exception 'Company finance access is required.'; end if;
+    check_income:=not exists(select from mushavo_internal.business_commands c where c.actor=actor_id and c.request_id=p_id);
   end if;
 
   perform mushavo_internal.post_business_record(p_workspace,p_id,p_action,p_values);
