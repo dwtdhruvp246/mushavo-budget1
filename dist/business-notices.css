@@ -1,0 +1,44 @@
+/* Shared inbox on desktop and Android. Use the signed-in shell's colours. */
+#dialog:has(.bn-centre:not(.bn-access)) {width:min(42rem,calc(100% - 1.25rem))}
+.bn-centre {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;font-size:.94rem;line-height:1.5}
+.bn-centre * {min-width:0}
+.bn-company {font-size:1.03rem;line-height:1.35;font-weight:700;color:var(--mb-title)}
+.bn-centre :is(p,h3) {margin:0}
+.bn-centre :is(small,time,p,[role=status]) {color:var(--mb-muted)}
+.bn-centre small {display:block;line-height:1.45;font-size:.83rem}
+.bn-centre button {min-height:44px;padding:8px 12px;font-size:.88rem;font-weight:650;line-height:1.25;
+  box-shadow:none;background:var(--mb-mint);border:1px solid transparent;color:var(--mb-dark);border-radius:10px}
+.bn-centre button:is(.primary,[aria-pressed=true]) {background:var(--mb-brand);color:#fff}
+.bn-centre button:is([data-notices=read],[data-notices=clear],[data-notices=refresh],[data-notices=cancel]) {
+  background:transparent;border-color:var(--mb-border);color:var(--mb-muted)}
+.bn-centre button:hover {border-color:var(--mb-green)}
+.bn-centre button:focus-visible {outline:3px solid var(--mb-focus);outline-offset:2px}
+.bn-tools,.bn-controls {display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.bn-controls {justify-content:flex-end}
+.bn-tools [role=status] {font-size:.85rem}
+.bn-tabs {display:grid;grid-template-columns:auto 1.4fr 1fr 1fr;gap:5px;border-block:1px solid var(--mb-line);padding-block:12px}
+.bn-centre article {display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;border-top:1px solid var(--mb-line);padding:14px 0 5px}
+.bn-centre article .bn-controls {flex-direction:column;align-items:stretch}
+.bn-centre article strong {display:block;font-weight:680;color:var(--mb-title);margin:.3rem 0}
+.bn-dot {display:inline-block;width:9px;height:9px;background:var(--mb-green);border-radius:50%;margin-inline-end:7px}
+.bn-centre time {font-size:.78rem}
+.bn-action {color:var(--mb-dark);background:var(--mb-soft);font-size:.78rem;font-weight:650;
+  padding:3px 7px;border-radius:6px;margin-inline-end:8px;display:inline-block}
+.bn-empty {background:var(--mb-canvas);padding:22px;text-align:center;border-radius:12px}
+.bn-centre form,.bn-centre fieldset {display:grid;gap:12px;margin:0}
+.bn-centre fieldset {border:1px solid var(--mb-border);padding:12px 14px 16px;border-radius:12px}
+.bn-centre legend {font-weight:700;padding-inline:5px;color:var(--mb-dark)}
+.bn-centre :is(select,label) {max-width:100%;display:grid;gap:6px;font-size:.93rem}
+.bn-centre select {width:100%;min-height:44px;color:var(--mb-ink);background:var(--mb-white)}
+.bn-centre label.bn-choice {cursor:pointer;grid-template-columns:auto 1fr;align-items:center;gap:10px;min-height:44px}
+.bn-centre .bn-choice input {margin:0;width:20px;height:20px}
+.bn-centre [hidden] {display:none}
+.bn-centre[aria-busy=true] {opacity:.72}
+.bn-access {margin-top:24px;padding-top:16px;border-top:1px solid var(--mb-border)}
+@media (max-width:560px) {
+  .bn-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bn-centre article {grid-template-columns:1fr}
+  .bn-centre article .bn-controls {flex-direction:row;justify-content:flex-start}
+  .bn-centre button {padding:7px 9px}
+}
+@media print {#dialog:has(.bn-centre) {display:none!important}}

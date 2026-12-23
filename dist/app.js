@@ -448,6 +448,7 @@ function writeWorkspaceScreen(section, body, ready = true) {
 // Loading placeholders, hover prefetch, filters and redraws are not visits.
 let lastInvitationPage;
 async function checkPageInvitations(scope,section,params,openingBell) {
+  checkWorkspaceBadge();
   if (scope.w.kind==='Business') { lastInvitationPage=null;return; }
   const page=JSON.stringify([scope.userId,scope.w.id,section,params.get('bill'),params.get('payment'),params.get('installment')]);
   if (page===lastInvitationPage) return;
@@ -494,6 +495,8 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       // Email links require current ownership, payment review state and expiry, even on back/forward.
       refresh=true;
     }
+    const noticeTarget=params.has('notices') && reminderReturnParams()?.get('workspace');
+    if(noticeTarget)refresh=true;
     const warm = !refresh && freshWorkspace();
     if (!warm) {
       if (data && (!wantedWorkspaceId() || wantedWorkspaceId()===data.w.id) && document.getElementById('workspace-navigation')) {
@@ -514,6 +517,15 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       currency = currencies.has(saved) ? saved : data.w.currency;
     }
     const scope = data;
+    if(params.has('notices')) {
+      if(!noticeTarget || scope.w.kind!=='Business' || noticeTarget!==scope.w.id) {
+        history.replaceState(null,'',workspaceUrl(workspaceHome(scope.w.kind),scope.w.id));
+        notify('These notifications are unavailable to this account.');
+        return showWorkspaceSection({refresh:true});
+      }
+      params.delete('notices');
+      history.replaceState(null,'','/workspace?'+params);
+    }
     if (subscriptionLink && (scope.w.owner_id!==session.user.id || scope.w.id!==params.get('workspace'))) {
       showUnavailableWorkspaceLink('Subscription');
       return;
@@ -592,6 +604,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     recordWorkspaceVisit(scope);
     const openingBell=params.get('invitations')==='1' && section==='Dashboard' && scope.w.kind==='Personal';
     void checkPageInvitations(scope,section,params,openingBell);
+    if (noticeTarget) return openWorkspaceNotifications(noticeTarget);
     if (subscriptionLink) return workspaceBilling.showEmailLink(scope,params);
     if (openingBell) {
       history.replaceState(null,'',workspaceUrl(section,scope.w.id));

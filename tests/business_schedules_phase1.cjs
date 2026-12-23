@@ -76,8 +76,8 @@ async function test(){
   ctx.location.search='?focus=due';
   assert.match(ledger.render('Bills & Recurring'),/No bills need attention/);
   ctx.location.search='';
-  assert.match(ledger.render('Bills & Recurring'),/No email or phone alerts/);
-  assert.match(await click('new','Supplier bill'),/In-app reminder.*No email or phone alerts/s);
+  assert.match(ledger.render('Bills & Recurring'),/notification bell.*email and Android alerts/);
+  assert.match(await click('new','Supplier bill'),/Reminder \(days before due\).*Notifications → Preferences/s);
   assert.match(await click('view','bill/rent'),/End recurring schedule/);
   assert.match(await click('end-schedule','rent'),/min="2026-12-23"/);
   const submit=values=>forms.get('biz-end-schedule')('',{workspace:'demo',bill:'rent',through:'2026-12-23',reason:'Move supplier',...values});

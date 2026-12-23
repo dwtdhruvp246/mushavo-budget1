@@ -109,6 +109,16 @@ function sessionError(message, code) {
 function reminderReturnParams() {
   const source=new URLSearchParams(location.search);
   const workspace=source.get('workspace'), tab=source.get('tab');
+  if (source.has('notices')) {
+    return tab==='Overview' && source.get('notices')==='1' &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(workspace||'') &&
+      [...source.keys()].every(k=>['next','notices','tab','workspace'].includes(k)&&source.getAll(k).length===1)
+      ? new URLSearchParams({workspace,tab,notices:'1'}) : null;
+  }
+  if (source.get('invitations')==='1' && (tab==='Dashboard'||!tab) &&
+      [...source.keys()].every(k=>['next','invitations','tab','workspace'].includes(k)&&source.getAll(k).length===1)) {
+    return new URLSearchParams({invitations:'1'});
+  }
   if (['Support','Cashbook','Family & Members'].includes(tab)) {
     if (source.getAll('tab').length!==1 || source.getAll('workspace').length>1 ||
         [...source.keys()].some(key=>!['workspace','tab','next'].includes(key))) return null;

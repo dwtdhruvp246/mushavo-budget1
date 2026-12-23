@@ -46,8 +46,12 @@ begin
      or mushavo_internal.check_android_event(guest,'invitations','invitation','','invite:'||first_inv,'1.3.18',guest_session)
      then raise exception 'Incoming Family alert still eligible'; end if;
 
-  -- Existing Business invitation notification and app acceptance must still work.
+  -- Business invitations now use email by default. An opt-in still uses the
+  -- existing private invitation route, including on an older device.
   insert into public.invites(id,workspace_id,email,role) values(company_inv,company,'notice-guest@example.invalid','Member');
+  if exists(select from mushavo_internal.android_change_targets('invite:'||company_inv))
+    then raise exception 'Unexpected default invitation push'; end if;
+  insert into mushavo_internal.business_invitation_settings(recipient,invite_push) values(guest,true);
   if not exists(select from mushavo_internal.android_change_targets('invite:'||company_inv)
     where recipient=guest and route='invitation' and reference='') then raise exception 'Business alert missing'; end if;
   perform set_config('request.jwt.claim.sub',guest::text,true);

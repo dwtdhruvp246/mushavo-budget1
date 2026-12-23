@@ -160,6 +160,11 @@ function restoreFamilyCount() {
   if (matchesFamilySession(familyNoticeCache)) applyFamilyCount(familyNoticeCache.rows.length);
 }
 function applyFamilyCount(count) {
+  if (typeof data!=='undefined' && data?.w?.kind==='Business')return;
+  if (typeof data!=='undefined' && data?.w && data.userId===session?.user?.id) {
+    data.invitationCount=count;
+    count+=data.noticeCount||0;
+  }
   for (const node of document.querySelectorAll('[data-notification-count]')) {
     node.textContent=String(count);
     node.hidden=!count;
@@ -206,7 +211,7 @@ async function refreshFamilyNotifications(force=false,retry=true) {
 }
 // No background polling. These events and completed visits share the same read.
 function checkFamilyNotices() {
-  if (document.hidden || navigator.onLine===false || !session?.user?.id ||
+  if ((typeof data!=='undefined' && data?.w?.kind==='Business') || document.hidden || navigator.onLine===false || !session?.user?.id ||
       !document.querySelector('[data-workspace-bell]')) return;
   void refreshFamilyNotifications().catch(()=>{});
 }
@@ -223,13 +228,20 @@ function familyNotificationContent(rows,verified) {
 }
 async function openFamilyNotifications(retry=true) {
   try {
+    const scope=typeof data==='undefined'?null:data;
+    if (scope?.w?.kind==='Business')return;
     const user=session?.user?.id, token=session?.access_token;
     const [rows,verified]=await Promise.all([refreshFamilyNotifications(!matchesFamilySession(familyNoticeRequest)),rpc('invitation_mailbox_verified',{})]);
-    if (!user || user!==session?.user?.id) return;
+    if (!user || user!==session?.user?.id || (scope && scope!==data)) return;
     if (token!==session?.access_token) return retry?openFamilyNotifications(false):undefined;
     if (dlg.open || document.querySelector?.('#policy-dialog[open]')) return;
     modal('Notifications','<section class="fh-list fh-notifications" data-verified="'+(verified===true)+'">'+
-      familyNotificationContent(rows,verified===true)+'</section>');
+      familyNotificationContent(rows,verified===true)+'</section><section data-business-access></section>');
+    const panel=dlg.querySelector?.('[data-business-access]');
+    if (scope?.w && panel) {
+      await ensureWorkspaceFeature('business-notices');
+      if(scope===data && panel.isConnected && dlg.open)await businessNotices.privateAccess(scope,panel);
+    }
   } catch(error) {notify(error.message||'Notifications could not be loaded.');}
 }
 
