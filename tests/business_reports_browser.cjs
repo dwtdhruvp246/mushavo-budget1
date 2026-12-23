@@ -157,6 +157,13 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
         !output.includes('Income 2026'),'Wrong period detail in export');
       overview('100.00');
       check(period()==='custom','Overview lost the custom period');
+      paint('Reports');
+      await filter({businessStatus:'Forecast'});
+      paint('Overview');
+      await filter({period:'ytd'});
+      paint('Reports');
+      check(select('select[name="businessStatus"]').value==='Forecast'&&!region('totals'),
+        'The applied Forecast status disappeared after changing period');
     } finally {
       window.Date=NativeDate;
       data.w=company;

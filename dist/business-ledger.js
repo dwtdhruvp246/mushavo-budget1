@@ -55,16 +55,15 @@ const businessLedger = (() => {
     return cutoff?dates.filter(d=>d<=cutoff):dates;
   }
   const reminderDays=bill=>bill.supplier?(bill.reminder??3):30;
-  function occurrenceDates(bill,until) {
-    if (bill.paused) return [];
-    if (bill.recurrence==='Once-off') return [bill.due_date];
+  function* occurrenceDates(bill,until,from=bill.due_date) {
+    if(bill.paused)return;
+    if(bill.recurrence==='Once-off') {yield bill.due_date;return;}
     if(bill.business_repeat_through && bill.business_repeat_through<until)until=bill.business_repeat_through;
-    const out=[];
-    for(let mo=bill.due_date.slice(0,7);mo<=until.slice(0,7);mo=nextMonth(mo)) {
-      for(const d of businessMonthDates(bill,mo)) if(d<=until) out.push(d);
+    const start=from>bill.due_date?from:bill.due_date;
+    for(let mo=start.slice(0,7);mo<=until.slice(0,7);mo=nextMonth(mo)) {
+      for(const d of businessMonthDates(bill,mo))if(d>=start&&d<=until)yield d;
       if(mo===until.slice(0,7))break;
     }
-    return out;
   }
 
   // Allocate rounded reporting values by successive cumulative amounts. Several partial
@@ -97,7 +96,7 @@ const businessLedger = (() => {
     return {claim:request,party:request.claimant_name || (request.creator?'Employee …'+request.creator.slice(-8):'Employee unavailable')};
   }
   const ownClaim = row => row.claim && row.claim.creator===session.user.id;
-  function model(rows,asOf,reportCode,rates=null,throughDate=null) {
+  function model(rows,asOf,reportCode,rates=null) {
     const billsById=new Map(rows.bills.map(b=>[b.id,b]));
     const linked=new Map(rows.requests.filter(r=>r.bill_id).map(r=>[r.bill_id,r]));
     const label=submissionLabels(rows.requests);
@@ -127,7 +126,7 @@ const businessLedger = (() => {
         if(!e.reversed_at)settlements.push(row);
       }
     }
-    const until=throughDate||plusDays(asOf,30);
+    const until=plusDays(asOf,30);
     for(const p of [...rows.payments,...(rows.reversed_payments||[])]) {
       const key=p.bill_id+'/'+p.due_date;
       if(!paymentGroups.has(key))paymentGroups.set(key,[]);
@@ -152,6 +151,17 @@ const businessLedger = (() => {
       }
       paidByDate.set(key,paid);
     }
+    function unpaidBill(bill,date) {
+      const full=minorUnits(bill.amount,bill.currency),paid=paidByDate.get(bill.id+'/'+date)||0n;
+      if(paid>=full)return null;
+      const request=linked.get(bill.id);
+      const original=convertedUnits(full,bill,reportCode,rates),settled=convertedUnits(paid,bill,reportCode,rates);
+      const overdue=date<asOf,dueSoon=!overdue&&date<=plusDays(asOf,reminderDays(bill));
+      return {key:'due/'+bill.id+'/'+date,title:bill.name,type:request?.record_type || 'Supplier bill',date,overdue,
+        status:paid?'Partial':overdue?'Overdue':dueSoon?'Due soon':'Open',dueSoon,amount:decimalAmount(full-paid,bill.currency),
+        currency:bill.currency,units:original===null?null:original-settled,category:bill.category,tag:bill.business_tag,
+        source:'',party:bill.supplier,reference:bill.business_reference,notes:bill.notes,raw:bill,bill,requestReference:request?.reference,...requestIdentity(request)};
+    }
     const requestBalances=new Map();
     for(const bill of rows.bills) {
       const request=linked.get(bill.id);
@@ -160,19 +170,13 @@ const businessLedger = (() => {
         // Age belongs to the unpaid occurrence, not the payment or invoice entry date.
         // Keep a single register row even if several occurrences need attention.
         const flags={overdue:false,partial:false};
-        const remindThrough=plusDays(asOf,reminderDays(bill));
         for(const date of occurrenceDates(bill,until)) {
-          const full=minorUnits(bill.amount,bill.currency),paid=paidByDate.get(bill.id+'/'+date)||0n;
-          if(paid>=full)continue;
-          const original=convertedUnits(full,bill,reportCode,rates),settled=convertedUnits(paid,bill,reportCode,rates);
-          const overdue=date<asOf,dueSoon=!overdue&&date<=remindThrough;
-          if(overdue)flags.overdue=true;
-          if(dueSoon&&bill.supplier)flags.dueSoon=true;
-          if(paid)flags.partial=true;
-          liabilities.push({key:'due/'+bill.id+'/'+date,title:bill.name,type:request?.record_type || 'Supplier bill',date,overdue,
-            status:paid?'Partial':overdue?'Overdue':dueSoon?'Due soon':'Open',dueSoon,amount:decimalAmount(full-paid,bill.currency),
-            currency:bill.currency,units:original===null?null:original-settled,category:bill.category,tag:bill.business_tag,
-            source:'',party:bill.supplier,reference:bill.business_reference,notes:bill.notes,raw:bill,bill,requestReference:request?.reference,...requestIdentity(request)});
+          const row=unpaidBill(bill,date);
+          if(!row)continue;
+          if(row.overdue)flags.overdue=true;
+          if(row.dueSoon&&bill.supplier)flags.dueSoon=true;
+          if(row.status==='Partial')flags.partial=true;
+          liabilities.push(row);
         }
         if(!request || bill.supplier) {
           const anchorPaid=paidByDate.get(bill.id+'/'+bill.due_date)||0n;
@@ -231,10 +235,20 @@ const businessLedger = (() => {
     // Expand only a finite report. The billing queue and reminders retain
     // their own horizon. Reuse only the most recent expansion of this book.
     let expansion;
-    const through=end=>{
-      if(!end||end<=until)return liabilities;
-      if(expansion?.end!==end)expansion={end,rows:model(rows,asOf,reportCode,rates,end).liabilities};
-      return expansion.rows;
+    const through=({from,to}={})=>{
+      if(!to||to<=until)return liabilities;
+      const start=from>until?from:plusDays(until,1);
+      if(expansion?.start===start&&expansion.to===to)return expansion.rows;
+      const extended=liabilities.slice();
+      for(const bill of rows.bills) {
+        if(bill.purchase||bill.paused||bill.recurrence==='Once-off')continue;
+        for(const date of occurrenceDates(bill,to,start)) {
+          const row=unpaidBill(bill,date);
+          if(row)extended.push(row);
+        }
+      }
+      expansion={start,to,rows:extended};
+      return extended;
     };
     return {activity,settlements,liabilities,income,budgets,due,through,reminders:due.filter(r=>r.overdue||r.dueSoon),asOf};
   }
@@ -298,7 +312,7 @@ const businessLedger = (() => {
     if(finance()) {
       const f=reportRange(m,filters('Overview'));
       const range=rows=>filtered(rows,f);
-      const paid=range(m.settlements),unpaid=range(m.through(f.to));
+      const paid=range(m.settlements),unpaid=range(m.through(f));
       const forecast=total(unpaid.filter(r=>r.date>m.asOf),cc);
       values=[total(paid,cc),total(range(m.income),cc),String(paid.length),total(unpaid,cc)];
       notes[3]='Forecast · '+(forecast??'unknown value');
@@ -406,12 +420,16 @@ const businessLedger = (() => {
     const vals=k=>{
       const values=k==='status'?rows.flatMap(rowStatuses):rows.map(r=>r[k]);
       if(k==='currency')for(const account of accounts)values.push(account.currency);
+      // Keep an applied forecast filter visible after changing the date range.
+      if(report&&f[k])values.push(f[k]);
       return [...new Set(values.filter(Boolean))].sort();
     };
     const accountOptions=accounts.map(a=>`<option value="${safe(a.id)}"${a.id===f.account?' selected':''}>${safe(accountLabel(a))}</option>`);
-    const departments=[...new Set(accounts.map(a=>a.department).filter(Boolean))].sort();
+    if(report&&f.account&&!accounts.some(a=>a.id===f.account))
+      accountOptions.push(`<option selected value="${safe(f.account)}">Unavailable account</option>`);
+    const departments=[...new Set([...accounts.map(a=>a.department),report&&f.department].filter(Boolean))].sort();
     const fields=(report?'':fieldValue('From','from',f.from,'date','',false)+fieldValue('To','to',f.to,'date','',false))+
-      (accounts.length?`<label>Account<select name="account"><option value="">All accounts</option>${accountOptions.join('')}</select></label>`:'')+
+      (accountOptions.length?`<label>Account<select name="account"><option value="">All accounts</option>${accountOptions.join('')}</select></label>`:'')+
       (departments.length?choices('Account department','department',departments,f.department,'All'):'')+
       // The command centre listens for changes to "status" before Apply.
       ['currency','category','tag','type','status','source'].map((k,i)=>choices(['Currency','Category',report?'Project or department tag':'Organisation tag','Type','Status','Payment source'][i],k==='status'?'businessStatus':k,vals(k),f[k],'All')).join('')+
@@ -511,14 +529,14 @@ const businessLedger = (() => {
   // Screen, print and CSV share all matching rows, independent of pagination.
   // Actual cash dates determine income and payments. The date range on unpaid
   // amounts refers to due dates, with the amount still outstanding today.
-  function reportRows(m,end) {
-    const liabilities=m.through(end).map(r=>r.date>m.asOf?{...r,projected:true}:r);
+  function reportRows(m,range) {
+    const liabilities=m.through(range).map(r=>r.date>m.asOf?{...r,projected:true}:r);
     return [...m.income,...m.settlements,...liabilities];
   }
   function reportData(m,f={}) {
     f=reportRange(m,f);
     const accounts=finance()?book().cashbook?.accounts||[]:[];
-    const choices=reportRows(m,f.to);
+    const choices=reportRows(m,f);
     const rows=filtered(choices,f).sort((a,b)=>b.date.localeCompare(a.date)||a.key.localeCompare(b.key));
     const totals=new Map(),groups=new Map(),cc=data.w.currency;
     const summary=currency=>({currency,income:0n,paid:0n,net:0n,unpaid:0n,outstanding:0n,forecast:0n,count:0});
@@ -837,7 +855,7 @@ const businessLedger = (() => {
   function findRecord(key,m=snapshot()) {
     const row=m.activity.find(r=>r.key===key)||m.liabilities.find(r=>r.key===key);
     if(row||!key.startsWith('due/')||!finance())return row;
-    return m.through(reportRange(m,filters('Reports')).to).find(r=>r.key===key);
+    return m.through(reportRange(m,filters('Reports'))).find(r=>r.key===key);
   }
   function reviewPeople(r) {
     const request=r.claim||r.submission;
@@ -1356,8 +1374,8 @@ const businessLedger = (() => {
     const setup=!accounts.length?empty(draft?'Review your saved opening draft before starting tracking.':
       cash.accounts.length?'All accounts are archived. The owner can restore one or add an account.':
       owner()?'Prepare and review opening balances before starting account tracking.':'The owner can add the company’s first account.'):'';
-    const coverage=group('Company accounts',draft?'Opening draft':!accounts.length?'Set up account balances':'Cash after commitments',
-      setup+amounts+(amounts?'<p class="biz-meta">Recorded cash less unpaid commitments in the same currency. Includes recurring bills through '+
+    const coverage=group('Company accounts today',draft?'Opening draft':!accounts.length?'Set up account balances':'Cash after commitments',
+      setup+amounts+(amounts?'<p class="biz-meta">Current balances are independent of reporting dates. We subtract unpaid commitments in the same currency, including recurring bills through '+
         safe(labelDate(plusDays(m.asOf,30)))+'. Expand a currency to see the accounts and amounts owed.</p>':''),
       link(draft?'Resume setup':accounts.length?'View accounts':'Set up accounts','Accounts'));
     if(!accounts.length)return coverage;
@@ -1726,7 +1744,20 @@ const businessLedger = (() => {
         throw Error('Choose a valid date with a four-digit year.');
     }
     if(v.from&&v.to&&v.to<v.from)throw Error('Select an end date on or after the start date.');
-    if(shared)sharePeriod(screen,v);
+    if(shared) {
+      // Catch extreme mistyped end years before updating either view. A
+      // narrow interval far ahead only enumerates its own scheduled dates.
+      const rolling=plusDays(operatingDay(),30);
+      if(v.period==='custom'&&v.to>rolling) {
+        let dates=0;
+        const start=v.from>rolling?v.from:plusDays(rolling,1);
+        for(const b of book().bills)if(!b.purchase&&b.recurrence!=='Once-off') {
+          for(const date of occurrenceDates(b,v.to,start))if(++dates>50000)
+            throw Error('This forecast exceeds 50,000 extra scheduled bills. Choose a shorter period.');
+        }
+      }
+      sharePeriod(screen,v);
+    }
     filtersByScreen.set(filterKey(screen),v);drawWorkspace();
   });
   registerDialogSave('biz-withdraw',async(_,v)=>{

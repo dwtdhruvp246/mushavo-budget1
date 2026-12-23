@@ -208,6 +208,20 @@ async function forecast() {
   assert.match(detail,/25 Jan 2027/,'A recurring forecast beyond 30 days must still open its details');
   assert.match(detail,/80\.00/);
 }
+async function preservedForecast() {
+  const f=fixture({income,bills:[bill('Delivery','2027-01-25','80.00',{recurrence:'Monthly'})]});
+  await select(f,'Reports','custom',{from:'2027-01-01',to:'2027-01-31',businessStatus:'Forecast'});
+  assert.match(f.screen('Reports'),/80\.00/);
+  await select(f,'Overview','ytd');
+  const html=f.screen('Reports');
+  assert.match(html,/name="businessStatus"[^<]*(?:<option[^>]*>[^<]*<\/option>)*<option selected>Forecast/);
+  assert.match(html,/No matching income/);
+  await assert.rejects(select(f,'Reports','custom',{to:'9999-12-31'}),/shorter period/);
+  assert.match(f.screen('Overview'),/425\.00/);
+  const remote=report(f,{from:'3027-01-01',to:'3027-01-31'});
+  assert.equal(remote.rows.length,1);
+  assert.equal(remote.choices.filter(row=>row.projected).length,1,'Avoid building every intermediate year');
+}
 async function settlements() {
   const expense=bill('Delivery','2026-11-30','100.00');
   const f=fixture({bills:[expense,bill('Today','2026-12-23','20.00'),bill('Tomorrow','2026-12-24','30.00')],
@@ -258,6 +272,7 @@ async function currencies() {
   await isolation();
   pinned();
   await forecast();
+  await preservedForecast();
   await settlements();
   await currencies();
   console.log('Business financial years, local dates, pinned periods, current warnings, forecast, cash statements and original-currency exports passed.');
