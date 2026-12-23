@@ -275,7 +275,7 @@ document.addEventListener('click',async event=>{
   const selected='data-workspace="'+safe(w.id)+'"';
   if (action==='invite') {
     if (!h?.editable || !h.available) return;
-    familyDialog('Invite a registered user','Send an in-app invitation to someone who already has a Mushavo Budget account.',
+    familyDialog('Invite a registered user','The invited person gets an email and can accept or reject the invitation from the notification bell.',
       familyDialogForm('invite','<div class="fh-fields"><label>Family<input value="'+safe(w.name)+'" readonly></label>'+
         select('Role','role',['Adult','Child','Teen','Other'])+'</div>'+field('Registered email','email','email','autocomplete="off" maxlength="254"'),'Send invitation','Cancel',false,selected),'[name=email]');
     const eyebrow=document.createElement('p');
@@ -326,7 +326,7 @@ for (const action of ['invite','create','remove','rename','delete','cancel-invit
     }
     if (action==='invite') {
       await rpc('family_invite',{p_workspace:id,p_id:f.dataset.requestId,p_email:v.email,p_role:v.role});
-      await familyUpdated('Invitation sent. The recipient can verify their email from the notification bell.');
+      await familyUpdated('Invitation sent. You can check the response in Family & Members.');
     } else if (action==='create') {
       const created=await rpc('family_create',{p_id:f.dataset.requestId,p_name:v.name,p_expected:v.expected,p_currency:v.currency});
       await switchToWorkspaceScreen(created,'Family & Members',{refresh:true});

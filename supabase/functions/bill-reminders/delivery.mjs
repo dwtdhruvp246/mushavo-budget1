@@ -1,4 +1,5 @@
 import {subscriptionMail} from './subscription-mail.mjs';
+import {noticeMail} from './notice-mail.mjs';
 const sender = 'notifications@mushavobudget.com';
 const regions = {
   US:['accounts.zoho.com','mail.zoho.com'], EU:['accounts.zoho.eu','mail.zoho.eu'],
@@ -31,7 +32,7 @@ export async function runReminderJob(req, env, fetcher=fetch) {
   const db=env('SUPABASE_URL'), service=env('SUPABASE_SERVICE_ROLE_KEY');
   const rpc=async(name,body)=>{
     const res=await request(db+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:JSON.stringify(body)},fetcher);
-    if(!res.ok) throw Error('Database command failed');
+    if(!res.ok) throw Object.assign(Error('Database command failed'),{status:res.status});
     const text=await res.text();
     return text?JSON.parse(text):null;
   };
@@ -47,36 +48,41 @@ export async function runReminderJob(req, env, fetcher=fetch) {
   const token=await auth.json();
   if(!auth.ok || !token.access_token) return reply(503,{error:'Sender authorization unavailable'});
   await rpc('reminder_sender_online',{});
-  let processed=0, subscriptionUnavailable=false;
+  let processed=0;
+  const unavailable=new Set(), empty=new Set();
+  const order=['bill_reminder','subscription_mail','notice_mail'];
   for(;processed<20;processed++){
-    // Give verification the first slot and alternate queues so neither can monopolise a batch.
-    const queues=processed%2 ? ['subscription_mail','bill_reminder'] : ['bill_reminder','subscription_mail'];
+    // Start with verification. Rotate queues without rechecking an empty one
+    // for every message. New arrivals get their own wake or the next sweep.
+    const start=processed%order.length;
+    const queues=order.slice(start).concat(order.slice(0,start));
     let item, queue;
     for (queue of queues) {
-      if(queue==='subscription_mail' && subscriptionUnavailable)continue;
+      if(unavailable.has(queue)||empty.has(queue))continue;
       try {
         item=await rpc('claim_'+queue,{p_token:jobToken});
       } catch(error) {
-        if(queue!=='subscription_mail')throw error;
-        // Leave any uncertain lease untouched and keep serving existing verification codes.
-        subscriptionUnavailable=true;
+        // The worker is rolled out before the private queue. Never let an
+        // unavailable queue block delivery of the other types of mail.
+        if(queue==='notice_mail' && error.status===404)empty.add(queue);
+        else unavailable.add(queue);
         continue;
       }
       if(item)break;
+      empty.add(queue);
     }
     if(!item)break;
     const finish=async(state,provider=null)=>{
       try {
         await rpc('finish_'+queue,{p_id:item.id,p_lease:item.lease,p_state:state,p_provider:provider});
       } catch(error) {
-        if(queue!=='subscription_mail')throw error;
-        subscriptionUnavailable=true;
+        unavailable.add(queue);
       }
     };
     let mail;
     try {
       if(!/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(item.to))throw Error('Expected one address');
-      mail=queue==='subscription_mail'?subscriptionMail(item):billMail(item);
+      mail=queue==='notice_mail'?noticeMail(item):queue==='subscription_mail'?subscriptionMail(item):billMail(item);
     } catch {
       await finish('failed');
       continue;
@@ -92,5 +98,6 @@ export async function runReminderJob(req, env, fetcher=fetch) {
     } catch { /* A timeout after submission has an unknown delivery outcome. */ }
     await finish(outcome,provider);
   }
-  return reply(subscriptionUnavailable?503:200,{processed,subscriptionUnavailable});
+  return reply(unavailable.size?503:200,{processed,subscriptionUnavailable:unavailable.has('subscription_mail'),
+    noticeUnavailable:unavailable.has('notice_mail')});
 }

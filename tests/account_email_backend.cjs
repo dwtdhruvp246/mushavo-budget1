@@ -64,7 +64,8 @@ function extractHash(source,kind) {
     if(!original)return null;
     const url=new URL(original);
     check(url.port===new URL(origin).port && url.searchParams.getAll('token').length===1);
-    check((kind==='reset'?['recovery']:['signup','email']).includes(url.searchParams.get('type')));
+    check((kind==='reset'?['recovery']:kind==='magiclink'?['magiclink']:['signup','email']).includes(url.searchParams.get('type')));
+    if(kind==='magiclink')check(url.searchParams.get('redirect_to')==='http://127.0.0.1:3000/confirm-email/');
     link=prefix+url.searchParams.get('token');
     templateModes.add(kind+' default local Auth email, test rendered fragment');
   }
@@ -130,7 +131,34 @@ async function run() {
     stage=mode+' replay';
     await verify('signup',link,true);
     check((await login(credentials)).user.id===id);
-    if(pkce)continue;
+    if(pkce){
+      // Match the signed email hook. The deletion-review template uses the
+      // confirmation request URL and returns via the existing mailbox route.
+      // All network requests stay in the disposable loopback stack.
+      stage='deletion review email request';
+      const verifier=randomBytes(32).toString('base64url');
+      await request('otp'+callback('confirm-email'),{
+        email:credentials.email,create_user:false,code_challenge_method:'s256',
+        code_challenge:createHash('sha256').update(verifier).digest('base64url')
+      });
+      const review=await readLink(credentials.email,'magiclink',link.id);
+      stage='deletion review callback';
+      const result=await fetch(origin+'/auth/v1/verify'+callback('account-link')+
+        '&type=magiclink&token='+encodeURIComponent(review.hash),{
+          redirect:'manual',signal:AbortSignal.timeout(12000)
+        });
+      check([302,303].includes(result.status));
+      const target=new URL(result.headers.get('location'));
+      check(target.origin+target.pathname==='http://127.0.0.1:3000/account-link/' &&
+        target.searchParams.get('code') && !target.hash);
+      stage='deletion review PKCE exchange';
+      const proof=await request('token?grant_type=pkce',{
+        auth_code:target.searchParams.get('code'),code_verifier:verifier
+      });
+      check(proof.user?.id===id && proof.user?.email===credentials.email && proof.access_token);
+      console.log('Verified account deletion review email, mailbox callback and PKCE exchange in disposable Auth.');
+      continue;
+    }
     stage='recovery email';
     await request('recover'+callback('account-link'),{email:credentials.email});
     const recovery=await readLink(credentials.email,'reset',link.id);
