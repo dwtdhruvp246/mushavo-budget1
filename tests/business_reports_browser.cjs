@@ -32,7 +32,11 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
   };
   async function filter(fields) {
     const form=select('form[data-form="biz-filter"]');
-    form.closest('details').open=true;
+    check(form,'Missing Business filters');
+    // Overview has just the period. Reports keeps extra filters in the form,
+    // while the activity and approval registers wrap the whole form.
+    const details=form.querySelector('details')||form.closest('details');
+    if(details)details.open=true;
     for(const [name,value] of Object.entries(fields))change(form.elements.namedItem(name),value);
     check(form.isConnected,'A change discarded Business filters before Apply');
     form.requestSubmit();
@@ -64,7 +68,7 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
     action('reset').click();
     await flush();
     // The December payment reduced a November bill. Its cash movement belongs in December.
-    await filter({from:paid,to:paid,account:'bank'});
+    await filter({period:'custom',from:paid,to:paid,account:'bank'});
     figures('totals',['0.00','30.00','-30.00']);
     figures('statements',['408.70','378.70']);
     check(!region('aging')&&!region('statements').textContent.includes('Front till'),'December report scope');
@@ -83,7 +87,7 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
     check(!select('section.biz-report-print'),'Temporary print sheet left behind');
     action('reset').click();
     await flush();
-    await filter({from:paid,to:paid,account:'bank',department:'Trading',currency:'USD',category:'Supplies',tag:'Factory',
+    await filter({period:'custom',from:paid,to:paid,account:'bank',department:'Trading',currency:'USD',category:'Supplies',tag:'Factory',
       type:'Bill settlement',businessStatus:'Paid',source:'Cash',search:'inv-103'});
     figures('totals',['30.00','-30.00']);
     csv='';sheet='';
@@ -105,6 +109,57 @@ module.exports=async function reports({width,paint,check,select,change,flush}) {
       await filter({businessStatus:status});
       check(select('.biz-count').textContent==='1 record',screen+' status filter');
       action('reset').click();await flush();
+    }
+    // Freeze the company day for the financial year boundary and the January
+    // bill 33 days ahead. Restore the clock before testing access restrictions.
+    const NativeDate=window.Date,company=data.w;
+    try {
+      window.Date=class extends NativeDate {
+        constructor(...args){super(...(args.length?args:[NativeDate.parse('2026-12-23T10:00:00Z')]));}
+        static now(){return NativeDate.parse('2026-12-23T10:00:00Z');}
+      };
+      data.w={...company,id:'reporting-periods',business_preferences:{timezone:'Africa/Harare',year_start:1,period_start:25}};
+      data.businessBook={requests:[],payments:[],budgets:[],
+        income:[['2025-12-31','125.00'],['2026-06-30','75.00'],['2026-07-01','200.00'],['2026-12-22','150.00']]
+          .map(([value_date,amount])=>({id:value_date,value_date,amount,currency:'USD',title:'Income '+value_date})),
+        bills:[bill('recurring','Office cleaning','80.00',{due_date:'2027-01-25',recurrence:'Monthly'}),
+          bill('once','Stationery','20.00',{due_date:'2027-01-25'})]};
+      const period=()=>select('form[data-form="biz-filter"] select[name="period"]')?.value;
+      const overview=amount=>{
+        paint('Overview');
+        check(select('.biz-metrics')?.textContent.includes(money(amount,'USD')),'Overview missing '+amount);
+        fits();
+      };
+      paint('Overview');
+      await filter({period:'ytd'});
+      overview('425.00');
+      paint('Reports');
+      check(period()==='ytd','Overview selection lost on Reports');
+      figures('totals',['425.00']);
+      data.w.business_preferences.year_start=7;
+      paint('Reports');
+      figures('totals',['350.00']);
+      await filter({period:'prior'});
+      figures('totals',['200.00']);
+      overview('200.00');
+      check(period()==='prior','Reports selection lost on Overview');
+      paint('Reports');
+      await filter({period:'custom',from:'2027-01-01',to:'2027-01-31'});
+      figures('totals',['100.00']);
+      fits();
+      csv='';sheet='';
+      action('report-csv').click();await flush();
+      action('report-print').click();await flush();
+      for(const output of [region('totals').textContent,csv,sheet]) {
+        check(output.includes('100.00')&&/forecast|projected/i.test(output),'Missing full January forecast');
+      }
+      for(const output of [csv,sheet])check(output.includes('Office cleaning')&&output.includes('Stationery')&&
+        !output.includes('Income 2026'),'Wrong period detail in export');
+      overview('100.00');
+      check(period()==='custom','Overview lost the custom period');
+    } finally {
+      window.Date=NativeDate;
+      data.w=company;
     }
     data.businessBook={...records,read_only:true,read_role:'Owner'};
     paint('Reports');

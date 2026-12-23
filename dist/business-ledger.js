@@ -20,7 +20,7 @@ const businessLedger = (() => {
   const configuring = (w,role) => w.business_setup_complete===false && (role==='Owner' || w.owner_id===session?.user?.id);
   const unavailable = w => w.suspended || !w.paid_through || Date.parse(w.paid_through)<=Date.now();
   const readOnly = () => unavailable(data.w) || data.businessBook?.read_only===true || data.businessBook===null;
-  const allowedAction = op => !readOnly() || ['view','view-proof','prev','next','reset','renew','acct-open','acct-view','acct-list','acct-prev','acct-next'].includes(op);
+  const allowedAction = op => !readOnly() || ['view','view-proof','prev','next','reset','renew','acct-open','acct-view','acct-list','acct-prev','acct-next','budget-period','budget-history'].includes(op);
   const receiptOption = () => typeof businessReceipts==='undefined'?'':businessReceipts.option;
   const requireWritable = () => {if(readOnly())throw Error('This workspace is read-only. Refresh after renewal to make changes.');};
   function companyDate(stamp) {
@@ -45,7 +45,6 @@ const businessLedger = (() => {
   const commands = ['Income received','Company expense','Supplier bill','Spending request','Employee claim'];
   const operationOptions = () => finance() ? commands : data.role==='Member'?['Company expense','Spending request','Employee claim']:[];
   const metricLabels = ['Paid expenses','Income received','Payments recorded','Committed, unpaid'];
-  const metricNotes = ['Includes reimbursements and transfer fees','All recorded dates · excludes voided income','Company expenses, payments and transfer fees','All one-off balances · recurring bills overdue or due within 30 days'];
 
   // The inclusive cutoff never moves the first due date or erases older
   // unpaid occurrences. Budgets use this same rule beyond the 30-day view.
@@ -63,6 +62,7 @@ const businessLedger = (() => {
     const out=[];
     for(let mo=bill.due_date.slice(0,7);mo<=until.slice(0,7);mo=nextMonth(mo)) {
       for(const d of businessMonthDates(bill,mo)) if(d<=until) out.push(d);
+      if(mo===until.slice(0,7))break;
     }
     return out;
   }
@@ -97,7 +97,7 @@ const businessLedger = (() => {
     return {claim:request,party:request.claimant_name || (request.creator?'Employee …'+request.creator.slice(-8):'Employee unavailable')};
   }
   const ownClaim = row => row.claim && row.claim.creator===session.user.id;
-  function model(rows,asOf,reportCode,rates=null) {
+  function model(rows,asOf,reportCode,rates=null,throughDate=null) {
     const billsById=new Map(rows.bills.map(b=>[b.id,b]));
     const linked=new Map(rows.requests.filter(r=>r.bill_id).map(r=>[r.bill_id,r]));
     const label=submissionLabels(rows.requests);
@@ -127,7 +127,7 @@ const businessLedger = (() => {
         if(!e.reversed_at)settlements.push(row);
       }
     }
-    const until=plusDays(asOf,30);
+    const until=throughDate||plusDays(asOf,30);
     for(const p of [...rows.payments,...(rows.reversed_payments||[])]) {
       const key=p.bill_id+'/'+p.due_date;
       if(!paymentGroups.has(key))paymentGroups.set(key,[]);
@@ -225,10 +225,18 @@ const businessLedger = (() => {
       for(const r of rows.requests) {
         if(r.status==='Approved'&&!r.bill_id&&r.currency===cc&&inPeriod(r.value_date))committed+=minorUnits(r.amount,cc);
       }
-      return {...b,periodStart,periodEnd,paid,committed,available:planned-paid-committed,warn:planned===0n?paid+committed>0n:5n*(paid+committed)>=4n*planned};
+      return {...b,periodStart,periodEnd,current:inPeriod(asOf),paid,committed,available:planned-paid-committed,warn:planned===0n?paid+committed>0n:5n*(paid+committed)>=4n*planned};
     });
     const due=liabilities.filter(r=>r.bill && r.date<=until);
-    return {activity,settlements,liabilities,income,budgets,due,reminders:due.filter(r=>r.overdue||r.dueSoon),asOf};
+    // Expand only a finite report. The billing queue and reminders retain
+    // their own horizon. Reuse only the most recent expansion of this book.
+    let expansion;
+    const through=end=>{
+      if(!end||end<=until)return liabilities;
+      if(expansion?.end!==end)expansion={end,rows:model(rows,asOf,reportCode,rates,end).liabilities};
+      return expansion.rows;
+    };
+    return {activity,settlements,liabilities,income,budgets,due,through,reminders:due.filter(r=>r.overdue||r.dueSoon),asOf};
   }
   const viewCache=new WeakMap(), legacyRates=new WeakMap();
   function loadLegacyRates(b) {
@@ -267,6 +275,7 @@ const businessLedger = (() => {
   // filtering, screen and exports without counting its value a second time.
   function rowStatuses(r) {
     const values=[r.status];
+    if(r.projected)values.push('Forecast');
     if(r.partial&&r.status!=='Partial')values.push('Partial');
     if(r.dueSoon&&r.status!=='Due soon')values.push('Due soon');
     if(r.overdue&&r.status!=='Overdue')values.push('Overdue');
@@ -283,9 +292,22 @@ const businessLedger = (() => {
   }
   const rowList = (rows,message='No financial activity yet.') => rows.length?rows.map(rowMarkup).join(''):empty(message);
   function metrics(m) {
-    const cc=data.w.currency,visible=finance();
-    const values=visible?[total(m.settlements,cc),total(m.income,cc),String(m.settlements.length),total(m.liabilities,cc)]:['Private','Private','—','Private'];
-    return `<div class="biz-metrics">${metricLabels.map((label,i)=>`<div class="biz-metric"><span>${safe(label)}</span><strong>${safe(values[i]??'Rate unavailable')}</strong><small>${safe(metricNotes[i])}</small></div>`).join('')}</div>`;
+    const cc=data.w.currency;
+    let controls='',values=['Private','Private','—','Private'];
+    const notes=['By payment date, including fees','By receipt date, excluding voids','Includes reimbursements and transfer fees','By due date'];
+    if(finance()) {
+      const f=reportRange(m,filters('Overview'));
+      const range=rows=>filtered(rows,f);
+      const paid=range(m.settlements),unpaid=range(m.through(f.to));
+      const forecast=total(unpaid.filter(r=>r.date>m.asOf),cc);
+      values=[total(paid,cc),total(range(m.income),cc),String(paid.length),total(unpaid,cc)];
+      notes[3]='Forecast · '+(forecast??'unknown value');
+      const dates=[periods[f.period],f.from&&'From '+f.from,f.to&&'To '+f.to].filter(Boolean).join(' · ');
+      controls=`<details class="biz-filters"><summary>Reporting dates · ${safe(dates)}</summary>${periodControls('Overview',f)}
+        <p class="biz-meta">${safe(horizon(m.asOf,f))}. Account balances, activity and alerts stay current.</p></details>`;
+      if(!f.to)notes[3]+=' · Recurring through '+labelDate(plusDays(m.asOf,30),{day:'numeric',month:'short'});
+    }
+    return `<div class="biz-metrics">${metricLabels.map((label,i)=>`<div class="biz-metric"><span>${safe(label)}</span><strong>${safe(values[i]??'Rate unavailable')}</strong><small>${safe(notes[i])}</small></div>`).join('')}</div>`+controls;
   }
   // The shortcut and the queue use the same eligible set. Filters from the
   // ordinary request register must never hide an approval in this queue.
@@ -311,13 +333,64 @@ const businessLedger = (() => {
     const count=m.activity.filter(canReview).length;
     return panelHeading('Business overview','Business overview','',acts)+metrics(m)+
       (finance() && book().cashbook && typeof accountOverview==='function'?accountOverview(m):'')+
-      `<div class="biz-overview-grid">${group('Company activity','Recent transactions',recent,link('View activity','Activity & Transactions'))}${group('Attention','Needs action',
+      `<div class="biz-overview-grid">${group('Company activity','Recent transactions',recent,link('View activity','Activity & Transactions'))}${group('Today','Needs action',
         attention('Approvals waiting',count,'Requests & Approvals','waiting')+attention('Bills due soon or overdue',m.reminders.length,'Bills & Recurring','due')+
-        attention('Budget warnings',finance()?m.budgets.filter(b=>b.warn).length:'Private','Budgets','warnings')+link('Open requests & approvals →','Requests & Approvals'))}</div>`;
+        attention('Budget warnings',finance()?m.budgets.filter(b=>b.current&&b.warn).length:'Private','Budgets','warnings')+link('Open requests & approvals →','Requests & Approvals'))}</div>`;
   }
   const filtersByScreen=new Map();
   const filterKey = screen => [session.user.id,data.w.id,screen,finance()?'finance':'limited'].join('/');
   const filters = screen => filtersByScreen.get(filterKey(screen)) || {};
+  const periods={
+    current:'Current reporting period',previous:'Previous reporting period',ytd:'Financial year to date',
+    year:'Full financial year',prior:'Previous financial year',custom:'Custom dates',all:'All time'
+  };
+  // Mirror the saved reporting boundaries, including a shorter or longer
+  // transition month when a company changes its start day.
+  function periodAround(m,date) {
+    const month=date.slice(0,7),prev=mo=>plusDays(mo+'-01',-1).slice(0,7);
+    const saved=mo=>m.budgets.find(b=>b.month.slice(0,7)===mo);
+    const start=mo=>{
+      const pinned=saved(mo)?.periodStart,end=saved(prev(mo))?.periodEnd;
+      return pinned||(end?plusDays(end,1):mo+'-'+String(budgetDay()).padStart(2,'0'));
+    };
+    const mo=start(month)>date?prev(month):month;
+    return {from:start(mo),to:plusDays(start(nextMonth(mo)),-1)};
+  }
+  function reportRange(m,f={}) {
+    const period=Object.hasOwn(periods,f.period)?f.period:f.from||f.to?'custom':'all';
+    const range={...f,period,from:'',to:''};
+    if(period==='all')return range;
+    if(period==='custom')return {...range,from:f.from||'',to:f.to||''};
+    if(period==='current'||period==='previous') {
+      const current=periodAround(m,m.asOf);
+      return {...range,...(period==='current'?current:periodAround(m,plusDays(current.from,-1)))};
+    }
+    const configured=Number(settings().year_start);
+    const month=Number.isInteger(configured)&&configured>=1&&configured<=12?configured:1;
+    const suffix='-'+String(month).padStart(2,'0')+'-01';
+    const year=Number(m.asOf.slice(0,4))-(Number(m.asOf.slice(5,7))<month?1:0)-(period==='prior'?1:0);
+    return {...range,from:year+suffix,to:period==='ytd'?m.asOf:plusDays((year+1)+suffix,-1)};
+  }
+  function periodControls(screen,f,extra='') {
+    const open=['account','currency','department','category','tag','status','source','type','search'].some(k=>f[k]);
+    const options=Object.entries(periods).map(([key,label])=>
+      `<option value="${key}"${key===f.period?' selected':''}>${label}</option>`).join('');
+    return `<form data-form="biz-filter" data-filter-form class="biz-filter-form biz-period">
+      <input type="hidden" name="screen" value="${screen}">
+      <label>Reporting dates<select name="period">${options}</select></label>
+      ${fieldValue('From','from',f.from,'date','',false)}${fieldValue('To','to',f.to,'date','',false)}
+      <div><button type="submit">Apply</button> ${button('Reset','reset',screen)}</div>
+      ${extra?`<details class="biz-filters" ${open?'open':''}><summary>Search and filter</summary><div class="biz-filter-form">${extra}</div></details>`:''}
+      <p class="error" hidden></p></form>`;
+  }
+  function sharePeriod(screen,f) {
+    const other=screen==='Overview'?'Reports':'Overview';
+    // Report-only selectors never silently narrow company-wide Overview figures.
+    const {period,from,to}=f;
+    filtersByScreen.set(filterKey(other),{...filters(other),period,from,to,page:1});
+  }
+  const horizon=(asOf,f)=>f.to?'Recurring bills through '+f.to:
+    'All one-off balances · recurring bills through '+plusDays(asOf,30)+' (30 days ahead)';
   function filtered(rows,f) {
     const term=(f.search||'').trim().toLowerCase();
     return rows.filter(r=>(!term||[r.title,r.party,r.account,r.department,r.reference,r.invoiceReference,r.requestReference,r.notes,r.category,r.tag,
@@ -328,7 +401,7 @@ const businessLedger = (() => {
       (!f.from||r.date>=f.from)&&(!f.to||r.date<=f.to));
   }
   const accountLabel=a=>a.name+' · '+a.currency+(a.archived?' · Archived · '+labelDate(a.opening_date):'');
-  function filterControls(screen,rows) {
+  function filterControls(screen,rows,range) {
     const f=filters(screen),report=screen==='Reports'&&finance(),accounts=report?book().cashbook?.accounts||[]:[];
     const vals=k=>{
       const values=k==='status'?rows.flatMap(rowStatuses):rows.map(r=>r[k]);
@@ -337,12 +410,13 @@ const businessLedger = (() => {
     };
     const accountOptions=accounts.map(a=>`<option value="${safe(a.id)}"${a.id===f.account?' selected':''}>${safe(accountLabel(a))}</option>`);
     const departments=[...new Set(accounts.map(a=>a.department).filter(Boolean))].sort();
-    const fields=fieldValue('From','from',f.from,'date','',false)+fieldValue('To','to',f.to,'date','',false)+
+    const fields=(report?'':fieldValue('From','from',f.from,'date','',false)+fieldValue('To','to',f.to,'date','',false))+
       (accounts.length?`<label>Account<select name="account"><option value="">All accounts</option>${accountOptions.join('')}</select></label>`:'')+
       (departments.length?choices('Account department','department',departments,f.department,'All'):'')+
       // The command centre listens for changes to "status" before Apply.
       ['currency','category','tag','type','status','source'].map((k,i)=>choices(['Currency','Category',report?'Project or department tag':'Organisation tag','Type','Status','Payment source'][i],k==='status'?'businessStatus':k,vals(k),f[k],'All')).join('')+
       fieldValue('Search','search',f.search,'search','',false);
+    if(report)return periodControls(screen,range,fields);
     return `<details class="biz-filters" ${Object.keys(f).some(k=>k!=='page'&&f[k])?'open':''}><summary>Search and filter</summary><form data-form="biz-filter" data-filter-form class="biz-filter-form">${hidden('screen',screen)}${fields}<p class="error" hidden></p><div><button type="submit">Apply</button> ${button('Reset','reset',screen)}</div></form></details>`;
   }
   function pagedRows(screen,all) {
@@ -354,13 +428,75 @@ const businessLedger = (() => {
     return filterControls(screen,rows)+pagedRows(screen,filtered(rows,filters(screen)));
   }
   const focus = () => new URLSearchParams(location.search).get('focus');
+  const budgetPeriods=[['current','Current'],['upcoming','Upcoming'],['past','Past'],['all','All periods']];
+  const budgetPeriod=(b,day)=>b.current?'current':b.periodStart>day?'upcoming':'past';
+  const budgetDates=b=>labelDate(b.periodStart)+' – '+labelDate(b.periodEnd);
+  const budgetMoney=(b,units)=>money(decimalAmount(units,b.currency),b.currency);
+  const canRevise=(b,day)=>owner()&&!readOnly()&&b.revision_locked===false&&
+    Number.isInteger(b.revision)&&b.periodEnd>=day&&data.userId===session.user.id;
+  const reviseButton=(b,day)=>canRevise(b,day)?button('Revise target','budget-revise',b.id):'';
   function budgetView(m) {
     if(!finance())return group('Budgets','Monthly budgets',empty('Company budget figures are private.'));
-    const warnings=focus()==='warnings';
-    const rows=m.budgets.filter(b=>!warnings||b.warn).map(b=>`<article class="biz-row"><div><b>${safe(labelDate(b.periodStart))} – ${safe(labelDate(b.periodEnd))}</b>
-      <div class="biz-meta">Paid ${safe(money(decimalAmount(b.paid,b.currency),b.currency))} · Committed ${safe(money(decimalAmount(b.committed,b.currency),b.currency))}</div></div>
-      <div class="biz-value">${badge(b.warn?'Budget warning':'On track')}<b>${safe(money(decimalAmount(b.available,b.currency),b.currency))} available</b><small>Target ${safe(money(b.amount,b.currency))}</small></div></article>`);
-    return group('Company planning',warnings?'Budget warnings':'Monthly budgets',rows.join('')||empty(warnings?'No budget warnings.':'No budgets set.'),warnings?link('All budgets','Budgets'):owner()?button('Add budget','budget','','biz-primary'):'');
+    const warnings=focus()==='warnings',view=filters('Budgets').period||'current';
+    const periods=warnings?'':'<div class="biz-budget-periods" role="group" aria-label="Budget period">'+budgetPeriods.map(([id,label])=>
+      `<button type="button" class="biz-btn" data-biz="budget-period" data-value="${id}" aria-pressed="${view===id}">${label}</button>`).join('')+'</div>';
+    const rows=m.budgets.filter(b=>warnings?b.current&&b.warn:view==='all'||budgetPeriod(b,m.asOf)===view)
+      .sort((a,b)=>(view==='upcoming'?1:-1)*a.periodStart.localeCompare(b.periodStart)||a.currency.localeCompare(b.currency))
+      .map(b=>{
+        const period=budgetPeriod(b,m.asOf),label=budgetPeriods.find(([key])=>period===key)[1];
+        const status=b.available<0n?'Over target':b.warn?(period==='current'?'Budget warning':'At least 80% used'):period==='past'?'Within target':'On track';
+        const actions=button(b.revision?'History ('+b.revision+')':'Details','budget-history',b.id)+reviseButton(b,m.asOf);
+        return `<article class="biz-row"><div><b>${safe(budgetDates(b))}</b>
+          <div class="biz-meta">${label} · Paid ${safe(budgetMoney(b,b.paid))} · Committed ${safe(budgetMoney(b,b.committed))}</div>
+          <div class="biz-dialog-actions">${actions}</div></div>
+          <div class="biz-value">${badge(status)}<b>${safe(budgetMoney(b,b.available))} available</b><small>Target ${safe(money(b.amount,b.currency))}</small></div></article>`;
+      });
+    const none=warnings?'No budget warnings.':view==='all'?'No budgets set.':'No '+view+' budgets.';
+    const note='<p class="biz-meta">Bills count against their due period, even when paid later. Warnings start at 80% of the current target.</p>';
+    return group('Company planning',warnings?'Current budget warnings':'Monthly budgets',periods+note+(rows.join('')||empty(none)),
+      warnings?link('Back to budgets','Budgets'):owner()?button('Add budget','budget','','biz-primary'):'');
+  }
+  function budgetDetails(b) {
+    return detailList([['Target',money(b.amount,b.currency)],['Paid',budgetMoney(b,b.paid)],
+      ['Committed',budgetMoney(b,b.committed)],['Available',budgetMoney(b,b.available)]]);
+  }
+  function budgetHistory(b) {
+    const timeZone=settings().timezone||'UTC',day=operatingDay();
+    const stamp=new Intl.DateTimeFormat('en-GB',{timeZone,dateStyle:'medium',timeStyle:'short'});
+    const history=(b.revisions||[]).map(r=>`<li><strong>${safe(money(r.old_amount,b.currency))} → ${safe(money(r.new_amount,b.currency))}</strong>
+      <div class="biz-meta">Change · ${safe(budgetMoney(b,minorUnits(r.new_amount,b.currency)-minorUnits(r.old_amount,b.currency)))}</div>
+      <div class="biz-meta">Revision ${safe(r.revision)} · ${displayText(r.actor_name||r.actor)} · ${safe(stamp.format(new Date(r.changed_at)))}</div>
+      ${r.used_amount==null?'':'<div class="biz-meta">Paid and committed then · '+safe(money(r.used_amount,b.currency))+'</div>'}
+      <p>${displayText(r.reason)}</p></li>`).join('');
+    const lock=b.periodEnd<day?'This period has ended.':b.revision_locked?'This target is locked.':'';
+    const revisions=b.original_amount!=null?'<h3>Revision history</h3><p>Original target · '+safe(money(b.original_amount,b.currency))+'</p>'+
+      (history?'<p class="biz-meta">Times in '+safe(timeZone)+'</p><ol class="biz-budget-history">'+history+'</ol>':empty('No revisions.')):'';
+    layoutDialog('Budget',budgetDates(b),budgetDetails(b)+reviseButton(b,day)+(lock?empty(lock):'')+revisions);
+  }
+  const revisionForms=new WeakMap();
+  function reviseBudget(b) {
+    if(!canRevise(b,operatingDay()))throw Error('Refresh and open an editable budget.');
+    const body=amountInput('New target in '+b.currency,'amount',b.currency,{value:b.amount})+
+      '<output class="biz-meta" aria-live="polite"></output>'+
+      '<label>Reason for revision<textarea name="reason" rows="3" minlength="2" maxlength="500" required></textarea></label>'+
+      '<p class="biz-meta">Only the target changes. The owner and reviewers can see your reason and both amounts in the revision history.</p>';
+    layoutDialog('Revise budget',budgetDates(b),budgetDetails(b)+form('biz-revise-budget',body,'Save revision'));
+    const f=dlg.querySelector('[data-form="biz-revise-budget"]');
+    revisionForms.set(f,{scope:data,user:session.user.id,workspace:data.w.id,source:book(),budget:b,key:crypto.randomUUID()});
+    previewRevision(f);
+  }
+  function revisionAmount(value,b) {
+    const amount=minorUnits(value,b.currency);
+    if(amount<=0n||decimalAmount(amount,b.currency).split('.')[0].length>14)throw Error('Enter a positive target with up to 14 digits before the decimal point.');
+    return amount;
+  }
+  function previewRevision(f) {
+    const b=revisionForms.get(f)?.budget,out=f.querySelector('output');
+    if(!b||!out)return;
+    try {
+      const available=revisionAmount(f.elements.amount.value,b)-b.paid-b.committed;
+      out.textContent=available<0n?'Over the new target by '+budgetMoney(b,-available):'Available after revision · '+budgetMoney(b,available);
+    } catch {out.textContent='Check the new target and currency precision.';}
   }
   function billsView(m) {
     const due=m.due,late=due.filter(r=>r.date<m.asOf),soon=due.length-late.length;
@@ -375,14 +511,17 @@ const businessLedger = (() => {
   // Screen, print and CSV share all matching rows, independent of pagination.
   // Actual cash dates determine income and payments. The date range on unpaid
   // amounts refers to due dates, with the amount still outstanding today.
-  function reportRows(m) {
-    return [...m.income,...m.settlements,...m.liabilities];
+  function reportRows(m,end) {
+    const liabilities=m.through(end).map(r=>r.date>m.asOf?{...r,projected:true}:r);
+    return [...m.income,...m.settlements,...liabilities];
   }
   function reportData(m,f={}) {
+    f=reportRange(m,f);
     const accounts=finance()?book().cashbook?.accounts||[]:[];
-    const rows=filtered(reportRows(m),f).sort((a,b)=>b.date.localeCompare(a.date)||a.key.localeCompare(b.key));
+    const choices=reportRows(m,f.to);
+    const rows=filtered(choices,f).sort((a,b)=>b.date.localeCompare(a.date)||a.key.localeCompare(b.key));
     const totals=new Map(),groups=new Map(),cc=data.w.currency;
-    const summary=currency=>({currency,income:0n,paid:0n,net:0n,unpaid:0n,count:0});
+    const summary=currency=>({currency,income:0n,paid:0n,net:0n,unpaid:0n,outstanding:0n,forecast:0n,count:0});
     const combined=summary(cc);
     let canConvert=true;
     for(const r of rows) {
@@ -394,6 +533,9 @@ const businessLedger = (() => {
       if(r.units==null)canConvert=false;else combined[field]+=r.units;
       if(field==='paid'){t.count++;combined.count++;}
       if(field!=='unpaid')continue;
+      const timing=r.projected?'forecast':'outstanding';
+      t[timing]+=units;
+      if(r.units!=null)combined[timing]+=r.units;
       const kind=r.claim?'Employee':r.party?'Supplier':'Other';
       const party=r.party||r.type,identifier=r.claim?r.claim.creator||r.claim.id:party.trim().toLowerCase();
       const id=JSON.stringify([r.currency,kind,identifier]);
@@ -425,10 +567,14 @@ const businessLedger = (() => {
       for(const s of balances.values())s.closing=s.opening+s.incoming-s.outgoing;
     }
     const account=accounts.find(a=>a.id===f.account);
-    const selection=[f.from&&'From '+f.from,f.to&&'To '+f.to,f.account&&('Account · '+(account?accountLabel(account):'Unavailable')),
+    const selection=[periods[f.period],f.from&&'From '+f.from,f.to&&'To '+f.to,f.account&&('Account · '+(account?accountLabel(account):'Unavailable')),
       f.department&&'Account department · '+f.department,f.currency,f.category&&'Category · '+f.category,
       f.tag&&'Tag · '+f.tag,f.type,f.status,f.source,f.search&&'Search · '+f.search].filter(Boolean).join('  /  ')||'All records';
-    return {asOf:m.asOf,company:data.w.name||'Business',filters:f,selection,rows,
+    // A partial month or filtered subset cannot be compared to a whole target.
+    const budgetComparison=finance()&&!restricted&&!f.account&&!f.department&&f.from&&f.to?
+      m.budgets.filter(b=>b.periodStart===f.from&&b.periodEnd===f.to&&(!f.currency||b.currency===f.currency))
+        .map(b=>({currency:b.currency,target:minorUnits(b.amount,b.currency),duePaid:b.paid,committed:b.committed,available:b.available})):[];
+    return {budgetComparison,asOf:m.asOf,company:data.w.name||'Business',filters:f,selection,rows,choices,
       totals:[...totals.values()].sort((x,y)=>x.currency.localeCompare(y.currency)),converted,
       reporting:converted&&canConvert?combined:null,aging:[...groups.values()].sort((a,b)=>a.currency.localeCompare(b.currency)||a.party.localeCompare(b.party)),
       statements:[...balances.values()],restricted:restricted&&accounts.length>0};
@@ -438,54 +584,60 @@ const businessLedger = (() => {
     aging:[['current','Not overdue'],['days1_30','1–30 days'],['days31_60','31–60 days'],['days61_90','61–90 days'],['days91','91+ days'],['total','Total due']],
     statements:[['opening','Opening balance'],['incoming','Money in'],['outgoing','Money out'],['closing','Closing balance']]
   };
+  const budgetMeasures=[['target','Target'],['duePaid','Paid by due period'],['committed','Committed'],['available','Available']];
   function reportFigures(type,rows) {
     if(!rows.length)return '';
-    const columns=reportMeasures[type];
+    const columns=type==='budgets'?budgetMeasures:reportMeasures[type];
     return `<div class="biz-report-grid" data-report-section="${type}">`+rows.map(r=>{
-      const title=type==='totals'?r.currency:type==='aging'?r.party:r.name;
-      const hint=type==='totals'?(r.count===1?'1 payment':r.count+' payments'):type==='aging'?r.kind+' · '+r.currency:
+      const title=type==='totals'||type==='budgets'?r.currency:type==='aging'?r.party:r.name;
+      const hint=type==='budgets'?'Saved budget':type==='totals'?(r.count===1?'1 payment':r.count+' payments'):type==='aging'?r.kind+' · '+r.currency:
         [r.currency,r.department,'From '+labelDate(r.from),r.archived?'Archived':''].filter(Boolean).join(' · ');
       return `<article><div><b>${displayText(title)}</b><small>${displayText(hint)}</small></div>${columns.map(([field,label])=>
-        `<div><small>${safe(label)}</small><strong>${safe(money(decimalAmount(r[field],r.currency),r.currency))}</strong></div>`).join('')}</article>`;
+        `<div><small>${safe(field==='total'?'Total unpaid':label)}</small><strong>${safe(money(decimalAmount(r[field],r.currency),r.currency))}</strong>${field==='unpaid'?
+          `<small>Due through today · ${safe(money(decimalAmount(r.outstanding,r.currency),r.currency))}</small><small>Forecast · ${safe(money(decimalAmount(r.forecast,r.currency),r.currency))}</small>`:''}</div>`).join('')}</article>`;
     }).join('')+'</div>';
   }
   function reportSummary(d) {
     const conversion=d.reporting?'<h3>Reporting currency equivalent</h3>'+reportFigures('totals',[d.reporting]):
       d.converted?empty('Reporting currency total unavailable. An exchange rate is missing.'):'';
     const scope=d.filters.account||d.filters.department?'Unpaid items have no payment account and are excluded here.':
-      'Unpaid items use their due date and current balance. Recurring bills extend 30 days ahead.';
+      'Unpaid uses current balances by due date. Forecast is the portion due after today. '+horizon(d.asOf,d.filters)+'.';
     const summary=group('Finance reports','Company totals',
       `<p class="biz-meta">${displayText(d.selection)} · ${safe(labelDate(d.asOf))}</p>`+
       (reportFigures('totals',d.totals)||empty('No matching income, payments or commitments.'))+conversion+
-      `<p class="biz-meta">Operating cash flow uses actual receipts less payments and transfer fees. ${scope}</p>`);
-    const aging=d.aging.length?group('Today’s outstanding balances','Days past due',reportFigures('aging',d.aging)):'';
+      `<p class="biz-meta">Operating cash flow uses receipt and payment dates, including fees. Budgets use bill due dates. ${scope}</p>`);
+    const budgets=d.budgetComparison.length?group('Same reporting dates','Budget comparison',reportFigures('budgets',d.budgetComparison)+
+      '<p class="biz-meta">Available is the target less paid and committed. A late payment counts here in the bill’s due period and in cash flow on the payment date.</p>'):'';
+    const aging=d.aging.length?group('Unpaid balances by due date','Days past due',reportFigures('aging',d.aging)):'';
     const balances=d.restricted?empty('Clear search, category, tag, type, status and payment source to see complete account statements.'):
       d.statements.length?group('Account statements','Balances for the period',reportFigures('statements',d.statements)+
         '<p class="biz-meta">Money in and out include transfers, owner funds and loan principal. These movements stay outside operating cash flow.</p>'):'';
-    return summary+aging+balances;
+    return summary+budgets+aging+balances;
   }
   // Only generated monetary columns can contain unguarded signed decimals.
   function reportCSV(d) {
     const headings=['Section','Date','Type','Status','Description','Party','Account','Department','Category','Tag','Payment source','Reference','Currency','Amount','Payments recorded'];
     const measures=Object.values(reportMeasures).flat();
     // Preserve all existing column positions and keep both references searchable.
-    const columns=[...headings,...measures.map(([,label])=>label),'Invoice reference','Request reference'];
-    const firstNumber=columns.indexOf('Amount'),lastNumber=columns.length-3;
+    const columns=[...headings,...measures.map(([,label])=>label),'Invoice reference','Request reference','Due through today','Forecast unpaid',...budgetMeasures.map(([,label])=>label)];
+    const firstNumber=columns.indexOf('Amount'),lastNumber=columns.indexOf('Invoice reference')-1;
     const lines=[];
     const write=values=>lines.push(values.map((v,i)=>{
       const s=String(v??'');
-      const value=(i<firstNumber||i>lastNumber)&&/^[\t\r\n]|^[\s\u0000-\u001f]*[=+@＝＋－＠-]/u.test(s)?"'"+s:s;
+      const value=(i<firstNumber||i===lastNumber+1||i===lastNumber+2)&&/^[\t\r\n]|^[\s\u0000-\u001f]*[=+@＝＋－＠-]/u.test(s)?"'"+s:s;
       return '"'+value.replaceAll('"','""')+'"';
     }).join(','));
     write(columns);
     const add=(section,date,r,description='')=>{
       write([section,date,r.type||r.kind,statusText(r),description,r.party,r.account,r.department,r.category,r.tag,r.source,r.reference,
         r.currency,r.amount==null?'':decimalAmount(minorUnits(r.amount,r.currency),r.currency),r.count,
-        ...measures.map(([field])=>typeof r[field]==='bigint'?decimalAmount(r[field],r.currency):''),r.invoiceReference,r.requestReference]);
+        ...measures.map(([field])=>typeof r[field]==='bigint'?decimalAmount(r[field],r.currency):''),r.invoiceReference,r.requestReference,
+        ...['outstanding','forecast',...budgetMeasures.map(([k])=>k)].map(k=>typeof r[k]==='bigint'?decimalAmount(r[k],r.currency):'')]);
     };
-    add('Selection',d.asOf,{},d.company+' · '+d.selection);
+    add('Selection',d.asOf,{},d.company+' · '+d.selection+' · '+horizon(d.asOf,d.filters));
     for(const t of d.totals)add('Company totals',d.asOf,t);
     if(d.reporting)add('Reporting currency equivalent',d.asOf,d.reporting);
+    for(const b of d.budgetComparison)add('Budget comparison',d.filters.from,b,'Paid by due period through '+d.filters.to);
     for(const g of d.aging)add('Days past due',d.asOf,g);
     for(const s of d.statements)add('Account statement',s.from,{...s,account:s.name,status:s.archived?'Archived':'Active'});
     for(const r of d.rows)add('Record',r.date,r,r.title);
@@ -526,12 +678,11 @@ const businessLedger = (() => {
     } finally {finish?.();}
   }
   function reportView(m) {
-    const rows=reportRows(m);
     if(!finance())return group('Finance reports','Your visible records',empty('Company-wide reporting figures are private.'))+
-      group('Report detail','Underlying records',listScreen('Reports',rows));
+      group('Report detail','Underlying records',listScreen('Reports',reportRows(m)));
     const d=reportData(m,filters('Reports'));
     const actions=button('Export CSV','report-csv')+button('Print / Save PDF','report-print');
-    return `<div class="biz-report"><div class="biz-report-toolbar">${filterControls('Reports',rows)}${actions?`<div class="biz-dialog-actions">${actions}</div>`:''}</div>`+
+    return `<div class="biz-report"><div class="biz-report-toolbar">${filterControls('Reports',d.choices,d.filters)}${actions?`<div class="biz-dialog-actions">${actions}</div>`:''}</div>`+
       reportSummary(d)+(typeof spendingTrends==='undefined'?'':spendingTrends.business(d))+
       group('Report detail','Underlying records',pagedRows('Reports',d.rows))+'</div>';
   }
@@ -684,7 +835,9 @@ const businessLedger = (() => {
     recordForm(commands.includes(d.draft_type)?d.draft_type:'Income received',d);
   }
   function findRecord(key,m=snapshot()) {
-    return m.activity.find(r=>r.key===key)||m.liabilities.find(r=>r.key===key);
+    const row=m.activity.find(r=>r.key===key)||m.liabilities.find(r=>r.key===key);
+    if(row||!key.startsWith('due/')||!finance())return row;
+    return m.through(reportRange(m,filters('Reports')).to).find(r=>r.key===key);
   }
   function reviewPeople(r) {
     const request=r.claim||r.submission;
@@ -1522,6 +1675,7 @@ const businessLedger = (() => {
   document.addEventListener('input',e=>{
     const f=e.target.form;
     if(f?.dataset.form==='biz-account')updateAccountPreview(f);
+    if(f?.dataset.form==='biz-revise-budget'&&e.target.name==='amount')previewRevision(f);
   });
   function registerDialogSave(type,save) {
     pageForms.set(type,async(name,values,f)=>{
@@ -1564,7 +1718,15 @@ const businessLedger = (() => {
   pageForms.set('biz-filter',async(_,v)=>{
     const screen=v.screen;delete v.screen;
     if('businessStatus' in v){v.status=v.businessStatus;delete v.businessStatus;}
+    const shared=finance()&&['Overview','Reports'].includes(screen);
+    if(shared) {
+      v=reportRange(snapshot(),v);
+      if(v.period==='custom'&&!v.from&&!v.to)throw Error('Choose a start or end date.');
+      for(const date of [v.from,v.to])if(date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||plusDays(date,0)!==date))
+        throw Error('Choose a valid date with a four-digit year.');
+    }
     if(v.from&&v.to&&v.to<v.from)throw Error('Select an end date on or after the start date.');
+    if(shared)sharePeriod(screen,v);
     filtersByScreen.set(filterKey(screen),v);drawWorkspace();
   });
   registerDialogSave('biz-withdraw',async(_,v)=>{
@@ -1602,14 +1764,40 @@ const businessLedger = (() => {
     await refresh(operation==='reverse_settlement'?'Payment record reversed.':'Company record updated.',scope);
   });
   registerDialogSave('biz-proof',(_,v,f)=>businessReceipts.attach(f,refresh));
+  registerDialogSave('biz-revise-budget',async(_,v,f)=>{
+    const draft=revisionForms.get(f),b=draft?.budget;
+    if(!b||!dlg.open||!dlg.contains(f)||!data?.w||data!==draft.scope||data.w.id!==draft.workspace||
+       session?.user?.id!==draft.user||book()!==draft.source||!canRevise(b,operatingDay())||
+       !book().budgets.some(x=>x.id===b.id&&x.revision===b.revision&&!x.revision_locked))
+      throw Error('Refresh and reopen this budget before revising it.');
+    const amount=revisionAmount(v.amount,b),reason=(v.reason||'').trim();
+    if(amount===minorUnits(b.amount,b.currency))throw Error('Enter a different target.');
+    if(reason.replace(/\s/g,'').length<2||reason.length>500)throw Error('Enter a reason of 2 to 500 characters.');
+    const revision=await rpc('revise_business_budget',{p_workspace:draft.workspace,p_budget:b.id,p_request:draft.key,
+      p_expected_revision:b.revision,p_amount:decimalAmount(amount,b.currency),p_reason:reason});
+    if(revision!==b.revision+1)throw Error('Revision unconfirmed. Refresh the budget to check its history.');
+    revisionForms.delete(f);
+    if(data===draft.scope&&session?.user?.id===draft.user&&book()===draft.source&&dlg.contains(f))
+      await refresh('Budget revised.',draft.scope);
+  });
   registerDialogSave('biz-budget',async(_,v)=>{
     requireWritable();
     const scope=data;
     await post(q('budgets'),{workspace_id:scope.w.id,month:v.month+'-01',currency:v.currency,amount:v.amount});
+    if(data===scope)filtersByScreen.set(filterKey('Budgets'),{period:'all'});
     await refresh('Budget saved.',scope);
   });
   document.addEventListener('change',e=>{
     const el=e.target,form=el.form,formName=form?.dataset.form;
+    if(formName==='biz-filter'&&form.elements?.period) {
+      const {period,from,to}=form.elements;
+      if(el===from||el===to)period.value='custom';
+      if(el===period&&period.value!=='custom') {
+        const f=reportRange(snapshot(),{period:period.value});
+        from.value=f.from;to.value=f.to;
+      }
+      return;
+    }
     if(formName==='biz-account'&&form.elements.operation?.value==='check')return updateAccountPreview(form);
     if(formName==='biz-account'&&el.name==='date'&&form.elements.to&&data?.w.id===form.elements.workspace.value&&finance()) {
       const cash=book().cashbook,a=cash.accounts.find(row=>row.id===form.elements.account.value);
@@ -1651,6 +1839,16 @@ const businessLedger = (() => {
       if(op==='end-schedule')endSchedule(val);
       if(op==='withdraw')withdrawalForm(val);
       if(['decision','decline','void','settle','reverse_settlement'].includes(op))changeForm(op,val);
+      if(op==='budget-period'&&finance()&&budgetPeriods.some(([key])=>val===key)) {
+        filtersByScreen.set(filterKey('Budgets'),{period:val});
+        drawWorkspace();
+      }
+      if(op==='budget-history'||op==='budget-revise') {
+        if(!finance()||!data.businessBook||data.userId!==session?.user?.id||data.w.suspended)return;
+        const b=snapshot().budgets.find(b=>b.id===val);
+        if(!b)throw Error('Refresh and reopen this budget.');
+        if(op==='budget-history')budgetHistory(b);else reviseBudget(b);
+      }
       if(op==='budget'&&owner()) {
         const day=budgetDay(),month=plusDays(operatingDay(),1-day).slice(0,7);
         const hint=`<p>New periods normally start on day ${day}. Saved dates take priority so neighbouring budgets stay continuous.</p>`;
@@ -1659,7 +1857,10 @@ const businessLedger = (() => {
       }
       if(['prev','next','reset'].includes(op)) {
         const key=filterKey(val),f=filters(val);
-        if(op==='reset')filtersByScreen.delete(key);else filtersByScreen.set(key,{...f,page:Math.max(1,(Number(f.page)||1)+(op==='next'?1:-1))});
+        if(op==='reset') {
+          filtersByScreen.delete(key);
+          if(finance()&&['Overview','Reports'].includes(val))sharePeriod(val,{period:'all',from:'',to:''});
+        } else filtersByScreen.set(key,{...f,page:Math.max(1,(Number(f.page)||1)+(op==='next'?1:-1))});
         drawWorkspace();
       }
       if(op.startsWith('setup-')) {
@@ -1684,10 +1885,7 @@ const businessLedger = (() => {
       if(!finance())return false;
       const b=snapshot().budgets.find(b=>b.id===id);
       if(!b)return false;
-      const amount=v=>money(decimalAmount(v,b.currency),b.currency);
-      layoutDialog('Budget',labelDate(b.periodStart)+' – '+labelDate(b.periodEnd),
-        detailList([['Target',money(b.amount,b.currency)],['Paid',amount(b.paid)],
-          ['Committed',amount(b.committed)],['Available',amount(b.available)]]));
+      budgetHistory(b);
     } else {
       const row=findRecord(ref);
       if(!row || !finance() && (type!=='request' || row.raw.creator!==session.user.id))return false;
