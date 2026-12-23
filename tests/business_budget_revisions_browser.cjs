@@ -17,7 +17,9 @@ module.exports=async function budgetRevisions({paint,check,select,change,flush})
   const role=name=>{
     const userId=name.toLowerCase();
     session={user:{id:userId},access_token:'fictional-token'};
-    data={userId,w,role:name,businessBook:book};
+    // Each sign-in obtains its own server snapshot. Never reuse the owner's
+    // cached book after the mock server commits a revision.
+    data={userId,w,role:name,businessBook:{...book,budgets:[...budgets]}};
     root.innerHTML='<div class="workspace-screen business-frame"><main class="workspace-content" id="workspace-content"></main></div>';
     paint('Budgets');
   };
@@ -63,7 +65,9 @@ module.exports=async function budgetRevisions({paint,check,select,change,flush})
   check(!dlg.open&&figures().includes('30.00 available')&&!figures().includes('Budget warning'),'Revised balance');
   role('Reviewer');check(!control('revise','now'),'Reviewer could revise');
   await tap('history','now');
-  check(dlg.open&&dlg.textContent.includes(reason)&&!dlg.querySelector('em')&&!control('revise','now'),'History privacy or escaping');
+  check(dlg.open&&dlg.textContent.includes(reason),'Reviewer missing saved reason');
+  check(!dlg.querySelector('em')&&dlg.textContent.includes('<b>Director</b>'),'History escaping');
+  check(!control('revise','now'),'Reviewer can edit from history');
   fits('history');dlg.close();
   role('Member');check(!control('history','now')&&!figures().includes('30.00'),'Budget visible to member');
 };
