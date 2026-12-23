@@ -30,6 +30,8 @@ begin
   assert not has_function_privilege('anon','public.revise_business_budget(uuid,uuid,uuid,integer,text,text)','execute');
   assert not has_function_privilege('service_role','public.revise_business_budget(uuid,uuid,uuid,integer,text,text)','execute');
   assert not has_function_privilege('anon','mushavo_internal.business_budget_details(uuid,uuid)','execute');
+  assert not has_function_privilege('anon','public.business_budget_details(uuid,uuid)','execute');
+  assert not has_schema_privilege('authenticated','mushavo_internal','usage');
   assert not has_table_privilege('authenticated','mushavo_internal.business_budget_revisions','select,insert,update,delete');
   assert not has_column_privilege('authenticated','public.budgets','amount','update');
   assert not has_column_privilege('authenticated','public.budgets','revision','insert,update');
@@ -117,7 +119,10 @@ begin
     perform pg_temp.as_user(who);
     sample:=pg_temp.target_info(w,b);
     if who=2 then assert sample#>>'{revisions,0,reason}'='Extra order';
-    else assert sample is null,'Private budget disclosed'; end if;
+    else
+      assert sample is null,'Private budget disclosed';
+      assert public.business_budget_details(w,b) is null,'Private history disclosed';
+    end if;
     begin
       perform public.revise_business_budget(w,b,gen_random_uuid(),1,'115','Wrong role');
       assert false,'Non-owner revised a target';

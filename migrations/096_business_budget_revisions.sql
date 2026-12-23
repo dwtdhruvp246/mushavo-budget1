@@ -145,6 +145,14 @@ $$;
 revoke all on function mushavo_internal.business_budget_details(uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function mushavo_internal.business_budget_details(uuid,uuid) to authenticated;
 
+-- Resolve the private function at definition time. A signed-in user's
+-- business_book must never need USAGE on the private schema.
+create function public.business_budget_details(p_workspace uuid,p_budget uuid)
+returns jsonb language sql stable security invoker set search_path=''
+return mushavo_internal.business_budget_details(p_workspace,p_budget);
+revoke all on function public.business_budget_details(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.business_budget_details(uuid,uuid) to authenticated;
+
 -- Only the budget fields change in the caller-scoped book. Keep all
 -- existing receipt, claim, account and access checks. A reduced target
 -- that newly reaches the limit or exceeds it is a fresh alert, even if
@@ -157,7 +165,7 @@ begin
     ('public.business_book(uuid)'::regprocedure,
       $old$'budgets',coalesce((select jsonb_agg(to_jsonb(b)||jsonb_build_object('amount',b.amount::text))$old$,
       $new$'budgets',coalesce((select jsonb_agg(to_jsonb(b)||jsonb_build_object('amount',b.amount::text)
-        ||mushavo_internal.business_budget_details(b.workspace_id,b.id))$new$),
+        ||public.business_budget_details(b.workspace_id,b.id))$new$),
     ('mushavo_internal.sync_business_finance(uuid,timestamptz)'::regprocedure,
       $old$b.business_period_start lo,b.business_period_end hi,u.used,u.last_change$old$,
       $new$b.business_period_start lo,b.business_period_end hi,u.used,
