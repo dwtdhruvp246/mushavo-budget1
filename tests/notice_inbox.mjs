@@ -70,8 +70,9 @@ try {
   // Run the verified Business invitation through the same disposable
   // PostgREST and mailbox path, with two simultaneous worker claims.
   sql(`begin;
+    set constraints all immediate;
     insert into auth.users(id,email,created_at,email_confirmed_at,raw_app_meta_data)
-      values('${inviter}','owner-${inviter}@example.invalid',now()-interval '3 days',now(),'{}');
+      values('${inviter}','owner-${inviter}@example.invalid',now()-interval '3 days',now()-interval '2 days','{}');
     insert into public.workspaces(id,owner_id,name,kind,plan,currency,seats,paid_through,business_setup_complete)
       values('${company}','${inviter}','Private company','Business','Business','USD',5,now()+interval '1 year',true);
     select set_config('request.jwt.claim.sub','${inviter}',true);

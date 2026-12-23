@@ -76,6 +76,13 @@ async function exercise(width) {
       return Response.json({});
     }
     const rpcName=pathname.split('/').pop(),request=JSON.parse(options.body||'{}');
+    if(rpcName==='business_notice_count'){
+      // Changing a payment source must leave the Personal bell scoped to
+      // the signed-in account, even after the workspace header is rebuilt.
+      if(options.method!=='POST' || request.p_workspace!==null || Object.keys(request).length!==1)
+        unexpected.push('Cashbook attempted to read another workspace’s notification count');
+      return Response.json(0);
+    }
     if(rpcName==='cashbook_access')return Response.json(serverAccess||data.cashAccess);
     if(rpcName==='reverse_cash'){
       reversals.push(request);
