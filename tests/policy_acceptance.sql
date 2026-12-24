@@ -15,7 +15,7 @@ create function pg_temp.denied() returns void language plpgsql as $$
 begin
   begin perform public.policy_acceptance_status(); raise exception 'Unauthorized policy read';
   exception when insufficient_privilege then null; end;
-  begin perform public.accept_policies('2026-12-21.2','2026-12-21.3'); raise exception 'Unauthorized agreement';
+  begin perform public.accept_policies('2026-12-24.1','2026-12-24.1'); raise exception 'Unauthorized agreement';
   exception when insufficient_privilege then null; end;
 end $$;
 
@@ -58,21 +58,22 @@ select pg_temp.sign_in(1);
 do $$declare a jsonb; bad record;
 begin
   assert public.policy_acceptance_status()=jsonb_build_object('user_id',pg_temp.k(1),
-    'terms_version','2026-12-21.2','privacy_version','2026-12-21.3','accepted_at',null);
+    'terms_version','2026-12-24.1','privacy_version','2026-12-24.1','accepted_at',null);
   for bad in select * from (values
-    (null,'2026-12-21.3'),('2026-12-21.2',null),('2026-12-21.1','2026-12-21.3'),
-    ('2026-12-21.2','future-privacy'),('',''),('2026-12-21.2','2026-12-21.3 ')) t(terms,privacy)
+    (null,'2026-12-24.1'),('2026-12-24.1',null),('2026-12-21.1','2026-12-24.1'),
+    ('2026-12-21.2','2026-12-21.3'),('2026-12-24.1','2026-12-21.3'),('2026-12-21.2','2026-12-24.1'),
+    ('2026-12-24.1','future-privacy'),('',''),('2026-12-24.1','2026-12-24.1 ')) t(terms,privacy)
   loop
     begin perform public.accept_policies(bad.terms,bad.privacy); raise exception 'Unexpected version accepted';
     exception when invalid_parameter_value then null; end;
   end loop;
   assert public.policy_acceptance_status()->>'accepted_at' is null;
-  a:=public.accept_policies('2026-12-21.2','2026-12-21.3');
+  a:=public.accept_policies('2026-12-24.1','2026-12-24.1');
   assert a->>'user_id'=pg_temp.k(1)::text;
   assert (a->>'accepted_at')::timestamptz between now() and clock_timestamp();
   assert public.policy_acceptance_status()=a;
-  assert public.accept_policies('2026-12-21.2','2026-12-21.3')=a;
-  begin perform public.accept_policies('future','2026-12-21.3'); raise exception 'Stale retry accepted';
+  assert public.accept_policies('2026-12-24.1','2026-12-24.1')=a;
+  begin perform public.accept_policies('future','2026-12-24.1'); raise exception 'Stale retry accepted';
   exception when invalid_parameter_value then null; end;
 end $$;
 select pg_temp.sign_in(2);
@@ -99,7 +100,7 @@ begin
     end loop;
     perform pg_temp.sign_in(who,'aal2');
     perform public.check_app_request();
-    assert public.accept_policies('2026-12-21.2','2026-12-21.3')->>'user_id'=pg_temp.k(who)::text;
+    assert public.accept_policies('2026-12-24.1','2026-12-24.1')->>'user_id'=pg_temp.k(who)::text;
     perform set_config('request.path','/rpc/policy_acceptance_status',true);
     perform public.check_app_request();
     assert public.policy_acceptance_status()->>'accepted_at' is not null;
@@ -128,7 +129,7 @@ end $$;
 -- An automatic confirmation can happen in the INSERT transaction. Trusted
 -- staff metadata can likewise arrive after the initial insert.
 create function pg_temp.signup_data() returns jsonb language sql immutable as $$
-  select '{"signup_agreement":{"action":"create_account","terms":"2026-12-21.2","privacy":"2026-12-21.3"}}'::jsonb
+  select '{"signup_agreement":{"action":"create_account","terms":"2026-12-24.1","privacy":"2026-12-24.1"}}'::jsonb
 $$;
 set constraints all deferred;
 set local role supabase_auth_admin;
@@ -150,7 +151,7 @@ do $$begin
   assert not exists(select from mushavo_internal.policy_acceptances
     where user_id in (pg_temp.k(101),pg_temp.k(103),pg_temp.k(104)));
   assert exists(select from mushavo_internal.policy_acceptances where user_id=pg_temp.k(102)
-    and terms_version='2026-12-21.2' and privacy_version='2026-12-21.3'
+    and terms_version='2026-12-24.1' and privacy_version='2026-12-24.1'
     and accepted_at between now() and signup_confirmed_at);
 end $$;
 
@@ -165,7 +166,7 @@ begin
     where id=pg_temp.k(101);
   assert not exists(select from mushavo_internal.policy_acceptances where user_id=pg_temp.k(101));
   assert exists(select from mushavo_internal.pending_signup_agreements where user_id=pg_temp.k(101)
-    and submitted_at=submitted and terms_version='2026-12-21.2' and privacy_version='2026-12-21.3');
+    and submitted_at=submitted and terms_version='2026-12-24.1' and privacy_version='2026-12-24.1');
   confirmed:=clock_timestamp();
   update auth.users set email_confirmed_at=confirmed where id=pg_temp.k(101);
   update auth.users set email_confirmed_at=clock_timestamp(),raw_user_meta_data=pg_temp.signup_data()
@@ -174,7 +175,7 @@ begin
   assert not exists(select from mushavo_internal.policy_acceptances where user_id in (pg_temp.k(104),pg_temp.k(2)));
   assert (select count(*)=1 from mushavo_internal.policy_acceptances where user_id=pg_temp.k(101));
   assert exists(select from mushavo_internal.policy_acceptances where user_id=pg_temp.k(101)
-    and terms_version='2026-12-21.2' and privacy_version='2026-12-21.3'
+    and terms_version='2026-12-24.1' and privacy_version='2026-12-24.1'
     and accepted_at=submitted and signup_confirmed_at=confirmed);
 end $$;
 
@@ -190,14 +191,16 @@ select pg_temp.k(n),'excluded-'||n||'@example.invalid',case when n<>208 then 'fi
          when 203 then jsonb_set(pg_temp.signup_data(),'{signup_agreement,terms}','"2026-12-21.1"')
          when 204 then jsonb_set(pg_temp.signup_data(),'{signup_agreement,accepted_at}','"1900-01-01"')
          when 205 then jsonb_set(pg_temp.signup_data(),'{signup_agreement,action}','"visit"')
+         when 210 then '{"signup_agreement":{"action":"create_account","terms":"2026-12-21.2","privacy":"2026-12-21.3"}}'::jsonb
+         when 211 then jsonb_set(pg_temp.signup_data(),'{signup_agreement,privacy}','"2026-12-21.3"')
          else pg_temp.signup_data() end,
   case when n=207 then clock_timestamp() end,clock_timestamp()
-from generate_series(201,209) n;
+from generate_series(201,211) n;
 do $$begin
   assert not exists(select from mushavo_internal.policy_acceptances
-    where user_id between pg_temp.k(201) and pg_temp.k(209));
+    where user_id between pg_temp.k(201) and pg_temp.k(211));
   assert not exists(select from mushavo_internal.pending_signup_agreements
-    where user_id between pg_temp.k(201) and pg_temp.k(209));
+    where user_id between pg_temp.k(201) and pg_temp.k(211));
 end $$;
 
 -- Model a version change between button click and confirmation. Also check
@@ -233,11 +236,11 @@ begin
     receipt:=public.policy_acceptance_status();
     assert receipt->>'accepted_at' is not null;
     assert receipt->>'user_id'=pg_temp.k(who)::text;
-    assert public.accept_policies('2026-12-21.2','2026-12-21.3')=receipt;
+    assert public.accept_policies('2026-12-24.1','2026-12-24.1')=receipt;
   end loop;
   perform pg_temp.sign_in(301);
   assert public.policy_acceptance_status()->>'accepted_at' is null;
-  assert public.accept_policies('2026-12-21.2','2026-12-21.3')->>'accepted_at' is not null;
+  assert public.accept_policies('2026-12-24.1','2026-12-24.1')->>'accepted_at' is not null;
 end $$;
 reset role;
 do $$begin

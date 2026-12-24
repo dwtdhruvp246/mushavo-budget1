@@ -24,7 +24,7 @@ async function run() {
     publicSite, session:active, document:{addEventListener:(k,f)=>clicks.set(k,f),querySelector:()=>host},
     window:{addEventListener:(k,f)=>events.set(k,f)}, crypto:{randomUUID},pageForms:forms,
     safe,displayText:safe,field:(_label,name,type)=>`<input name="${name}" type="${type}">`,
-    form:(id,fields)=>`<form data-form="${id}">${fields}</form>`,q:path=>'/rest/v1/'+path,
+    form:(id,fields,label)=>`<form data-form="${id}">${fields}<button type="submit">${label}</button></form>`,q:path=>'/rest/v1/'+path,
     post:async (url,body)=>{
       calls.push({url,body});
       if(url.endsWith('account_deletion_preview')) {
@@ -69,6 +69,9 @@ async function run() {
   await action('open');
   assert.match(host.innerHTML,/Family &amp; friends/);
   assert.match(host.innerHTML,/Other company/);
+  assert.match(host.innerHTML,/does not schedule deletion or start the 15-day period/);
+  assert.match(host.innerHTML,/Submit for Support review/);
+  assert.match(host.innerHTML,/manage=deletion/);
   assert.match(host.innerHTML,/name="impact" required/);
   await assert.rejects(submit(undefined),/confirm/i);
   space.restricted=true;

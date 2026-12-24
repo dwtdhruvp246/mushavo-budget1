@@ -144,7 +144,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
   try {
     fs.mkdirSync(path.join(root,'tests'));
     fs.mkdirSync(path.join(root,'dist'));
-    for(const file of ['mobile.js','account-forms.js','account-links.js','mobile.css']){
+    for(const file of ['mobile.js','account-forms.js','account-links.js','mobile.css','phone-policy.js','phone-policy.css']){
       const bytes=payload('assets/public/'+file);
       assert.ok(bytes.equals(fs.readFileSync(path.join('android-credentials','web',file))),'Stale APK '+file);
       fs.writeFileSync(path.join(root,'dist',file),bytes);
@@ -156,6 +156,11 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.writeFileSync(dest,bytes);
       execFileSync(process.execPath,['--check',dest]);
     }
+    for(const file of ['admin.html','app.html'])
+      fs.writeFileSync(path.join(root,'dist',file),payload('assets/public/'+file));
+    assert.ok(fs.readFileSync(path.join(root,'dist','family-hub.js')).equals(fs.readFileSync('dist/family-hub.js')),
+      'The Family privacy protections must match the website');
+    execFileSync(process.execPath,[path.resolve('tests/phone_policy.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     for(const suite of ['approvals_phase1','periods_phase1','reconcile_phase1','income_phase1','schedules_phase1','reporting_periods','budget_revisions','audit','setup_lists']){
       const name='business_'+suite+'.cjs',test=path.join(root,'tests',name);
       fs.copyFileSync(path.join(__dirname,name),test);

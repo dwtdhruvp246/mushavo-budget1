@@ -1,5 +1,6 @@
 -- Isolated Family lifecycle, access checks, retained assignments and multi-Family ownership.
 begin;
+set local plpgsql.check_asserts=on;
 set constraints all immediate;
 insert into auth.users(id,email) values
  ('fa100000-0000-4000-a000-000000000001','family-owner@example.invalid'),
@@ -318,12 +319,79 @@ do $$begin
 end$$;
 rollback to other_session;
 release savepoint other_session;
+-- Both an owner and a Viewer can see the current Family roster. Neither may
+-- receive a former member's contacts, including an email used as a label.
+-- The owner's invitation history is a separate, private record.
+savepoint roster_privacy;
+reset role;
+update auth.users set raw_user_meta_data='{"phone":"+263 77 000 0002","colour":"#125544"}'
+  where id='fa100000-0000-4000-a000-000000000002';
+insert into auth.users(id,email,raw_user_meta_data) values
+  ('fa100000-0000-4000-a000-000000000006','leaving@example.invalid',
+   '{"full_name":"leaving@example.invalid","phone":"+263 77 000 0006"}');
+update public.workspaces set seats=4 where id='fa200000-0000-4000-a000-000000000001';
+insert into public.members(workspace_id,user_id,role) values
+ ('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000003','Viewer'),
+ ('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000006','Member');
+do $$begin
+  assert not has_table_privilege('authenticated','mushavo_internal.removed_family_members','select');
+  assert not has_function_privilege('anon','public.family_hub(uuid)','execute');
+  assert not has_function_privilege('authenticated','mushavo_internal.former_family_name(text)','execute');
+end$$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000003',true);
+do $$declare fam uuid:='fa200000-0000-4000-a000-000000000001'; h jsonb:=public.family_hub(fam); begin
+  assert public.member_role(fam)='Viewer' and h->>'editable'='false';
+  assert h->'people' @> '[{"status":"Active","email":"family-member@example.invalid","phone":"+263 77 000 0002"}]'::jsonb;
+  begin
+    perform public.remove_member(fam,'fa100000-0000-4000-a000-000000000002');
+    assert false,'Viewer removed a member';
+  exception when no_data_found or insufficient_privilege then null; end;
+end$$;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
+do $$begin
+  assert public.family_hub('fa200000-0000-4000-a000-000000000001')->'people'
+    @> '[{"status":"Active","email":"family-member@example.invalid","phone":"+263 77 000 0002"}]'::jsonb;
+end$$;
+select public.remove_member('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000002');
+reset role;
+select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000006',true);
+select mushavo_internal.perform_leave('fa200000-0000-4000-a000-000000000001',auth.uid());
+do $$begin
+  assert (select count(*)=2 and bool_and(email is null and phone is null and colour is null and display_name='Former member')
+    from mushavo_internal.removed_family_members where workspace_id='fa200000-0000-4000-a000-000000000001'),
+    'Contact details survived removal or voluntary departure';
+end$$;
+set local role authenticated;
+do $$declare fam uuid:='fa200000-0000-4000-a000-000000000001'; who text; h jsonb; begin
+  foreach who in array array['fa100000-0000-4000-a000-000000000002','fa100000-0000-4000-a000-000000000006'] loop
+    perform set_config('request.jwt.claim.sub',who,true);
+    begin perform public.family_hub(fam); assert false,'Former member retained roster access';
+    exception when no_data_found then null; end;
+  end loop;
+  foreach who in array array['fa100000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000003'] loop
+    perform set_config('request.jwt.claim.sub',who,true);
+    h:=public.family_hub(fam);
+    assert h->>'active'='2' and h->>'available'='2';
+    assert (select count(*)=2 and bool_and(person->>'name'='Former member' and person->>'email' is null
+      and person->>'phone' is null and person->>'colour' is null)
+      from jsonb_array_elements(h->'people') person where person->>'status'='Removed');
+    if public.member_role(fam)='Viewer' then
+      assert h->'invitations'='[]'::jsonb;
+      assert h::text not like '%family-member@example.invalid%' and h::text not like '%leaving@example.invalid%';
+    end if;
+  end loop;
+end$$;
+rollback to roster_privacy;
+release savepoint roster_privacy;
 select set_config('request.jwt.claim.sub','fa100000-0000-4000-a000-000000000001',true);
 insert into public.bills(workspace_id,name,amount,currency,category,due_date,recurrence,responsible)
   values('fa200000-0000-4000-a000-000000000001','Household fixture',10,'USD','Other',current_date,'Once-off','fa100000-0000-4000-a000-000000000002');
 select public.remove_member('fa200000-0000-4000-a000-000000000001','fa100000-0000-4000-a000-000000000002');
 do $$declare h jsonb:=public.family_hub('fa200000-0000-4000-a000-000000000001');begin
   assert h->'people'->1->>'status'='Removed' and h->'people'->1->>'assigned'='1';
+  assert h#>>'{people,1,name}'='Former member' and h#>>'{people,1,email}' is null and h#>>'{people,1,phone}' is null;
+  assert (select public.responsible_name(b) from public.bills b where b.workspace_id='fa200000-0000-4000-a000-000000000001')='Former member';
   assert h->>'available'='1' and h->>'payments'='1';
   assert not exists(select from public.roster('fa200000-0000-4000-a000-000000000001') where id='fa100000-0000-4000-a000-000000000002');
 end$$;

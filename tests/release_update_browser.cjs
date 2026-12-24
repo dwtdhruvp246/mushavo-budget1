@@ -33,7 +33,7 @@ async function until(check, label, timeout=12000) {
 function serve() {
   let release=1, accessChecks=0;
   const bills=[];
-  const policy={accepted:'2026-12-21T09:00:00Z',reads:0,writes:[],failNext:false};
+  const policy={accepted:'2026-12-24T09:00:00Z',reads:0,writes:[],cancellations:[],failNext:false};
   const policyState=()=>({user_id:session.user.id,terms_version:versions.terms,privacy_version:versions.privacy,accepted_at:policy.accepted});
   const personal={id:'fixture-personal',owner_id:session.user.id,kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD'};
   const business={id:'fixture-business',owner_id:session.user.id,kind:'Business',name:'Studio',plan:'Business',currency:'USD',
@@ -59,7 +59,26 @@ function serve() {
         if (url.pathname.endsWith('/rpc/app_access')) { accessChecks++; return json({customer:true,staff_role:null}); }
         if (url.pathname.endsWith('/rpc/policy_acceptance_status') && req.method==='POST') {
           policy.reads++;
+          if (policy.failRead) {
+            policy.failRead=false;
+            return json({message:'Temporary fixture outage'},503);
+          }
           return json(policyState());
+        }
+        if(url.pathname.endsWith('/rpc/closure_centre') && req.method==='POST'){
+          const entry={kind:'workspace',status:'Scheduled',due_at:'2099-12-31T12:00:00Z',can_cancel:true};
+          return json({requests:[
+            {...entry,id:'closed',can_cancel:false,status:'Completed'},
+            {...entry,id:'incoming',kind:'transfer',incoming:true},
+            {...entry,id:'scheduled',workspace_name:'Desk <img src=x>'}
+          ]});
+        }
+        if(url.pathname.endsWith('/rpc/closure_command') && req.method==='POST'){
+          const chunks=[];
+          for await(const chunk of req)chunks.push(chunk);
+          const input=JSON.parse(Buffer.concat(chunks));
+          policy.cancellations.push(input);
+          return json({id:input.p_id,status:'Cancelled'});
         }
         if (url.pathname.endsWith('/rpc/accept_policies') && req.method==='POST') {
           const chunks=[];
@@ -71,7 +90,7 @@ function serve() {
             policy.failNext=false;
             return json({message:'Could not save your choice. Please retry.'},503);
           }
-          policy.accepted ??= '2026-12-21T11:30:00Z';
+          policy.accepted ??= '2026-12-24T11:30:00Z';
           return json(policyState());
         }
         if (url.pathname.endsWith('/rpc/member_role')) return json('Owner');
@@ -195,9 +214,16 @@ async function checkPolicyReview(tab,origin,policy) {
   const verified={...session,user:{...session.user,email_confirmed_at:'2026-12-20T08:00:00Z'}};
   await evaluate('localStorage.setItem("mb.session",'+JSON.stringify(JSON.stringify(verified))+')');
   policy.accepted=null;
+  policy.failRead=true;
   await viewport(1280);
   await navigate(origin+personalPath);
-  await wait(prompt,'automatic desktop agreement dialog');
+  await wait('document.querySelector("dialog[data-policy-review]:modal [data-policy-retry]:enabled")','blocked status check with retry');
+  assert.ok(await evaluate('!document.querySelector("[data-policy-accept],[data-policy-check]") && !!document.querySelector("dialog[data-policy-review] [data-signout]:enabled")'));
+  assert.ok(await evaluate('!!document.querySelector("dialog[data-policy-review] [data-policy-requests]:enabled")'));
+  assert.equal(policy.writes.length,0);
+  await tab.click('dialog[data-policy-review] [data-policy-retry]');
+  await wait('document.querySelector("dialog[data-policy-review]:modal [data-policy-check]:enabled")','desktop agreement after safe retry');
+  console.log('Chrome verified safe recovery from the first failed policy check.');
   assert.ok(await evaluate(popupFits),'Desktop agreement dialog overflowed');
   const dialogState=await evaluate(`(()=>{
     const dialog=document.querySelector('dialog[data-policy-review]:modal');
@@ -215,6 +241,22 @@ async function checkPolicyReview(tab,origin,policy) {
   assert.ok(await evaluate(prompt),'Escape bypassed the required agreement');
   assert.equal(policy.writes.length,0,'Opening or trying to dismiss the dialog recorded acceptance');
 
+  const summary=await evaluate('document.querySelector("[data-policy-summary]")?.textContent');
+  assert.match(summary,/15 days[\s\S]*Family[\s\S]*Business[\s\S]*password manager/);
+  await tab.click('[data-policy-requests]');
+  await wait('document.querySelector("[data-policy-cancel]")','review pending requests without assent');
+  assert.equal(await evaluate('document.querySelectorAll("[data-policy-cancel]").length'),1);
+  assert.ok(await evaluate('!document.querySelector("[data-policy-list] img")'));
+  await tab.click('[data-policy-cancel]');
+  await tab.click('[data-policy-keep]');
+  assert.equal(policy.cancellations.length,0,'Keep request must not cancel anything');
+  await tab.click('[data-policy-cancel]');
+  await tab.click('[data-policy-confirm-cancel]');
+  await wait('document.querySelector("[data-policy-result]")?.textContent==="Deletion request cancelled."','cancellation confirmed');
+  assert.deepEqual(policy.cancellations,[{p_action:'cancel',p_id:'scheduled'}]);
+  assert.equal(policy.writes.length,0,'Cancellation must never indicate acceptance');
+  assert.ok(await evaluate('document.querySelector("[data-policy-accept]").disabled && !document.querySelector("[data-policy-check]").checked'));
+  console.log('Chrome verified the change summary and explicit deletion cancellation without policy acceptance.');
   await tab.click('dialog[data-policy-review] [data-policy-check]');
   await tab.click('dialog[data-policy-review] [data-signout]');
   await wait('location.pathname==="/" && !localStorage.getItem("mb.session")','sign out instead of accepting');
@@ -437,4 +479,5 @@ async function run() {
     await rm(profile,{recursive:true,force:true,maxRetries:4});
   }
 }
-run().catch(err=>{console.error(err);process.exitCode=1;});
+module.exports={connectTab,until};
+if(require.main===module) run().catch(err=>{console.error(err);process.exitCode=1;});

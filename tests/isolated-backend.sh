@@ -84,6 +84,16 @@ migrate() {
       db <"$migration"
       db -v before_upgrade=false <"$repo/tests/self_service_upgrade.sql"
       echo "Self-service upgrade admitted waiting customers and preserved staff and revoked accounts."
+    elif [[ "$active" == "$source_project" && "${migration##*/}" == 099_family_privacy.sql ]]; then
+      db -v before_upgrade=true <"$repo/tests/family_privacy_upgrade.sql"
+      db <"$migration"
+      db -v before_upgrade=false <"$repo/tests/family_privacy_upgrade.sql"
+      echo "Family privacy upgrade verified existing workspace access and records."
+    elif [[ "$active" == "$source_project" && "${migration##*/}" == 100_policy_refresh.sql ]]; then
+      db -v before_upgrade=true <"$repo/tests/policy_refresh_upgrade.sql"
+      db <"$migration"
+      db -v before_upgrade=false <"$repo/tests/policy_refresh_upgrade.sql"
+      echo "Policy refresh preserved existing and pending receipts and required a new decision."
     else
       db <"$migration"
     fi
@@ -209,6 +219,26 @@ SQL
 
 start_stack "$source_project" true
 migrate
+# Never print operational IDs. First run the unmodified report against the
+# migrated schema, then test boundary cases with synthetic temporary tables.
+report="$repo/scripts/retention-review.sql"
+db -At <"$report" >/dev/null
+{
+  cat "$repo/tests/retention_review.sql"
+  sed -e 's/mushavo_internal\./pg_temp./g' -e 's/public\./pg_temp./g' "$report"
+} | db -At | awk -F '|' '
+  $1=="initial review" && $3=="historic" && $4=="2012-02-29" && $5=="2012-03-30" {old++}
+  $1=="initial review" && $3=="recent" && $6~/within 30 days/ {recent++}
+  $1=="restricted history" && $3=="historic" && $5=="2014-02-28" {history++}
+  $1=="reconcile closure" && $3=="detached" && $4=="" && $5=="" {detached++}
+  $1=="support age screen" && $3=="old" && $5=="2012-04-02" && $6~/Confirm actual/ {ticket++}
+  $1=="support age screen" && $3=="support" && $5=="2011-01-01" {enquiry++}
+  $1=="finance age screen" && $3=="approved" && $5=="2016-01-04" && $6~/Finance to confirm/ {invoice++}
+  END {if (NR!=7 || old!=1 || recent!=1 || history!=1 || detached!=1 || ticket!=1 || enquiry!=1 || invoice!=1) {
+    print "Retention review scope or dates changed." > "/dev/stderr"
+    exit 1
+  }}'
+echo "Read-only retention review passed for completed closures, Support and invoice age checks."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
 for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do

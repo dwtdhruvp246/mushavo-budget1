@@ -4,7 +4,8 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
-const {spawnSync}=require('node:child_process');
+const {spawn}=require('node:child_process');
+const {connectTab,until}=require('./release_update_browser.cjs');
 
 async function scenario(){
   const space={id:'personal',owner_id:'owner',kind:'Personal',plan:'Personal',currency:'ZAR',name:'My budget',additional_currencies:[]};
@@ -44,7 +45,10 @@ async function scenario(){
     if(route==='edit_installment'||route==='manage_set_aside')return new Response(null,{status:204});
     if(route==='payday_forecast')return Response.json({state:'short',today:'2028-01-10',payday:'2028-01-14',issues:[],days:[
       {name:'Everyday',account:'bank',day:'2028-01-12',low:'-50',cash:'-50',held:'0',available:'-50',spending:'0',items:[]}]});
-    if(route==='statement-import')return Response.json(body.headersOnly?{headers:['Date','Description','Amount'],sample:['2028-01-31','Market','-30.00']}:{batch:'batch'});
+    if(route==='statement-import'){
+      if(body.csv!=='Date,Description,Amount\n2028-01-31,Market,-30.00')throw Error('Read the wrong CSV contents');
+      return Response.json(body.headersOnly?{headers:['Date','Description','Amount'],sample:['2028-01-31','Market','-30.00']}:{batch:'batch'});
+    }
     if(route==='statement_imports'&&address.searchParams.has('id'))return Response.json([{id:'batch',workspace_id:'personal',account_id:'bank',currency:'ZAR',state:'draft'}]);
     if(route==='statement_lines'){
       const rows=address.searchParams.has('batch_id')?[{id:'line',batch_id:'batch',account_id:'bank',row_no:1,description:'Market',booked:'2028-01-31',net:'-30.00',fee:'0.00'}]:[];
@@ -125,12 +129,37 @@ async function run(){
   try {
     const page=path.join(dir,'index.html');
     fs.writeFileSync(page,html);
-    const result=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
-      '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(dir,'profile'),
-      '--virtual-time-budget=12000','--dump-dom',pathToFileURL(page).href],
-      {encoding:'utf8',timeout:35000,maxBuffer:2*1024*1024});
-    assert.equal(result.status,0,result.error?.message||result.stderr);
-    const output=/<output id="test-result">([^<]*)<[/]output>/.exec(result.stdout)?.[1];
+    // File.text() uses real I/O. Chrome's virtual clock can exhaust a DOM
+    // timeout before the file read completes. Run the same import in real time.
+    const profile=path.join(dir,'profile');
+    const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+      '--disable-background-networking','--no-first-run','--allow-file-access-from-files',
+      '--user-data-dir='+profile,'--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
+    const ended=new Promise(resolve=>child.once('close',resolve));
+    let tab,output,launchError;
+    child.once('error',e=>{launchError=e;});
+    try {
+      const port=await until(async()=>{
+        if(launchError) throw launchError;
+        if(child.exitCode!==null||child.signalCode)throw Error('Chrome stopped before the budgeting test');
+        try{
+          const file=await fs.promises.readFile(path.join(profile,'DevToolsActivePort'),'utf8');
+          const [number,endpoint]=file.trim().split(/\r?\n/);
+          if(!/^\d+$/.test(number)||!endpoint?.startsWith('/devtools/browser/'))return false;
+          const browser=await fetch('http://127.0.0.1:'+number+'/json/version',{signal:AbortSignal.timeout(1500)});
+          return browser.ok&&(await browser.json()).webSocketDebuggerUrl?.endsWith(endpoint)&&Number(number);
+        }catch{return false;}
+      },'budgeting browser startup',35000);
+      tab=await connectTab(port,()=>false);
+      await tab.command('Page.bringToFront');
+      await tab.navigate(pathToFileURL(page).href);
+      output=await tab.wait('(()=>{const v=document.getElementById("test-result")?.textContent;return v&&v!=="pending"&&v;})()',
+        'budget planning with real file selection',35000);
+    }finally{
+      tab?.close();
+      if(child.exitCode===null)child.kill();
+      await ended;
+    }
     assert.equal(output,'budget-planning-passed',output || 'No result from the budgeting scenario');
     console.log('Chrome exercised all five budgeting features, including file selection, column mapping, review and posting.');
   }finally{
