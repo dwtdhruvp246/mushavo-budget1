@@ -28,7 +28,7 @@ const click=async(closure,key='')=>handlers.click({target:{closest:()=>({dataset
   assert.doesNotMatch(host.innerHTML,/<script>|data-closure="account"/);
   assert.match(host.innerHTML,/data-closure="leave"/);
   await click('workspace','family');
-  assert.match(host.innerHTML,/30 days/);
+  assert.match(host.innerHTML,/15 days/);
   assert.doesNotMatch(host.innerHTML,/Customer/);
   const f={elements:{password:{value:'example'}}};
   await assert.rejects(forms.get('closure-proof')('closure-proof',{reviewed:'on',password:'example'},f),/account changed/);
@@ -38,6 +38,8 @@ const click=async(closure,key='')=>handlers.click({target:{closest:()=>({dataset
   assert.match(read('app'),/data-closure="open"/);
   assert.match(read('workspace-frame'),/data-closure="open"/);
   assert.match(read('family-hub'),/accountClosure.open/);
+  assert.match(read('family-hub'),/cancel for 15 days/);
+  assert.match(src,/Schedule deletion in 15 days/);
   assert.match(read('staff'),/data-closure="admin"/);
   if(process.argv.includes('--android')) {
     assert.match(read('transport'),/async function shareAccountData/);

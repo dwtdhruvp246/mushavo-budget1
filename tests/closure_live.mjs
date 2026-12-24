@@ -114,14 +114,14 @@ try {
   assert.equal((await request(action,confirm,token)).status,'Scheduled');
   assert.equal((await request(action,confirm,token)).status,'Scheduled');
   const state=()=>sql(`select status from mushavo_internal.closures where id='${req}'`);
-  assert.equal(sql(`select due_at-confirmed_at=interval '720 hours' from mushavo_internal.closures where id='${req}'`),'t');
+  assert.equal(sql(`select due_at-confirmed_at=interval '360 hours' from mushavo_internal.closures where id='${req}'`),'t');
   await processClosures(db,service,local);
   assert.equal(state(),'Scheduled','Early deletion');
   assert.equal((await request(spaces,null,token)).length,1);
   await checkBytes(linked,receipt);
   await checkBytes(unused,discarded);
-  sql(`update mushavo_internal.closures set created_at=created_at-interval '31 days',
-    confirmed_at=confirmed_at-interval '31 days',due_at=due_at-interval '31 days'
+  sql(`update mushavo_internal.closures set created_at=created_at-interval '360 hours',
+    confirmed_at=confirmed_at-interval '360 hours',due_at=due_at-interval '360 hours'
     where id='${req}' and user_id='${id}' and status='Scheduled'`);
   await processClosures(db,service,local);
   assert.equal(state(),'Completed','Worker did not finish verified fictional closure');
@@ -165,7 +165,7 @@ try {
   await processClosures(db,service,local);
   assert.equal(sql(`select count(*) from mushavo_internal.closure_events where request_id='${req}' and action='Completed'`),'1');
   assert.equal(kept(),'1','Retry lost the linked proof');
-  console.log('Isolated account deletion passed with password proof, email code, 30-day delay, Auth profile removal, denied prior token, protected evidence, discarded upload cleanup and idempotent retry.');
+  console.log('Isolated account deletion passed with password proof, email code, 15-day delay, Auth profile removal, denied prior token, protected evidence, discarded upload cleanup and idempotent retry.');
 } finally {
   sql('update mushavo_internal.notice_mail_config set enabled_at=null,last_wake_tx=null where singleton');
 }

@@ -18,7 +18,7 @@ function familyOwnerSummary(w,h) {
     '<dl class="fh-metrics">'+stats.map(([label,count])=>'<div><dt>'+label+'</dt><dd>'+safe(count)+'</dd></div>').join('')+'</dl></div>'+
     '<div><div class="fh-actions fh-owner-actions">'+familyButton(seatLabel,'seats',{tone:'fh-green',disabled:!h.editable||h.pending_seats||h.paid>=100})+
     familyButton('Edit family name','rename',{disabled:!h.editable})+familyButton('Delete family','delete',{tone:'fh-danger',disabled:!h.editable})+
-    '</div><p class="fh-small">Review ownership and financial records before scheduling deletion. You can cancel for 30 days.</p></div></section>';
+    '</div><p class="fh-small">Review ownership and financial records before scheduling deletion. You can cancel for 15 days.</p></div></section>';
 }
 function familyCreatePanel(w,h) {
   if (!h.can_create) {

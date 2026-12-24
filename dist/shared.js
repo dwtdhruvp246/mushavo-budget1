@@ -399,7 +399,7 @@ const accountClosure = (() => {
       (inbox?'<details><summary>Updates ('+notices.length+')</summary><ul>'+inbox+'</ul></details>':'')+
       (shared.length?'<h3>Family and Business</h3><p>Manage a single workspace here. You keep your account and your other workspaces.</p>'+
         shared.map(workspaceCard).join(''):'')+
-      '<h3>Delete my account</h3><p>This includes your Personal workspace and any Family or Business workspaces you still own. You can cancel during the 30-day waiting period.</p>'+
+      '<h3>Delete my account</h3><p>This includes your Personal workspace and any Family or Business workspaces you still own. You can cancel during the 15-day waiting period.</p>'+
       block(account.blockers)+(account.blockers?.length?'':row(command('account','Review account deletion','','closure-risk'))),message);
   }
   async function load(s,message) {
@@ -463,7 +463,7 @@ const accountClosure = (() => {
       w.members.map(m=>'<option value="'+safe(m.id)+'">'+safe(m.name)+' · '+safe(String(m.id).slice(-8))+'</option>').join('')+'</select></label>':'';
     const scope=w?'<p><strong>'+itemName(w)+'</strong></p>':'<ul>'+workspaces.map(item=>'<li>'+itemName(item)+(item.owned?' · closes':' · you leave')+'</li>').join('')+'</ul>';
     paint(s,'<h3 tabindex="-1">'+labels[action]+'</h3>'+scope+
-      '<p>'+impact+'</p>'+(closing?'<p>Deletion is permanent after 30 days. Cancel before the scheduled time. Affected members will be notified.</p>':'')+
+      '<p>'+impact+'</p>'+(closing?'<p>Deletion is permanent after 15 days. Cancel before the scheduled time. Affected members will be notified.</p>':'')+
       (closing||action==='leave'?retention+row(command('download','Download my data')):'')+
       form('closure-proof',people+'<label class="closure-agree"><input type="checkbox" name="reviewed" required> I have reviewed who is affected and want to proceed.</label>'+
         field('Current password','password','password','autocomplete="current-password"'),'Send verification code')+row(back()));
@@ -474,7 +474,7 @@ const accountClosure = (() => {
     paint(s,'<h3 tabindex="-1">'+action+'</h3>'+(r.workspace_name?'<p>'+safe(r.workspace_name)+'</p>':'')+
       '<p>Check your email. Enter the eight-digit code within 15 minutes. Never share this code.</p>'+
       form('closure-code',field('Email code','code','text','inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"'),
-        ['account','workspace'].includes(r.kind)?'Schedule deletion in 30 days':action)+row(command('refresh','Back to requests')));
+        ['account','workspace'].includes(r.kind)?'Schedule deletion in 15 days':action)+row(command('refresh','Back to requests')));
   }
   async function result(s,response,action) {
     if(!active(s))return;

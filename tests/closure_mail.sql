@@ -11,7 +11,7 @@ do $test$
 declare
   boss uuid:=gen_random_uuid(); teammate uuid:=gen_random_uuid(); team uuid:=gen_random_uuid();
   req uuid:=gen_random_uuid(); closure_id uuid:=gen_random_uuid(); msg jsonb; token_ text; t timestamptz;
-  old_lease uuid; scheduled_at timestamptz:=now()+interval '720 hours';
+  old_lease uuid; scheduled_at timestamptz:=now()+interval '360 hours';
 begin
   assert not exists(select from unnest(array['anon','authenticated','service_role']) as x(role_name)
     where has_function_privilege(role_name,'mushavo_internal.closure_code(uuid,uuid,text)','execute')
@@ -47,9 +47,9 @@ begin
   perform mushavo_internal.closure_notify(req,teammate,'scheduled',team,scheduled_at);
   assert (select count(*)=6 from mushavo_internal.notice_mail where closure_request=req and state='waiting');
   assert (select count(*)=2 from mushavo_internal.notice_mail where closure_request=req and closure_event='week'
-    and next_attempt=scheduled_at-interval '168 hours');
+    and next_attempt=scheduled_at-interval '168 hours' and next_attempt=now()+interval '192 hours');
   assert (select count(*)=2 from mushavo_internal.notice_mail where closure_request=req and closure_event='day'
-    and next_attempt=scheduled_at-interval '24 hours');
+    and next_attempt=scheduled_at-interval '24 hours' and next_attempt=now()+interval '336 hours');
   for n in 1..2 loop
     msg:=public.claim_notice_mail(token_);
     assert msg->>'event'='scheduled' and msg->>'audience'=case when msg->>'to'='closure-owner@example.invalid'

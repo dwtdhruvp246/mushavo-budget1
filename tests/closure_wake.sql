@@ -26,18 +26,18 @@ begin
 
   -- Ineligible records must not generate empty worker requests.
   insert into mushavo_internal.closures(user_id,kind,status,created_at,confirmed_at,due_at)
-    values(gen_random_uuid(),'account','Pending verification',now()-interval '31 days',null,now()),
-      (gen_random_uuid(),'workspace','Cancelled',now()-interval '31 days',now()-interval '30 days',now()),
-      (gen_random_uuid(),'account','Scheduled',now()-interval '31 days',null,now()),
-      (gen_random_uuid(),'account','Scheduled',now()-interval '31 days',now()-interval '29 days',now()),
-      (gen_random_uuid(),'account','Scheduled',now()-interval '29 days',now()-interval '30 days',now()),
-      (gen_random_uuid(),'account','Scheduled',now()-interval '31 days',now()-interval '30 days',now()+interval '1 minute'),
-      (gen_random_uuid(),'transfer','Awaiting acceptance',now()-interval '31 days',now()-interval '30 days',now());
+    values(gen_random_uuid(),'account','Pending verification',now()-interval '16 days',null,now()),
+      (gen_random_uuid(),'workspace','Cancelled',now()-interval '16 days',now()-interval '15 days',now()),
+      (gen_random_uuid(),'account','Scheduled',now()-interval '16 days',null,now()),
+      (gen_random_uuid(),'account','Scheduled',now()-interval '16 days',now()-interval '14 days',now()),
+      (gen_random_uuid(),'account','Scheduled',now()-interval '14 days',now()-interval '15 days',now()),
+      (gen_random_uuid(),'account','Scheduled',now()-interval '16 days',now()-interval '15 days',now()+interval '1 minute'),
+      (gen_random_uuid(),'transfer','Awaiting acceptance',now()-interval '16 days',now()-interval '15 days',now());
   perform mushavo_internal.reminder_tick();
   assert not exists(select from pg_temp.closure_wakes),'Ineligible request woke worker';
 
   insert into mushavo_internal.closures(id,user_id,kind,status,created_at,confirmed_at,due_at)
-    values(req,person,'account','Scheduled',now()-interval '31 days',now()-interval '30 days',now());
+    values(req,person,'account','Scheduled',now()-interval '16 days',now()-interval '15 days',now());
   perform mushavo_internal.reminder_tick();
   perform mushavo_internal.reminder_tick();
   assert (select count(*)=1 from pg_temp.closure_wakes),'Missing or duplicate closure-only wake';
@@ -72,7 +72,7 @@ begin
 
   insert into mushavo_internal.closures(id,user_id,kind,workspace_id,status,created_at,confirmed_at,due_at)
     values(team_req,gen_random_uuid(),'workspace',gen_random_uuid(),'Scheduled',
-      now()-interval '31 days',now()-interval '30 days',now());
+      now()-interval '16 days',now()-interval '15 days',now());
   update mushavo_internal.reminder_transport set closure_wake_slot=closure_wake_slot-interval '5 minutes';
   perform mushavo_internal.reminder_tick();
   assert (select count(*)=4 from pg_temp.closure_wakes),'Due workspace missed a quiet wake';

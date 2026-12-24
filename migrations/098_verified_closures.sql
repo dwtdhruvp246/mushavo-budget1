@@ -2,6 +2,10 @@ begin;
 
 -- Existing support reviews remain separate. A review or an old app cannot
 -- authorise a deletion. Only a fresh two-step confirmation starts the clock.
+-- One elapsed-time rule for confirmation, background scheduling and execution.
+create function mushavo_internal.closure_delay() returns interval
+language sql immutable security invoker set search_path='' as $$select interval '360 hours'$$;
+
 create table mushavo_internal.closures(
   id uuid primary key default gen_random_uuid(),user_id uuid not null,kind text not null
     check(kind in ('account','workspace','transfer','accept','leave')),
@@ -91,7 +95,7 @@ language plpgsql security definer set search_path='' as $$
 begin
   if not exists(select from public.workspaces where id=p_workspace and owner_id=auth.uid() and kind='Family')
     then raise no_data_found; end if;
-  raise sqlstate 'PT409' using message='Open Account settings and confirm a 30-day Family deletion request.';
+  raise sqlstate 'PT409' using message='Open Account settings and confirm a 15-day Family deletion request.';
 end$$;
 
 
@@ -696,7 +700,7 @@ begin
   end if;
   update mushavo_internal.closures set confirmed_at=now(),code_hash=null,
     status=case when ev='scheduled' then 'Scheduled' when ev='offered' then 'Awaiting acceptance' else 'Completed' end,
-    due_at=case when ev='scheduled' then now()+interval '720 hours' when ev='offered' then now()+interval '168 hours' else null end
+    due_at=case when ev='scheduled' then now()+mushavo_internal.closure_delay() when ev='offered' then now()+interval '168 hours' else null end
     where id=r.id returning * into r;
   if ev is not null then perform mushavo_internal.closure_alert(r,ev);end if;
   return jsonb_build_object('id',r.id,'status',r.status);
@@ -907,7 +911,7 @@ begin
   perform mushavo_internal.closure_expire();
   select * into r from mushavo_internal.closures
     where kind in ('workspace','account') and due_at<=now() and confirmed_at is not null
-      and due_at>=confirmed_at+interval '720 hours' and confirmed_at>=created_at
+      and due_at>=confirmed_at+mushavo_internal.closure_delay() and confirmed_at>=created_at
       and (status='Scheduled' or (status='Processing' and coalesce(lease_until,'-infinity')<=now()))
     order by last_try nulls first,due_at,id for update skip locked limit 1;
   if not found then return null; end if;
@@ -1047,7 +1051,7 @@ begin
     -- Match closure_work without claiming, updating, or locking requests.
     if not exists(select from mushavo_internal.closures
       where kind in ('workspace','account') and due_at<=now() and confirmed_at is not null
-        and due_at>=confirmed_at+interval '720 hours' and confirmed_at>=created_at
+        and due_at>=confirmed_at+mushavo_internal.closure_delay() and confirmed_at>=created_at
         and (status='Scheduled' or (status='Processing' and coalesce(lease_until,'-infinity')<=now())))
       then return; end if;
     -- The singleton update coalesces concurrent or repeated closure-only

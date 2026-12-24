@@ -36,6 +36,13 @@ begin
   assert challenge ~ '^[0-9]{8}$';
   result:=public.closure_command('confirm',p_id=>q,p_code=>challenge);
   assert result->>'status'=expected,'Unexpected confirmation outcome';
+  if expected='Scheduled' then
+    assert (select due_at-confirmed_at=interval '360 hours' from mushavo_internal.closures where id=q),
+      'The cancellation window must last exactly 15 days for accounts and workspaces';
+  elsif expected='Awaiting acceptance' then
+    assert (select due_at-confirmed_at=interval '168 hours' from mushavo_internal.closures where id=q),
+      'Transfer acceptance must still last seven days';
+  end if;
   assert not exists(select from mushavo_internal.notice_mail where closure_request=q and closure_code is not null);
   assert not exists(select from mushavo_internal.closures where id=q and code_hash is not null);
   assert public.closure_command('confirm',p_id=>q,p_code=>challenge)->>'status'=expected;
@@ -44,10 +51,17 @@ begin
 end$$;
 create function pg_temp.cf_due(q uuid) returns void language plpgsql as $$
 begin
-  update mushavo_internal.closures set created_at=created_at-interval '31 days',
-    confirmed_at=confirmed_at-interval '31 days',due_at=due_at-interval '31 days'
+  update mushavo_internal.closures set created_at=created_at-interval '360 hours',
+    confirmed_at=confirmed_at-interval '360 hours',due_at=due_at-interval '360 hours'
     where id=q and status='Scheduled';
-  assert found;
+  assert found and (select due_at=now() from mushavo_internal.closures where id=q);
+  -- No cancellation at the exact deadline, even before the first worker run.
+  begin
+    perform public.closure_command('cancel',p_id=>q);
+    assert false,'Cancellation allowed at the deadline';
+  exception when raise_exception then
+    assert sqlerrm='This request can no longer be cancelled.';
+  end;
   perform pg_temp.cf_login(null);
   perform public.closure_work();
 end$$;
@@ -129,7 +143,9 @@ begin
   exception when insufficient_privilege then null; end;
   perform pg_temp.cf_login(1);
   perform pg_temp.cf_verify(req,'Scheduled');
-  assert (select due_at-confirmed_at=interval '720 hours' from mushavo_internal.closures where id=req);
+  -- Move into the last minute of the 15-day cancellation period.
+  update mushavo_internal.closures set created_at=created_at-interval '359 hours 59 minutes',
+    confirmed_at=confirmed_at-interval '359 hours 59 minutes',due_at=due_at-interval '359 hours 59 minutes' where id=req;
   assert (select count(*)=1 from mushavo_internal.closure_notices where request_id=req and recipient=colleague and event='scheduled');
   perform pg_temp.cf_login(null);
   perform public.closure_work();
@@ -140,6 +156,7 @@ begin
   assert answer::text not like '%Fictional shared%' and answer::text not like '%@example.invalid%'
     and answer::text not like '%code_hash%' and answer::text not like '%mailbox%';
   perform pg_temp.cf_login(1);
+  assert public.closure_centre()->'requests' @> jsonb_build_array(jsonb_build_object('id',req,'can_cancel',true));
   assert public.closure_command('cancel',p_id=>req)->>'status'='Cancelled';
   assert not exists(select from mushavo_internal.notice_mail where closure_request=req and closure_event in ('week','day') and state='waiting');
   assert exists(select from mushavo_internal.notice_mail where closure_request=req and closure_event='cancelled' and recipient=colleague);
