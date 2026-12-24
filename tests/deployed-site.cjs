@@ -183,7 +183,11 @@ async function verify() {
       'Waiting for the optimized ' + asset);
     assert.match(response.headers.get('cache-control') || '', /max-age=86400\b/);
   }
-  const features=['theme','payment-export','savings-goals','spending-trends','staff'];
+  assert.ok(plans.includes('<script src="/plan-editor.js"></script>'), 'Waiting for plan editor');
+  for (const page of [plans,...workspaceShells,homepage,pricing,signIn]) {
+    assert.ok(page.includes('/section-headers.js') && page.includes('/section-headers.css'), 'Waiting for sticky section headings');
+  }
+  const features=['section-headers','plan-editor','theme','payment-export','savings-goals','spending-trends','staff'];
   const assets=features.flatMap(feature=>[feature+'.js',feature+'.css'])
     .concat(['app.js','workspace-frame.js','business-ledger.js','command-center.js','unsaved-work.js']);
   await Promise.all(assets.map(async file=>{

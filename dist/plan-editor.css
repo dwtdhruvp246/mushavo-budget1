@@ -1,0 +1,91 @@
+/* Plans use the staff palette. The preview shares the public card styles and
+   has its own shadow root, so staff layout and theme rules cannot change it. */
+.staff-plan-switches .plan-edit-button {
+  margin-top: .55rem;
+  font-size: .88rem;
+  min-height: 2.5rem;
+  padding: .45rem .85rem;
+}
+#dialog[open]:has(.plan-editor) {
+  width: min(60rem, 96vw);
+  max-height: 93dvh;
+  --dialog-inset: clamp(.65rem,2vw,1.35rem);
+  padding-bottom: 0;
+  scroll-padding-block: 5rem 6rem;
+}
+#dialog[open]:has(.plan-editor[data-preview]) { width: min(100rem,98vw); }
+#dialog:has(.plan-editor) .dialog-heading { position: sticky; top: 0; z-index: 2; margin-bottom: 0; }
+.plan-editor { color: var(--mb-ink); }
+.plan-editor [hidden] { display: none !important; }
+.plan-editor fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.plan-editor p, .plan-editor .pf-bar span { line-height: 1.5; overflow-wrap: anywhere; }
+.plan-editor .pf-intro { margin: 1rem 0 0; font-size: .94rem; color: var(--mb-muted); }
+.plan-editor button { min-height: 2.65rem; line-height: 1.15; padding: .55rem .85rem; }
+.plan-editor .pf-bar, .plan-editor .pf-bottom, .plan-editor footer {
+  display: flex;
+  gap: .6rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: .85rem;
+}
+.plan-editor [data-pf-count] { font-weight: 700; color: var(--mb-dark); }
+.plan-editor .pf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .65rem; }
+.plan-editor .pf-list li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 10rem auto;
+  align-items: center;
+  gap: .9rem;
+  border-radius: .9rem;
+  border: 1px solid var(--mb-line);
+  background: var(--mb-white);
+  padding: 1rem;
+}
+.plan-editor .pf-list .pf-hidden { background: var(--mb-canvas); border-style: dashed; }
+.plan-editor .pf-copy { display: grid; gap: .5rem; }
+.plan-editor label { display: block; font-size: .84rem; font-weight: 650; min-width: 0; }
+.plan-editor label span, .plan-editor small { font-weight: 400; color: var(--mb-muted); }
+.plan-editor :is(input:not([type=checkbox]),select) {
+  width: 100%; min-width: 0; padding: .5rem .65rem; margin: .25rem 0 0; font-size: 1rem; min-height: 2.7rem;
+}
+.plan-editor label.pf-show {
+  display: flex; gap: .5rem; align-items: center; min-height: 2.8rem; margin-bottom: .5rem; cursor: pointer;
+}
+.plan-editor input[type=checkbox] { margin: 0; width: 1.2rem; height: 1.2rem; min-height: 0; accent-color: #00806b; }
+.plan-editor .pf-actions { display: grid; gap: .35rem; grid-template-columns: repeat(2, minmax(2.65rem,1fr)); }
+.plan-editor .pf-actions button { font-size: 1.15rem; }
+.plan-editor [data-pf=delete] { color: #ad3131; background: #fff7f7; grid-column: span 2; font-size: .88rem; }
+.plan-editor button:disabled { opacity: .5; }
+.plan-editor footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--mb-white);
+  border-top: 1px solid var(--mb-line);
+  justify-content: flex-end;
+}
+.plan-editor [data-pf-error] { flex-basis: 100%; font-size: .9rem; font-weight: 600; }
+.plan-editor [data-pf-preview] { padding-bottom: 1rem; }
+.plan-editor [data-pf-cards] {
+  --pub-line: #dbe4eb; --pub-small-shadow: 0 1px 3px rgb(15 23 42 / 7%);
+  --pub-card-space: clamp(1.15rem,2.45vw,2rem);
+  --mb-brand: #00806b; --mb-dark: #075e56; --mb-green: #047857;
+  --mb-white: white; --mb-ink: #0f172a; --mb-mint: #ecfdf5; --mb-muted: #475569;
+  --mb-line: #dbe4eb; --mb-title: #0f172a; --mb-site: #eefbf7;
+  color: var(--mb-ink); background: var(--mb-site); color-scheme: light;
+  border-radius: 1rem;
+}
+:host .pf-public { padding: clamp(.5rem,1.3vw,1.1rem); width: 100%; max-width: 96rem; margin: auto; }
+:host .pf-public :is(.plan-description,.plan-term,.plan-activation) { overflow-wrap: anywhere; }
+:host .pf-public [data-plan-cta] { pointer-events: none; }
+@media (max-width: 45rem) {
+  .plan-editor .pf-list li { grid-template-columns: minmax(0,1fr); gap: .6rem; padding: .75rem; }
+  .plan-editor .pf-options { display:grid; grid-template-columns: auto minmax(0,1fr); align-items: end; gap: .65rem; }
+  .plan-editor label.pf-show { margin: 0; }
+  .plan-editor .pf-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .plan-editor .pf-actions button { min-width: 2.75rem; }
+  .plan-editor [data-pf=delete] { margin-left: auto; }
+  .plan-editor footer button { flex: 1; padding-inline: .25rem; font-size: .88rem; }
+  #dialog:has(.plan-editor) .dialog-heading h2 { font-size: 1.08rem; }
+  .staff-plan-switches .staff-panel-head, [data-feature-detail] .staff-panel-head { flex-wrap: wrap; }
+}

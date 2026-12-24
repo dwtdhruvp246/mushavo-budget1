@@ -163,3 +163,5 @@
 .bl-print .bl-fact {display:grid;grid-template-columns:minmax(7rem,1fr) 2fr;border-bottom:1px solid #e2e8f0;padding:.45rem 0}
 .bl-print dd {margin:0;overflow-wrap:anywhere}
 @media print {.bl-print main{margin:0;padding:0;border:0}.bl-print .bl-fact{break-inside:avoid}}
+
+.bl-features { overflow-wrap:anywhere; }

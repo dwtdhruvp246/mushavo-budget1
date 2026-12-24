@@ -11,119 +11,13 @@ function publicPlanOpen(name) {
   return publicPlanDetails.get(name)?.available === true;
 }
 
-function hasPublishedPrice(row) {
-  if (!row.id || !row.plan || row.plan==='Free' || annualOnly(row.plan,row.cycle) || row.active===false || !currencies.has(row.currency)) return false;
-  try { return minorUnits(row.amount,row.currency)>0n; }
-  catch { return false; }
-}
-
-function selectedPricing(rows) {
-  const cycle = document.querySelector('input[name="cycle"]:checked').value;
-  const select = document.querySelector('.price-controls select[name="currency"]');
-  const codes = [...new Set(rows.filter(p=>publicPlanOpen(p.plan) && p.cycle===cycle && hasPublishedPrice(p)).map(p=>p.currency))].sort();
-  const chosen = codes.includes(preferredBillingCurrency) ? preferredBillingCurrency : codes.includes('USD') ? 'USD' : codes[0];
-  const options = codes.map(code=>`<option value="${code}"${code===chosen?' selected':''}>${safe(currencyLabel(code))}</option>`).join('');
-  if (select.dataset.codes !== codes.join(' ')) {
-    select.innerHTML = options;
-    select.dataset.codes = codes.join(' ');
-  }
-  if (chosen) select.value = chosen;
-  select.disabled = !chosen;
-  select.closest('label').hidden = !chosen;
-  return {cycle,currency:chosen||'USD',available:Boolean(chosen),billingFallback:chosen!==preferredBillingCurrency};
-}
-function priceText(amount, currency) {
-  return formattedAmount(amount,currency,'symbol',true,currency==='USD'?'en-US':currencyLocale);
-}
-
+function hasPublishedPrice(row) { return planComparison.hasPublishedPrice(row); }
+function priceText(amount, currency) { return planComparison.priceText(amount,currency); }
 function planOffer(plan, selection, catalogue, signedIn) {
-  const unavailable = (price,term='') => ({price,term,label:price,href:null});
-  if (!publicPlanDetails.has(plan)) {
-    return unavailable(publicPriceState === 'loading' ? 'Checking…' : 'Unavailable');
-  }
-  const prices = catalogue.filter(row=>row.plan===plan && hasPublishedPrice(row));
-  if (!publicPlanOpen(plan)) {
-    return plan !== 'Free' && !prices.length ? unavailable('Coming soon')
-      : unavailable('Unavailable','Closed to new signups.');
-  }
-  if (annualOnly(plan,selection.cycle)) {
-    const {price,term} = planComparison.annualNotice;
-    const annual = prices.filter(row=>row.cycle==='Annual');
-    const currency = selection.billingFallback ? preferredBillingCurrency : selection.currency;
-    const annualPrice = annual.find(row=>row.currency===currency) ||
-      annual.find(row=>row.currency===selection.currency) || annual[0];
-    return {...unavailable(price,term),annualPrice};
-  }
-  const signupParams = new URLSearchParams({plan, cycle:selection.cycle});
-  if (selection.available!==false && !selection.billingFallback) signupParams.set('currency',selection.currency);
-  if (plan === 'Free') {
-    return {
-      price: priceText(0, selection.currency),
-      term: 'No subscription payment',
-      label: signedIn ? 'Open my workspace' : 'Start tracking for free',
-      href: signedIn ? '/workspace' : '/signup.html?' + signupParams
-    };
-  }
-  const listed = prices.find(row=>row.cycle===selection.cycle && row.currency===selection.currency);
-  if (!listed) {
-    return unavailable('Coming soon', prices.length ? 'Try a different billing period or currency.' : '');
-  }
-  signupParams.set('price', listed.id);
-  const term = selection.cycle === 'Annual' ? 'total for one year' : 'for one month';
-  return {
-    price: priceText(listed.amount, selection.currency),
-    term: `${selection.currency} · ${term}`,
-    label: 'Choose ' + plan,
-    href: signedIn ? '/workspace?tab=Subscription&price=' + encodeURIComponent(listed.id) : '/signup.html?' + signupParams
-  };
+  return planComparison.planOffer(plan,selection,catalogue,signedIn,publicPlanDetails,preferredBillingCurrency,publicPriceState);
 }
-
 function updatePricingView() {
-  const rows = publicCatalogue || [];
-  const selection = selectedPricing(rows);
-  document.querySelectorAll('[data-plan]').forEach(card => {
-    const name = card.dataset.plan;
-    const detail = publicPlanDetails.get(name);
-    const offer = planOffer(name, selection, rows, Boolean(session));
-    if (!detail && name==='Business') {
-      card.querySelector('[data-plan-seats]').textContent = publicPriceState==='loading'?'Checking…':'Unavailable';
-    } else if (detail) {
-      const price = offer.annualPrice || rows.find(p=>p.plan===name && p.cycle===selection.cycle && p.currency===selection.currency);
-      card.querySelector('[data-plan-seats]').textContent = String(price?.included_seats ?? detail.included_seats);
-    }
-    const annual = card.querySelector('[data-annual-pricing]');
-    if (annual) {
-      annual.hidden = !offer.annualPrice;
-      annual.dataset.currency = offer.annualPrice?.currency || '';
-    }
-    const price = card.querySelector('[data-price]');
-    price.textContent = offer.price;
-    price.style.setProperty('--price-characters', String(offer.price.length));
-    card.querySelector('[data-term]').textContent = offer.term;
-    const link = card.querySelector('[data-plan-cta]');
-    if (offer.href) {
-      link.href = offer.href;
-      link.removeAttribute('aria-disabled');
-    } else {
-      link.removeAttribute('href');
-      link.setAttribute('aria-disabled','true');
-    }
-    link.hidden = !offer.href;
-    link.textContent = offer.label;
-    const activation = card.querySelector('.plan-activation');
-    if (activation) activation.hidden = !offer.href;
-  });
-  const feedback = document.querySelector('[data-price-status]');
-  document.querySelector('[data-retry-prices]').hidden = publicPriceState !== 'error';
-  if (publicPriceState === 'loading') {
-    feedback.textContent = 'Checking published prices…';
-  } else if (publicPriceState === 'error') {
-    feedback.textContent = 'Showing standard plan features. Live prices and limits couldn’t load.';
-  } else {
-    feedback.textContent = selection.available
-      ? `Showing ${selection.cycle.toLowerCase()} prices in ${selection.currency}.`
-      : `No ${selection.cycle.toLowerCase()} prices are available.`;
-  }
+  planComparison.renderPricing(document,publicCatalogue || [],publicPlanDetails,preferredBillingCurrency,publicPriceState,Boolean(session));
 }
 
 function updateHomePrices(rows) {
@@ -169,11 +63,6 @@ async function loadPublicCatalogue() {
     const details = new Map(catalogue.plans.map(plan=>[plan.plan,plan]));
     if (!publicPlans.every(name=>typeof details.get(name)?.available==='boolean')) throw Error('Incomplete catalogue');
     const rows = catalogue.prices.map(price=>({...price,amount:price.decimal_value ?? price.amount})).filter(hasPublishedPrice);
-    for (const card of document.querySelectorAll('[data-plan]')) {
-      const plan = details.get(card.dataset.plan);
-      card.querySelector('[data-plan-features]').innerHTML = publicSite.planFeatures(plan.plan, plan.features);
-      card.querySelector('[data-plan-limit]').textContent = publicSite.planLimit(plan.item_limit);
-    }
     publicPlanDetails = details;
     publicCatalogue = rows;
     publicPriceState = 'ready';
@@ -261,9 +150,25 @@ async function showPublicPage(path) {
     const cycle = params.get('cycle');
     preferredBillingCurrency = currencies.has(currency) ? currency : 'USD';
     if (['Monthly', 'Annual'].includes(cycle)) document.querySelector(`.price-controls input[value="${cycle}"]`).checked = true;
+    // On a phone the earlier plans grow when the live feature lists arrive.
+    // Resolve the destination against the final layout unless the visitor
+    // has already taken over navigation while the catalogue was loading.
+    const hash=location.hash;
+    if (!hash || hash.includes('=')) return loadPublicCatalogue();
+    const input=new AbortController();
+    const cancel=()=>input.abort();
+    for (const type of ['wheel','touchstart','keydown','pointerdown'])
+      window.addEventListener(type,cancel,{signal:input.signal,passive:true});
+    try {
+      await loadPublicCatalogue();
+      if (!input.signal.aborted && location.hash===hash) {
+        document.getElementById(hash.slice(1))?.scrollIntoView({block:'start',behavior:'instant'});
+      }
+    } finally { cancel(); }
+    return;
   }
   if (location.hash && !location.hash.includes('=')) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  if (path === '/pricing' || path === '/') await loadPublicCatalogue();
+  if (path === '/') await loadPublicCatalogue();
 }
 
 document.addEventListener('click', event => {

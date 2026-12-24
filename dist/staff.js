@@ -284,17 +284,15 @@ function staffPriceTitle(price) {
 function staffPlanFeatures(plan,catalog) {
   let body='<p class="staff-empty">Feature catalogue unavailable.</p>';
   if (catalog) {
-    const rows=planComparison.featureRows(plan,catalog.features);
-    for (const label of new Set(catalog.features)) {
-      if (label && !planComparison.labels.includes(label)) rows.push({label,available:true});
-    }
-    body='<ul class="staff-plan-features">'+rows.map(({label,available,scope})=>
+    const rows=planComparison.featureRows(plan,catalog.features,catalog.display_features);
+    body=!rows.length?'<p class="staff-empty">No features shown on this plan.</p>':'<ul class="staff-plan-features">'+rows.map(({label,available,scope})=>
       '<li data-feature="'+safe(label)+'" data-included="'+available+'"><span>'+displayText(label)+
       (scope?'<small class="staff-related-meta">'+displayText(scope)+'</small>':'')+'</span>'+
       '<span class="staff-feature-status"><span aria-hidden="true">'+(available?'✓':'×')+'</span> '+
       (available?'Included':'Not included')+'</span></li>').join('')+'</ul>';
   }
-  return '<section class="staff-panel"><h3>Plan features</h3>'+body+'</section>';
+  return '<section class="staff-panel" data-feature-detail><div class="staff-panel-head"><h3>Plan features</h3>'+
+    '<button type="button" data-edit-features="'+safe(plan)+'">Edit features</button></div>'+body+'</section>';
 }
 function staffPriceDetail(price,catalog) {
   const seats=price.included_seats ?? catalog?.included_seats;
@@ -449,12 +447,14 @@ function staffPlanStatus({plan,available,priced}) {
   return available?'Available at published prices':'Closed to new purchases';
 }
 function staffPlanSwitches(plans) {
-  const intro=staffPanelHead('Plan availability','Changes apply immediately to new signups and purchases. Existing subscriptions and renewals stay unchanged.');
+  const intro=staffPanelHead('Plan availability','Changes apply immediately to new signups and purchases. Existing subscriptions and renewals stay unchanged.',
+    '<button type="button" class="dark" data-preview-plans>Preview plans</button>');
   const content=plans?.length===4 && plans.every(row=>typeof row.available==='boolean' && typeof row.priced==='boolean')
     ? '<ul>'+plans.map(row=>{
         const {plan,available}=row;
         return '<li><div><h3>'+plan+'</h3><p id="plan-status-'+plan+'" data-plan-status="'+plan+'">'+staffPlanStatus(row)+'</p>'+
-          '<p role="status" data-plan-feedback="'+plan+'"></p></div>'+
+          '<p role="status" data-plan-feedback="'+plan+'"></p>'+
+          '<button type="button" class="plan-edit-button" data-edit-features="'+plan+'" aria-label="Edit '+plan+' features">Edit features</button></div>'+
           '<button type="button" role="switch" aria-label="'+plan+' plan" aria-describedby="plan-status-'+plan+'" aria-checked="'+available+
           '" data-staff-plan="'+plan+'">'+(available?'On':'Off')+'</button></li>';
       }).join('')+'</ul><p>When customers select Monthly, Business shows “Annual only”. Other missing prices appear as “Coming soon”.</p>'
@@ -1707,7 +1707,7 @@ const staffBell=(()=>{
 
 // Bump this only after installing and checking the corresponding website APK.
 // It prefills the first draft, never overrides saved values or publishes a notice.
-const androidDownloadVersion='1.3.26';
+const androidDownloadVersion='1.3.27';
 // The website reads the latest revision on demand so opening Settings needs
 // only the navigation request. Never cache a draft in navigation history.
 function staffAndroidPanel() {

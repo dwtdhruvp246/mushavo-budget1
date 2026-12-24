@@ -408,7 +408,7 @@ html:has(.pub-header) { scroll-padding-top: calc(5.5rem + env(safe-area-inset-to
 .plan-limits > div { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .15rem .55rem; }
 .plan-limits dt { color: var(--mb-muted); }
 .plan-limits dd { font-weight: 750; }
-.plan-features { list-style: none; display: grid; gap: .64rem; padding: 0; margin: 0; }
+.plan-features { overflow-wrap:anywhere; list-style: none; display: grid; gap: .64rem; padding: 0; margin: 0; }
 .plan-features li { display: grid; align-items: baseline; grid-template-columns: auto minmax(0,1fr); gap: .5rem; font-size: .89rem; line-height: 1.4; }
 .feature-symbol {
   display: inline-grid; place-items: center; align-self: start; margin-top: .08rem;

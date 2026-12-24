@@ -231,6 +231,7 @@ function phoneBack({canGoBack}) {
   if (window.phoneForms?.back()) return;
   if (window.phoneLock?.back()) return;
   if (window.androidPush?.back()) return;
+  if (globalThis.planEditor?.back?.()) return;
   if (dlg.open) {
     if (unsavedWork.canDismiss(dlg,true)) dlg.close();
     return;

@@ -109,7 +109,7 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 budget_tables=(
   auth.users auth.identities auth.mfa_factors public.users public.staff public.workspaces
   mushavo_internal.android_release_history mushavo_internal.staff_grant_reviews
-  public.billing_catalog mushavo_internal.payment_methods mushavo_internal.payment_method_changes
+  public.billing_catalog mushavo_internal.plan_feature_display mushavo_internal.payment_methods mushavo_internal.payment_method_changes
   public.prices mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
   mushavo_internal.savings_goals mushavo_internal.savings_goal_actions mushavo_internal.policy_acceptances
   mushavo_internal.pending_signup_agreements mushavo_internal.mailbox_changes
@@ -159,6 +159,7 @@ do $$begin
      or (select count(*) from mushavo_internal.android_release_history)<>1
      or not exists(select from mushavo_internal.android_release_history where revision=0 and mode='off')
      or exists(select from mushavo_internal.payment_instruction_requests)
+     or exists(select from mushavo_internal.plan_feature_display)
      or exists(select from mushavo_internal.payment_method_changes)
      or (select count(*) from mushavo_internal.payment_methods)<>5
      or exists(select from mushavo_internal.payment_methods
@@ -241,7 +242,7 @@ db -At <"$report" >/dev/null
 echo "Read-only retention review passed for completed closures, Support and invoice age checks."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_feature_display plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
@@ -262,6 +263,12 @@ db -c "update auth.users set confirmation_sent_at=now()-interval '2 days'
   where email='fixture-email-aged@example.com' and email_confirmed_at is null"
 node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" expired
 recovery backup
+db <<'SQL'
+-- Seed a private display override on the disposable recovery source only.
+insert into mushavo_internal.plan_feature_display(plan,revision,display_features,changed_by)
+values ('Family',3,'[{"label":"Fixture only","scope":"","available":true,"visible":false}]',
+  '10100000-0000-4000-8000-000000000027');
+SQL
 # A cancelled fixture exercises both the request and its append-only journal.
 db -c "insert into mushavo_internal.closures(id,user_id,kind,status)
   select '98000000-0000-4000-8000-000000000024',user_id,'account','Cancelled'

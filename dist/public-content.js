@@ -214,57 +214,14 @@ const publicSite = (() => {
     return typeof module !== 'undefined' && module.exports ? require('./plan-comparison.js') : planComparison;
   }
 
-  function planFeatures(name, features) {
-    return comparisonData().featureRows(name, features).map(({label, available, scope}) => {
-      return `<li data-feature="${label}" data-included="${available}">
-        <span class="feature-symbol" aria-hidden="true">${available ? '✓' : '×'}</span>
-        <span><span class="plan-feature-label">${label}</span><span class="pub-sr-only"> — ${available ? 'Included' : 'Not included'}</span>${scope ? `<small class="plan-scope">${scope}</small>` : ''}</span>
-      </li>`;
-    }).join('');
-  }
-
-  function planLimit(limit) {
-    return limit === null ? 'Unlimited' : String(limit);
-  }
-
-  function planCard(name, description) {
-    const plan = comparisonData().plans[name];
-    const free = name === 'Free';
-    return `<article class="plan-card${free ? ' plan-free' : ''}" id="${name.toLowerCase()}" data-plan="${name}" aria-labelledby="plan-title-${name}">
-      <header><h2 id="plan-title-${name}">${name}</h2><p class="plan-description">${description}</p></header>
-      <div class="plan-quote"><div class="plan-amount" data-price>Check availability</div><p class="plan-term" data-term></p></div>
-      <div class="plan-choice">${!free ? `<p id="activation-${name}" class="plan-activation" hidden>${comparisonData().paidActivation}</p>` : ''}
-        <a class="btn ${free ? 'dark' : ''}" data-plan-cta hidden aria-disabled="true"${!free ? ` aria-describedby="activation-${name}"` : ''}></a>${name==='Business' ? `<button type="button" class="btn" data-annual-pricing hidden>${comparisonData().annualNotice.action}</button>` : ''}</div>
-      <dl class="plan-limits">
-        <div><dt>Active schedules</dt><dd data-plan-limit>${planLimit(plan.item_limit)}</dd></div>
-        <div><dt>Included people</dt><dd data-plan-seats>${name==='Business'?'—':plan.included_seats}</dd></div>
-      </dl>
-      <ul class="plan-features" aria-label="${name} plan features" data-plan-features="${name}">${planFeatures(name, plan.features)}</ul>
-    </article>`;
-  }
+  const planFeatures = (...args) => comparisonData().planFeatures(...args);
+  const planLimit = limit => comparisonData().planLimit(limit);
 
   function pricing() {
     return `<header class="public-heading"><p class="section-label">Subscriptions</p><h1>Plans and pricing</h1>
       <p class="pub-lede">Choose a workspace for your own bills, a shared household budget or company spending.</p>
     </header>
-    <section aria-label="Plan prices and features">
-      <div class="price-controls"><div class="period-choices"><fieldset><legend>Billing period</legend>
-        <div class="segmented"><label><input type="radio" name="cycle" value="Monthly" checked><span>Monthly</span></label>
-        <label><input type="radio" name="cycle" value="Annual"><span>Annual</span></label></div></fieldset></div>
-        <label data-billing-currency hidden>Billing currency<select name="currency" disabled></select></label>
-      </div>
-      <div class="plan-comparison-tools">
-        <div class="price-feedback"><span role="status" data-price-status></span><button type="button" data-retry-prices hidden>Retry prices</button></div>
-        <div class="feature-key" role="group" aria-label="Feature symbols"><span><i class="feature-symbol" aria-hidden="true">✓</i> Included</span><span><i class="feature-symbol" data-excluded aria-hidden="true">×</i> Not included</span></div>
-      </div>
-      <noscript>Enable JavaScript to check current plans and prices, or <a href="/contact?topic=Sales">ask the team</a>.</noscript>
-      <div class="plan-grid" id="plans">
-        ${planCard('Free', 'Track bills, record payments and keep receipts. Try Personal Cashbook for 30 days from signup.')}
-        ${planCard('Personal', 'Track a longer list of bills, review spending in your Cashbook and prepare reports for your records.')}
-        ${planCard('Family', 'Assign household bills to family members and record who paid. Each person keeps a separate Personal Cashbook.')}
-        ${planCard('Business', 'Manage supplier bills, review team spending requests and follow each approval through to payment.')}
-      </div>
-    </section>
+    ${comparisonData().grid()}
     <section class="pub-section faq-layout" data-reveal><div><p class="section-label">Common questions</p><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
