@@ -479,4 +479,5 @@ async function run() {
     await rm(profile,{recursive:true,force:true,maxRetries:4});
   }
 }
-run().catch(err=>{console.error(err);process.exitCode=1;});
+module.exports={connectTab,until};
+if(require.main===module) run().catch(err=>{console.error(err);process.exitCode=1;});
