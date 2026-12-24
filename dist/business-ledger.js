@@ -1276,26 +1276,215 @@ const businessLedger = (() => {
     return '<label>Time zone<select name="timezone" required>'+options+'</select></label>'+
       (selected?'':'<p>Choose a time zone to replace the previous entry.</p>');
   }
+  const initialCategories='Sales, Services, Operating expense, Travel, Supplies';
+  const setupLists={
+    enabled:{label:'Other enabled currencies',item:'currency',placeholder:'Country, currency or code'},
+    categories:{label:'Income and expense categories',item:'category',placeholder:'Search or enter a category',
+      suggestions:[...clean(initialCategories),'Income','Consulting','Other income','Inventory','Rent','Utilities',
+        'Salaries','Transport','Fuel','Repairs','Marketing','Insurance','Bank charges','Subscriptions','Taxes']},
+    tags:{label:'Projects or departments',item:'tag',placeholder:'Search or enter a tag',
+      suggestions:['Operations','Sales','Finance','Marketing','Administration','Customer service','Human resources',
+        'Production','Procurement','IT','Head office','Warehouse','Retail','Online']}
+  };
+  function setupValues(name,raw,primary) {
+    const seen=new Set(),result=[];
+    for(const item of clean(raw)) {
+      const value=name==='enabled'?item.toUpperCase():item;
+      if(name==='enabled'&&value===primary||seen.has(value))continue;
+      result.push(value);seen.add(value);
+    }
+    return result;
+  }
+  function setupChips(name,values) {
+    return values.map(value=>{
+      const label=name==='enabled'&&currencies.has(value)?currencyLabel(value):value;
+      return '<li><span>'+safe(label)+'</span><button type="button" data-list-remove="'+safe(value)+
+        '" value="'+safe(value)+'" aria-label="Remove '+safe(label)+'">×</button></li>';
+    }).join('');
+  }
+  function setupList(name,raw,primary='') {
+    const {label,item,placeholder}=setupLists[name],id='biz-setup-'+name;
+    const values=setupValues(name,raw,primary);
+    const stored=name==='enabled'?values.join(','):raw;
+    const hint=name==='enabled'?'Search by country, currency name or code. The reporting currency is already enabled.':
+      'Choose a suggestion or type your own '+item+' and press +. This list is optional.';
+    return `<div class="biz-setup-list" data-setup-list="${name}" data-primary="${safe(primary)}">
+      <label for="${id}">${label}</label>
+      <small class="currency-hint" id="${id}-hint">${hint}</small>
+      <div class="biz-list-search">
+        <input type="search" id="${id}" role="combobox" aria-autocomplete="list" aria-expanded="false"
+          aria-controls="${id}-options" aria-describedby="${id}-hint ${id}-status" autocomplete="off"
+          spellcheck="false" placeholder="${placeholder}" enterkeyhint="done">
+        <button type="button" class="biz-btn biz-primary" data-list-add aria-label="Add ${item}">+</button>
+      </div>
+      <div class="currency-options" role="listbox" aria-label="${label}" id="${id}-options" hidden></div>
+      <small id="${id}-status" role="status"></small>
+      <input type="hidden" name="${name}" value="${safe(stored)}" data-original="${safe(stored)}">
+      <ul class="currency-chips" aria-label="Selected ${label.toLowerCase()}">${setupChips(name,values)}</ul>
+    </div>`;
+  }
+  function listControls(group) {
+    const field=group.querySelector('input[type=hidden]'),name=field.name;
+    return {name,field,values:setupValues(name,field.value),input:group.querySelector('[role=combobox]'),
+      list:group.querySelector('[role=listbox]'),status:group.querySelector('[role=status]')};
+  }
+  function closeSetupList(group) {
+    const {input,list}=listControls(group);
+    input.setAttribute('aria-expanded','false');
+    input.removeAttribute('aria-activedescendant');
+    list.hidden=true;
+    list.replaceChildren();
+  }
+  function showSetupList(group) {
+    const {input,list,values,name,status,field}=listControls(group),raw=input.value.trim(),term=searchKey(raw);
+    const used=new Set(values.map(v=>v.toLowerCase()));
+    let matches=[],message='';
+    if(name==='enabled') {
+      matches=matchingCurrencies(raw).filter(c=>!used.has(c.code.toLowerCase())&&c.code!==group.dataset.primary)
+        .map(c=>[c.code,'<b>'+c.code+'</b><span>'+safe(c.name)+'</span>']);
+      if(!matches.length)message=used.has(term)||group.dataset.primary.toLowerCase()===term?
+        'This currency is already enabled.':'No matching currency. Try a country, name or code.';
+    } else {
+      const choices=[...clean(field.dataset.original),...clean(settings()[name]),...setupLists[name].suggestions];
+      for(const value of choices) {
+        const key=value.toLowerCase();
+        if(!used.has(key)&&searchKey(value).includes(term))matches.push([value,safe(value)]);
+        used.add(key);
+      }
+      if(raw.includes(','))message='Add one name at a time without commas.';
+      else if(values.some(v=>v.toLowerCase()===raw.toLowerCase()))message='Already selected.';
+      else if(raw&&!used.has(raw.toLowerCase()))matches.push([raw,'Add “'+safe(raw)+'”']);
+      else if(!matches.length)message='Type a name to add your own '+setupLists[name].item+'.';
+    }
+    list.innerHTML=matches.map(([value,label],i)=>`<div role="option" id="${input.id}-${i}"
+      aria-selected="false" data-value="${safe(value)}">${label}</div>`).join('');
+    list.hidden=!matches.length;
+    list.scrollTop=0;
+    input.setAttribute('aria-expanded',String(!!matches.length));
+    input.removeAttribute('aria-activedescendant');
+    status.textContent=message;
+  }
+  function updateSetupList(group,values,message) {
+    const {name,field,input,status}=listControls(group);
+    let stored=values.join(', ');
+    if(name==='enabled'||stored.length>1000)stored=values.join(',');
+    if(name!=='enabled'&&stored.length>1000) {
+      status.textContent='This list can hold up to 1,000 characters. Shorten a name or remove an item.';
+      return false;
+    }
+    if(name==='enabled'&&values.length>153) {
+      status.textContent='You can add up to 153 other currencies.';
+      return false;
+    }
+    // Preserve unchanged legacy formatting so a no-op does not create a settings audit event.
+    const original=field.dataset.original;
+    field.value=JSON.stringify(setupValues(name,original))===JSON.stringify(values)?original:stored;
+    group.querySelector('ul').innerHTML=setupChips(name,values);
+    input.value='';
+    closeSetupList(group);
+    status.textContent=message;
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+    return true;
+  }
+  function addSetupChoice(group,choice) {
+    const {name,input,list,values}=listControls(group);
+    const query=input.value.trim();
+    if(!choice) {
+      input.focus();
+      if(list.hidden)showSetupList(group);
+      if(!query)return;
+      const exact=Array.from(list.children).find(o=>o.dataset.value.toLowerCase()===query.toLowerCase());
+      choice=exact||(name==='enabled'&&list.children.length===1?list.firstElementChild:null);
+      if(!choice)return;
+    }
+    const value=choice.dataset.value;
+    if(!value||value.includes(',')||values.some(v=>v.toLowerCase()===value.toLowerCase()))return;
+    if(name==='enabled'&&(!currencies.has(value)||value===group.dataset.primary))return;
+    input.focus();
+    if(updateSetupList(group,[...values,value],value+' added.'))group.querySelector('ul').lastElementChild?.scrollIntoView({block:'nearest'});
+  }
+  function swapSetupCurrency(group,primary) {
+    if(!currencies.has(primary)||primary===group.dataset.primary)return;
+    const previous=group.dataset.primary,{values}=listControls(group);
+    const extra=values.filter(v=>v!==primary);
+    const keep=previous&&(data.w.business_setup_complete||values.includes(primary)||
+      book().cashbook?.accounts?.some(a=>!a.archived&&a.currency===previous));
+    if(keep&&!extra.includes(previous))extra.push(previous);
+    group.dataset.primary=primary;
+    updateSetupList(group,extra,keep?previous+' stays enabled.':'');
+  }
+  document.addEventListener('focusin',e=>{
+    if(e.target.matches?.('[data-setup-list] [role=combobox]'))showSetupList(e.target.closest('[data-setup-list]'));
+  });
+  document.addEventListener('focusout',e=>{
+    const group=e.target.closest?.('[data-setup-list]');
+    if(group&&!group.contains(e.relatedTarget))closeSetupList(group);
+  });
+  document.addEventListener('pointerdown',e=>{
+    if(e.target.closest?.('[data-setup-list] [role=option]'))e.preventDefault();
+  });
+  document.addEventListener('click',e=>{
+    const group=e.target.closest?.('[data-setup-list]');
+    if(!group)return;
+    const {input,values,name,status}=listControls(group);
+    const remove=e.target.closest('[data-list-remove]'),option=e.target.closest('[role=option]');
+    if(remove) {
+      const value=remove.dataset.listRemove;
+      if(name==='enabled'&&book().cashbook?.accounts?.some(a=>!a.archived&&a.currency===value)) {
+        status.textContent='An active account uses '+value+'. Archive that account before removing its currency.';
+        return;
+      }
+      const index=values.indexOf(value);
+      updateSetupList(group,values.filter(v=>v!==value),value+' removed.');
+      const remaining=group.querySelectorAll('[data-list-remove]');
+      (remaining[Math.min(index,remaining.length-1)]||group.querySelector('[data-list-add]')).focus();
+    } else if(option||e.target.closest('[data-list-add]'))addSetupChoice(group,option);
+    else if(e.target===input&&input.getAttribute('aria-expanded')==='false')showSetupList(group);
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.isComposing||!e.target.matches?.('[data-setup-list] [role=combobox]'))return;
+    const input=e.target,group=input.closest('[data-setup-list]'),{list,status}=listControls(group);
+    const current=list.querySelector('[aria-selected=true]');
+    if(e.key==='Escape') {
+      e.preventDefault();input.value='';status.textContent='';closeSetupList(group);
+    } else if(e.key==='Enter') {
+      e.preventDefault();addSetupChoice(group,current);
+    } else if(e.key==='ArrowDown'||e.key==='ArrowUp') {
+      e.preventDefault();
+      if(list.hidden)showSetupList(group);
+      const next=e.key==='ArrowDown'?current?.nextElementSibling||list.firstElementChild:current?.previousElementSibling||list.lastElementChild;
+      if(!next)return;
+      current?.setAttribute('aria-selected','false');
+      next.setAttribute('aria-selected','true');
+      input.setAttribute('aria-activedescendant',next.id);
+      next.scrollIntoView({block:'nearest'});
+    }
+  });
   function setupView(edit=false) {
     const b=book(),draft=b.setup?.draft||{},w=data.w;
     const preferred=draft.timezone??settings().timezone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
     const zone=validSetupZone(preferred)?preferred:'';
     const step=edit||!zone?1:Math.min(4,Math.max(1,Number(b.setup?.step || 1)));
+    const primary=draft.currency||w.currency;
+    const extras=draft.enabled??(w.additional_currencies||[]).join(',');
+    const enabledChoices=[primary,...setupValues('enabled',extras,primary).filter(code=>currencies.has(code))];
+    const missingDraftCurrency=draft.draft_title?.trim()&&draft.draft_currency&&!enabledChoices.includes(draft.draft_currency);
     const stageNames=['Company details','Categories','Organisation tags','First record'];
     let content='';
     if(step===1)content=fieldValue('Company name','name',draft.name||w.name,'text','minlength="2" maxlength="120"')+
-      currencyPicker('Reporting currency','currency',draft.currency||w.currency)+
-      fieldValue('Other enabled currencies (comma-separated codes)','enabled',draft.enabled||(w.additional_currencies||[]).join(', '),'text','maxlength="650"',false)+
+      currencyPicker('Reporting currency','currency',primary)+
+      setupList('enabled',extras,primary)+
       setupZonePicker(zone)+
       `<div class="biz-fields-pair">${fieldValue('Financial year starting month','year_start',draft.year_start||settings().year_start||1,'number','min="1" max="12"')}${fieldValue('Reporting period start day','period_start',draft.period_start||settings().period_start||1,'number','min="1" max="28"')}</div>
       <p class="biz-meta">Changing the start day affects new budgets. Saved periods keep their dates. The next budget continues from the previous period.</p>`;
-    if(step===2)content=fieldValue('Income and expense categories','categories',draft.categories??'Sales, Services, Operating expense, Travel, Supplies','text','maxlength="1000"',false)+'<p>Separate category names with commas.</p>';
-    if(step===3)content=fieldValue('Projects or departments','tags',draft.tags||'','text','maxlength="1000"',false)+'<p>Separate tag names with commas. You can leave this step empty.</p>';
+    if(step===2)content=setupList('categories',draft.categories??settings().categories??initialCategories);
+    if(step===3)content=setupList('tags',draft.tags??settings().tags??'');
     if(step===4)content='<p>Save an optional first record as a draft. You can complete it from your overview.</p>'+
       choices('Record type','draft_type',['Income received','Company expense','Supplier bill'],draft.draft_type)+
       fieldValue('Description','draft_title',draft.draft_title,'text','maxlength="160"',false)+
       fieldValue('Amount','draft_amount',draft.draft_amount,'number','min="0.0001" step="any"',false)+
-      choices('Currency','draft_currency',[...new Set([draft.currency||w.currency,...clean(draft.enabled).map(x=>x.toUpperCase())])],draft.draft_currency)+
+      choices('Currency','draft_currency',enabledChoices,draft.draft_currency,missingDraftCurrency?'Choose a currency':'')+
+      (missingDraftCurrency?'<p class="biz-meta">The draft used '+safe(draft.draft_currency)+'. Enable it again or choose a currency and check the amount.</p>':'')+
       fieldValue('Record or due date','draft_date',draft.draft_date||new Intl.DateTimeFormat('en-CA',{timeZone:zone}).format(new Date()),'date','',false);
     const nav=`<ol class="biz-steps">${stageNames.map((s,i)=>`<li ${i+1===step?'aria-current="step"':''}><span>${i+1}</span> ${safe(s)}</li>`).join('')}</ol>`;
     const picker=`<div class="biz-step-actions">${step>1?button('Back','setup-back'):''}${step>1&&step<4?button('Skip','setup-skip'):''}${button('Save draft','setup-save')}</div>`;
@@ -1344,11 +1533,34 @@ const businessLedger = (() => {
   async function saveSetup(currentForm,mode) {
     requireWritable();
     const scope=data,values=Object.fromEntries(new FormData(currentForm)),step=Number(values.step);delete values.step;
-    if(step===1&&!validSetupZone(values.timezone))throw Error('Choose a time zone from the list.');
+    if(!owner())throw Error('Only the workspace owner can change company settings.');
+    if(step===1) {
+      if(!validSetupZone(values.timezone))throw Error('Choose a time zone from the list.');
+      const extra=setupValues('enabled',values.enabled,values.currency);
+      if(!currencies.has(values.currency))throw Error('Choose a reporting currency from the list.');
+      const unknown=extra.find(code=>!currencies.has(code));
+      if(unknown)throw Error('Remove the unsupported currency '+unknown+' and choose a currency from the list.');
+      if(extra.length>153)throw Error('You can add up to 153 other currencies.');
+      if(book().cashbook?.accounts?.some(a=>!a.archived&&a.currency!==values.currency&&!extra.includes(a.currency)))
+        throw Error('Keep the currency of each active account enabled.');
+      values.enabled=extra.join(',');
+    }
+    const pending=currentForm.querySelector('[data-setup-list] [role=combobox]');
+    if(pending?.value.trim()&&mode!=='skip'&&mode!=='back') {
+      pending.focus();
+      throw Error('Select an item or press + to add it. Clear the search to continue without adding it.');
+    }
+    if(step===4&&values.draft_title?.trim()&&!values.draft_currency) {
+      if(mode==='back')values.draft_currency=book().setup?.draft?.draft_currency;
+      else throw Error('Select a currency and check the draft amount.');
+    }
     const next=mode==='back'?Math.max(1,step-1):mode==='save'?step:Math.min(4,step+1);
     const finish=step===4&&mode==='next';
     if(finish && values.draft_title?.trim() && (!Number(values.draft_amount)||!values.draft_date))throw Error('Enter the draft amount and date, or clear its description.');
-    await rpc('save_business_setup',{p_workspace:scope.w.id,p_step:next,p_values:mode==='skip'?{}:values,p_finish:finish});
+    const field=step===2?'categories':'tags';
+    const prior=book().setup?.draft?.[field]??settings()[field];
+    const skipped=prior==null?{}:{[field]:prior};
+    await rpc('save_business_setup',{p_workspace:scope.w.id,p_step:next,p_values:mode==='skip'?skipped:values,p_finish:finish});
     await refresh(finish?'Company setup saved.':mode==='save'?'Setup draft saved.':'',scope);
     if(finish&&data?.w.id===scope.w.id && new URLSearchParams(location.search).get('tab')!=='Overview')await switchToWorkspaceScreen(scope.w.id,'Overview');
   }
@@ -1939,6 +2151,8 @@ const businessLedger = (() => {
   }
   document.addEventListener('input',e=>{
     const f=e.target.form;
+    if(f?.dataset.form==='biz-setup'&&e.target.matches('[data-setup-list] [role=combobox]'))
+      showSetupList(e.target.closest('[data-setup-list]'));
     if(f?.dataset.form==='biz-account')updateAccountPreview(f);
     if(f?.dataset.form==='biz-revise-budget'&&e.target.name==='amount')previewRevision(f);
   });
@@ -2067,6 +2281,11 @@ const businessLedger = (() => {
   });
   document.addEventListener('change',e=>{
     const el=e.target,form=el.form,formName=form?.dataset.form;
+    if(formName==='biz-setup'&&el.name==='currency') {
+      const group=form.querySelector('[data-setup-list=enabled]');
+      if(group)swapSetupCurrency(group,el.value);
+      return;
+    }
     if(formName==='biz-filter'&&form.elements?.period) {
       const {period,from,to}=form.elements;
       if(el===from||el===to)period.value='custom';
