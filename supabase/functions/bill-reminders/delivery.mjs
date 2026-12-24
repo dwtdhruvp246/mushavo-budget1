@@ -1,4 +1,5 @@
 import {subscriptionMail} from './subscription-mail.mjs';
+import {processClosures} from './closure-worker.mjs';
 import {noticeMail} from './notice-mail.mjs';
 const sender = 'notifications@mushavobudget.com';
 const regions = {
@@ -42,6 +43,13 @@ export async function runReminderJob(req, env, fetcher=fetch) {
   if(!hosts || !/^\d+$/.test(account||'') || !client || !secret || !refresh) return reply(503,{error:'Sender setup required'});
   // Authenticate the scheduler before contacting the provider. A failed OAuth refresh never leases a delivery.
   if(!await rpc('reminder_job_authorized',{p_token:jobToken})) return reply(403,{error:'Scheduler authorization required'});
+  // Rollout is opt-in on the private scheduler. An ordinary reminder run
+  // cannot activate irreversible processing through its inbound payload.
+  let closureUnavailable=false;
+  if(env('MUSHAVO_ENABLE_CLOSURES')==='true') {
+    try {await processClosures(db,service,fetcher);}
+    catch {closureUnavailable=true;}
+  }
   const auth=await request('https://'+hosts[0]+'/oauth/v2/token',{method:'POST',body:new URLSearchParams({
     refresh_token:refresh,client_id:client,client_secret:secret,grant_type:'refresh_token'
   })},fetcher);
@@ -98,6 +106,6 @@ export async function runReminderJob(req, env, fetcher=fetch) {
     } catch { /* A timeout after submission has an unknown delivery outcome. */ }
     await finish(outcome,provider);
   }
-  return reply(unavailable.size?503:200,{processed,subscriptionUnavailable:unavailable.has('subscription_mail'),
+  return reply(unavailable.size||closureUnavailable?503:200,{...(closureUnavailable?{closureUnavailable}:{}),processed,subscriptionUnavailable:unavailable.has('subscription_mail'),
     noticeUnavailable:unavailable.has('notice_mail')});
 }

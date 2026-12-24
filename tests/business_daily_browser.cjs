@@ -14,7 +14,8 @@ const budgetRevisions=require('./business_budget_revisions_browser.cjs');
 
 const audit=require('./business_audit_browser.cjs');
 const setupLists=require('./business_setup_lists_browser.cjs');
-async function exercise(width,reportTests,receiptTests,layoutTests,noticeTests,budgetRevisionsTests,auditTests,setupListTests) {
+const closureTests=require('./closure_browser.cjs');
+async function exercise(width,reportTests,receiptTests,layoutTests,noticeTests,budgetRevisionsTests,auditTests,setupListTests,closureTests) {
   const check=(condition,message)=>{if(!condition)throw Error(message);};
   const select=selector=>document.querySelector(selector);
   const flush=()=>new Promise(done=>setTimeout(done,20));
@@ -173,6 +174,7 @@ async function exercise(width,reportTests,receiptTests,layoutTests,noticeTests,b
   await budgetRevisionsTests(page);
   await auditTests(page);
   await setupListTests(page);
+  await closureTests(page);
 }
 
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
@@ -197,7 +199,7 @@ try {
   for(const width of widths) {
     const name='test-'+width+'.html';
     const script='const done=result=>parent.postMessage({width:'+width+',result},"*");'+
-      '('+exercise.toString()+')('+width+','+[reports,receipts,layout,notices,budgetRevisions,audit,setupLists].map(fn=>'('+fn.toString()+')').join(',')+
+      '('+exercise.toString()+')('+width+','+[reports,receipts,layout,notices,budgetRevisions,audit,setupLists,closureTests].map(fn=>'('+fn.toString()+')').join(',')+
       ').then(()=>done("passed")).catch(e=>done(e.stack||String(e)));';
     fs.writeFileSync(path.join(tmp,name),frame+'<script>'+script.replace(/<\/script/gi,'<\\/script')+'</script></body></html>');
     parent+='<output id="result-'+width+'">pending</output><iframe width="'+width+'" height="820" src="'+file(name)+'"></iframe>';
@@ -212,7 +214,7 @@ try {
     const output=new RegExp('<output id="result-'+width+'">([^<]*)</output>').exec(result.stdout)?.[1];
     assert.equal(output,'passed','Business checks at '+width+'px: '+output);
   }
-  console.log('Business daily balances, check alerts, timing differences, role privacy, reports, receipts, setup lists, notifications and layout passed at '+widths.join(', ')+' px in Chrome.');
+  console.log('Business daily balances, check alerts, timing differences, role privacy, reports, receipts, setup lists, account management, notifications and layout passed at '+widths.join(', ')+' px in Chrome.');
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

@@ -321,3 +321,282 @@ if(type==='movement'){await post(q('movements'),{workspace_id:data.w.id,label:v.
 if(type==='ticket'){await post(q('tickets'),{workspace_id:data.w.id,...v})}
 if(dlg.open)dlg.close();await workspace();notify('Saved successfully.')
 });
+
+// Account changes use a fresh, per-dialog server snapshot, never workspace caches.
+const accountClosure = (() => {
+  const labels={account:'Delete my account',workspace:'Delete workspace',transfer:'Transfer ownership',
+    accept:'Accept ownership',leave:'Leave workspace'};
+  const stamp=value=>value&&Number.isFinite(Date.parse(value))?
+    new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'';
+  const command=(action,label,key='',style='')=>'<button type="button" data-closure="'+safe(action)+
+    '" data-key="'+safe(key)+'" class="'+style+'">'+safe(label)+'</button>';
+  const row=content=>content?'<div class="closure-actions">'+content+'</div>':'';
+  const block=items=>items?.length?'<div class="closure-block"><strong>Resolve before continuing</strong><ul>'+
+    items.map(text=>'<li>'+safe(text)+'</li>').join('')+'</ul></div>':'';
+  const itemName=w=>'<bdi>'+safe(w.name)+'</bdi> · '+safe(w.kind)+
+    (w.owned&&w.kind!=='Personal'&&Number.isInteger(w.member_count)?' · Other members '+w.member_count+' · Pending invitations '+w.invitations:'');
+  const eventHistory=r=>r.events?.length?'<details><summary>Activity history</summary><ol>'+
+    r.events.map(e=>'<li>'+safe(e.action)+' · '+safe(stamp(e.at))+'</li>').join('')+'</ol></details>':'';
+  const back=()=>command('back','Back to requests');
+  const retention='<p>Shared payments and proof can remain available to authorised members. Restricted financial, audit and support records may be retained. Backups may contain earlier data.</p>';
+  let current=null;
+  function active(s) {
+    return s&&current===s&&s.host.isConnected&&dlg.open&&s.id===session?.user?.id&&
+      (!s.staff||s.role===adminData?.role&&s.id===adminData.userId);
+  }
+  function paint(s,html,msg='') {
+    if(!active(s))return;
+    s.host.innerHTML='<p role="status" tabindex="-1" class="closure-status">'+safe(msg)+'</p>'+html+
+      '<p role="alert" class="error" hidden></p>';
+    dlg.scrollTop=0;
+    const focus=s.host.querySelector(msg?'[role=status]':'h3,button');
+    focus?.focus({preventScroll:true});
+  }
+  function requestCard(r,staff) {
+    const actions=[];
+    if(!staff) {
+      if(r.can_confirm)actions.push(command('code','Enter email code',r.id,'dark'));
+      if(r.incoming&&r.status==='Awaiting acceptance')actions.push(command('accept','Review offer',r.id),command('decline','Decline',r.id));
+      if(r.can_cancel)actions.push(command('cancel','Cancel request',r.id));
+    }
+    const label=({account:'Account deletion',workspace:'Workspace deletion',transfer:'Ownership transfer',
+      accept:'Ownership acceptance',leave:'Leaving a workspace'})[r.kind]||'Account request';
+    const reference=staff?' · '+safe(r.user_code)+' · '+safe(r.id):'';
+    return '<article><span class="closure-state">'+safe(r.status)+'</span><h4>'+label+'</h4>'+
+      (r.workspace_name?'<p>'+safe(r.workspace_name)+'</p>':'')+
+      '<small>Requested '+safe(stamp(r.created_at))+reference+'</small>'+
+      (r.due_at?'<p>'+(r.status==='Scheduled'?'Scheduled for ':'Due date ')+safe(stamp(r.due_at))+'</p>':'')+
+      (r.detail?'<p>'+safe(r.detail)+'</p>':'')+row(actions.join(''))+eventHistory(r)+'</article>';
+  }
+  function staffView(s) {
+    const results=s.filter?s.requests.filter(r=>r.status===s.filter):s.requests;
+    const choices=['Pending verification','Awaiting acceptance','Scheduled','Processing','Needs confirmation','Cancelled','Completed','Expired'];
+    const statuses=[...new Set([...choices,...s.requests.map(r=>r.status)])];
+    const menu='<label>Request status<select data-closure-filter><option value="">All statuses</option>'+
+      statuses.map(name=>'<option '+(name===s.filter?'selected':'')+'>'+safe(name)+'</option>').join('')+'</select></label>';
+    paint(s,'<h3 tabindex="-1">Deletion centre</h3><p>Read-only review. Customers confirm their own changes. Earlier support reviews remain in Enquiries.</p>'+
+      menu+row(command('refresh','Refresh'))+'<p>'+results.length+' matching requests</p>'+results.map(r=>requestCard(r,true)).join(''));
+  }
+  function workspaceCard(w) {
+    const blockers=w.owned?w.blockers:w.leave_blockers;
+    const controls=w.owned?(w.members?.length?command('transfer','Transfer ownership',w.id):'')+
+      (blockers?.length?'':command('workspace','Delete workspace',w.id,'closure-risk')):
+      (blockers?.length?'':command('leave','Leave workspace',w.id));
+    return '<article><small>'+(w.owned?'You own':'You belong to')+'</small><h4>'+itemName(w)+'</h4>'+
+      block(blockers)+row(controls)+'</article>';
+  }
+  function home(s,message) {
+    s.intent=null;
+    const {account,workspaces,requests,notices}=s.snapshot;
+    const shared=workspaces.filter(w=>w.kind!=='Personal');
+    const open=requests.filter(r=>!['Completed','Cancelled','Expired'].includes(r.status));
+    const past=requests.filter(r=>!open.includes(r));
+    const inbox=(notices||[]).map(n=>'<li>'+safe(n.message)+' <small>'+safe(stamp(n.at))+'</small></li>').join('');
+    paint(s,'<h3 tabindex="-1">Your requests</h3>'+
+      row(command('refresh','Refresh status')+command('download','Download my data'))+
+      (open.length?open.map(r=>requestCard(r,false)).join(''):'<p>No open requests.</p>')+
+      (past.length?'<details><summary>Previous requests ('+past.length+')</summary>'+past.map(r=>requestCard(r,false)).join('')+'</details>':'')+
+      (inbox?'<details><summary>Updates ('+notices.length+')</summary><ul>'+inbox+'</ul></details>':'')+
+      (shared.length?'<h3>Family and Business</h3><p>Manage a single workspace here. You keep your account and your other workspaces.</p>'+
+        shared.map(workspaceCard).join(''):'')+
+      '<h3>Delete my account</h3><p>This includes your Personal workspace and any Family or Business workspaces you still own. You can cancel during the 15-day waiting period.</p>'+
+      block(account.blockers)+(account.blockers?.length?'':row(command('account','Review account deletion','','closure-risk'))),message);
+  }
+  async function load(s,message) {
+    if(!active(s))return;
+    s.intent=null;
+    paint(s,'','Checking requests…');
+    try {
+      const result=await rpc(s.staff?'closure_admin':'closure_centre',{});
+      if(!active(s))return;
+      if(s.staff) {
+        s.requests=result;
+        staffView(s);
+      } else {
+        if(!result?.account||!Array.isArray(result.workspaces)||!Array.isArray(result.requests))throw Error('Refresh to check your account.');
+        s.snapshot=result;
+        home(s,message);
+      }
+    } catch(error) {
+      if(!active(s))return;
+      s.snapshot=null;s.requests=null;
+      paint(s,row(command('refresh','Retry')),error.message||'Could not check requests.');
+    }
+  }
+  async function open(staff=false) {
+    const id=session?.user?.id;
+    if(!id||dlg.open)return;
+    if(staff&&(!['Support','Super Admin'].includes(adminData?.role)||adminData.userId!==id))return;
+    if(!staff&&typeof setWorkspaceDrawer==='function')setWorkspaceDrawer(false);
+    modal(staff?'Account requests':'Account and workspaces','<section class="closure-view"></section>');
+    const s=current={host:dlg.querySelector('.closure-view'),id,staff,role:staff?adminData.role:null,filter:''};
+    const cleanup=()=>{
+      // A previous dialog may deliver its queued close after this one opens.
+      if(current===s&&dlg.open&&s.host.isConnected)return;
+      dlg.removeEventListener('close',cleanup);
+      if(current!==s)return;
+      current=null;
+      s.host.replaceChildren();
+    };
+    dlg.addEventListener('close',cleanup);
+    await load(s);
+  }
+  function review(s,action,key) {
+    const {account,workspaces,requests}=s.snapshot;
+    const offer=action==='accept'&&requests.find(r=>r.id===key&&r.incoming&&r.status==='Awaiting acceptance');
+    const w=action==='account'?null:workspaces.find(w=>w.id===(offer?offer.workspace_id:key));
+    const target=w||account;
+    if(!target.signature||action!=='account'&&!w||action==='accept'&&!offer||
+       action==='account'&&account.blockers?.length||action==='workspace'&&(!w.owned||w.kind==='Personal'||w.blockers?.length)||
+       action==='transfer'&&(!w.owned||!w.members?.length)||action==='leave'&&(w.owned||w.leave_blockers?.length))
+      throw Error('Refresh the list to review your current access.');
+    s.intent={p_action:action,p_signature:target.signature,...(w?{p_workspace:w.id}:{}),...(offer?{p_id:offer.id}:{})};
+    const closing=['account','workspace'].includes(action);
+    const impact={
+      account:'Your sign-in and Personal workspace will be removed. Every workspace you own will close for all members. You will leave all other workspaces.',
+      workspace:'This workspace will close for everyone. Your other workspaces and your sign-in stay active.',
+      leave:'You will lose access as soon as you verify the code. Other members will keep their shared history.',
+      transfer:'The selected member has seven days to accept. You remain the owner until they confirm. You then become a member and can leave separately. Ownership includes control of workspace finances, settings and membership.',
+      accept:'You will become the owner as soon as you verify the code. You will take responsibility for the workspace, its members and billing.'
+    }[action];
+    const people=action==='transfer'?'<label>New owner<select name="target" required><option value="">Choose a member</option>'+
+      w.members.map(m=>'<option value="'+safe(m.id)+'">'+safe(m.name)+' · '+safe(String(m.id).slice(-8))+'</option>').join('')+'</select></label>':'';
+    const scope=w?'<p><strong>'+itemName(w)+'</strong></p>':'<ul>'+workspaces.map(item=>'<li>'+itemName(item)+(item.owned?' · closes':' · you leave')+'</li>').join('')+'</ul>';
+    paint(s,'<h3 tabindex="-1">'+labels[action]+'</h3>'+scope+
+      '<p>'+impact+'</p>'+(closing?'<p>Deletion is permanent after 15 days. Cancel before the scheduled time. Affected members will be notified.</p>':'')+
+      (closing||action==='leave'?retention+row(command('download','Download my data')):'')+
+      form('closure-proof',people+'<label class="closure-agree"><input type="checkbox" name="reviewed" required> I have reviewed who is affected and want to proceed.</label>'+
+        field('Current password','password','password','autocomplete="current-password"'),'Send verification code')+row(back()));
+  }
+  function verify(s,r) {
+    s.intent={p_id:r.id,p_action:'confirm'};
+    const action=labels[r.kind]||'Confirm request';
+    paint(s,'<h3 tabindex="-1">'+action+'</h3>'+(r.workspace_name?'<p>'+safe(r.workspace_name)+'</p>':'')+
+      '<p>Check your email. Enter the eight-digit code within 15 minutes. Never share this code.</p>'+
+      form('closure-code',field('Email code','code','text','inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"'),
+        ['account','workspace'].includes(r.kind)?'Schedule deletion in 15 days':action)+row(command('refresh','Back to requests')));
+  }
+  async function result(s,response,action) {
+    if(!active(s))return;
+    if(response?.status==='Invalid code')throw Error('That code was not accepted. Check your email and try again.');
+    if(response?.status==='Pending verification'&&response.id&&labels[action]) {
+      const w=s.snapshot.workspaces.find(w=>w.id===s.intent.p_workspace);
+      verify(s,{id:response.id,kind:action,workspace_name:w?.name});
+      return;
+    }
+    const message={
+      Scheduled:'Deletion scheduled. You can cancel before the scheduled time.',
+      Completed:'Change completed. Your workspace access has been updated.',
+      Cancelled:'Request cancelled.',
+      'Awaiting acceptance':'Offer sent. The new owner has seven days to accept.',
+      'Needs confirmation':'Workspace access changed. Review the updated information.',
+      Expired:'This request has expired. Review your choices before starting again.'
+    }[response?.status]||'Review the latest status below.';
+    if(response?.status==='Completed'&&typeof workspace==='function') {
+      // Never keep a departed member's old workspace snapshot on screen.
+      if(typeof data!=='undefined')data=null;
+      if(typeof root!=='undefined')root.replaceChildren();
+      history.replaceState(null,'',location.pathname);
+      await workspace();
+    }
+    await load(s,message);
+  }
+  async function submit(type,v,f) {
+    const s=current;
+    if(!active(s)||s.staff||s.busy||!s.intent||!s.host.contains(f))throw Error('Reopen this request.');
+    const body={...s.intent};
+    const isCode=type==='closure-code';
+    if(isCode!==(body.p_action==='confirm'))throw Error('Review the request again.');
+    s.busy=true;
+    const lock=dlg.querySelector('[data-close]');
+    const wait=e=>e.preventDefault();
+    lock.disabled=true;
+    dlg.addEventListener('cancel',wait);
+    let proof;
+    try {
+      let response;
+      if(isCode) {
+        f.elements.code.value='';
+        if(!/^\d{8}$/.test(v.code))throw Error('Enter the eight-digit code from your email.');
+        response=await rpc('closure_command',{...body,p_code:v.code});
+      } else {
+        const email=session.user.email;
+        f.elements.password.value='';
+        if(v.reviewed!=='on'||!email||!v.password)throw Error('Review the impact and enter your current password.');
+        if(body.p_action==='transfer') {
+          if(!s.snapshot.workspaces.find(w=>w.id===body.p_workspace)?.members?.some(m=>m.id===v.target))
+            throw Error('Choose a current member.');
+          body.p_target=v.target;
+        }
+        proof=await api('/auth/v1/token?grant_type=password',{method:'POST',token:null,body:{email,password:v.password}},false);
+        if(!active(s)||!s.host.contains(f)||!proof?.access_token||proof.user?.id!==s.id)
+          throw Error('The signed-in account changed. Review the request again.');
+        response=await api(q('rpc/closure_command'),{method:'POST',token:proof.access_token,body},false);
+      }
+      await result(s,response,body.p_action);
+    } finally {
+      if(proof?.access_token)await api('/auth/v1/logout?scope=local',{method:'POST',token:proof.access_token},false).catch(()=>{});
+      s.busy=false;lock.disabled=false;
+      dlg.removeEventListener('cancel',wait);
+    }
+  }
+  pageForms.set('closure-proof',submit);
+  pageForms.set('closure-code',submit);
+  async function download(s) {
+    const payload=await rpc('closure_export',{});
+    if(!active(s)||!payload)throw Error('Refresh your account before downloading.');
+    const json=JSON.stringify(payload,null,2);
+    if(typeof mobileTransport!=='undefined')await mobileTransport.shareAccountData(json,()=>active(s));
+    else {
+      const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+      const a=document.createElement('a');a.href=url;a.download='Mushavo-Budget-data.json';
+      try { a.click(); } finally { setTimeout(()=>URL.revokeObjectURL(url),30000); }
+    }
+  }
+  document.addEventListener('change',event=>{
+    const s=current;
+    if(active(s)&&s.staff&&s.requests&&event.target.matches?.('[data-closure-filter]')&&s.host.contains(event.target)) {
+      s.filter=event.target.value;staffView(s);
+    }
+  });
+  document.addEventListener('click',async event=>{
+    const button=event.target.closest?.('button[data-closure]');
+    if(!button||button.disabled)return;
+    const {closure:action,key}=button.dataset;
+    if(action==='open'||action==='admin')return open(action==='admin');
+    const s=current;
+    if(!active(s)||s.busy||!s.host.contains(button))return;
+    s.busy=true;
+    let finish;
+    try {
+      if(action==='refresh')return await load(s);
+      if(s.staff||!s.snapshot)return;
+      const request=s.snapshot.requests.find(r=>r.id===key);
+      if(action==='back')home(s);
+      else if(action==='download') {
+        paint(s,'<h3 tabindex="-1">Save a private copy</h3><p>The JSON file includes account details and authorised financial history. It excludes attached files. Save it somewhere private and only share with people you trust.</p>'+
+          row(command('export',typeof mobileTransport==='undefined'?'Download JSON':'Save or share JSON','','dark')+back()));
+      } else if(action==='export') {
+        await download(s);
+        if(active(s))s.host.querySelector('[role=status]').textContent='Export prepared. Check your selected destination.';
+      } else if(action==='code'&&request?.can_confirm)verify(s,request);
+      else if(Object.hasOwn(labels,action))review(s,action,key);
+      else if((action==='cancel'&&request?.can_cancel)||(action==='decline'&&request?.incoming)) {
+        paint(s,'<h3 tabindex="-1">'+(action==='decline'?'Decline transfer?':'Cancel this request?')+'</h3>'+requestCard({...request,can_confirm:false,can_cancel:false,incoming:false},false)+
+          row(command('finish-'+action,action==='decline'?'Decline offer':'Yes, cancel request',key)+back()));
+      } else if((action==='finish-cancel'&&request?.can_cancel)||(action==='finish-decline'&&request?.incoming)) {
+        finish=globalThis.unsavedWork?.begin();
+        const response=await rpc('closure_command',{p_action:action.slice(7),p_id:key});
+        await result(s,response,action.slice(7));
+      }
+    } catch(error) {
+      if(active(s)) {
+        const alert=s.host.querySelector('.error:last-child');
+        alert.textContent=error.message||'Refresh the list and try again.';alert.hidden=false;
+      }
+    } finally {
+      finish?.();s.busy=false;
+    }
+  });
+  return Object.freeze({open});
+})();

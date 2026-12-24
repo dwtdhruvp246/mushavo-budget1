@@ -205,6 +205,9 @@ async function exercise(width) {
   field('file').files=files.files;
   fits('Record a partial payment');
   await submit();
+  // A close queued by the previous payment can arrive after the next save.
+  dlg.dispatchEvent(new Event('close'));
+  await flush();
   const created=writes[1];
   check(dlg.open && writes.length===2 && created.p_workspace===family.id && created.p_bill==='school' &&
     created.p_due===due && created.p_payment===null && created.p_revision===4 &&

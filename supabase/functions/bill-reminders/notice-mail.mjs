@@ -59,8 +59,66 @@ function businessDetails(item) {
     'Sign in to review the latest details. You can change notification preferences in this Business workspace.',
     'Open Business notifications',workspaceLink(item.workspace,'Overview')+'&notices=1'];
 }
+// The templates deliberately omit identities, workspace names, amounts and
+// support notes. Every action still requires the signed-in review screen.
+function closureDetails(item) {
+  const review=['Review account and workspaces','/privacy#requests'];
+  const help=['Contact support','/contact?topic=Support'];
+  if(item.event==='verification') {
+    const actions={account:'request account deletion',workspace:'request workspace closure',
+      transfer:'offer workspace ownership',accept:'accept workspace ownership',leave:'leave a workspace'};
+    if(typeof item.action!=='string'||!Object.hasOwn(actions,item.action)||
+      typeof item.code!=='string'||!/^[0-9]{8}$/.test(item.code))throw Error('Invalid verification notice');
+    return ['Verify your request in Mushavo Budget','Confirm your request',
+      'Your code to '+actions[item.action]+' is '+item.code+'. It expires 15 minutes after you requested it.',
+      'Return to the open form in Mushavo Budget. Never share this code, even with Support. If you didn’t request this, ignore the code and contact Support.',...help];
+  }
+  if(!['account','owner','member'].includes(item.audience))throw Error('Unknown closure audience');
+  const account=item.audience==='account',member=item.audience==='member';
+  const subject=account?'Account deletion':'Workspace closure';
+  switch(item.event) {
+    case 'scheduled':
+    case 'week':
+    case 'day': {
+      const when=endDate(item.expires_at);
+      const action=account?'Your account and any workspaces you own will close on ':
+        member?'You will lose access to a shared workspace on ':'Your workspace will close and its members will lose access on ';
+      const reminder=item.event==='scheduled'?' scheduled':item.event==='week'?' · 7-day reminder':' · 1-day reminder';
+      return [subject+reminder,subject+reminder,action+when+'.',
+        member?'Save a copy of records you can access before that date. Contact the workspace owner about this change.':
+          'Download your data or cancel this request before the deadline. If you didn’t request it, sign in to cancel it and contact Support.',...review];
+    }
+    case 'cancelled':
+      return [subject+' cancelled',subject+' cancelled','The scheduled change has been cancelled.',...review];
+    case 'blocked':
+      return [subject+' paused',subject+' paused',
+        member?'The planned closure is on hold. Contact the workspace owner for more information.':
+          'The scheduled change could not proceed. Sign in to review what changed and any remaining steps.',...review];
+    case 'completed':
+      if(account)throw Error('Account completion requires a deletion receipt');
+      return ['Workspace closure complete','Workspace closed',
+        'A workspace has closed. Its members can no longer open it. Your other workspaces are unaffected.',...help];
+    case 'offered':
+      return ['Workspace ownership offer','Workspace ownership offer',member?
+        'You have been offered ownership of a workspace. Sign in to review the responsibilities before accepting or declining.':
+        'You offered ownership of a workspace to a member. Ownership stays with you until they accept.',
+        ...(item.expires_at?['The offer expires on '+endDate(item.expires_at)+'.']:[]),...review];
+    case 'accepted':
+      return ['Workspace ownership changed','Ownership transfer complete',
+        'An ownership offer was accepted. Sign in to check your current role and access.',...review];
+    case 'declined':
+      return ['Workspace ownership offer ended','Ownership offer ended',
+        'The offer ended without a transfer of ownership.',...review];
+    case 'left':
+      return ['Workspace membership changed','Workspace membership changed',
+        member?'A member left your workspace. Sign in to review access.':'You left a workspace. Shared payment history stays with the workspace.',...review];
+    default:throw Error('Unknown closure event');
+  }
+}
 function details(item) {
   switch(item.kind) {
+    case 'closure':
+      return closureDetails(item);
     case 'business':
       return businessDetails(item);
     case 'business_invite':

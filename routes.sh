@@ -24,6 +24,9 @@ node tests/business_reporting_periods.cjs
 node tests/business_budget_revisions.cjs
 node tests/business_audit.cjs
 node tests/business_setup_lists.cjs
+node tests/closure_ui.cjs
+node tests/closure_mail.mjs
+node tests/closure_worker.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
 node tests/policy_versions.cjs

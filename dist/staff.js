@@ -617,7 +617,7 @@ function renderStaffPage(tab, role, payload, offset=0, search) {
         'New subscription invoices will appear here.')};
     }
     case 'Enquiries':
-      return {body:bar+list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
+      return {body:bar+'<div class="closure-actions"><button type="button" data-closure="admin">Deletion centre</button></div>'+list('Customer enquiries',i=>line([i.name,i.topic].filter(Boolean).join(' · '),[i.email,i.country,i.status,i.message].filter(Boolean).join(' · '),
         i.status!=='Closed'?action('Close enquiry','close-enquiry',i.id):''),'New contact enquiries will appear here.')};
     case 'Support':
       return {tickets:rows,body:bar+list('Support tickets',i=>line(i.subject,i.status,action('Open thread','thread',i.id)),
@@ -1707,7 +1707,7 @@ const staffBell=(()=>{
 
 // Bump this only after installing and checking the corresponding website APK.
 // It prefills the first draft, never overrides saved values or publishes a notice.
-const androidDownloadVersion='1.3.23';
+const androidDownloadVersion='1.3.24';
 // The website reads the latest revision on demand so opening Settings needs
 // only the navigation request. Never cache a draft in navigation history.
 function staffAndroidPanel() {

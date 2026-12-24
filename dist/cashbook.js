@@ -463,8 +463,13 @@ pageForms.set('cash-payment',async(_,v,f)=>{
       else if(dlg.open && f.isConnected && cashCurrent(scope)) {
         f.querySelector('button[type=submit]').textContent='Retry receipt';
         if(!picker.onClose) {
-          picker.onClose=()=>{if(!picker.complete && cashCurrent(scope))void workspace();};
-          dlg.addEventListener('close',picker.onClose,{once:true});
+          picker.onClose=()=>{
+            // A queued close from an earlier dialog cannot dismiss a receipt retry.
+            if(dlg.open && f.isConnected)return;
+            dlg.removeEventListener('close',picker.onClose);
+            if(!dlg.open && !picker.complete && cashCurrent(scope))void workspace();
+          };
+          dlg.addEventListener('close',picker.onClose);
         }
         throw Error('Payment and Cash Out saved. Retry to attach the receipt.');
       } else message='Payment saved. Open the payment to attach its receipt.';

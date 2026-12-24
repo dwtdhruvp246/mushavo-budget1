@@ -194,8 +194,8 @@ do $$begin
   assert (public.cashbook_access(pg_temp.home())->>'expires_at')::timestamptz=current_setting('test.deadline')::timestamptz;
 end $$;
 
--- Deletion by another owner can unlink a Family payment from a suspended
--- private ledger. Its transaction snapshot and balance must survive.
+-- The legacy API must not unlink a Family transaction from a suspended
+-- private ledger. Preserve coverage of the earlier FK cleanup separately.
 select set_config('request.jwt.claim.sub',pg_temp.k(2)::text,true);
 select public.save_dashboard_schedule(pg_temp.k(50),false,pg_temp.k(3),'Household',4,'USD','Other',
   pg_temp.k(1),'Once-off',1,current_date,0,'');
@@ -207,7 +207,17 @@ update public.workspaces set suspended=true where id=pg_temp.home();
 set local role authenticated;
 select pg_temp.check_cash('suspended',false);
 select set_config('request.jwt.claim.sub',pg_temp.k(2)::text,true);
-select public.family_delete(pg_temp.k(3),'Shared home');
+do $$begin
+  begin perform public.family_delete(pg_temp.k(3),'Shared home');assert false;
+  exception when sqlstate 'PT409' then null; end;
+end$$;
+reset role;
+do $$begin
+  assert exists(select from public.movements where source_name='Household' and payment_id is not null and amount=-4 and reversal is null);
+end$$;
+-- Simulate historic FK cleanup on this disposable record only.
+delete from public.payments where bill_id=pg_temp.k(50);
+set local role authenticated;
 select set_config('request.jwt.claim.sub',pg_temp.k(1)::text,true);
 do $$begin
   assert exists(select from public.movements where source_name='Household' and payment_id is null and amount=-4 and reversal is null);

@@ -18,7 +18,7 @@ function familyOwnerSummary(w,h) {
     '<dl class="fh-metrics">'+stats.map(([label,count])=>'<div><dt>'+label+'</dt><dd>'+safe(count)+'</dd></div>').join('')+'</dl></div>'+
     '<div><div class="fh-actions fh-owner-actions">'+familyButton(seatLabel,'seats',{tone:'fh-green',disabled:!h.editable||h.pending_seats||h.paid>=100})+
     familyButton('Edit family name','rename',{disabled:!h.editable})+familyButton('Delete family','delete',{tone:'fh-danger',disabled:!h.editable})+
-    '</div><p class="fh-small">Permanently removing a family also removes all of its related data.</p></div></section>';
+    '</div><p class="fh-small">Review ownership and financial records before scheduling deletion. You can cancel for 15 days.</p></div></section>';
 }
 function familyCreatePanel(w,h) {
   if (!h.can_create) {
@@ -296,8 +296,7 @@ document.addEventListener('click',async event=>{
   } else if (action==='rename') {
     familyDialog('Family details','',familyDialogForm('rename',field('Family name','name','text','maxlength="100" value="'+safe(w.name)+'"'),'Save family name','Close',false,selected),'[name=name]');
   } else if (action==='delete') {
-    familyDialog('Delete '+w.name+'?','All of this family’s data will be permanently deleted.',
-      familyDialogForm('delete','','Delete family','Cancel',true,selected+' data-name="'+safe(w.name)+'"'),'[data-close]');
+    await accountClosure.open();
   } else if (action==='remove' || action==='cancel-invite') {
     const removing=action==='remove';
     familyDialog(removing?'Remove this member?':'Cancel this invitation?',
@@ -328,7 +327,7 @@ document.addEventListener('click',async event=>{
     finally {finish?.();button.disabled=false;}
   }
 });
-for (const action of ['invite','create','remove','rename','delete','cancel-invite']) {
+for (const action of ['invite','create','remove','rename','cancel-invite']) {
   pageForms.set('family-'+action,async (_type,v,f)=>{
     const id=f.dataset.workspace, subject=f.dataset.id;
     if (id && id!==data?.w.id) throw Error('Your selected workspace changed. Reopen the form.');
@@ -352,13 +351,6 @@ for (const action of ['invite','create','remove','rename','delete','cancel-invit
     } else if (action==='cancel-invite') {
       await rpc('manage_invite',{p_id:subject,p_status:'Cancelled'});
       await familyUpdated('Invitation cancelled.');
-    } else {
-      const home=personalCurrencyWorkspace();
-      await rpc('family_delete',{p_workspace:id,p_name:f.dataset.name});
-      dlg.close();
-      await switchToWorkspaceScreen(home.id,'Family & Members',{refresh:true});
-      try {await drainFamilyReceipts();notify('Family deleted.');}
-      catch {notify('Family deleted. Private receipt cleanup will retry when you visit this page.');}
     }
   });
 }

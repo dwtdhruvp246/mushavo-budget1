@@ -115,6 +115,7 @@ budget_tables=(
   mushavo_internal.business_accounts mushavo_internal.business_entries
   mushavo_internal.business_checks mushavo_internal.business_opening_history mushavo_internal.business_opening_drafts
   mushavo_internal.business_audit_events
+  mushavo_internal.closures mushavo_internal.closure_events mushavo_internal.closure_notices
 )
 budget_fingerprints() {
   db -At -v tables="${budget_tables[*]}" -v phase="$1" <<'SQL'
@@ -130,7 +131,8 @@ $query$, name,
 from unnest(string_to_array(:'tables',' ')) as t(name) order by name collate "C"
 \gexec
 select format('select %L, last_value, is_called from %s', sequence_name, sequence_name::regclass)
-from pg_get_serial_sequence('mushavo_internal.billing_history','id') as seq(sequence_name)
+from (values (pg_get_serial_sequence('mushavo_internal.billing_history','id')),
+             (pg_get_serial_sequence('mushavo_internal.closure_events','id'))) as seq(sequence_name) order by sequence_name
 \gexec
 SQL
 }
@@ -186,6 +188,12 @@ select format('alter table %s enable %s trigger %I',relation,
 -- Rebuild only open work after the trigger-free restore. Do not replay deliveries.
 select mushavo_internal.seed_staff_alerts();
 do $$begin
+  if not exists(select from mushavo_internal.closures c join mushavo_internal.closure_events e
+      on e.request_id=c.id where c.id='98000000-0000-4000-8000-000000000024'
+      and c.status='Cancelled' and e.action='Cancelled')
+    then raise exception 'Cancelled request or its audit entry missing after restore'; end if;
+end$$;
+do $$begin
   if not exists(select from mushavo_internal.business_audit_events
       where section='Team' and action='Invitation created' and not legacy)
     then raise exception 'Business invitation history missing from restored journal'; end if;
@@ -203,7 +211,7 @@ start_stack "$source_project" true
 migrate
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_budget_revisions business_audit_access business_audit_team business_audit_finance; do
+for suite in payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
@@ -224,12 +232,18 @@ db -c "update auth.users set confirmation_sent_at=now()-interval '2 days'
   where email='fixture-email-aged@example.com' and email_confirmed_at is null"
 node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" expired
 recovery backup
+# A cancelled fixture exercises both the request and its append-only journal.
+db -c "insert into mushavo_internal.closures(id,user_id,kind,status)
+  select '98000000-0000-4000-8000-000000000024',user_id,'account','Cancelled'
+  from public.users order by user_id limit 1"
 reminder_preference=$(db -At -v source=true -f - <"$repo/tests/reminder_recovery.sql")
 budget_fingerprints source >"$sandbox/budget-before"
 dump_tables=()
 for table in "${budget_tables[@]}"; do dump_tables+=(--table="$table"); done
 billing_sequence=$(db -Atc "select pg_get_serial_sequence('mushavo_internal.billing_history','id')::regclass")
 dump_tables+=(--table="$billing_sequence")
+closure_sequence=$(db -Atc "select pg_get_serial_sequence('mushavo_internal.closure_events','id')::regclass")
+dump_tables+=(--table="$closure_sequence")
 in_db pg_dump -h 127.0.0.1 -U supabase_admin -d postgres --data-only \
   --no-owner --no-privileges "${dump_tables[@]}" >"$sandbox/fixture.sql"
 backup_time=$(date +%s)
@@ -244,10 +258,11 @@ if ! cmp -s "$sandbox/budget-before" "$sandbox/budget-after"; then
   echo "::error::Restored budget table counts or data differ from the source." >&2
   exit 1
 fi
-echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, and the billing history sequence."
+echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, a cancelled closure, and both journal sequences."
 db -v source=false -v preference="$reminder_preference" -f - <"$repo/tests/reminder_recovery.sql" >/dev/null
 echo "Verified independent ZW and ZA payment settings and revision history, empty disabled mail queues, and fresh bill reminder opt-in."
 recovery restore
+node "$repo/tests/closure_live.mjs" "$sandbox/$active.json" "$active"
 now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" immediate

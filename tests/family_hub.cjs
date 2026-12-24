@@ -84,7 +84,10 @@ assert.doesNotMatch(c.familyHubScreen({...memberScope,spaces:[home,company]}),/d
 assert.doesNotMatch(c.familyHubScreen({...memberScope,w:joined}),/data-open-family/);
 assert.doesNotMatch(c.familyHubScreen({...memberScope,userId:'different'}),/data-open-family/);
 assert.equal(calls.length,0,'The family list must not fetch a roster per workspace.');
-assert.equal(pageForms.size,6);
+assert.equal(pageForms.size,5);
+assert.equal(pageForms.has('family-delete'),false);
+assert.doesNotMatch(file,/rpc\('family_delete'/);
+assert.match(file,/accountClosure\.open\(\)/);
 (async()=>{
   const a=c.refreshFamilyNotifications(),b=c.refreshFamilyNotifications();
   assert.equal(calls.length,1);
