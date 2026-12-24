@@ -67,7 +67,11 @@ async function exercise(){
     check(title()==='New <b>label</b>'&&!pins()[0].querySelector('b'),'Unsafe or stale text');
     select('#app').innerHTML='<main><h1>Signed out</h1></main>';
     await paint();
-    check(!pins().length,'Stale title after account change');
+    // A browser may retain the scroll position during a route replacement.
+    // No label from the previous account can appear, even before scrolling up.
+    check(pins().every(p=>p.textContent==='Signed out'),'Stale account title '+title()+' at '+width);
+    await move(0);
+    check(!pins().length,'Pinned a title at the beginning of a new page');
   }
   await mount(work('<div class="family-hub"><div class="fh-ledgers">'+panel('fh-panel','Members','first')+
     panel('fh-panel','Invitations','second')+'</div></div>'),1540,'workspace');
@@ -122,9 +126,9 @@ async function run(){
     console.log('Chrome verified section handoffs, navigation offsets, account switches, desktop columns and narrow screens.');
   }finally{
     clearTimeout(timer);
-    if(child?.pid&&child.exitCode===null){const closed=new Promise(ok=>child.once('exit',ok));child.kill();await closed}
-    server.closeAllConnections();server.close();
-    fs.rmSync(profile,{recursive:true,force:true,maxRetries:4,retryDelay:150});
+    if(child?.pid&&child.exitCode===null){const closed=new Promise(ok=>child.once('close',ok));child.kill();await closed}
+    server.closeAllConnections();await new Promise(ok=>server.close(ok));
+    await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:180});
   }
 }
 run().catch(error=>{console.error(error);process.exitCode=1});
