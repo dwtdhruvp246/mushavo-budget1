@@ -296,3 +296,30 @@ body:has(#release-update-notice)::after { content: ""; display: block; height: v
 @media print {
   .back-to-top, .workspace-return { display: none; }
 }
+
+/* Account lifecycle. Keep confirmations separate from the workspace forms. */
+.closure-entry{display:grid;gap:8px;padding:16px;margin-block:12px;border:1px solid var(--mb-border,#cbd5e1);border-inline-start:4px solid var(--mb-danger,#b42318);background:var(--mb-card,#fff);border-radius:12px;overflow-wrap:anywhere;min-width:0}
+.closure-entry :is(h2,p){margin:0}
+.closure-entry h2{font-size:1.06rem}
+.closure-entry p,.closure-view small{font-size:.87rem;color:var(--mb-muted,#475569)}
+.closure-entry button{justify-self:start}
+#dialog[open]:has(.closure-view){width:min(94vw,40rem);max-height:90vh;max-height:90dvh;overscroll-behavior:contain}
+.closure-view{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere;color:var(--mb-ink,#0f172a);line-height:1.5}
+.closure-view :is(h3,h4,p,ul,ol){margin:0}
+.closure-view h3{font-size:1.08rem;margin-top:6px}
+.closure-view article,.closure-view details,.closure-view .closure-block{border:1px solid var(--mb-border,#cbd5e1);padding:12px;border-radius:12px;min-width:0}
+.closure-view article{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.closure-view summary{font-weight:650;cursor:pointer}
+.closure-view :is(ul,ol){padding-inline-start:20px}
+.closure-view .closure-block{border-inline-start:4px solid #d97706}
+.closure-view .closure-state{justify-self:start;background:var(--mb-mint,#ecfdf5);color:var(--mb-dark,#075e56);font-size:.8rem;border-radius:8px;font-weight:680;padding:.18rem .64rem}
+.closure-view .closure-status:empty{display:none}
+.closure-view .closure-status{border-inline-start:3px solid var(--mb-green,#047857);padding-inline-start:10px}
+.closure-actions{display:flex;flex-wrap:wrap;gap:8px}
+.closure-actions button,.closure-entry button{min-height:44px;font-size:.91rem;max-width:100%;padding:.6rem .88rem}
+.closure-view button.closure-risk{border-color:#b42318;color:#991b1b;background:#fff7f7}
+#dialog .closure-view .closure-agree{display:flex;flex-direction:row;align-items:flex-start;gap:10px;line-height:1.45}
+#dialog .closure-view .closure-agree input{width:20px;min-width:20px;height:20px;min-height:20px;padding:0;margin:2px 0 0}
+#dialog .closure-view :is(input,select){min-width:0;max-width:100%}
+#dialog .closure-view label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0}
+@media(max-width:400px){.closure-actions button,.closure-entry button{width:100%}.closure-view article{padding:10px}}

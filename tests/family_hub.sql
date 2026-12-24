@@ -353,9 +353,12 @@ end$$;
 reset role;
 update public.workspaces set suspended=false where id='fa200000-0000-4000-a000-000000000001';
 set local role authenticated;
-select public.family_delete('fa200000-0000-4000-a000-000000000001','Green family');
 do $$begin
-  assert not exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000001');
+  begin
+    perform public.family_delete('fa200000-0000-4000-a000-000000000001','Green family');
+    raise exception 'A legacy delete bypassed mandatory verification';
+  exception when sqlstate 'PT409' then null; end;
+  assert exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000001');
   assert exists(select from public.workspaces where id='fa200000-0000-4000-a000-000000000003' and name='Second family');
   assert exists(select from public.workspaces where kind='Personal' and owner_id=auth.uid());
 end$$;

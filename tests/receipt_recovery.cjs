@@ -220,8 +220,9 @@ async function run() {
     await delay(3200);
     await assert.rejects(request(shortRoute,{bytes:true}),/returned 4\d\d/,'An already-issued link expires even when the object still exists');
     token=signedIn.access_token;
-    await request('/rest/v1/rpc/family_delete',{method:'POST',body:{p_workspace:family,p_name:'Receipt rehearsal'}});
-    await discard(familyProof);
+    await assert.rejects(request('/rest/v1/rpc/family_delete',{method:'POST',body:{p_workspace:family,p_name:'Receipt rehearsal'}}),
+      /returned 409/,'Old clients cannot delete a Family immediately');
+    await sign(familyProof);
     assert.deepEqual(await request('/rest/v1/rpc/family_cleanup_paths',{method:'POST',body:{}}),[]);
     const recovered=await budget.seed(request,provision,spaces[0].id,signedIn.user.id,second.user.id,payment);
     const companyPath='business/payment/'+recovered.corrected+'/'+randomUUID()+'.pdf';

@@ -18,7 +18,9 @@ const policyContent = (() => {
   }
   function privacy(signedIn) {
     const review = signedIn
-      ? '<div data-account-deletion><button type="button" class="dark" data-privacy-action="open">Review account deletion</button><p role="status" data-privacy-feedback></p></div>'
+      ? '<p><a class="pub-link" href="/workspace/?manage=deletion">Manage account and workspace deletion, ownership transfers and data downloads</a></p>'+
+        '<p>For a separate support review, use the form below. A support review alone never schedules deletion.</p>'+
+        '<div data-account-deletion><button type="button" class="dark" data-privacy-action="open">Review account deletion</button><p role="status" data-privacy-feedback></p></div>'
       : '<p><a class="pub-link" href="/sign-in?next=privacy">Sign in to review account deletion</a></p>';
     return page(versions.privacy, 'Privacy policy', 'How Mushavo Budget handles information on the website and in the Android app. You can <a href="#requests">request your data or account deletion</a> and <a href="#changes">review what changed</a>.', [
       operator(),

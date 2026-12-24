@@ -197,6 +197,7 @@ function workspaceSidebar(w,current) {
     '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,managementStart))+
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(managementStart)):links(tabs))+'</nav>'+
     profile+workspaceBell(true)+(business&&personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':'')+
+    '<button type="button" class="rail-action" data-closure="open">'+workspaceIcon('settings')+'Account &amp; data</button>'+
     (globalThis.mushavoTheme?.control()||'')+
     '<button type="button" class="rail-action" data-signout>'+workspaceIcon('signout')+'Sign out</button>'+
     '<footer>'+(business?(personalId?'<a href="'+workspaceUrl('Support',personalId)+'">Private support</a>':''):

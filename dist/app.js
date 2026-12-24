@@ -198,6 +198,10 @@ function settingsCard(title,icon,body) {
   return '<section class="panel settings-card"><header class="settings-card-head"><span class="settings-icon">'+staffIcon(icon)+
     '</span><h2>'+safe(title)+'</h2></header><div class="settings-card-body">'+body+'</div></section>';
 }
+function closureSettings() {
+  return '<section class="closure-entry"><h2>Danger zone</h2><p>Download your data, manage workspace ownership or request deletion.</p>'+
+    '<button type="button" data-closure="open">Manage account and workspaces</button></section>';
+}
 function workspaceSettings() {
   const home=personalCurrencyWorkspace(), w=data.w;
   const account=settingsCard('Account settings','users',
@@ -206,7 +210,7 @@ function workspaceSettings() {
     '<div class="settings-links"><a href="/privacy#requests">Privacy and account data requests</a><a href="/terms">Terms of use</a>'+
     (data.staff?.length?'<a href="/admin">Open platform console</a>':'')+'</div>');
   const reminders=settingsCard('Bill reminders','clock',
-    '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'));
+    '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'))+closureSettings();
   let currencies=home?settingsCard('My budgeting currencies','finance',
     '<p>Your default currency is used for estimates across your workspaces.</p>'+
     form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies,'Country, name or code'),'Save currencies')):'';
@@ -608,6 +612,11 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       }
     }
     drawWorkspace();
+
+    if(params.get('manage')==='deletion'&&!dlg.open) {
+      history.replaceState(null,'',workspaceUrl(section,scope.w.id));
+      return accountClosure.open();
+    }
     recordWorkspaceVisit(scope);
     const openingBell=params.get('invitations')==='1' && section==='Dashboard' && scope.w.kind==='Personal';
     void checkPageInvitations(scope,section,params,openingBell);
@@ -763,7 +772,7 @@ if (workspaceDay!==day) {
   if (followCurrentMonth) month=day.slice(0,7);
 }
 if(t==='Subscription' || t==='Subscription & Billing') return writeWorkspaceScreen(t,renderWorkspaceBilling(data));
-if(w.kind==='Business' && t!=='Team')return writeWorkspaceScreen(t,businessLedger.render(t));
+if(w.kind==='Business' && t!=='Team')return writeWorkspaceScreen(t,businessLedger.render(t)+(t==='Settings'?closureSettings():''));
 if(t==='Dashboard')return writeWorkspaceScreen(t,commandCenter());
 if(t==='Family & Members')return writeWorkspaceScreen(t,familyHubScreen(data));
 if(t==='Cashbook')return writeWorkspaceScreen(t,cashbook());
