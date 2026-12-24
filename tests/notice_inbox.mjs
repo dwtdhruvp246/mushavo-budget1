@@ -92,8 +92,10 @@ try {
     update mushavo_internal.notice_mail_config set enabled_at=null,last_wake_tx=null;
     delete from mushavo_internal.notice_mail where recipient in ('${owner}','${inviter}');
     delete from public.invites where workspace_id='${company}';
-    delete from public.workspaces where owner_id in ('${owner}','${inviter}');
-    delete from auth.users where id in ('${owner}','${inviter}');
+    -- Keep the fictional Business and its owner until the isolated stack
+    -- is discarded. Verify its permanent invitation history in the restore.
+    delete from public.workspaces where owner_id='${owner}';
+    delete from auth.users where id='${owner}';
     commit;`);
 }
 console.log('Disposable inbox received one welcome and one private Business invitation, including simultaneous sender runs.');

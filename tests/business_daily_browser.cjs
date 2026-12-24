@@ -12,7 +12,8 @@ const layout=require('./business_layout_browser.cjs');
 const notices=require('./business_notices_browser.cjs');
 const budgetRevisions=require('./business_budget_revisions_browser.cjs');
 
-async function exercise(width,reportTests,receiptTests,layoutTests,noticeTests,budgetRevisionsTests) {
+const audit=require('./business_audit_browser.cjs');
+async function exercise(width,reportTests,receiptTests,layoutTests,noticeTests,budgetRevisionsTests,auditTests) {
   const check=(condition,message)=>{if(!condition)throw Error(message);};
   const select=selector=>document.querySelector(selector);
   const flush=()=>new Promise(done=>setTimeout(done,20));
@@ -169,6 +170,7 @@ async function exercise(width,reportTests,receiptTests,layoutTests,noticeTests,b
   await layoutTests(page);
   await noticeTests(page);
   await budgetRevisionsTests(page);
+  await auditTests(page);
 }
 
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
@@ -193,7 +195,7 @@ try {
   for(const width of widths) {
     const name='test-'+width+'.html';
     const script='const done=result=>parent.postMessage({width:'+width+',result},"*");'+
-      '('+exercise.toString()+')('+width+','+[reports,receipts,layout,notices,budgetRevisions].map(fn=>'('+fn.toString()+')').join(',')+
+      '('+exercise.toString()+')('+width+','+[reports,receipts,layout,notices,budgetRevisions,audit].map(fn=>'('+fn.toString()+')').join(',')+
       ').then(()=>done("passed")).catch(e=>done(e.stack||String(e)));';
     fs.writeFileSync(path.join(tmp,name),frame+'<script>'+script.replace(/<\/script/gi,'<\\/script')+'</script></body></html>');
     parent+='<output id="result-'+width+'">pending</output><iframe width="'+width+'" height="820" src="'+file(name)+'"></iframe>';

@@ -271,3 +271,41 @@
 @media(max-width:420px){
   .biz-period{grid-template-columns:minmax(0,1fr)}
 }
+
+
+/* Business audit register and record timelines */
+.biz-audit-form{grid-template-columns:minmax(0,2fr) repeat(2,minmax(145px,1fr));margin-top:0}
+.biz-audit-form>:is(.biz-filters,.error,.biz-dialog-actions){grid-column:1/-1;min-width:0}
+.biz-audit-form :is(input,select){box-sizing:border-box;width:100%;min-width:0}
+.biz-audit-form .biz-meta{margin:10px 0 0}
+.biz-audit-form .biz-dialog-actions{gap:7px}
+.biz-audit-list{margin:8px 0;min-width:0;overflow-wrap:anywhere}
+.biz-audit-event{position:relative;min-width:0;padding:0 0 19px 22px;margin:0;line-height:1.4}
+.biz-audit-event::before{content:"";position:absolute;inset:9px auto -9px 5px;width:1px;background:var(--mb-border)}
+.biz-audit-event:last-child{padding-bottom:0}
+.biz-audit-event:last-child::before{display:none}
+.biz-audit-event::after{content:"";position:absolute;top:4px;left:0;width:7px;height:7px;border:2px solid var(--mb-green);border-radius:50%;background:var(--mb-canvas)}
+.biz-audit-event p,.biz-audit-event .biz-meta{margin:3px 0}
+.biz-audit-event p{font-size:.9rem;white-space:pre-wrap}
+.biz-audit-event small{font-size:.8rem;color:var(--mb-muted)}
+.biz-audit-event>.biz-btn{margin-top:5px}
+.biz-audit-line{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;justify-content:space-between;margin-bottom:3px}
+.biz-audit-line>*{min-width:0;max-width:100%}
+.biz-audit-line strong{color:var(--mb-dark);font-variant-numeric:tabular-nums}
+.biz-audit-event dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;margin:7px 0;padding:9px 12px;border-radius:9px;background:var(--mb-canvas);font-size:.85rem}
+.biz-audit-event dd{margin:0;white-space:pre-wrap}
+.biz-audit-event dt{font-weight:650;color:var(--mb-muted)}
+@media(max-width:860px){
+  .biz-audit-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .biz-audit-form>label:first-child{grid-column:1/-1}
+}
+@media(max-width:450px){
+  .biz-audit-form{grid-template-columns:minmax(0,1fr)}
+  .biz-audit-event dl{grid-template-columns:minmax(0,1fr);gap:1px}
+  .biz-audit-event dd+dt{margin-top:5px}
+}
+@media print{
+  .biz-report-print .biz-audit-event{padding:7px 0;border-block-start:1px solid #aaa}
+  .biz-report-print .biz-audit-event::before,.biz-report-print .biz-audit-event::after{display:none}
+  .biz-report-print .biz-audit-event :is(strong,small,dt,dd){color:#111}
+}

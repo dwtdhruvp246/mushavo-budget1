@@ -85,5 +85,6 @@ const rows={...empty(),income:[{id:'i',title:'Sales',party:'Buyer',currency:'USD
 const m=model(rows);assert.equal(m.income.length,0);let details;
 Object.assign(ctx,{dlg:{open:false},modal:(_,msg)=>details=msg,notify:assert.fail});
 handlers.get('click')({target:{closest:()=>({dataset:{biz:'view',value:'income/i'}})}});
-assert.match(details,/Duplicate.*Voided on/);assert.doesNotMatch(details,/Recorded by|Reversed by|Voided by|Reversed on/);log('Voided income detail',details.replace(/<[^>]+>/g,' ').replace(/ +/g,' ').trim());
+assert.match(details,/Duplicate.*Voided on/);assert.match(details,/Recorded by[\s\S]*owner[\s\S]*Voided by[\s\S]*reviewer/);
+assert.doesNotMatch(details,/Reversed by|Reversed on/);log('Voided income detail',details.replace(/<[^>]+>/g,' ').replace(/ +/g,' ').trim());
 }

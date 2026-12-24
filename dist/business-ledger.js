@@ -1,7 +1,7 @@
 'use strict';
 
 const businessLedger = (() => {
-  const screens = ['Overview','Accounts','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Settings'];
+  const screens = ['Overview','Accounts','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Audit History','Settings'];
   const sources = ['Cash','Bank transfer','Mobile money','Card','Other'];
   const financeRole = role => ['Owner','Reviewer'].includes(role);
   const finance = () => financeRole(data.businessBook?.read_role || data.role) || data.w.owner_id===session.user.id;
@@ -15,12 +15,12 @@ const businessLedger = (() => {
   };
   const emptyBook = {bills:[],payments:[],requests:[],income:[],budgets:[],setup:null};
   const book = () => data.businessBook || emptyBook;
-  const resources = tab => screens.includes(tab) ? ['role','businessBook'] : [];
-  const read = (name,scope) => rpc('business_book',{p_workspace:scope.w.id});
+  const resources = tab => tab==='Audit History'?['role','businessBook','businessAudit']:screens.includes(tab) ? ['role','businessBook'] : [];
+  const read = (name,scope) => name==='businessAudit'?rpc('business_audit',{p_workspace:scope.w.id,p_record:null}):rpc('business_book',{p_workspace:scope.w.id});
   const configuring = (w,role) => w.business_setup_complete===false && (role==='Owner' || w.owner_id===session?.user?.id);
   const unavailable = w => w.suspended || !w.paid_through || Date.parse(w.paid_through)<=Date.now();
   const readOnly = () => unavailable(data.w) || data.businessBook?.read_only===true || data.businessBook===null;
-  const allowedAction = op => !readOnly() || ['view','view-proof','prev','next','reset','renew','acct-open','acct-view','acct-list','acct-prev','acct-next','budget-period','budget-history'].includes(op);
+  const allowedAction = op => !readOnly() || (op.startsWith('audit-')&&!['audit-csv','audit-print'].includes(op)) || ['view','view-proof','prev','next','reset','renew','acct-open','acct-view','acct-list','acct-prev','acct-next','budget-period','budget-history'].includes(op);
   const receiptOption = () => typeof businessReceipts==='undefined'?'':businessReceipts.option;
   const requireWritable = () => {if(readOnly())throw Error('This workspace is read-only. Refresh after renewal to make changes.');};
   function companyDate(stamp) {
@@ -489,7 +489,7 @@ const businessLedger = (() => {
     const lock=b.periodEnd<day?'This period has ended.':b.revision_locked?'This target is locked.':'';
     const revisions=b.original_amount!=null?'<h3>Revision history</h3><p>Original target · '+safe(money(b.original_amount,b.currency))+'</p>'+
       (history?'<p class="biz-meta">Times in '+safe(timeZone)+'</p><ol class="biz-budget-history">'+history+'</ol>':empty('No revisions.')):'';
-    layoutDialog('Budget',budgetDates(b),budgetDetails(b)+reviseButton(b,day)+(lock?empty(lock):'')+revisions);
+    layoutDialog('Budget',budgetDates(b),budgetDetails(b)+auditLink('budget/'+b.id)+reviseButton(b,day)+(lock?empty(lock):'')+revisions);
   }
   const revisionForms=new WeakMap();
   function reviseBudget(b) {
@@ -704,6 +704,243 @@ const businessLedger = (() => {
       reportSummary(d)+(typeof spendingTrends==='undefined'?'':spendingTrends.business(d))+
       group('Report detail','Underlying records',pagedRows('Reports',d.rows))+'</div>';
   }
+  // Audit records are evidence, never inputs to cash, budget or liability totals.
+  const auditFinanceAreas=new Set(['Payments','Income','Bills','Requests','Accounts','Receipts','Budgets']);
+  function auditRole() {
+    if(!data?.businessBook||!session?.user?.id||!data.w?.id||data.userId!==session.user.id||
+      data.w.kind!=='Business'||data.w.suspended||!data.w.paid_through||data.w.business_setup_complete===false)return null;
+    const role=book().read_role||data.role;
+    if(role==='Owner'&&!owner()||!readOnly()&&role!==data.role)return null;
+    return role;
+  }
+  function auditPermitted(rows,role) {
+    return Array.isArray(rows)?rows.filter(r=>r&&(
+      (financeRole(role)?auditFinanceAreas.has(r.section):['Requests','Bills','Payments','Receipts'].includes(r.section))||
+      role==='Owner'&&['Team','Settings'].includes(r.section)
+    )):[];
+  }
+  function canTrace(ref,role=auditRole()) {
+    if(!role||!ref)return false;
+    if(financeRole(role))return true;
+    if(!['Member','Viewer'].includes(role))return false;
+    const [type,id]=ref.split('/'),b=book(),user=session.user.id;
+    if(!id)return false;
+    const mine=r=>r.creator===user;
+    if(type==='request')return b.requests.some(r=>r.id===id&&mine(r));
+    const linked=type==='payment'?[...b.payments,...(b.reversed_payments||[])].find(p=>p.id===id)?.bill_id:type==='bill'?id:null;
+    return !!linked&&(b.bills.some(bill=>bill.id===linked&&bill.responsible===user)||
+      b.requests.some(r=>r.bill_id===linked&&mine(r)));
+  }
+  const auditLink=ref=>canTrace(ref)?button('View timeline','audit-trail',ref):'';
+  const auditZone=()=>settings().timezone||'UTC';
+  const auditActor=row=>[row.actor_name||'Name unavailable',row.actor_code].filter(Boolean).join(' · ');
+  const auditPerson=row=>row.actor_code?'id/'+row.actor_code:'name/'+auditActor(row);
+  const auditKey=()=>filterKey('Audit History')+'/'+auditRole();
+  const auditFilters=()=>filtersByScreen.get(auditKey())||{};
+  const auditLabels={search:'Search',from:'From',to:'To',section:'Type',action:'Action',person:'Person',currency:'Currency',min:'Minimum',max:'Maximum'};
+  const auditSummary=f=>Object.entries(auditLabels).filter(([k])=>f[k]).map(([k,label])=>
+    label+' · '+(k==='person'?f.personName:f[k])).join('   /   ');
+  // Compare original amounts as signed thousandths across currency scales.
+  function auditUnits(s) {
+    const matches=/^(-?)(\d{1,25})(?:\.(\d{1,3})0*)?$/.exec(String(s));
+    if(!matches)throw Error('Enter an amount with up to 3 decimal places, without commas.');
+    return BigInt(matches[1]+matches[2]+(matches[3]||'').padEnd(3,'0'));
+  }
+  function auditMatches(rows,f) {
+    const term=f.search?.trim().toLowerCase(),lo=f.min?auditUnits(f.min):null,hi=f.max?auditUnits(f.max):null;
+    const day=(f.from||f.to)&&new Intl.DateTimeFormat('en-CA',{timeZone:auditZone()});
+    return rows.filter(r=>{
+      if(f.person&&f.person!==auditPerson(r)||['section','action','currency'].some(k=>f[k]&&f[k]!==r[k]))return false;
+      if(day) {
+        if(!r.happened_at)return false;
+        const date=day.format(new Date(r.happened_at));
+        if(f.from&&date<f.from||f.to&&date>f.to)return false;
+      }
+      if(lo!==null||hi!==null) {
+        if(r.amount==null)return false;
+        const units=auditUnits(r.amount);
+        if(lo!==null&&units<lo||hi!==null&&units>hi)return false;
+      }
+      return !term||[r.title,r.action,r.section,r.reference,r.reason,r.before_value,r.after_value,
+        r.actor_name,r.actor_code,r.currency,r.amount,r.ref,r.id].some(v=>String(v??'').toLowerCase().includes(term));
+    });
+  }
+  function auditForm(rows,f) {
+    const list=k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort();
+    const people=new Map(rows.map(r=>[auditPerson(r),auditActor(r)]));
+    const names=[...people].sort((a,b)=>a[1].localeCompare(b[1])).map(([code,label])=>
+      `<option value="${safe(code)}"${code===f.person?' selected':''}>${safe(label)}</option>`).join('');
+    const input=(k,type,attrs='')=>fieldValue(auditLabels[k],k,f[k],type,attrs,false);
+    const selector=k=>choices(auditLabels[k],k,list(k),f[k],'All');
+    const more=['section','action','person','currency','min','max'].some(k=>f[k]);
+    return `<form data-form="biz-audit" class="biz-filter-form biz-audit-form">
+      ${input('search','search','maxlength="180" placeholder="Record, reference or reason"')}
+      ${input('from','date')}${input('to','date')}
+      <details class="biz-filters"${more?' open':''}><summary>Person, type and amount</summary>
+        <div class="biz-filter-form"><label>Person<select name="person"><option value="">Everyone</option>${names}</select></label>
+          ${selector('section')}${selector('action')}${selector('currency')}
+          ${input('min','text','inputmode="decimal"')}${input('max','text','inputmode="decimal"')}</div>
+        <p class="biz-meta">Amounts use the original currency. Select a currency to compare like amounts.</p>
+      </details>
+      <p hidden class="error"></p><div class="biz-dialog-actions"><button type="submit">Apply filters</button>
+        ${button('Reset','audit-reset')}${button('Refresh','audit-refresh')}</div>
+    </form>`;
+  }
+  function auditRecordLink(ref) {
+    const [kind,id]=String(ref||'').split('/');
+    if(!id)return '';
+    if(kind==='account'&&book().cashbook?.accounts.some(a=>a.id===id))
+      return button('Open account','acct-open',id);
+    if(kind==='budget'&&book().budgets.some(b=>b.id===id))
+      return button('Open budget','budget-history',id);
+    if(['payment','request','income','bill','fee'].includes(kind)&&findRecord(ref))
+      return button('Open record','view',ref);
+    return '';
+  }
+  function auditList(rows,mode) {
+    const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:auditZone(),day:'numeric',month:'short',
+      year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'});
+    return '<div class="biz-audit-list">'+rows.map(r=>{
+      const date=r.happened_at?fmt.format(new Date(r.happened_at)):'Time unavailable';
+      const cash=value=>safe(money(value,r.currency));
+      const change=r.before_value!=null||r.after_value!=null?
+        `<dl><dt>Before</dt><dd>${displayText(r.before_value??'Unavailable')}</dd><dt>After</dt><dd>${displayText(r.after_value??'Unavailable')}</dd></dl>`:'';
+      const controls=mode==='central'?auditLink(r.ref):mode==='timeline'&&financeRole(auditRole())?auditRecordLink(r.ref):'';
+      return `<article class="biz-audit-event"><div class="biz-audit-line"><small>${safe(r.section)} · ${safe(date)}</small>
+        ${r.legacy?badge('Earlier record'):''}</div>
+        <div class="biz-audit-line"><b>${displayText(r.action)}</b>${r.amount!=null&&r.currency?`<strong>${cash(r.amount)}</strong>`:''}</div>
+        <p>${displayText([r.title,r.reference].filter(Boolean).join(' · '))}</p>
+        <div class="biz-meta">By ${displayText(auditActor(r))}${mode==='print'?' · Event '+displayText(r.id):''}</div>
+        ${r.balance!=null&&r.currency?`<div class="biz-meta">Outstanding · ${cash(r.balance)}</div>`:''}
+        ${change}${r.reason?`<p class="biz-audit-reason"><b>Reason</b> ${displayText(r.reason)}</p>`:''}
+        ${controls}</article>`;
+    }).join('')+'</div>';
+  }
+  const auditNote=()=>`Times use ${auditZone()}. Earlier records may have missing details. Related events can show the same amount more than once.`;
+  function auditView() {
+    const role=auditRole();
+    if(!financeRole(role))return empty('Company audit history is restricted. Open your own record to see its timeline.');
+    const heading=panelHeading(role==='Owner'?'Company history':'Financial history','Audit History',auditNote());
+    if(!Array.isArray(data.businessAudit))return heading+empty('History unavailable. Refresh to try again.')+button('Refresh','audit-refresh');
+    const rows=auditPermitted(data.businessAudit,role),f=auditFilters(),matches=auditMatches(rows,f),n=matches.length;
+    const count=n===1?'1 event':n+' events',perPage=25,pages=Math.max(1,Math.ceil(n/perPage));
+    const page=Math.min(pages,Math.max(f.page||1,1)),offset=(page-1)*perPage;
+    const paging=pages>1?`<div class="biz-page">${page>1?button('Previous','audit-prev'):''}
+      Page ${page} of ${pages} ${page<pages?button('Next','audit-next'):''}</div>`:'';
+    const share=typeof mobileTransport!=='undefined';
+    const actions=n&&!readOnly()?'<div class="biz-dialog-actions">'+button(share?'Share CSV':'Export CSV','audit-csv')+
+      button('Print / Save PDF','audit-print')+'</div>':'';
+    const summary=auditSummary(f);
+    return heading+auditForm(rows,f)+group('Newest first',count,
+      (summary?`<p class="biz-meta">${displayText(summary)}</p>`:'')+
+      (n?auditList(matches.slice(offset,offset+perPage),'central'):empty(rows.length?'No events match these filters.':'No events yet.'))+paging,actions);
+  }
+  pageForms.set('biz-audit',async(_,v)=>{
+    const role=auditRole();
+    if(!financeRole(role)||!Array.isArray(data.businessAudit))throw Error('Refresh your access to this company.');
+    const f=Object.fromEntries(Object.keys(auditLabels).map(k=>[k,(v[k]||'').trim()]));
+    if(f.from&&f.to&&f.from>f.to)throw Error('Choose an end date on or after the start date.');
+    if(f.person) {
+      const person=auditPermitted(data.businessAudit,role).find(r=>auditPerson(r)===f.person);
+      if(!person)throw Error('Choose a person from this company.');
+      f.personName=auditActor(person);
+    }
+    for(const value of [f.min,f.max])if(value) {
+      auditUnits(value);
+      if(f.currency)minorUnits(value,f.currency);
+    }
+    if(f.min&&f.max&&auditUnits(f.max)<auditUnits(f.min))throw Error('Choose a maximum at or above the minimum.');
+    filtersByScreen.set(auditKey(),f);drawWorkspace();
+  });
+  function auditCSV(rows) {
+    const day=new Intl.DateTimeFormat('en-CA',{timeZone:auditZone()});
+    const clock=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:auditZone()});
+    const quote=(v,i)=>{
+      const s=String(v??'');
+      // Only validated decimal columns may start with a minus sign.
+      const numeric=(i===12||i===13)&&/^-?\d+(?:\.\d+)?$/.test(s);
+      const protect=!numeric&&/^[\t\r\n]|^[\s\u0000-\u001f]*[=+@＝＋－＠-]/u.test(s);
+      return '"'+(protect?"'":'')+s.replaceAll('"','""')+'"';
+    };
+    const line=values=>values.map(quote).join(',');
+    return [line(['Company','Local date','Local time','Time zone','Event timestamp','Type','Action','Record','Reference',
+      'Person','Person code','Currency','Amount','Outstanding','Reason','Before','After','Source','Event ID']),
+      ...rows.map(r=>{
+        const date=r.happened_at&&new Date(r.happened_at);
+        return line([data.w.name,date?day.format(date):'',date?clock.format(date):'',auditZone(),r.happened_at||'Time unavailable',
+          r.section,r.action,r.title,r.reference,r.actor_name||'Name unavailable',r.actor_code,r.currency,r.amount,r.balance,
+          r.reason,r.before_value,r.after_value,r.legacy?'Earlier record':'Audit history',r.id]);
+      })].join('\r\n');
+  }
+  async function auditExport(op,rows,f,scope) {
+    const day=operatingDay();
+    if(op==='audit-csv') {
+      const csv=auditCSV(rows);
+      if(typeof mobileTransport!=='undefined')return mobileTransport.shareReport(day,csv,true);
+      const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+      const link=document.createElement('a');
+      link.href=url;link.download='mushavo-audit-'+day+'.csv';
+      try {link.click();} finally {setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    } else {
+      const sheet=document.createElement('section');
+      sheet.className='biz-report-print';
+      sheet.innerHTML=`<h1>${displayText(scope.w.name)} · Audit History</h1>
+        <p>${safe(day)} · ${rows.length===1?'1 event':rows.length+' events'} · ${displayText(auditSummary(f)||'All permitted events')}</p>
+        <p>${safe(auditNote())}</p>`+auditList(rows,'print');
+      document.body.appendChild(sheet);
+      try {
+        if(typeof mobileTransport!=='undefined')await mobileTransport.printReport(scope);
+        else window.print();
+      } finally {sheet.remove();}
+    }
+  }
+  let auditRequest=0;
+  async function auditAction(op,ref,el) {
+    const role=auditRole(),trail=op==='audit-trail';
+    if(!role||!(trail?canTrace(ref,role):financeRole(role)))return;
+    const scope=data,id=scope.w.id,user=session.user.id,source=book(),loaded=scope.businessAudit,key=auditKey();
+    const prior=filtersByScreen.get(key),f=prior||{};
+    if(['audit-prev','audit-next','audit-reset'].includes(op)) {
+      if(op==='audit-reset')filtersByScreen.delete(key);
+      else filtersByScreen.set(key,{...f,page:Math.max(1,(f.page||1)+(op==='audit-prev'?-1:1))});
+      drawWorkspace();return;
+    }
+    const exporting=op==='audit-print'||op==='audit-csv';
+    if(!trail&&!exporting&&op!=='audit-refresh'||exporting&&(readOnly()||!Array.isArray(loaded)))return;
+    const request=++auditRequest,dialog=el.closest?.('dialog');
+    const active=()=>request===auditRequest&&scope===data&&session?.user?.id===user&&scope.w.id===id&&
+      book()===source&&scope.businessAudit===loaded&&role===auditRole()&&filtersByScreen.get(key)===prior&&
+      el.isConnected!==false&&(!dialog||dialog.open);
+    const finish=globalThis.unsavedWork?.begin();
+    el.disabled=true;
+    try {
+      const response=await rpc('business_audit',{p_workspace:id,p_record:trail?ref:null});
+      if(!active())return;
+      if(!Array.isArray(response))throw Error('History unavailable. Refresh and check your access.');
+      const rows=auditPermitted(response,role);
+      if(trail) {
+        if(!canTrace(ref,role))return;
+        if(!rows.length)throw Error('No permitted history is available for this record.');
+        const undated=rows.filter(r=>!r.happened_at);
+        const events=rows.filter(r=>r.happened_at).reverse();
+        const timeline=(undated.length?'<h3>Time unavailable</h3>'+auditList(undated,'timeline'):'')+
+          (events.length?'<h3>Oldest first</h3>'+auditList(events,'timeline'):'');
+        layoutDialog('Audit history','Record timeline','<p class="biz-meta">'+safe(auditNote())+'</p>'+timeline);
+      } else if(exporting) {
+        // A stale page must never export data for a previous role, company or filter.
+        const current=await rpc('member_role',{w:id});
+        if(!active())return;
+        if(current!==role||readOnly())throw Error('Refresh your company access before exporting.');
+        const matches=auditMatches(rows,f);
+        if(!matches.length||JSON.stringify(matches)!==JSON.stringify(auditMatches(auditPermitted(loaded,role),f)))
+          throw Error('Audit history changed. Refresh the list and try again.');
+        await auditExport(op,matches,f,scope);
+      } else {
+        scope.businessAudit=rows;filtersByScreen.delete(key);drawWorkspace();
+      }
+    } finally {finish?.();el.disabled=false;}
+  }
+
   function layoutDialog(ey,title,body) {
     if(dlg.open)dlg.close();
     modal(displayText(title),`<div class="biz-dialog">${eyebrow(ey)}${body}</div>`);
@@ -908,23 +1145,30 @@ const businessLedger = (() => {
       '<p>This end date is final. To restart later, add a new supplier schedule.</p>';
     layoutDialog('Supplier bill','End recurring schedule',form('biz-end-schedule',body,'Confirm end date'));
   }
+  // Use only a retained identity or the same short identifier as history.
+  // The bill's responsible person is not necessarily the person who acted.
+  const namedActor=(name,id)=>name||(id?'User · '+String(id).slice(-12):'Unavailable');
   function detail(key) {
     const m=snapshot(),r=findRecord(key,m);
     if(!r)return;
+    const isReceipt=key.startsWith('income/');
     const pairs=[['Status',statusText(r)],['Date',labelDate(r.date)],['Amount',money(r.amount,r.currency)],['Source',r.source],
-      ['Party',!r.claim&&r.party],...(r.claim||r.submission?reviewPeople(r):[['Recorded by',r.raw.recorder_name]]),
+      ['Party',!r.claim&&r.party],...(r.claim||r.submission?reviewPeople(r):[['Recorded by',isReceipt?namedActor(r.raw.creator_name,r.raw.creator):r.raw.recorder_name]]),
       ['Category',r.category],['Organisation tag',r.tag],['Reference',r.reference],['Invoice reference',r.invoiceReference],['Request reference',r.requestReference],['Notes',r.notes],['Review reason',r.raw.review_reason],
       [key.startsWith('payment/')?'Reversal reason':'Void reason',r.raw.void_reason],
-      ['Reversed by',r.raw.voided_by_name],
+      [isReceipt?'Voided by':'Reversed by',r.raw.voided_at&&namedActor(r.raw.voided_by_name,r.raw.voided_by)],
       [key.startsWith('payment/')?'Reversed on':'Voided on',r.raw.voided_at&&new Date(r.raw.voided_at).toLocaleString('en-GB',{timeZone:settings().timezone||'UTC',timeZoneName:'short'})]];
     if(key.startsWith('request/')&&r.status==='Withdrawn')pairs.push(
       ['Withdrawn by submitter',r.raw.withdrawn_at&&new Date(r.raw.withdrawn_at).toLocaleString('en-GB',{timeZone:settings().timezone||'UTC',timeZoneName:'short'})],
       ['Withdrawal reason',r.raw.withdrawal_reason]);
     if(r.bill?.supplier_matched_at && key.startsWith('request/'))pairs.push(
       ['Supplier',r.bill.supplier],['Invoice reference',r.bill.business_reference],['Matched on',labelDate(companyDate(r.bill.supplier_matched_at))]);
+    if(r.bill?.supplier_matched_at&&(key.startsWith('request/')||key.startsWith('bill/')||key.startsWith('due/')))
+      pairs.push(['Matched by',namedActor(r.bill.supplier_matched_name,r.bill.supplier_matched_by)]);
     if(r.account)pairs.push([key.startsWith('income/')?'Received into':'Paid from',r.account]);
     if(key.startsWith('fee/'))pairs.push(['Recorded by',r.raw.actor_name],['Reversal reason',r.raw.reason],
-      ['Reversed on',r.raw.reversed_at && labelDate(r.raw.reversed_at)]);
+      ['Reversed by',r.raw.reversed_at&&namedActor(r.raw.reversed_by_name,r.raw.reversed_by)],
+      ['Reversed on',r.raw.reversed_at && labelDate(companyDate(r.raw.reversed_at))]);
     const bill=r.bill,billId=bill?.id;
     const supplierItem=bill?.supplier&&(key.startsWith('bill/')||key.startsWith('due/'));
     if(supplierItem) {
@@ -958,6 +1202,7 @@ const businessLedger = (() => {
     const dueRows=key.startsWith('due/')?[r]:open;
     const balances=dueRows.map(v=>`<div class="biz-attention"><span>${safe(labelDate(v.date))} · ${safe(statusText(v))}</span><div><b>${safe(money(v.amount,v.currency))}</b> ${canPost&&!ownClaim(v)?button(v.claim?'Record reimbursement':'Record payment','settle',v.key):''}</div></div>`).join('');
     const receipts=typeof businessReceipts==='undefined'?'':businessReceipts.controls(r,button);
+    actions+=auditLink(key.startsWith('due/')?'bill/'+billId:key);
     layoutDialog(r.type,r.title,details+notice+`<div class="biz-dialog-actions">${actions}</div>`+receipts+(balances?`<h3>Outstanding</h3>${balances}`:'')+
       (history.length&&!key.startsWith('payment/')?`<h3>Payment history</h3>${rowList(history)}`:''));
   }
@@ -1085,6 +1330,7 @@ const businessLedger = (() => {
         case 'Bills & Recurring':html=panelHeading('Company payables',tab,'')+billsView(m);break;
         case 'Requests & Approvals':html=requestScreen(m,tab);break;
         case 'Budgets':html=panelHeading('Company planning',tab,'')+budgetView(m);break;
+        case 'Audit History':html=auditView();break;
         case 'Reports':html=panelHeading('Company finance',tab,'')+reportView(m);break;
       }
     }
@@ -1521,7 +1767,7 @@ const businessLedger = (() => {
       return `<article class="biz-row"><div><b>${safe(labelDate(c.as_of))}</b> ${accountPill(status,c.status==='closed'?'green':'neutral')}
         ${checkHistory(c,cc,byId)}
         <small>${displayText([c.actor_name,c.notes].filter(Boolean).join(' · '))}</small>
-        ${c.status==='reopened'?'<div class="biz-meta">Reopened '+safe(labelDate(c.reopened_at))+' · '+displayText(c.reason)+'</div>':''}</div>
+        ${c.status==='reopened'?'<div class="biz-meta">Reopened '+safe(labelDate(companyDate(c.reopened_at)))+' · '+displayText(namedActor(c.reopened_by_name,c.reopened_by))+' · '+displayText(c.reason)+'</div>':''}</div>
         <div class="biz-value">${diff?accountPill('Difference '+accountTotal(diff,cc),'red'):accountPill('Matched','green')}
         ${owner()&&edit&&c===closed?button('Reopen','acct-reopen',c.id):''}</div></article>`;
     }).join('');
@@ -1542,7 +1788,7 @@ const businessLedger = (() => {
         <div class="biz-meta">${safe(labelDate(e.value_date))} · ${displayText(e.actor_name)}</div>
         <small>${displayText([e.reference,e.notes,e.reason].filter(Boolean).join(' · '))}</small></div>
         <div class="biz-value"><strong class="${e.reversed_at?'biz-account-void':''}">${units>0n?'+':''}${accountMarkup(units,cc)}</strong>
-        <small>Balance ${accountMarkup(running,cc)}</small>${action}</div></article>`;
+        <small>Balance ${accountMarkup(running,cc)}</small>${action}${source?'':auditLink((e.kind==='fee'?'fee/':'entry/')+e.id)}</div></article>`;
     }).join('');
     const navigation=pages>1?`<div class="biz-page">${page>1?button('Previous','acct-prev'):''} Page ${page} of ${pages} ${page<pages?button('Next','acct-next'):''}</div>`:'';
     const restored=(a.restore_history||[]).slice().reverse().map(h=>
@@ -1555,7 +1801,7 @@ const businessLedger = (() => {
     const restore=a.archived&&owner()&&!readOnly()?group('Owner controls','Archived account',
       enabled().includes(cc)?button('Restore account','acct-restore',a.id):empty('Enable '+cc+' in Settings before restoring this account.')):'';
     const pending=state.unsigned?empty(state.texts.join(' · ')):'';
-    return head+summary+pending+actions+restore+(edit&&!locked&&!compatible?empty('A transfer requires another open account in '+cc+'.'):'')+
+    return head+summary+auditLink('account/'+a.id)+pending+actions+restore+(edit&&!locked&&!compatible?empty('A transfer requires another open account in '+cc+'.'):'')+
       group('Account activity','Transactions',history+navigation+`<div class="biz-meta">Opening reference · ${displayText(a.reference||'None')}</div>`)+
       group('Balance checks','Reconciliation history',checkRows||empty('No balance checks yet.'))+
       (corrections?group('Change history','Opening balance corrections',corrections):'')+
@@ -1570,6 +1816,7 @@ const businessLedger = (() => {
     const cash=book().cashbook;
     if(!finance()||!cash)return;
     if(op==='acct-open'&&cash.accounts.some(a=>a.id===val)) {
+      if(typeof dlg!=='undefined'&&dlg.open)dlg.close();
       pickedAccount={key:accountKey(),id:val,page:1};
       return switchToWorkspaceScreen(data.w.id,'Accounts');
     }
@@ -1860,6 +2107,7 @@ const businessLedger = (() => {
     const op=el.dataset.biz,val=el.dataset.value;
     if(!allowedAction(op))return;
     try {
+      if(op.startsWith('audit-'))return await auditAction(op,val,el);
       if(['report-csv','report-print'].includes(op))return await exportReport(op);
       if(op==='attach-proof'||op==='view-proof')return await businessReceipts.open(op,val,el);
       if(op.startsWith('acct-') && finance() && book().cashbook && typeof accountAction==='function')return await accountAction(op,val);

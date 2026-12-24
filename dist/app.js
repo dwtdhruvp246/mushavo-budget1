@@ -399,6 +399,7 @@ function beginWorkspaceRead(section) {
 }
 
 function prefetchSection(scope,section) {
+  if(section==='Audit History')return; // Fetch only on a deliberate visit.
   if (!scope || !workspaceSections(scope.w.kind,scope.role,scope.w).includes(section)) return;
   ensureWorkspaceFeature(workspaceFeature(section,scope.w.kind)).catch(()=>{});
   for (const name of workspaceResources(section,scope.w.kind)) {
@@ -555,7 +556,8 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       history.replaceState(null,'','/workspace?'+params);
     }
     localStorage.setItem('mb.workspace.'+session.user.id,scope.w.id);
-    if ((detail || verifyReminders) && warm) {
+    const auditVisit=section==='Audit History'&&scope.w.kind==='Business';
+    if ((detail || verifyReminders || auditVisit) && warm) {
       // Recheck membership before opening a link using previously loaded workspace data.
       writeWorkspaceScreen(section,workspaceLoading(section),false);
       const role=await rpc('member_role',{w:scope.w.id});
@@ -566,6 +568,11 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       }
     }
     const feature=workspaceFeature(section,scope.w.kind);
+    // A changed role must not expose a previously loaded audit or stale links.
+    if(auditVisit) {
+      delete scope.businessAudit;
+      delete scope.businessBook;
+    }
     const missing = workspaceResources(section,scope.w.kind).filter(name => !Object.hasOwn(scope,name));
     if (missing.length || feature && !loadedWorkspaceFeatures.has(feature)) {
       writeWorkspaceScreen(section,workspaceLoading(section),false);
