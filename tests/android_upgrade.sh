@@ -79,7 +79,10 @@ wait_button() {
     sleep 1
   done
   echo 'Saved password control unavailable on signed app'
-  device logcat -d -s AndroidRuntime:E Capacitor:E | grep -Eo '[a-zA-Z0-9.$]+(Error|Exception)' |sort -u || true
+  if [[ -s "$layout" ]]; then
+    grep -Eo 'android.widget.[A-Za-z]+|android.webkit.WebView|Welcome back|Sign in|Use saved password|Offline|Forgot password|Create account|System UI|Allow notifications' "$layout" |sort |uniq -c || true
+  fi
+  device logcat -d -s AndroidRuntime:E Capacitor:E MushavoPasswords:E | grep -Eo '[a-zA-Z0-9.$]+(Error|Exception)' |sort -u || true
   exit 1
 }
 wait_button
@@ -90,7 +93,7 @@ sleep 4
 if ! login_control >/dev/null; then device shell input keyevent KEYCODE_BACK; fi
 wait_button
 device shell pidof "$app" >/dev/null
-if device logcat -d -s AndroidRuntime:E Capacitor:E | grep -E 'FATAL EXCEPTION|NoSuchMethodError|NoClassDefFoundError|Unable to load plugin' >/dev/null; then
+if device logcat -d -s AndroidRuntime:E Capacitor:E MushavoPasswords:E | grep -E 'FATAL EXCEPTION|NoSuchMethodError|NoClassDefFoundError|Credential library unavailable|Unable to load plugin' >/dev/null; then
   echo 'Native launch or credential provider failed'
   exit 1
 fi

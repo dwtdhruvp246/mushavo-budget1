@@ -129,6 +129,9 @@ if (process.env.GITHUB_ACTIONS==='true') {
   const plugin='com.mushavobudget.app.MushavoPasswords';
   assert.equal(JSON.parse(payload('assets/capacitor.plugins.json')).filter(p=>p.classpath===plugin).length,1);
   const dex=payload('classes3.dex');
+  assert.equal(require('node:crypto').createHash('sha256').update(dex).digest('hex'),
+    '80b47489bb68c51db4a55a3305160e1971ef8a0e075e7be90083f1de8d908ef9',
+    'The plugin must match the verified SDK build');
   assert.ok(dex.includes('L'+plugin.replaceAll('.','/')+';'));
   assert.ok(dex.includes('Landroidx/credentials/CredentialManager;'));
   const statement='https://mushavobudget.com/.well-known/assetlinks.json';

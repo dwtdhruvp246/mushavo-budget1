@@ -295,11 +295,16 @@ async function run(){
     console.log('Chrome verified Android password interactions with a simulated password provider.');
   }finally{
     if(child.exitCode===null && child.signalCode===null){
-      const ended=once(child,'exit');
-      child.kill();
-      await ended;
+      // Let Chrome finish writing its temporary profile before removing it.
+      const ended=once(child,'close');
+      const stopTimer=setTimeout(()=>child.kill('SIGKILL'),5000);
+      sessionId=undefined;
+      try {
+        await command('Browser.close').catch(()=>{});
+        await ended;
+      } finally { clearTimeout(stopTimer); }
     }
-    fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+    await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:150});
   }
 }
 run().catch(e=>{console.error(e.message);process.exitCode=1;});
