@@ -112,12 +112,41 @@ if (process.env.GITHUB_ACTIONS==='true') {
   assert.equal(current,signer(previous));
   const link=JSON.parse(fs.readFileSync('dist/.well-known/assetlinks.json','utf8')).find(i=>i.target.package_name===id(fresh));
   assert.ok(link.target.sha256_cert_fingerprints.some(v=>v.replaceAll(':','').toLowerCase()===current));
+  const relation='delegate_permission/common.get_login_creds';
+  assert.ok(link.relation.includes(relation) && link.relation.includes('delegate_permission/common.handle_all_urls'));
+  const associations=JSON.parse(fs.readFileSync('dist/.well-known/assetlinks.json','utf8'));
+  assert.deepEqual(associations.filter(x=>x.relation.includes(relation)).map(x=>x.target),[
+    link.target,{namespace:'web',site:'https://mushavobudget.com'}
+  ]);
+  assert.deepEqual(link.target.sha256_cert_fingerprints.map(v=>v.replaceAll(':','').toLowerCase()),[current]);
+  const tree=sdk('aapt',['dump','xmltree',apk,'AndroidManifest.xml']);
+  for(const field of ['asset_statements','androidx.credentials.CREDENTIAL_PROVIDER_KEY',
+      'androidx.credentials.playservices.CredentialProviderPlayServicesImpl',
+      'androidx.credentials.playservices.CredentialProviderMetadataHolder',
+      'androidx.credentials.playservices.HiddenActivity','androidx.credentials.playservices.IdentityCredentialApiHiddenActivity'])
+    assert.ok(tree.includes(field),'Missing manifest declaration '+field);
+  const payload=f=>execFileSync('unzip',['-p',apk,f],{maxBuffer:16*1024*1024});
+  const plugin='com.mushavobudget.app.MushavoPasswords';
+  assert.equal(JSON.parse(payload('assets/capacitor.plugins.json')).filter(p=>p.classpath===plugin).length,1);
+  const dex=payload('classes3.dex');
+  assert.ok(dex.includes('L'+plugin.replaceAll('.','/')+';'));
+  assert.ok(dex.includes('Landroidx/credentials/CredentialManager;'));
+  const statement='https://mushavobudget.com/.well-known/assetlinks.json';
+  const table=payload('resources.arsc');
+  assert.ok(table.includes(statement)||table.includes(Buffer.from(statement,'utf16le')));
+  console.log('Credential Manager, app and web associations, and release fingerprint verified.');
   sdk('zipalign',['-c','-P','16','4',apk]);
   console.log('Android SDK verified package identity, version increase, signing certificate continuity, v2/v3 signatures and alignment for '+newest);
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'business-apk-'));
   try {
     fs.mkdirSync(path.join(root,'tests'));
     fs.mkdirSync(path.join(root,'dist'));
+    for(const file of ['mobile.js','account-forms.js','account-links.js','mobile.css']){
+      const bytes=payload('assets/public/'+file);
+      assert.ok(bytes.equals(fs.readFileSync(path.join('android-credentials','web',file))),'Stale APK '+file);
+      fs.writeFileSync(path.join(root,'dist',file),bytes);
+    }
+    execFileSync(process.execPath,[path.resolve('tests/password_mobile.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     for(const file of ['currency-data','currency-core','exchange','currencies','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends','family-hub','staff','transport']){
       const bytes=execFileSync('unzip',['-p',apk,'assets/public/'+file+'.js']);
       const dest=path.join(root,'dist',file+'.js');

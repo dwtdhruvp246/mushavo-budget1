@@ -57,9 +57,12 @@ function authPage(mode,signupPlan='Free') {
     resend: 'Enter the email you used to create your account.',
     reset: 'Use at least eight characters for your new password.'
   };
-  const email = field('Email', 'email', 'email', 'autocomplete="email"');
-  const newPassword = field('Password', 'password', 'password', 'minlength="8" autocomplete="new-password"');
-  const confirm = field('Confirm password', 'confirm', 'password', 'autocomplete="new-password"');
+  // The account identifier is an email address. Pair it with the password
+  // in one form so the browser can offer its own saved-account chooser.
+  const identifier = mode === 'login' || mode === 'signup' ? 'username' : 'email';
+  const email = field('Email', 'email', 'email', `id="${mode}-email" autocomplete="${identifier}" inputmode="email" autocapitalize="none" spellcheck="false"`);
+  const newPassword = field('Password', 'password', 'password', `id="${mode}-password" minlength="8" autocomplete="new-password"`);
+  const confirm = field('Confirm password', 'confirm', 'password', `id="${mode}-confirm" minlength="8" autocomplete="new-password"`);
   let fields = email;
   let action = 'Send email';
   if (mode === 'signup') {
@@ -73,10 +76,12 @@ function authPage(mode,signupPlan='Free') {
       + '<p class="signup-agreement">By creating an account, you agree to our <a class="pub-link" href="/terms" target="_blank" rel="noopener">Terms of use<span class="pub-sr-only"> (opens in a new tab)</span></a> and acknowledge our <a class="pub-link" href="/privacy" target="_blank" rel="noopener">Privacy policy<span class="pub-sr-only"> (opens in a new tab)</span></a>.</p>';
     action = title;
   } else if (mode === 'login') {
-    fields += field('Password', 'password', 'password', 'autocomplete="current-password"');
+    fields += field('Password', 'password', 'password', 'id="login-password" autocomplete="current-password"');
     action = title;
   } else if (mode === 'reset') {
-    fields = newPassword + confirm;
+    // Only use the account returned by the verified recovery session.
+    fields = `<span hidden><input id="reset-email" type="email" name="email" autocomplete="username" value="${safe(session?.user?.email)}" readonly hidden></span>` +
+      newPassword + confirm;
     action = 'Save password';
   }
   const accessMessage = mode === 'login' && new URLSearchParams(location.search).get('access') === 'unavailable'
@@ -87,7 +92,9 @@ function authPage(mode,signupPlan='Free') {
     : '<a href="/app.html">Back to sign in</a>';
   document.title = title + ' | Mushavo Budget';
   return `<section class="auth" data-auth-mode="${mode}">${pagehead(title,instructions[mode])}<div class="panel">${accessMessage}
-    ${form(mode, fields, action)}<div class="entry">${entry}</div></div></section>`;
+    <form class="fields" id="auth-${mode}" data-form="${mode}" method="post" autocomplete="on">
+      ${fields}<p role="alert" class="error" hidden></p><button type="submit" class="dark">${action}</button>
+    </form><div class="entry">${entry}</div></div></section>`;
 }
 
 function emailRedirect(endpoint, path) {
@@ -309,6 +316,10 @@ if(type==='forgot'||type==='resend'){
   f.innerHTML='<p role="status">If the address is eligible, check your inbox and open the newest email.</p>';
   return;
 }
-if(type==='reset'){await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});return {redirectTo:landingPath(await checkAccess())}}
+if(type==='reset'){
+  if (!session?.user?.email || v.email!==session.user.email) throw Error('The signed-in account changed. Open a fresh password reset link.');
+  await api('/auth/v1/user',{method:'PUT',body:{password:v.password}});
+  return {redirectTo:landingPath(await checkAccess())};
+}
 }
 for (const type of ['signup','login','forgot','resend','reset','invitation-verification']) pageForms.set(type,saveAuthForm);
