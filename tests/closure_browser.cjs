@@ -76,11 +76,15 @@ module.exports=async function closureTests({width,check,flush,change}) {
     check(confirmed===1&&dlg.textContent.includes('Scheduled'),'Missing scheduled deletion');
     await tap('cancel');await tap('finish-cancel');
     check(dlg.textContent.includes('Cancelled'),'Cancellation missing');
-    dlg.close();await flush();
+    dlg.close();
     adminData={userId:'owner',role:'Finance'};
     await accountClosure.open(true);
     check(!dlg.open&&!staffReads,'Finance opened deletion administration');
-    adminData.role='Support';await accountClosure.open(true);
+    adminData.role='Support';
+    const loading=accountClosure.open(true);
+    // Deliver the previous dialog's queued close while the new read is in flight.
+    dlg.dispatchEvent(new Event('close'));
+    await loading;
     check(staffReads===1&&dlg.textContent.includes('Cancelled'),'Support history missing');
     change(find('[data-closure-filter]'),'Completed');
     check(find('article')?.textContent.includes('Access removed')&&find('article').textContent.includes('Account-X')&&

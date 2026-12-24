@@ -431,11 +431,14 @@ const accountClosure = (() => {
     modal(staff?'Account requests':'Account and workspaces','<section class="closure-view"></section>');
     const s=current={host:dlg.querySelector('.closure-view'),id,staff,role:staff?adminData.role:null,filter:''};
     const cleanup=()=>{
+      // A previous dialog may deliver its queued close after this one opens.
+      if(current===s&&dlg.open&&s.host.isConnected)return;
+      dlg.removeEventListener('close',cleanup);
       if(current!==s)return;
       current=null;
       s.host.replaceChildren();
     };
-    dlg.addEventListener('close',cleanup,{once:true});
+    dlg.addEventListener('close',cleanup);
     await load(s);
   }
   function review(s,action,key) {
