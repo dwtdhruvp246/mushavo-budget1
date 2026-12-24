@@ -52,6 +52,113 @@ globalThis.policyReview = (() => {
       ' accepted and Privacy '+safe(privacy)+' acknowledged on <time datetime="'+date.toISOString()+'">'+safe(stamp)+
       '</time>.</p></div>');
   }
+  // This summary belongs to a specific pair. In particular, an installed
+  // Android build may receive a different pair from the server in the future.
+  function summary(terms,privacy) {
+    if (terms!=='2026-12-24.1' || privacy!=='2026-12-24.1') return '';
+    return '<section data-policy-summary aria-labelledby="policy-changes"><h3 id="policy-changes">What changed</h3><ul>'+
+      '<li>You have 15 days after verification to cancel account or workspace deletion. Some financial, audit and support records may remain.</li>'+
+      '<li>Family members can see your email and any phone number you provide. We remove these from the Family list when you leave or are removed.</li>'+
+      '<li>Your Business role affects which activity history and alerts you see.</li>'+
+      '<li>Your browser or Android password manager can save and fill sign-in details if you choose.</li>'+
+      '</ul></section>';
+  }
+  // Allow cancellation before the deadline without requiring policy acceptance
+  // or opening a workspace. The server remains authoritative for each request.
+  function canManage() {
+    return session?.appAccess?.customer===true && !session.appAccess.staff_mfa_required;
+  }
+  function pendingMarkup() {
+    return canManage()?'<div data-policy-deletions>'+
+      '<button type="button" data-policy-requests aria-expanded="false" aria-controls="policy-pending">Manage pending deletion</button>'+
+      '<div id="policy-pending" hidden><p role="status" data-policy-result tabindex="-1"></p><div data-policy-list></div></div></div>':'';
+  }
+  function pendingControls(panel,active) {
+    const host=panel.querySelector('[data-policy-deletions]');
+    if (!host) return;
+    const toggle=host.querySelector('[data-policy-requests]'),body=host.querySelector('#policy-pending');
+    const result=host.querySelector('[data-policy-result]'),list=host.querySelector('[data-policy-list]');
+    const box=panel.querySelector('[data-policy-check]'),submit=panel.querySelector('[data-policy-accept]');
+    const valid=()=>panel.open && panel.contains(host) && active() && canManage();
+    const stamp=value=>safe(new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'}));
+    let rows=[],busy=false,selected=null;
+    function message(text) {
+      result.textContent=text;
+      result.focus();
+    }
+    function render() {
+      list.innerHTML=rows.map((row,i)=>{
+        const title=row.kind==='account'?'Account deletion':'Workspace deletion · <bdi>'+safe(row.workspace_name||'Unnamed workspace')+'</bdi>';
+        const when=row.status==='Scheduled'?'Cancel before ':'Verification expires ';
+        return '<article data-policy-index="'+i+'"><strong>'+title+'</strong>'+
+          '<small>'+when+stamp(row.due_at)+'</small>'+
+          (row===selected?'<button type="button" data-policy-confirm-cancel>Yes, cancel request</button>'+
+            '<button type="button" data-policy-keep>Keep request</button>':
+            '<button type="button" data-policy-cancel>Cancel request</button>')+'</article>';
+      }).join('');
+    }
+    host.onclick=async event=>{
+      event.stopPropagation();
+      const button=event.target.closest('button');
+      if (!valid() || !button || button.disabled || busy || panel.hasAttribute('aria-busy')) return;
+      const card=button.closest('[data-policy-index]'),row=card && rows[Number(card.dataset.policyIndex)];
+      if (button===toggle && !body.hidden) {
+        body.hidden=true;
+        toggle.setAttribute('aria-expanded','false');
+        list.replaceChildren();
+        rows=[];
+        selected=null;
+        return;
+      }
+      if (box && submit && !box.disabled) {
+        box.checked=false;
+        submit.disabled=true;
+      }
+      if (row && (button.hasAttribute('data-policy-cancel') || button.hasAttribute('data-policy-keep'))) {
+        selected=button.hasAttribute('data-policy-cancel')?row:null;
+        render();
+        message(selected?'Cancel this deletion request?':'Request unchanged.');
+        return;
+      }
+      if (button!==toggle && (!row || selected!==row || !button.hasAttribute('data-policy-confirm-cancel'))) return;
+      busy=toggle.disabled=true;
+      const restore=box && !box.disabled;
+      if (restore) box.disabled=true;
+      body.hidden=false;
+      toggle.setAttribute('aria-expanded','true');
+      list.replaceChildren();
+      selected=null;
+      try {
+        if (button===toggle) {
+          message('Checking requests…');
+          const info=await rpc('closure_centre',{},{signal:AbortSignal.timeout(15000)});
+          if (!valid()) return;
+          if (!Array.isArray(info?.requests)) throw Error();
+          rows=info.requests.filter(r=>r?.can_cancel===true && !r.incoming &&
+            ['account','workspace'].includes(r.kind) && ['Pending verification','Scheduled'].includes(r.status) &&
+            typeof r.id==='string' && r.id && Number.isFinite(Date.parse(r.due_at)));
+          render();
+          message(rows.length?'You can cancel below without accepting the policies.':'No deletion requests are available to cancel.');
+        } else {
+          message('Cancelling request…');
+          const reply=await rpc('closure_command',{p_action:'cancel',p_id:row.id},{signal:AbortSignal.timeout(20000)});
+          if (!valid()) return;
+          if (reply?.id!==row.id || reply.status!=='Cancelled') throw Error();
+          rows=rows.filter(r=>r!==row);
+          render();
+          message('Deletion request cancelled.');
+        }
+      } catch {
+        if (!valid()) return;
+        rows=[];
+        body.hidden=false;
+        message('Could not confirm the request status. Close and reopen this list to check again before the deadline.');
+      } finally {
+        busy=toggle.disabled=false;
+        if (restore) box.disabled=false;
+      }
+    };
+  }
   function policyLink(url,name,version) {
     return '<a href="'+url+'" target="_blank" rel="noopener"><span>'+name+'<small>Version '+safe(version)+'</small></span>'+
       '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>';
@@ -67,6 +174,7 @@ globalThis.policyReview = (() => {
       return;
     }
     dialog.innerHTML=html;
+    pendingControls(dialog,current);
     if (!dialog.open) {
       document.body.append(dialog);
       dialog.showModal();
@@ -79,7 +187,9 @@ globalThis.policyReview = (() => {
       '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3.5 5.5V11c0 5.2 3.6 8.8 8.5 11 4.9-2.2 8.5-5.8 8.5-11V5.5Z"/><path d="m8.5 11.7 2.4 2.4 4.8-5"/></svg>'+
       'Review our policies</h2>'+
       '<p id="policy-intro">Please review the latest versions to continue using Mushavo Budget.</p>'+
+      summary(terms,privacy)+
       '<div class="mb-policy-links">'+policyLink('/terms','Terms of use',terms)+policyLink('/privacy','Privacy policy',privacy)+'</div>'+
+      pendingMarkup()+
       '<label><input type="checkbox" required data-policy-check><span>I accept the Terms of use and acknowledge the Privacy policy.</span></label>'+
       '<p role="alert"></p>'+
       '<button type="button" class="policy-primary" data-policy-accept disabled>Accept and continue</button>'+
@@ -93,6 +203,9 @@ globalThis.policyReview = (() => {
     }
     present('<h2 id="policy-title" tabindex="-1" autofocus>Policies updated</h2>'+
       '<p id="policy-intro">Refresh to see the latest versions before you accept.</p>'+
+      '<div class="mb-policy-links"><a href="/terms" target="_blank" rel="noopener">Terms of use</a>'+
+      '<a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></div>'+
+      pendingMarkup()+
       '<button type="button" class="primary" data-policy-refresh>Refresh to review</button>'+exit);
   }
   async function read() {
@@ -125,7 +238,7 @@ globalThis.policyReview = (() => {
   }
   async function confirm() {
     const box=dialog.querySelector('[data-policy-check]');
-    if (saving || !box?.checked || !dialog.open) return;
+    if (saving || !box?.checked || box.disabled || !dialog.open) return;
     if (!current()) return changedAccount();
     saving=true;
     const request=++generation;

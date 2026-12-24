@@ -1,0 +1,85 @@
+/* The dialog belongs to the document, outside the workspace that gets redrawn. */
+html:has(#policy-dialog[open]) {overflow:hidden}
+#policy-dialog {
+  box-sizing:border-box;
+  width:min(26rem,calc(100% - 2rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
+  max-width:none;
+  max-height:calc(100vh - 2rem - var(--mb-safe-top) - var(--mb-safe-bottom));
+  max-height:calc(100dvh - 2rem - var(--mb-safe-top) - var(--mb-safe-bottom));
+  inset:var(--mb-safe-top) 0 var(--mb-safe-bottom);
+  margin:auto;
+  padding:clamp(1rem,5vw,1.6rem) clamp(1rem,5vw,1.6rem) .75rem;
+  overflow:auto;
+  overscroll-behavior:contain;
+  color:var(--mb-ink);
+  background:var(--mb-white);
+  border:1px solid var(--mb-line);
+  border-radius:var(--mb-radius);
+  box-shadow:var(--mb-elevated);
+  font:400 .94rem/1.5 var(--mb-font);
+  overflow-wrap:anywhere;
+  text-align:start;
+}
+#policy-dialog::backdrop {background:rgb(8 24 36 / 54%);backdrop-filter:blur(4px)}
+#policy-dialog h2 {
+  display:flex;align-items:center;gap:.7rem;
+  margin:0;color:var(--mb-title);font-size:clamp(1.2rem,5.3vw,1.4rem);line-height:1.2;
+  letter-spacing:-.03em;outline:none;
+}
+#policy-dialog h2 svg {
+  flex:none;color:var(--mb-green);background:var(--mb-mint);
+  width:2.5rem;height:2.5rem;padding:.5rem;border-radius:50%;
+}
+#policy-dialog p {margin:.8rem 0;color:var(--mb-muted)}
+#policy-dialog .mb-policy-links {border:1px solid var(--mb-line);border-radius:var(--mb-control);overflow:hidden}
+#policy-dialog a {
+  display:flex;justify-content:space-between;align-items:center;gap:.6rem;
+  padding:.65rem .85rem;
+  background:var(--mb-canvas);color:var(--mb-dark);font-weight:650;text-decoration:none;
+}
+#policy-dialog a + a {border-top:1px solid var(--mb-line)}
+#policy-dialog a:hover {background:var(--mb-mint)}
+#policy-dialog a svg {flex:none}
+#policy-dialog small {display:block;color:var(--mb-muted);font-size:.79rem;font-weight:450;line-height:1.4}
+#policy-dialog label {
+  display:flex;align-items:flex-start;gap:.65rem;
+  margin:1rem 0;cursor:pointer;font:500 .94rem/1.48 var(--mb-font);color:var(--mb-ink);
+}
+#policy-dialog input[type=checkbox] {
+  flex:none;width:1.2rem;height:1.2rem;min-height:0;margin:.12rem 0;
+  padding:0;accent-color:#047857;
+}
+#policy-dialog button {
+  display:block;width:100%;min-height:2.8rem;margin:.25rem 0 0;padding:.65rem .85rem;
+  border:0;border-radius:var(--mb-control);background:transparent;color:var(--mb-muted);
+  font:600 .94rem/1.4 var(--mb-font);box-shadow:none;white-space:normal;
+}
+#policy-dialog button:hover:enabled {background:var(--mb-canvas)}
+#policy-dialog button.policy-primary {min-height:3rem;color:white;background:var(--mb-brand);font-weight:700}
+#policy-dialog button.policy-primary:hover:enabled {background:#075e56}
+/* Keep the unchecked state distinct from the global dark-mode primary action. */
+#policy-dialog button.policy-primary:disabled {
+  color:var(--mb-muted);background:var(--mb-line);
+  cursor:default;opacity:1;
+}
+#policy-dialog [role=alert] {color:var(--mb-danger);font-size:.9rem}
+#policy-dialog [role=alert]:empty {display:none}
+#policy-dialog :is(button,input,a):focus-visible {outline:3px solid var(--mb-focus);outline-offset:2px}
+#policy-dialog a:focus-visible {outline-offset:-3px}
+@media(max-height:460px) {
+  #policy-dialog {padding:1rem}
+  #policy-dialog label,#policy-dialog p {margin:.65rem 0}
+}
+@media print {#policy-dialog {display:none!important}}
+
+/* Keep the change summary and cancellation controls inside the review dialog. */
+#policy-dialog [data-policy-summary] {margin:1rem 0}
+#policy-dialog [data-policy-summary] h3 {font:650 1rem/1.4 var(--mb-font);margin:0;color:var(--mb-title)}
+#policy-dialog [data-policy-summary] ul {margin:.45rem 0 0;padding-inline-start:1.25rem;list-style:disc}
+#policy-dialog [data-policy-summary] li {margin:.32rem 0;color:var(--mb-ink)}
+#policy-dialog [data-policy-summary] li::marker {color:var(--mb-green)}
+#policy-dialog [data-policy-deletions] button {color:var(--mb-green);text-decoration:underline;text-underline-offset:.2em}
+#policy-dialog [data-policy-deletions] article {border:1px solid var(--mb-line);border-radius:var(--mb-control);padding:.75rem;margin:.55rem 0}
+#policy-dialog [data-policy-deletions] small {margin-top:.25rem}
+#policy-dialog [data-policy-result] {color:var(--mb-ink)}
+#policy-dialog #policy-pending[hidden] {display:none}

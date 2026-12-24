@@ -132,6 +132,9 @@ async function checkCustomer(immediate) {
   assert.equal(policy.terms_version,agreement.terms);
   assert.equal(policy.privacy_version,agreement.privacy);
   assert.ok(policy.accepted_at && Number.isFinite(Date.parse(policy.accepted_at)),'Verified signup has an agreement timestamp');
+  const stale=await rpc('accept_policies',access,{p_terms:'2026-12-21.2',p_privacy:'2026-12-21.3'});
+  assert.equal(stale.status,400,'A stale release must be asked to refresh');
+  assert.equal(stale.code,'22023','Reject stale versions even after acceptance of the current pair');
   assert.deepEqual(success(await rpc('accept_policies',access,{p_terms:agreement.terms,p_privacy:agreement.privacy}),'Idempotent agreement'),policy);
   console.log('Verified Create account agreement for '+(immediate?'immediate access':'confirmed email')+'.');
   assert.deepEqual(success(await rpc('app_access',access), 'Customer access'), {customer:true,staff_role:null});

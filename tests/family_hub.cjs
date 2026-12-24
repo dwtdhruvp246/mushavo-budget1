@@ -35,6 +35,24 @@ assert.match(full,/&lt;Retired&gt;/);
 assert.doesNotMatch(full,/http:|Remove from family/);
 assert.match(full,/Cancel invitation/);
 assert.match(full,/Accept/);
+assert.match(full,/If you join, Family members can see your name, email and phone/);
+assert.doesNotMatch(c.familyInviteRow({...fixture[0],kind:'Business'}),/Family members can see/);
+// An old cached reply may contain former contact fields or an address used
+// as the display name. Active roster entries and invitation records differ.
+for(const owner of [true,false]){
+  const page=render({kind:'Family',name:'Green family'},{...base,owner,editable:owner,invitations:[],people:[
+    {...base.people[0],email:'active@example.invalid',phone:'+263 77 000 0101'},
+    {...base.people[1],email:'old@example.invalid',phone:'+263 77 000 0202'},
+    {...base.people[1],name:'former@example.invalid',email:'former@example.invalid'},
+    {...base.people[1],name:'+263 77 000 0303',assigned:3},
+  ]});
+  assert.match(page,/active@example\.invalid/);
+  assert.ok(page.includes('+263 77 000 0101'));
+  assert.match(page,/&lt;Retired&gt;/);
+  assert.match(page,/Former member/);
+  assert.match(page,/3 assigned/);
+  assert.doesNotMatch(page,/old@example|former@example|000 0202|000 0303|No email|No phone/);
+}
 const personal=render({kind:'Personal',name:'Personal',currency:'USD'},{...base,owner:false,editable:false,owned:0,limit:0,subscribed:false,people:[],invitations:fixture});
 assert.match(personal,/Family workspace/);
 assert.match(personal,/No family members yet/);

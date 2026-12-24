@@ -36,11 +36,16 @@ function familyCreatePanel(w,h) {
     form('family-create','<label>Family name<input name="name" required maxlength="100" placeholder="The Rivera family"></label><div class="fh-fields"><label>Monthly expected payments<input name="expected" type="number" min="0" max="99999999999999.99" step="0.01" required placeholder="2500"></label><label>Currency<select name="currency">'+options+'</select></label></div>','Create family')+'</section>';
 }
 function familyRosterRow(person, h) {
-  const initials=person.name.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('').toLocaleUpperCase();
-  const colour=/^#[a-f\d]{6}$/i.test(person.colour)?person.colour:'#245598';
-  const actions=h.editable && person.status==='Active' && person.role!=='Owner' ? familyButton('Remove from family','remove',{id:person.id}) : '';
-  return '<article class="fh-record"><div class="fh-person"><span class="fh-avatar" style="background-color:'+colour+'" aria-hidden="true">'+safe(initials)+'</span><div><strong>'+displayText(person.name)+'</strong><p>'+displayText(person.role+' · '+(person.email||'No email')+' · '+(person.phone||'No phone'))+'</p></div></div>'+
-    '<div class="fh-tags"><span class="fh-chip '+(person.status==='Active'?'fh-active':'')+'">'+safe(person.status)+'</span><span class="fh-chip">'+safe(person.assigned)+' assigned</span></div>'+
+  const active=person.status==='Active';
+  // Never display a former contact from an earlier cached roster response.
+  const raw=String(person.name||'').trim();
+  const name=active?raw:(!raw || raw.includes('@') || raw.replace(/\D/g,'').length>=7 || /^[\d\s+().-]+$/.test(raw)?'Former member':raw);
+  const initials=name.split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('').toLocaleUpperCase();
+  const colour=active && /^#[a-f\d]{6}$/i.test(person.colour)?person.colour:'#245598';
+  const actions=h.editable && active && person.role!=='Owner' ? familyButton('Remove from family','remove',{id:person.id}) : '';
+  const detail=active?person.role+' · '+(person.email||'No email')+' · '+(person.phone||'No phone'):person.role;
+  return '<article class="fh-record"><div class="fh-person"><span class="fh-avatar" style="background-color:'+colour+'" aria-hidden="true">'+safe(initials)+'</span><div><strong>'+displayText(name)+'</strong><p>'+displayText(detail)+'</p></div></div>'+
+    '<div class="fh-tags"><span class="fh-chip '+(active?'fh-active':'')+'">'+safe(person.status)+'</span><span class="fh-chip">'+safe(person.assigned)+' assigned</span></div>'+
     (actions?'<div class="fh-row-actions">'+actions+'</div>':'')+'</article>';
 }
 function familyInviteRow(invite) {
@@ -52,7 +57,9 @@ function familyInviteRow(invite) {
     actions=familyButton('Cancel invitation','cancel-invite',{id:invite.id});
   }
   const detail=(invite.incoming?'You were invited':'Invited '+invite.email)+' · '+invite.role+' · '+familyDate(invite.created_at);
-  return '<article class="fh-record"><div><strong>'+displayText(invite.workspace_name)+'</strong><p>'+displayText(detail)+'</p></div>'+
+  const visibility=invite.incoming && invite.status==='Pending' && invite.kind!=='Business'
+    ? '<p>If you join, Family members can see your name, email and phone number if provided.</p>':'';
+  return '<article class="fh-record"><div><strong>'+displayText(invite.workspace_name)+'</strong><p>'+displayText(detail)+'</p>'+visibility+'</div>'+
     '<div class="fh-tags"><span class="fh-chip '+(invite.status==='Pending'?'fh-pending':'')+'">'+safe(invite.status)+'</span></div>'+
     (actions?'<div class="fh-row-actions">'+actions+'</div>':'')+'</article>';
 }
@@ -147,7 +154,7 @@ function familyHubScreen(scope) {
     familyButton('Invite member','invite',{tone:'fh-green',disabled:!h.editable||!h.available})+'</header>'+
     prompt+
     (h.owner?familyOwnerSummary(w,h):'')+familyCreatePanel(w,h)+availability+
-    '<div class="fh-ledgers"><section class="fh-panel"><p class="fh-eyebrow">Roster</p><h2>Family members</h2><p>Active people in the selected family.</p><div class="fh-list">'+
+    '<div class="fh-ledgers"><section class="fh-panel"><p class="fh-eyebrow">Roster</p><h2>Family members</h2><p>Current members can see one another’s email and phone number when provided. Former members appear without contact details.</p><div class="fh-list">'+
     (h.people.map(p=>familyRosterRow(p,h)).join('')||familyEmpty('No family members yet','Invite registered users and they will appear here after accepting.'))+
     '</div></section>'+familyInvitationPanel(h)+'</div></div>';
 }
