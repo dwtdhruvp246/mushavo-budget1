@@ -258,12 +258,17 @@ globalThis.planEditor = (() => {
     });
     const watcher=new MutationObserver(()=>{if (dlg.open && s.host.isConnected && !current(s)) dlg.close();});
     watcher.observe(root,{childList:true,subtree:true});
-    dlg.addEventListener('close',()=>{
+    // A native close event can arrive after the same dialog has reopened.
+    // Only clean up the host from the session that actually closed.
+    function cleanup() {
+      if (dlg.open && s.host.isConnected) return;
+      dlg.removeEventListener('close',cleanup);
       watcher.disconnect();
       s.finishPreview?.();
       s.host.remove();
       if (active===s) active=null;
-    },{once:true});
+    }
+    dlg.addEventListener('close',cleanup);
     void load(s);
   }
   document.addEventListener('click',event=>{

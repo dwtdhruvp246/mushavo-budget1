@@ -53,9 +53,12 @@ async function exercise(width) {
   check(preview()?.querySelectorAll('.plan-card').length===4,'Plan grid missing');
   check(!preview().querySelector('a[href]')&&!form()&&!writes.length,'Preview can purchase or changed data');
   checkWidth();
-  click('[data-close]');await pause();
+  click('[data-close]');
   const open=async()=>{click('[data-edit-features="Family"]');await pause();check(form()&&!form().hidden,'Editor unavailable');};
   await open();
+  // Regression for a delayed close event from a previously closed preview.
+  dlg.dispatchEvent(new Event('close'));
+  check(dlg.open && form()?.isConnected,'Late close removed the new editor');
   checkWidth();
   check(rows().length===10,'Default features');
   const hidden=name(rows()[0]).value;
