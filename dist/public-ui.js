@@ -150,9 +150,25 @@ async function showPublicPage(path) {
     const cycle = params.get('cycle');
     preferredBillingCurrency = currencies.has(currency) ? currency : 'USD';
     if (['Monthly', 'Annual'].includes(cycle)) document.querySelector(`.price-controls input[value="${cycle}"]`).checked = true;
+    // On a phone the earlier plans grow when the live feature lists arrive.
+    // Resolve the destination against the final layout unless the visitor
+    // has already taken over navigation while the catalogue was loading.
+    const hash=location.hash;
+    if (!hash || hash.includes('=')) return loadPublicCatalogue();
+    const input=new AbortController();
+    const cancel=()=>input.abort();
+    for (const type of ['wheel','touchstart','keydown','pointerdown'])
+      window.addEventListener(type,cancel,{signal:input.signal,passive:true});
+    try {
+      await loadPublicCatalogue();
+      if (!input.signal.aborted && location.hash===hash) {
+        document.getElementById(hash.slice(1))?.scrollIntoView({block:'start',behavior:'instant'});
+      }
+    } finally { cancel(); }
+    return;
   }
   if (location.hash && !location.hash.includes('=')) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  if (path === '/pricing' || path === '/') await loadPublicCatalogue();
+  if (path === '/') await loadPublicCatalogue();
 }
 
 document.addEventListener('click', event => {
