@@ -29,6 +29,8 @@ node tests/closure_mail.mjs
 node tests/closure_worker.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
+node tests/plan_preview.cjs
+node tests/section_headers.cjs
 node tests/policy_versions.cjs
 node tests/support_threads.cjs
 node tests/public_contact.cjs
@@ -50,6 +52,8 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   node tests/credential_forms.cjs
   node tests/business_daily_browser.cjs
   node tests/plan_availability_ui.cjs
+  node tests/plan_editor_browser.cjs
+  node tests/section_headers_browser.cjs
   node tests/cashbook_browser.cjs
 fi
 node tests/savings_goals.cjs

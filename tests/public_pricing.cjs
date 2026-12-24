@@ -16,8 +16,9 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
   for (const plan of plans) {
     const card = cards.find(el=>el.dataset.plan===plan.plan);
     const rows = [...(card?.querySelectorAll('[data-plan-features] [data-feature]') || [])];
-    const allFeatures = [...plans.find(p=>p.plan==='Business').features,'Personal Cashbook'];
-    expect(rows.length===allFeatures.length, plan.plan+' is missing its complete feature list');
+    const waiting = page.defaultView===null || !page.querySelector('[data-retry-prices]').hidden;
+    const allFeatures = waiting ? [] : [...plans.find(p=>p.plan==='Business').features,'Personal Cashbook'];
+    expect(rows.length===allFeatures.length, plan.plan+' has incorrect feature visibility while loading or after refresh');
     for (const name of allFeatures) {
       const row = rows.find(el=>el.dataset.feature===name);
       const monthlyOnly = plan.plan==='Free' && !plan.features.includes(name) && ['CSV export','Print and PDF reports'].includes(name);

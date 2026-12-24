@@ -28,6 +28,33 @@ for (const link of official) {
   }
 }
 
+// Controls 10–24, 41–47, 51, 58–59, 65–76 and 119. The first Back press
+// inside an editor preview returns to its draft. Ordinary dialog and device
+// lock guards must still run for non-preview screens.
+function verifyPlanBack(script) {
+  const handler=script.slice(script.indexOf('function phoneBack('),script.indexOf('function showNetworkState('));
+  const events=[];
+  let preview=true, dirty=true, locked=false, policy=false;
+  const context=vm.createContext({
+    leaving:false, nativeApp:{minimizeApp(){events.push('minimise');}},
+    document:{querySelector:()=>policy},window:{phoneLock:{blocked:()=>locked,back:()=>false}},
+    planEditor:{back(){if (!preview) return false;preview=false;events.push('return to draft');return true;}},
+    dlg:{open:true,close(){events.push('close');}},
+    unsavedWork:{canDismiss(dlg,phone){assert.equal(phone,true);events.push('guard');return !dirty;}}
+  });
+  const back=vm.runInContext(handler+'\nphoneBack',context);
+  locked=true;back({});locked=false;policy=true;back({});policy=false;
+  assert.deepEqual(events,['minimise']);
+  back({});
+  assert.deepEqual(events,['minimise','return to draft'],'Android Back should leave preview without discarding changes');
+  back({});
+  assert.deepEqual(events,['minimise','return to draft','guard']);
+  delete context.planEditor;
+  dirty=false;back({});
+  assert.deepEqual(events,['minimise','return to draft','guard','guard','close']);
+}
+verifyPlanBack(fs.readFileSync('android-credentials/web/mobile.js','utf8'));
+
 // Compare the website with the latest published, signed app. A phone build
 // can be ahead while it is being tested. Saved update notices are independent.
 const releases = require('./android-releases.json');
@@ -149,6 +176,41 @@ if (process.env.GITHUB_ACTIONS==='true') {
       assert.ok(bytes.equals(fs.readFileSync(path.join('android-credentials','web',file))),'Stale APK '+file);
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }
+    verifyPlanBack(payload('assets/public/mobile.js').toString());
+    for(const file of ['section-headers.js','section-headers.css','plan-comparison.js','plan-editor.js',
+      'plan-editor.css','public.css','style.css','mushavo.css','unsaved-work.js','staff.css','workspace-billing.css']){
+      const bytes=payload('assets/public/'+file);
+      assert.ok(bytes.equals(fs.readFileSync(path.join('dist',file))),'Stale plan or header asset in APK '+file);
+      if(file.endsWith('.js'))new vm.Script(bytes.toString(),{filename:file});
+      fs.writeFileSync(path.join(root,'dist',file),bytes);
+    }
+    for (const screen of ['index','app','admin']) {
+      const html=payload('assets/public/'+screen+'.html').toString();
+      for (const name of ['section-headers.js','section-headers.css','plan-editor.js','plan-editor.css']) {
+        const count=html.split('"/'+name+'"').length-1;
+        assert.equal(count,screen==='admin'||name.startsWith('section-')?1:0,'Unexpected '+name+' on Android '+screen);
+      }
+      if(screen==='admin'){
+        assert.ok(html.includes('"/staff.js"')&&html.indexOf('"/staff.js"')<html.indexOf('"/plan-editor.js"'));
+        assert.ok(!html.includes('"/public.css"'),'Public preview styles must stay scoped');
+      }
+    }
+    // These scripts retain phone-only authentication and billing controls.
+    // Compare just the shared renderers, independently of those differences.
+    for (const [file,start,end] of [
+      ['staff.js','function staffPlanFeatures(','function staffPriceDetail('],
+      ['staff.js','function staffPlanSwitches(','document.addEventListener('],
+      ['workspace-billing.js','function planCard(','function catalogue(']
+    ]) {
+      const portion=source=>{
+        const first=source.indexOf(start),last=source.indexOf(end,first);
+        assert.ok(first>=0&&last>first,'Missing '+start+' in '+file);
+        return source.slice(first,last);
+      };
+      assert.equal(portion(payload('assets/public/'+file).toString()),
+        portion(fs.readFileSync(path.join('dist',file),'utf8')),'Stale '+start+' in Android '+file);
+    }
+    console.log('Android plan preview, draft Back handling and shared section header assets verified.');
     execFileSync(process.execPath,[path.resolve('tests/password_mobile.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     for(const file of ['currency-data','currency-core','exchange','currencies','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends','family-hub','staff','transport']){
       const bytes=execFileSync('unzip',['-p',apk,'assets/public/'+file+'.js']);

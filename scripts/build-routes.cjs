@@ -30,17 +30,17 @@ function writePage(file, scripts, styles, {page, route, callback = false, appMen
       + (appMenu && backend.url ? '<link rel="preconnect" href="'+escapeAttribute(backend.url)+'" crossorigin>' : ''))
     .replace('{{surface}}', page ? 'public' : appMenu ? (file === 'admin/index.html' ? 'staff' : 'workspace') : 'auth')
     .replace('{{styles}}', () => (page ? '' : '<script src="/theme.js"></script>') +
-      ['style', ...styles, 'mushavo', ...(page ? [] : ['theme']), ...(review ? ['policy-review'] : [])].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
+      ['style', ...styles, 'mushavo', ...(page ? [] : ['theme']), ...(review ? ['policy-review'] : []), ...(callback ? [] : ['section-headers'])].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
     .replace('{{scripts}}', () => [
       'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, ...(review ? ['policy-review'] : []), 'boot',
-      ...(callback ? [] : ['release-update'])
+      ...(callback ? [] : ['release-update','section-headers'])
     ].map(name => '<script src="/' + name + '.js"></script>').join(''))
     .replace('{{content}}', () => page ? site.render(route) : '');
   fs.writeFileSync(path.join(dist,file), html);
 }
 
 for (const [route, page] of Object.entries(site.pages)) {
-  const scripts = [...(route === '/pricing' ? ['plan-comparison'] : []),
+  const scripts = [...(['/', '/pricing'].includes(route) ? ['plan-comparison'] : []),
     ...(page.footerOnly ? ['policy-content'] : []), 'public-content',
     ...(['/', '/pricing', '/contact'].includes(route) ? currencyCore : []), 'public-ui', 'public-motion',
     ...(route === '/privacy' ? ['privacy-requests'] : [])];
@@ -58,7 +58,7 @@ for (const route of ['workspace','v1']) {
   writePage(route + '/index.html', [...currencyInputs,'workspace-frame','app','exchange','shared','spending-trends','payment-export'],
     ['exchange','workspace-content','workspace-nav','spending-trends','payment-export'], {appMenu:true});
 }
-writePage('admin/index.html', [...currencyInputs,'plan-comparison','android-release','staff','staff-finance','shared'], ['staff','staff-finance'], {appMenu:true});
+writePage('admin/index.html', [...currencyInputs,'plan-comparison','android-release','staff','plan-editor','staff-finance','shared'], ['staff','staff-finance','plan-editor'], {appMenu:true});
 
 // Email actions remain separate from the active website session. Load no
 // analytics, saved account, release navigation or third-party assets here.

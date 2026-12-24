@@ -138,7 +138,7 @@ const workspaceBilling = (() => {
     const label=awaiting?'Awaiting approval':notice || (free?isCurrent?'Current plan':'Included on Personal':purchaseLabel);
     const included=(!closed?(annualPrice || price)?.included_seats:null) ?? plan.included_seats;
     const extraPrice=closed?null:business && price?.term_seat_price!=null?money(price.term_seat_price,choice.currency)+' / '+(choice.cycle==='Annual'?'year':'month'):price?.monthly_seat_price!=null?money(price.monthly_seat_price,choice.currency)+' / month':null;
-    const features=planComparison.featureRows(plan.plan,plan.features).map(({label,available,scope})=>
+    const features=planComparison.featureRows(plan.plan,plan.features,plan.display_features).map(({label,available,scope})=>
       '<li><span class="'+(available?'yes':'no')+'" role="img" aria-label="'+(available?'Included':'Not included')+'">'+
       (available?'✓':'×')+'</span> '+safe(label)+(scope?'<small class="bl-feature-scope">'+safe(scope)+'</small>':'')+'</li>').join('');
     const instructions=canBuy?'<p class="bl-plan-activation" id="billing-activation-'+safe(plan.plan)+'">'+safe(planComparison.paidActivation)+'</p>':'';
