@@ -309,3 +309,18 @@
   .biz-report-print .biz-audit-event::before,.biz-report-print .biz-audit-event::after{display:none}
   .biz-report-print .biz-audit-event :is(strong,small,dt,dd){color:#111}
 }
+
+/* Company details, categories and organisation tags */
+.biz-setup-list{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}
+.biz-setup-list>label{font-weight:650}
+.biz-setup-list .currency-hint,.biz-setup-list [role=status]{font-size:.84rem;line-height:1.45;color:var(--biz-muted)}
+.biz-setup-list [role=status]:empty,.biz-setup-list .currency-chips:empty{display:none}
+.biz-list-search{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:8px;align-items:stretch}
+.biz-list-search input{width:100%;min-height:46px}
+.biz-list-search .biz-btn[data-list-add]{padding:0;width:46px;font-size:1.52rem;font-weight:500;line-height:1}
+.biz-setup-list .currency-options{max-height:min(14rem,35dvh);min-width:0}
+.biz-setup-list [role=option]{overflow-wrap:anywhere;min-width:0;min-height:44px}
+.biz-setup-list [role=option] span{min-width:0}
+.biz-setup-list .currency-chips{padding:0;gap:8px}
+.biz-setup-list .currency-chips li{padding:0 0 0 12px;min-height:42px;border-radius:12px;gap:2px}
+.biz-setup-list .currency-chips button{height:40px;width:40px;min-height:40px;padding:0;border-radius:10px}
