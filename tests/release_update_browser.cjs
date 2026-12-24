@@ -59,6 +59,10 @@ function serve() {
         if (url.pathname.endsWith('/rpc/app_access')) { accessChecks++; return json({customer:true,staff_role:null}); }
         if (url.pathname.endsWith('/rpc/policy_acceptance_status') && req.method==='POST') {
           policy.reads++;
+          if (policy.failRead) {
+            policy.failRead=false;
+            return json({message:'Temporary fixture outage'},503);
+          }
           return json(policyState());
         }
         if(url.pathname.endsWith('/rpc/closure_centre') && req.method==='POST'){
@@ -210,9 +214,16 @@ async function checkPolicyReview(tab,origin,policy) {
   const verified={...session,user:{...session.user,email_confirmed_at:'2026-12-20T08:00:00Z'}};
   await evaluate('localStorage.setItem("mb.session",'+JSON.stringify(JSON.stringify(verified))+')');
   policy.accepted=null;
+  policy.failRead=true;
   await viewport(1280);
   await navigate(origin+personalPath);
-  await wait(prompt,'automatic desktop agreement dialog');
+  await wait('document.querySelector("dialog[data-policy-review]:modal [data-policy-retry]:enabled")','blocked status check with retry');
+  assert.ok(await evaluate('!document.querySelector("[data-policy-accept],[data-policy-check]") && !!document.querySelector("dialog[data-policy-review] [data-signout]:enabled")'));
+  assert.ok(await evaluate('!!document.querySelector("dialog[data-policy-review] [data-policy-requests]:enabled")'));
+  assert.equal(policy.writes.length,0);
+  await tab.click('dialog[data-policy-review] [data-policy-retry]');
+  await wait('document.querySelector("dialog[data-policy-review]:modal [data-policy-check]:enabled")','desktop agreement after safe retry');
+  console.log('Chrome verified safe recovery from the first failed policy check.');
   assert.ok(await evaluate(popupFits),'Desktop agreement dialog overflowed');
   const dialogState=await evaluate(`(()=>{
     const dialog=document.querySelector('dialog[data-policy-review]:modal');

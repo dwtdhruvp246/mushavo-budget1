@@ -142,8 +142,9 @@ window.phonePolicy = (() => {
   }
   function show(s,record) {
     if (!current(s)) return;
-    if (!s.panel && (document.hidden || window.phoneLock?.blocked() || window.unsavedWork?.hasPending() ||
-        document.querySelector('dialog[open], [data-staff-code-gate]'))) {
+    clearTimeout(s.timer);
+    if (document.hidden || window.phoneLock?.blocked() || (!s.panel &&
+        (window.unsavedWork?.hasPending() || document.querySelector('dialog[open], [data-staff-code-gate]')))) {
       s.timer=setTimeout(()=>show(s,record),500);
       return;
     }
@@ -158,6 +159,31 @@ window.phonePolicy = (() => {
     panel.onclick=event=>{
       if (!event.target.closest('[data-signout]')) event.stopPropagation();
     };
+    const exit='<button type="button" data-signout>Sign out</button>';
+    if (!record) {
+      // A failed status check supplies neither a receipt nor a verified pair.
+      panel.innerHTML='<h2 id="policy-title" tabindex="-1" autofocus>Check your agreement</h2>'+
+        '<p id="policy-intro">We couldn’t check your agreement. Check your connection and try again to continue.</p>'+
+        '<div class="mb-policy-links"><a href="/terms">Terms of use</a><a href="/privacy">Privacy policy</a></div>'+
+        pendingMarkup()+'<p role="alert"></p>'+
+        '<button type="button" class="policy-primary" data-policy-retry>Try again</button>'+exit;
+      const retry=panel.querySelector('[data-policy-retry]');
+      retry.onclick=()=>{
+        if (!current(s) || !panel.open || retry.disabled || window.phoneLock?.blocked()) return;
+        retry.disabled=true;
+        retry.textContent='Checking…';
+        void read(s);
+      };
+    } else review(s,panel,record,exit);
+    pendingControls(panel,()=>current(s) && !window.phoneLock?.blocked());
+    if (!panel.open) {
+      document.body.append(panel);
+      panel.showModal();
+    }
+    panel.scrollTop=0;
+    panel.querySelector('h2').focus({preventScroll:true});
+  }
+  function review(s,panel,record,signout) {
     panel.innerHTML='<h2 id="policy-title" tabindex="-1" autofocus>'+
       '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3.5 5.5V11c0 5.2 3.6 8.8 8.5 11 4.9-2.2 8.5-5.8 8.5-11V5.5Z"/><path d="m8.5 11.7 2.4 2.4 4.8-5"/></svg>'+
       'Review our policies</h2>'+
@@ -168,9 +194,7 @@ window.phonePolicy = (() => {
       pendingMarkup()+
       '<label><input type="checkbox" required data-policy-check><span>I accept the Terms of use and acknowledge the Privacy policy.</span></label>'+
       '<p role="alert"></p>'+
-      '<button type="button" class="policy-primary" data-policy-accept disabled>Accept and continue</button>'+
-      '<button type="button" data-signout>Sign out</button>';
-    pendingControls(panel,()=>current(s) && !window.phoneLock?.blocked());
+      '<button type="button" class="policy-primary" data-policy-accept disabled>Accept and continue</button>'+signout;
     const box=panel.querySelector('input'),confirm=panel.querySelector('[data-policy-accept]');
     const exit=panel.querySelector('[data-signout]'),error=panel.querySelector('[role=alert]');
     box.onchange=()=>{confirm.disabled=box.disabled || !box.checked;};
@@ -205,12 +229,6 @@ window.phonePolicy = (() => {
         panel.removeAttribute('aria-busy');
       }
     };
-    if (!panel.open) {
-      document.body.append(panel);
-      panel.showModal();
-    }
-    panel.scrollTop=0;
-    panel.querySelector('h2').focus({preventScroll:true});
   }
   async function read(s) {
     try {
@@ -222,19 +240,7 @@ window.phonePolicy = (() => {
       else throw Error();
     } catch {
       if (!current(s)) return;
-      // A failed background read cannot establish that a review is required.
-      // A known replacement during confirmation, however, needs a fresh pair.
-      if (!s.panel) return clear();
-      const panel=s.panel,retry=panel.querySelector('[data-policy-accept]');
-      panel.querySelector('[role=alert]').textContent='The policies changed. Reconnect to load the latest versions.';
-      panel.querySelector('[data-signout]').disabled=false;
-      retry.textContent='Check again';
-      retry.disabled=false;
-      retry.onclick=()=>{
-        if (!current(s) || retry.disabled) return;
-        retry.disabled=true;
-        void read(s);
-      };
+      show(s,null);
     }
   }
   function mount(host) {

@@ -12,7 +12,7 @@
     const host=document.querySelector('[data-account-deletion]');
     if (host) host.innerHTML=accountChanged
       ? '<p>Your sign-in changed. <a class="pub-link" href="/privacy#requests">Reopen the privacy page</a> to continue.</p>'
-      : '<button type="button" class="dark" data-privacy-action="open">Review account deletion</button><p role="status" data-privacy-feedback></p>';
+      : '<button type="button" class="dark" data-privacy-action="open">Request a Support review</button><p role="status" data-privacy-feedback></p>';
   }
   window.addEventListener('pagehide',()=>clearPreview(false));
   window.addEventListener('storage',event=>{
@@ -43,15 +43,15 @@
     };
     const status=request ? `<p><strong>Latest request · ${safe(request.status)}</strong></p>
       <p>${safe(explanation[request.status])}</p>` : '';
-    const submit=form('account-deletion',`<label class="privacy-confirm"><input type="checkbox" name="impact" required> I have reviewed the affected workspaces and want to request deletion of my account.</label>
-      ${field('Confirm your current password','password','password','autocomplete="current-password"')}`, 'Submit deletion request for review');
-    return `<h3 tabindex="-1">Account deletion review</h3>${status}
+    const submit=form('account-deletion',`<label class="privacy-confirm"><input type="checkbox" name="impact" required> I want Support to review how deleting my account would affect these workspaces.</label>
+      ${field('Confirm your current password','password','password','autocomplete="current-password"')}`, 'Submit for Support review');
+    return `<h3 tabindex="-1">Support review of account deletion</h3>${status}
       <h4>Workspaces you own</h4>${workspaceList(scope.owned,true)}
-      <p>If the request is fulfilled, your Personal workspace and the Family or Business workspaces you own will close. Other members of those workspaces will lose access.</p>
+      <p>If you later complete account deletion, your Personal workspace and the Family or Business workspaces you own will close. Other members of those workspaces will lose access.</p>
       <h4>Other workspaces you belong to</h4>${scope.joined.length || !scope.restricted ? workspaceList(scope.joined,false) : ''}
       ${scope.restricted?'<p>Verify your email to see all shared workspaces before confirming this request.</p><p><a class="pub-link" href="/sign-in/?next=invitations&amp;proof=deletion">Verify email for shared workspaces</a>. Then return to account deletion review.</p>':''}
-      <p>Your access to these workspaces will end. Their authorised members will keep shared payment history, recorded payer or recorder names, and attached proof.</p>
-      <p>The team will check ownership and discuss how billing records, support history and backup copies are handled before fulfilling a request. Submitting this form starts a review.</p>
+      <p>When account deletion is complete, your access to these workspaces ends. Their authorised members will keep shared payment history, recorded payer or recorder names, and attached proof.</p>
+      <p>Support can explain the effect on your records. This form does not schedule deletion or start the 15-day period. To schedule deletion, cancel any pending Support review and use <a class="pub-link" href="/workspace/?manage=deletion">Account &amp; data</a>.</p>
       ${pending ? `${request.stale?'<p role="status">The affected workspaces or their members changed. Cancel this request to confirm the updated list.</p>':''}
         <button type="button" data-privacy-action="cancel">Cancel this request</button>` : scope.restricted?'':submit}
       <button type="button" data-privacy-action="open">Refresh workspace list and status</button>

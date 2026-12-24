@@ -41,7 +41,7 @@ async function exercise(version){
   const pair={terms_version:version,privacy_version:version,user_id:'alice',accepted_at:null};
   const request={kind:'workspace',status:'Scheduled',id:'w',workspace_name:'<script> Example',
     can_cancel:true,due_at:'2030-01-10T02:00:00Z'};
-  let record=pair,locked=false,changes=0,reads=0,accepts=0,stale=false,seenRole=false;
+  let record=pair,locked=false,changes=0,reads=0,accepts=0,stale=false,seenRole=false,failures=2;
   const panel='#policy-dialog[open]',box='[data-policy-check]',accept='[data-policy-accept]';
   const mount=async()=>{phonePolicy.mount(el('main'));await tick();};
   const reset=()=>{phonePolicy.clear();record=pair;};
@@ -51,7 +51,11 @@ async function exercise(version){
   window.phoneLock={blocked:()=>locked};
   window.notify=()=>{};
   window.rpc=async(name,body)=>{
-    if(name==='policy_acceptance_status'){reads++;return record;}
+    if(name==='policy_acceptance_status'){
+      reads++;
+      if(failures>0){failures--;throw Error('Offline fixture');}
+      return record;
+    }
     if(name==='closure_centre'){
       return {requests:[request,{...request,id:'x',kind:'transfer'},{...request,id:'y',can_cancel:false},
         {...request,id:'z',incoming:true},{...request,id:'b',status:'Completed'}]};
@@ -73,6 +77,17 @@ async function exercise(version){
     throw Error('Unexpected request');
   };
   await mount();
+  const retry='[data-policy-retry]';
+  check(el(panel)&&el(retry)&&el('[data-signout]')&&!el(box)&&!el(accept)&&!el('[data-policy-summary]')&&
+    el('a[href="/terms"]')&&el('a[href="/privacy"]'),'Unavailable check offered assent or blocked the documents');
+  await tap('[data-policy-requests]');
+  check(el('[data-policy-cancel]')&&!accepts&&!changes,'Cancellation unavailable after failure');
+  await tap('[data-policy-requests]');
+  locked=true;await tap(retry);locked=false;
+  check(reads===1,'Retried behind app lock');
+  await tap(retry);
+  check(reads===2&&el(panel)&&!el(retry).disabled&&!el(box)&&!accepts,'Repeated failure must stay recoverable');
+  await tap(retry);
   check(el(panel)&&el('[data-policy-summary]')&&!el(box).checked&&el(accept).disabled,'Missing explicit review');
   check(el(panel).scrollWidth<=el(panel).clientWidth+1,'Dialog has horizontal overflow');
   check(el('a[href="/terms"]')?.textContent.includes(version)&&el('a[href="/privacy"]')?.textContent.includes(version),
@@ -101,7 +116,7 @@ async function exercise(version){
   reset();
   record={...pair,user_id:'someone-else'};
   await mount();
-  check(!el(panel),'Another customer’s agreement appeared');
+  check(el(panel)&&el(retry)&&!el(box)&&!el(accept),'Another customer’s agreement appeared');
   reset();
   window.adminPage=()=>{};
   window.adminData={userId:'alice',role:'Support'};
@@ -109,13 +124,16 @@ async function exercise(version){
   const before=reads;await mount();
   session.appAccess.staff_mfa_required=false;adminData.role='Finance';await mount();
   check(before===reads,'Staff review ran before MFA or for a different staff role');
-  adminData.role='Support';await mount();
+  adminData.role='Support';failures=1;await mount();
+  check(el(retry)&&!el('[data-policy-requests]')&&el('[data-signout]'),'Staff-only failure exposed customer actions');
+  await tap(retry);
   check(el(panel)&&!el('[data-policy-requests]')&&el('[data-signout]'),'Staff-only review exposed customer actions');
   await tap(box);session.user.id='changed';await tap(accept);
   check(accepts===2,'Previous user supplied staff receipt');
   session.user.id='alice';reset();await mount();await tap(box);await tap(accept);
   check(seenRole&&accepts===3&&!el(panel)&&changes===1,'Staff-only agreement did not complete');
-  reset();record={...pair,accepted_at:'2026-12-24T12:34:56Z'};await mount();
+  reset();record={...pair,accepted_at:'2026-12-24T12:34:56Z'};failures=1;await mount();
+  await tap(retry);
   check(!el(panel)&&accepts===3,'A valid receipt should not prompt again');
 }
 
@@ -138,7 +156,7 @@ try{
   assert.equal(result.status,0,result.error?.message||'Chrome failed');
   const outcome=result.stdout.match(/<output>([^<]*)<\/output>/)?.[1];
   assert.equal(outcome,'passed','Android policy review checks failed at '+outcome);
-  console.log('Chrome verified signed Android review, customer and staff restrictions, cancellation without acceptance and version changes.');
+  console.log('Chrome verified signed Android review, failed status retries, staff restrictions, cancellation without acceptance and version changes.');
 }finally{
   fs.rmSync(temp,{recursive:true,force:true,maxRetries:10,retryDelay:150});
 }

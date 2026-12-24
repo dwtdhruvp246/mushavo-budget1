@@ -166,6 +166,11 @@ globalThis.policyReview = (() => {
   function present(html) {
     clearTimeout(timer);
     if (!current()) return changedAccount();
+    if (!onNotice && session.appAccess?.staff_mfa_required) {
+      dismiss();
+      started=false;
+      return;
+    }
     // Let a transaction in progress finish before taking focus. Never insert
     // this prompt into a page that is replaced during workspace navigation.
     if (!dialog.open && (document.hidden || document.querySelector('dialog[open], [data-staff-code-gate]') ||
@@ -195,6 +200,20 @@ globalThis.policyReview = (() => {
       '<button type="button" class="policy-primary" data-policy-accept disabled>Accept and continue</button>'+
       (onNotice?close:exit));
   }
+  function documentLinks() {
+    return '<div class="mb-policy-links"><a href="/terms" target="_blank" rel="noopener">Terms of use</a>'+
+      '<a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></div>';
+  }
+  function unavailable() {
+    // A failed read establishes neither a prior receipt nor the versions to
+    // accept. Keep the public documents readable and never invent a pair.
+    if (onNotice) return status('<p role="status">We couldn’t check your agreement. '+
+      '<button type="button" data-policy-retry>Try again</button></p>');
+    present('<h2 id="policy-title" tabindex="-1" autofocus>Check your agreement</h2>'+
+      '<p id="policy-intro">We couldn’t check your agreement. Check your connection and try again to continue.</p>'+
+      documentLinks()+pendingMarkup()+
+      '<button type="button" class="policy-primary" data-policy-retry>Try again</button>'+exit);
+  }
   function outdated() {
     if (onNotice) {
       dismiss();
@@ -203,13 +222,12 @@ globalThis.policyReview = (() => {
     }
     present('<h2 id="policy-title" tabindex="-1" autofocus>Policies updated</h2>'+
       '<p id="policy-intro">Refresh to see the latest versions before you accept.</p>'+
-      '<div class="mb-policy-links"><a href="/terms" target="_blank" rel="noopener">Terms of use</a>'+
-      '<a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></div>'+
-      pendingMarkup()+
+      documentLinks()+pendingMarkup()+
       '<button type="button" class="primary" data-policy-refresh>Refresh to review</button>'+exit);
   }
   async function read() {
     const request=++generation;
+    clearTimeout(timer);
     if (!owner) return status(onNotice?signIn:'');
     if (!current()) return changedAccount();
     try {
@@ -227,13 +245,12 @@ globalThis.policyReview = (() => {
         status('<button type="button" class="primary" data-policy-open>Review agreement</button>');
         if (location.hash!=='#policy-review' || dialog.open) return;
       }
-      if (!dialog.open) review();
+      if (!dialog.open || dialog.querySelector('[data-policy-retry]')) review();
     } catch {
       if (generation!==request) return;
       if (!current()) return changedAccount();
-      if (dialog.open) return;
-      if (onNotice) status('<p>We couldn’t check your agreement. <button type="button" data-policy-retry>Try again</button></p>');
-      else notify('Could not check your agreement. Refresh to try again.');
+      if (dialog.open && !dialog.querySelector('[data-policy-retry]')) return;
+      unavailable();
     }
   }
   async function confirm() {
@@ -291,6 +308,7 @@ globalThis.policyReview = (() => {
     else if (button.hasAttribute('data-policy-refresh')) location.reload();
     else if (button.hasAttribute('data-policy-retry')) {
       button.disabled=true;
+      button.textContent='Checking…';
       void read();
     } else if (button.hasAttribute('data-policy-accept')) void confirm();
     else if (button.hasAttribute('data-signout')) {
@@ -310,7 +328,8 @@ globalThis.policyReview = (() => {
   });
   // A document opened in another tab can record the same pair.
   document.addEventListener('visibilitychange',()=>{
-    if (!document.hidden && dialog.open && !saving) void read();
+    if (!document.hidden && dialog.open && !saving &&
+        !dialog.querySelector('[data-policy-requests][aria-expanded="true"]')) void read();
   });
   return {mount(host,notice=false) {
     if (!host) return;
