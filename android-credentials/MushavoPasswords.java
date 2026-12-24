@@ -88,7 +88,12 @@ public final class MushavoPasswords extends Plugin {
                             @Override public void onError(GetCredentialException ignored) { finish(call,id,origin,null); }
                         });
             }
-        } catch (RuntimeException | LinkageError unavailable) {
+        } catch (LinkageError unavailable) {
+            // Fixed diagnostic for the offline package test. Never include an
+            // exception, provider response or any data from the form.
+            android.util.Log.e("MushavoPasswords", "Credential library unavailable");
+            finish(call, id, origin, null);
+        } catch (RuntimeException unavailable) {
             // A disabled or unavailable provider must not prevent manual login.
             finish(call, id, origin, null);
         }
