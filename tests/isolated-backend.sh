@@ -131,7 +131,8 @@ $query$, name,
 from unnest(string_to_array(:'tables',' ')) as t(name) order by name collate "C"
 \gexec
 select format('select %L, last_value, is_called from %s', sequence_name, sequence_name::regclass)
-from pg_get_serial_sequence('mushavo_internal.billing_history','id') as seq(sequence_name)
+from (values (pg_get_serial_sequence('mushavo_internal.billing_history','id')),
+             (pg_get_serial_sequence('mushavo_internal.closure_events','id'))) as seq(sequence_name) order by sequence_name
 \gexec
 SQL
 }
@@ -187,6 +188,12 @@ select format('alter table %s enable %s trigger %I',relation,
 -- Rebuild only open work after the trigger-free restore. Do not replay deliveries.
 select mushavo_internal.seed_staff_alerts();
 do $$begin
+  if not exists(select from mushavo_internal.closures c join mushavo_internal.closure_events e
+      on e.request_id=c.id where c.id='98000000-0000-4000-8000-000000000024'
+      and c.status='Cancelled' and e.action='Cancelled')
+    then raise exception 'Cancelled request or its audit entry missing after restore'; end if;
+end$$;
+do $$begin
   if not exists(select from mushavo_internal.business_audit_events
       where section='Team' and action='Invitation created' and not legacy)
     then raise exception 'Business invitation history missing from restored journal'; end if;
@@ -225,6 +232,10 @@ db -c "update auth.users set confirmation_sent_at=now()-interval '2 days'
   where email='fixture-email-aged@example.com' and email_confirmed_at is null"
 node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" expired
 recovery backup
+# A cancelled fixture exercises both the request and its append-only journal.
+db -c "insert into mushavo_internal.closures(id,user_id,kind,status)
+  select '98000000-0000-4000-8000-000000000024',user_id,'account','Cancelled'
+  from public.users order by user_id limit 1"
 reminder_preference=$(db -At -v source=true -f - <"$repo/tests/reminder_recovery.sql")
 budget_fingerprints source >"$sandbox/budget-before"
 dump_tables=()
@@ -247,7 +258,7 @@ if ! cmp -s "$sandbox/budget-before" "$sandbox/budget-after"; then
   echo "::error::Restored budget table counts or data differ from the source." >&2
   exit 1
 fi
-echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, and the billing history sequence."
+echo "Verified ${#budget_tables[@]} restored budget, billing and access tables, including disabled reminder opt-ins, a cancelled closure, and both journal sequences."
 db -v source=false -v preference="$reminder_preference" -f - <"$repo/tests/reminder_recovery.sql" >/dev/null
 echo "Verified independent ZW and ZA payment settings and revision history, empty disabled mail queues, and fresh bill reminder opt-in."
 recovery restore
