@@ -68,17 +68,21 @@
   }
 
   function resetForm(email){
-    const form=node('form','',{method:'post'});
+    const form=node('form','',{id:'auth-reset',method:'post',autocomplete:'on'});
     const identity=node('strong',email,{dir:'auto'});
-    const first=node('input','',{type:'password',required:true,minLength:8,autocomplete:'new-password',name:'password'});
-    const second=node('input','',{type:'password',required:true,minLength:8,autocomplete:'new-password',name:'confirm'});
+    // Attribute the password change to the address verified by the link.
+    // The update request itself still uses only the temporary recovery token.
+    const accountHint=node('span','',{hidden:true});
+    accountHint.append(node('input','',{id:'reset-email',name:'email',type:'email',autocomplete:'username',value:email,readOnly:true,hidden:true}));
+    const first=node('input','',{id:'reset-password',type:'password',required:true,minLength:8,autocomplete:'new-password',name:'password'});
+    const second=node('input','',{id:'reset-confirm',type:'password',required:true,minLength:8,autocomplete:'new-password',name:'confirm'});
     const password=node('label','New password'),confirm=node('label','Confirm new password');
     password.append(first);
     confirm.append(second);
     const alert=node('p');
     alert.setAttribute('role','alert');
     const submit=node('button','Save password',{type:'submit',className:'primary'});
-    form.append(identity,password,confirm,alert,submit);
+    form.append(identity,accountHint,password,confirm,alert,submit);
     page('Choose a new password','Check the account below, then enter at least eight characters.',form);
     deadline=Date.now()+10*60*1000;
     expiry=setTimeout(unavailable,10*60*1000);

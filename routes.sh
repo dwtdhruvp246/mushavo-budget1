@@ -47,6 +47,7 @@ for suite in command_center cashbook_ledger family_hub business_ledger business_
   node "tests/$suite.cjs"
 done
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  node tests/credential_forms.cjs
   node tests/business_daily_browser.cjs
   node tests/plan_availability_ui.cjs
   node tests/cashbook_browser.cjs

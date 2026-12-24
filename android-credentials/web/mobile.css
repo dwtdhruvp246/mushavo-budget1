@@ -1,0 +1,275 @@
+/* The app uses the same surfaces as the website. Only the sign-in sheet,
+   offline status and extra Personal / Family shortcuts are Android-specific. */
+body.android-pilot {
+  --phone-nav-room:calc(82px + var(--mb-safe-bottom));
+  overscroll-behavior-y:contain;
+}
+.android-pilot .mobile-login {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  min-height:100vh;
+  min-height:100dvh;
+  padding:calc(20px + var(--mb-safe-top)) max(14px,env(safe-area-inset-right,0px))
+    calc(18px + var(--mb-safe-bottom)) max(14px,env(safe-area-inset-left,0px));
+  color:var(--mb-ink);
+}
+.mobile-login > section {
+  width:min(100%,26rem);
+  margin-block:auto 0;
+  padding:clamp(18px,5.5vw,30px);
+  border:1px solid var(--mb-glass-edge);
+  border-radius:calc(var(--mb-radius) + 6px);
+  background:var(--mb-glass);
+  -webkit-backdrop-filter:var(--mb-frost);
+  backdrop-filter:var(--mb-frost);
+  box-shadow:var(--mb-shadow);
+}
+.mobile-brand img {
+  display:block;
+  margin:0 auto 12px;
+  width:clamp(74px,12dvh,104px);
+  height:auto;
+  border-radius:var(--mb-radius);
+}
+.mobile-login #welcome {
+  margin:0;
+  color:var(--mb-title);
+  text-align:center;
+  font-size:1.5rem;
+  font-weight:700;
+  line-height:1.22;
+  letter-spacing:-.035em;
+}
+.mobile-login section > p {
+  margin:8px auto 16px;
+  max-width:30ch;
+  text-align:center;
+  text-wrap:balance;
+  color:var(--mb-muted);
+  font-size:.875rem;
+  line-height:1.5;
+}
+#mobile-login label {display:block;margin:0 0 6px;font-size:.875rem;font-weight:650}
+#mobile-login input {
+  width:100%;
+  min-height:50px;
+  padding:12px;
+  color:var(--mb-ink);
+  background:rgba(248,250,252,.9);
+  border:1px solid #94A3B8;
+  border-radius:var(--mb-control);
+  font:inherit;
+  font-size:1rem;
+  line-height:1.45;
+  scroll-margin-block:12px 72px;
+}
+#mobile-login input::placeholder {color:var(--mb-muted)}
+#mobile-login input:focus {
+  outline:3px solid rgba(16,185,129,.22);
+  outline-offset:1px;
+  border-color:var(--mb-green);
+}
+#mobile-login #email {margin-bottom:16px}
+.phone-password {position:relative}
+#mobile-login #password {padding-right:4.5rem}
+#mobile-login #reveal {
+  position:absolute;
+  inset-block:0;
+  right:3px;
+  margin-block:auto;
+  height:var(--mb-target);
+  min-height:var(--mb-target);
+  padding:0 .65rem;
+  color:var(--mb-dark);
+  background:transparent;
+  border:0;
+  box-shadow:none;
+  font-size:.875rem;
+  font-weight:650;
+}
+.mobile-login a {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  font-weight:650;
+  color:var(--mb-dark);
+  font-size:.875rem;
+}
+.mobile-login a:active {text-decoration:underline}
+#mobile-login .phone-login-options {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  column-gap:12px;
+  margin:2px 0 8px;
+}
+#mobile-login .phone-login-options button {width:auto;margin:0;min-height:44px}
+#mobile-login .phone-login-options button[hidden] {display:none}
+#mobile-login .phone-login-options .phone-forgot {margin-left:auto}
+#mobile-login .phone-continue {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  width:100%;
+  min-height:50px;
+  border-radius:var(--mb-control);
+  background:var(--mb-green);
+  color:white;
+  border:0;
+  box-shadow:var(--mb-action-shadow);
+  font-size:1rem;
+  font-weight:700;
+}
+#mobile-login .phone-continue:active {background:var(--mb-dark);transform:scale(.985)}
+#mobile-login .phone-continue:disabled {opacity:.75;cursor:progress;box-shadow:none}
+#mobile-login[aria-busy] .phone-continue svg {display:none}
+.mobile-login .phone-create {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:.45rem;
+  width:100%;
+  min-height:46px;
+  margin:10px auto 0;
+  background:var(--mb-white);
+  color:var(--mb-dark);
+  border:1px solid var(--mb-brand);
+  border-radius:var(--mb-control);
+  font-size:.95rem;
+  font-weight:700;
+  box-shadow:none;
+}
+.mobile-login .phone-create:active {background:var(--mb-mint)}
+#phone-create-help {
+  display:block;
+  margin:8px auto 0;
+  max-width:33ch;
+  text-wrap:balance;
+  text-align:center;
+  color:var(--mb-muted);
+  font-size:.8125rem;
+  line-height:1.4;
+}
+.mobile-login .phone-confirm {width:100%;margin:0 auto -6px}
+/* Keep the owner’s receipt separate from the workspace for Android printing. */
+.android-pilot #dialog .phone-proof {display:block;width:100%;max-height:76dvh;object-fit:contain}
+.android-pilot .phone-receipt {display:none}
+@media print {
+  body.android-pilot.phone-print-receipt > :not(.phone-receipt) {display:none!important}
+  body.android-pilot.phone-print-receipt > .phone-receipt {display:block!important}
+  body.android-pilot.phone-print-receipt {background:white!important;color:#0f172a!important;padding:0!important}
+}
+#mobile-login .error:not([hidden]) {
+  margin:0 0 14px;
+  padding:12px;
+  border:1px solid #FECACA;
+  border-radius:var(--mb-control);
+  color:#991B1B;
+  background:#FEF2F2;
+  font-size:.875rem;
+  overflow-wrap:anywhere;
+}
+.mobile-login footer {
+  display:flex;
+  flex-wrap:wrap;
+  gap:0 14px;
+  width:100%;
+  justify-content:center;
+  align-items:center;
+  margin:0 0 auto;
+  padding-top:12px;
+}
+.mobile-login footer a,.mobile-login footer small {font-size:.8125rem;color:var(--mb-muted)}
+.mobile-login footer a {font-weight:550}
+.mobile-login footer small {width:100%;text-align:center}
+.mobile-login footer i {height:4px;width:4px;border-radius:50%;background:var(--mb-brand)}
+.mobile-wait {display:grid;place-items:center;min-height:100dvh;color:var(--mb-muted)}
+#connection:not([hidden]) {
+  padding:calc(7px + var(--mb-safe-top)) 14px 7px;
+  color:var(--mb-warning);
+  background:#FEF3C7;
+  border-bottom:1px solid #FCD34D;
+  text-align:center;
+  font-size:.8125rem;
+  font-weight:650;
+}
+.phone-bar {display:none}
+@media screen and (max-width:760px) {
+  .android-pilot .workspace-screen:not(.business-frame) {padding-bottom:var(--phone-nav-room)}
+  .android-pilot .workspace-screen .phone-bar {
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    position:fixed;
+    z-index:7;
+    inset:auto 0 0;
+    padding:6px max(6px,env(safe-area-inset-right,0px)) calc(6px + var(--mb-safe-bottom)) max(6px,env(safe-area-inset-left,0px));
+    border-top:1px solid var(--mb-border);
+    background:rgba(255,255,255,.92);
+    -webkit-backdrop-filter:var(--mb-frost);
+    backdrop-filter:var(--mb-frost);
+    box-shadow:0 -5px 22px rgba(15,23,42,.05);
+  }
+  .workspace-screen.drawer-open .phone-bar {visibility:hidden}
+  .workspace-screen .phone-bar a {
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    min-height:54px;
+    padding:4px 2px;
+    align-items:center;
+    justify-content:center;
+    border-radius:var(--mb-control);
+    text-align:center;
+    overflow-wrap:anywhere;
+    color:var(--mb-muted);
+    font-weight:600;
+    font-size:clamp(.6875rem,3vw,.75rem);
+    line-height:1.25;
+  }
+  .workspace-screen .phone-bar a[aria-current] {
+    background:var(--mb-mint);
+    color:var(--mb-green);
+    font-weight:700;
+  }
+  .workspace-screen .phone-bar a:active {background:var(--mb-soft);color:var(--mb-dark)}
+  .android-pilot #app:has(.phone-bar) ~ #toast:not(:empty) {bottom:var(--phone-nav-room)}
+  .android-pilot :is(input:not([type=checkbox],[type=radio]),select,textarea) {font-size:max(16px,1rem)}
+  .workspace-screen .bl-card .bl-facts {margin-top:14px}
+  .workspace-screen .bl-card .bl-plan-tag {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+}
+@media screen and (max-height:540px) {
+  .android-pilot .mobile-login {padding-block:12px}
+  .mobile-brand img {width:70px;margin-bottom:8px}
+  .mobile-login section > p {margin-bottom:12px}
+  /* Android adjustResize shrinks the viewport when the keyboard opens.
+     Keep action buttons and inputs in view without removing landscape shortcuts. */
+  .android-pilot:has(:is(input,textarea):focus) .workspace-screen :is(.phone-bar,.business-bottom) {display:none}
+  .android-pilot:has(:is(input,textarea):focus) #app ~ #toast:not(:empty) {bottom:calc(8px + var(--mb-safe-bottom))}
+}
+@media (hover:hover) and (pointer:fine) {
+  #mobile-login .phone-continue:hover {background:var(--mb-dark)}
+  .mobile-login a:hover,.mobile-login #reveal:hover {text-decoration:underline}
+  .phone-bar a:hover {background:var(--mb-mint)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .phone-bar a,#mobile-login :is(input,button) {transition:color .18s,background-color .18s,border-color .18s,transform .18s}
+}
+@media print {
+  .android-pilot :is(.phone-bar,#connection,#toast) {display:none!important}
+}
+
+.mobile-restore {
+  width:min(90vw,23rem);
+  padding:1.5rem;
+  text-align:center;
+  background:var(--mb-white);
+  border-radius:var(--mb-large);
+  box-shadow:var(--mb-elevated);
+}
+.mobile-restore img {border-radius:1rem}
+.mobile-restore h1 {font-size:1.45rem;margin:.75rem 0 .5rem}
+.mobile-restore p {margin:0 0 .75rem;color:var(--mb-muted)}
+.mobile-restore button {display:block;width:100%;min-height:48px;margin:.6rem auto 0}

@@ -42,11 +42,23 @@ function fixture(address,opts={}) {
     setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},console:undefined});
   const find=tag=>root.walk().filter(n=>n.tag===tag);
   const submit=(password='fictional-password',confirmation=password)=>{
-    const [first,second]=find('input');
+    const [first,second]=find('input').filter(i=>i.type==='password');
     first.value=password;second.value=confirmation;
     return find('form')[0].onsubmit({preventDefault(){}});
   };
   return {root,calls,events,cleared,location,timers,find,submit,click:()=>find('button')[0].onclick()};
+}
+function checkResetFields(test) {
+  const controls=test.find('input');
+  assert.equal(controls.length,3);
+  const [username,first,confirm]=controls;
+  assert.equal(username.type,'email');
+  assert.equal(username.name,'email');
+  assert.equal(username.autocomplete,'username');
+  assert.equal(username.value,account.email);
+  assert(username.hidden&&username.readOnly);
+  assert.deepEqual([first.name,confirm.name],['password','confirm']);
+  assert([first,confirm].every(i=>i.type==='password'&&i.autocomplete==='new-password'));
 }
 async function run(){
   const signup=host+'/email/confirm/'+hash;
@@ -92,8 +104,7 @@ async function run(){
   assert.match(r.root.textContent,/Reset your password/);
   await r.click();
   assert.deepEqual(r.calls[0].body,{token_hash:token,type:'recovery'});
-  assert.equal(r.find('input').length,2);
-  assert(r.find('input').every(i=>i.type==='password'&&i.autocomplete==='new-password'));
+  checkResetFields(r);
   assert(r.root.textContent.includes(account.email));
   await r.submit('short');
   await r.submit('fictional-password','other-password');
@@ -120,7 +131,7 @@ async function run(){
   assert.equal(retry.find('button').length,0);
   const failed=fixture(reset,{responses:[()=>reply(valid),()=>reply({error_code:'weak_password'},422),()=>reply({id:'unknown'})]});
   await failed.click();await failed.submit();
-  assert.equal(failed.find('input').length,2);
+  checkResetFields(failed);
   await failed.submit();
   assert.equal(failed.find('input').length,0);
   assert(!failed.root.textContent.includes('Password updated'));
@@ -167,7 +178,7 @@ async function browserJourney(kind,width,project,runPage){
   const tick=()=>new Promise(resolve=>setTimeout(resolve,40));
   const layout=()=>{
     check(document.documentElement.scrollWidth<=width+1,'Layout overflow');
-    for(const control of document.querySelectorAll('input,a,button')){
+    for(const control of document.querySelectorAll('input:not([hidden]),a,button')){
       const box=control.getBoundingClientRect();
       check(box.width>44&&box.height>=44&&box.left>=0&&box.right<=width+1,'Control is clipped');
     }
@@ -184,6 +195,11 @@ async function browserJourney(kind,width,project,runPage){
     check(query('strong')?.textContent===user.email,'Incorrect account shown');
     layout();
     const form=query('form');
+    const identity=form.elements.email;
+    check(form.method==='post'&&identity?.autocomplete==='username'&&identity.value===user.email&&
+      identity.readOnly&&identity.hidden&&!identity.getClientRects().length,'Incorrect reset identity hint');
+    check(form.elements.password.autocomplete==='new-password'&&form.elements.confirm.autocomplete==='new-password',
+      'Incorrect password update hints');
     form.elements.password.value='test-password';
     form.elements.confirm.value='test-mismatch';
     form.requestSubmit();
