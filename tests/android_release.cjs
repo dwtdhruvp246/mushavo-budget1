@@ -118,7 +118,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
   try {
     fs.mkdirSync(path.join(root,'tests'));
     fs.mkdirSync(path.join(root,'dist'));
-    for(const file of ['currency-data','currency-core','exchange','currencies','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends']){
+    for(const file of ['currency-data','currency-core','exchange','currencies','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends','family-hub','staff','transport']){
       const bytes=execFileSync('unzip',['-p',apk,'assets/public/'+file+'.js']);
       const dest=path.join(root,'dist',file+'.js');
       fs.writeFileSync(dest,bytes);
@@ -129,6 +129,9 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.copyFileSync(path.join(__dirname,name),test);
       execFileSync(process.execPath,[test],{stdio:'inherit'});
     }
+    const closures=path.join(root,'tests','closure_ui.cjs');
+    fs.copyFileSync(path.join(__dirname,'closure_ui.cjs'),closures);
+    execFileSync(process.execPath,[closures,'--android'],{stdio:'inherit'});
     console.log('Signed Android Business controls passed directly from packaged scripts.');
   } finally { fs.rmSync(root,{recursive:true,force:true}); }
 }

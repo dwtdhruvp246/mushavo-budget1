@@ -187,7 +187,7 @@ language sql stable security invoker set search_path='' as $$
   join public.users c on c.user_id=m.user_id join auth.users u on u.id=c.user_id
   where x.id=w and x.kind in ('Family','Business') and mushavo_internal.workspace_writable(w)
     and (x.kind<>'Family' or m.relationship_role not in ('Child','Teen'))
-    and not coalesce(u.is_anonymous,false) and u.deleted_at is null and (u.banned_until is null or u.banned_until<=now())
+    and mushavo_internal.notice_customer(u.id)
     and (not m.invitation_membership or exists(select from public.invites i where i.workspace_id=w
       and i.status='Accepted' and i.recipient_id=m.user_id and lower(i.email)=lower(u.email)))
     and not exists(select from public.invoices i where i.status='In review' and w in (i.workspace_id,i.source_workspace_id))
@@ -464,7 +464,7 @@ language sql stable security invoker set search_path='' as $$
     )::text,'UTF8')),'hex')
 $$;
 
-create function mushavo_internal.closure_issues(subject uuid,w uuid,k text) returns text[]
+create function mushavo_internal.closure_issues(subject uuid,w uuid,k text,temporary_proof boolean default false) returns text[]
 language plpgsql stable security invoker set search_path='' as $$
 declare problems text[]:='{}'; x record; reasons text[];
 begin
@@ -491,7 +491,7 @@ begin
     (z.owner_id=subject or exists(select from public.members m where m.workspace_id=z.id and m.user_id=subject)) loop
     if x.owner_id=subject then reasons:=mushavo_internal.closure_blockers(x.id);
     else
-      if auth.uid()=subject and public.member_role(x.id) is null then
+      if not temporary_proof and auth.uid()=subject and public.member_role(x.id) is null then
         problems:=array_append(problems,'Verify access to all shared workspaces on the privacy page first.');
         continue;
       end if;
@@ -628,7 +628,8 @@ begin
   end if;
   if r.workspace_id is not null then
     select * into ws from public.workspaces where id=r.workspace_id and kind in ('Family','Business') for update;
-    if not found or public.member_role(ws.id) is null or (r.kind in ('workspace','transfer'))<>(ws.owner_id=me)
+    if not found or (p_action='confirm' and public.member_role(ws.id) is null) or
+       (ws.owner_id<>me and not exists(select from public.members where workspace_id=ws.id and user_id=me)) or (r.kind in ('workspace','transfer'))<>(ws.owner_id=me)
        then raise insufficient_privilege using message='Workspace access changed.'; end if;
     title:=ws.name;
     if r.kind='transfer' and not exists(select from jsonb_array_elements(mushavo_internal.transfer_candidates(ws.id)) v
@@ -642,7 +643,7 @@ begin
   end if;
   sig:=mushavo_internal.closure_signature(me,r.workspace_id);
   if sig is distinct from r.signature then raise sqlstate 'PT409' using message='Workspace access changed. Start a new review.';end if;
-  problems:=mushavo_internal.closure_issues(me,r.workspace_id,r.kind);
+  problems:=mushavo_internal.closure_issues(me,r.workspace_id,r.kind,p_action<>'confirm');
   if cardinality(problems)>0 then raise exception '%',problems[1];end if;
   if exists(select from mushavo_internal.closures c where c.user_id=me and c.kind=r.kind and
        c.workspace_id is not distinct from r.workspace_id and c.status in ('Scheduled','Processing','Awaiting acceptance'))
@@ -688,8 +689,7 @@ begin
     'name',coalesce(u.raw_user_meta_data->>'full_name',u.raw_user_meta_data->>'name'),
     'created_at',u.created_at) into profile
   from auth.users u join public.users c on c.user_id=u.id
-  where u.id=person and u.deleted_at is null and not coalesce(u.is_anonymous,false)
-    and (u.banned_until is null or u.banned_until<=now())
+  where u.id=person and mushavo_internal.notice_customer(person)
     and not exists(select from mushavo_internal.closures d where d.user_id=person
       and d.kind='account' and d.status in ('Processing','Completed'));
   if not found then raise insufficient_privilege using message='Sign in to your active customer account.'; end if;
@@ -731,6 +731,14 @@ begin
         where b.workspace_id=space.id and (owns or ((p.recorder=person or p.payer=person) and
           (space.kind='Family' or public.business_read_role(space.id)='Reviewer' or b.responsible=person
             or exists(select from public.requests r where r.workspace_id=space.id and r.bill_id=b.id and r.creator=person))))),'[]'::jsonb));
+    item:=item||jsonb_build_object(
+          'support',coalesce((select jsonb_agg(jsonb_build_object('subject',t.subject,'message',t.message,
+            'category',t.category,'status',t.status,'opened',t.created_at,'replies',coalesce((
+              select jsonb_agg(jsonb_build_object('body',r.body,'sent',r.created_at,'by_me',r.author=person)
+                order by r.created_at,r.id) from public.ticket_messages r where r.ticket_id=t.id),'[]'::jsonb))
+            order by t.created_at,t.id) from public.tickets t where t.workspace_id=space.id and
+               (exists(select from mushavo_internal.ticket_requester tr where tr.ticket_id=t.id and tr.requester=person)
+                or (space.kind='Personal' and not exists(select from mushavo_internal.ticket_requester tr where tr.ticket_id=t.id)))),'[]'::jsonb));
     if owns then
       item:=item||jsonb_build_object('plan',space.plan,'paid_through',space.paid_through,
         'budgets',coalesce((select jsonb_agg(jsonb_build_object('id',b.id,'month',b.month,
@@ -805,12 +813,7 @@ begin
             from public.payday_plans p where p.workspace_id=space.id),'[]'::jsonb),
           'expected_inflows',coalesce((select jsonb_agg(jsonb_build_object('currency',i.currency,
             'account',i.account_id,'date',i.due_on,'amount',i.amount::text,'label',i.label,'cancelled',i.cancelled)
-            order by i.due_on,i.id) from public.expected_inflows i where i.workspace_id=space.id),'[]'::jsonb),
-          'support',coalesce((select jsonb_agg(jsonb_build_object('subject',t.subject,'message',t.message,
-            'category',t.category,'status',t.status,'opened',t.created_at,'replies',coalesce((
-              select jsonb_agg(jsonb_build_object('body',r.body,'sent',r.created_at,'by_me',r.author=person)
-                order by r.created_at,r.id) from public.ticket_messages r where r.ticket_id=t.id),'[]'::jsonb))
-            order by t.created_at,t.id) from public.tickets t where t.workspace_id=space.id),'[]'::jsonb));
+            order by i.due_on,i.id) from public.expected_inflows i where i.workspace_id=space.id),'[]'::jsonb));
       end if;
     end if;
     spaces:=spaces||jsonb_build_array(item);
@@ -831,9 +834,141 @@ revoke all on function public.closure_export(),mushavo_internal.closure_export()
   from public,anon,authenticated,service_role;
 grant execute on function public.closure_export(),mushavo_internal.closure_export() to authenticated;
 
+-- No scheduled task accepts an account identifier from an end user. The
+-- authenticated scheduler can only claim due work, and cannot set its date.
+create function mushavo_internal.closure_detach(w uuid,subject uuid) returns void
+language plpgsql security invoker set search_path='' as $$
+begin
+  if not exists(select from public.workspaces where id=w and owner_id=subject for update)
+    then raise exception 'The workspace owner changed.'; end if;
+  delete from public.reminder_preferences where workspace_id=w;
+  delete from public.invites where workspace_id=w;
+  delete from public.members where workspace_id=w;
+  delete from mushavo_internal.removed_family_members where workspace_id=w;
+  delete from mushavo_internal.business_notice_preferences where workspace_id=w;
+  delete from mushavo_internal.business_notice_routing where workspace_id=w;
+  delete from mushavo_internal.business_notices where workspace_id=w;
+  delete from mushavo_internal.business_opening_drafts where workspace_id=w;
+  delete from public.business_setup where workspace_id=w;
+  delete from mushavo_internal.subscription_mail where workspace_id=w and state='waiting';
+  update public.workspaces set suspended=true,owner_id=null,name='Closed workspace',paid_through=null,
+    next_seats=null,next_seats_at=null,next_cycle=null,next_currency=null,business_setup_complete=false,
+    business_preferences='{}',monthly_expected_payments=0 where id=w and owner_id=subject;
+  if not found then raise exception 'Workspace ownership changed.'; end if;
+  update mushavo_internal.closures set workspace_name='' where workspace_id=w;
+end$$;
+
+-- Only discarded uploads are removed. A linked proof is evidence even if its
+-- original uploader has left. Never delete storage metadata directly.
+create function mushavo_internal.closure_files(subject uuid) returns jsonb
+language sql stable security invoker set search_path='' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('bucket',o.bucket_id,'path',o.name)),'[]'::jsonb) from (
+    select s.bucket_id,s.name from storage.objects s where s.owner_id=subject::text
+      and s.bucket_id in ('payment-proofs','billing-proofs')
+      and not exists(select from public.invoices i where i.proof_path=s.name)
+      and not exists(select from public.payments p where p.proof_path=s.name)
+      and not exists(select from public.requests q where q.proof_path=s.name)
+      and not exists(select from public.bills b where b.proof_path=s.name)
+      and not exists(select from public.business_income b where b.proof_path=s.name)
+      order by s.bucket_id,s.name limit 100) o
+$$;
+
+create function public.closure_work() returns jsonb language plpgsql security definer set search_path='' as $$
+declare r mushavo_internal.closures; subject uuid; wid uuid; problems text[]; address text; removed boolean;
+begin
+  perform pg_advisory_xact_lock(721304,98);
+  perform mushavo_internal.closure_expire();
+  select * into r from mushavo_internal.closures
+    where kind in ('workspace','account') and due_at<=now() and confirmed_at is not null
+      and due_at>=confirmed_at+interval '720 hours' and confirmed_at>=created_at
+      and (status='Scheduled' or (status='Processing' and coalesce(lease_until,'-infinity')<=now()))
+    order by last_try nulls first,due_at,id for update skip locked limit 1;
+  if not found then return null; end if;
+  subject:=r.user_id;
+  if r.status='Scheduled' then
+    perform from public.users where user_id=subject for update;
+    select lower(email) into address from auth.users where id=subject and deleted_at is null for update;
+    perform from public.workspaces w where w.id=r.workspace_id or (r.kind='account' and (w.owner_id=subject or
+      exists(select from public.members where user_id=subject and workspace_id=w.id))) order by w.id for update;
+    perform from public.members m where m.user_id=subject or m.workspace_id in
+      (select id from public.workspaces where owner_id=subject) order by workspace_id,user_id for update;
+    problems:=mushavo_internal.closure_issues(subject,r.workspace_id,r.kind);
+    if address is null or r.mailbox is distinct from sha256(convert_to(address,'UTF8'))
+       or r.signature is distinct from mushavo_internal.closure_signature(subject,r.workspace_id)
+       or cardinality(problems)>0 or (r.kind='workspace')<>(r.workspace_id is not null) then
+      update mushavo_internal.closures set status='Needs confirmation',
+        detail='Access, verification or financial responsibilities changed. Review the current requirements and submit a new request.'
+        where id=r.id returning * into r;
+      perform mushavo_internal.closure_alert(r,'blocked');
+      return jsonb_build_object('status',r.status);
+    end if;
+    update mushavo_internal.closures set status='Processing',last_try=now() where id=r.id returning * into r;
+    if r.kind='account' then
+      perform mushavo_internal.closure_completion_address(r.id,subject);
+      for wid in select m.workspace_id from public.members m join public.workspaces x on x.id=m.workspace_id
+         where m.user_id=subject and x.owner_id<>subject order by 1 loop
+        perform mushavo_internal.perform_leave(wid,subject);
+      end loop;
+    end if;
+    for wid in select id from public.workspaces where owner_id=subject and (r.kind='account' or id=r.workspace_id) order by id loop
+      perform mushavo_internal.closure_detach(wid,subject);
+    end loop;
+    if r.kind='workspace' then
+      update mushavo_internal.closures set status='Completed' where id=r.id returning * into r;
+      perform mushavo_internal.closure_alert(r,'completed');
+      return jsonb_build_object('status','Completed');
+    end if;
+    -- Cut off all app access before the network call. Any still-valid JWT has
+    -- no customer grant, workspace, devices or memberships from this point.
+    delete from public.reminder_preferences where recipient=subject;
+    delete from public.invites where recipient_id=subject or lower(email)=address;
+    delete from mushavo_internal.removed_family_members where user_id=subject;
+    delete from mushavo_internal.invitation_mailboxes where user_id=subject;
+    delete from mushavo_internal.android_push_queue where recipient=subject;
+    delete from mushavo_internal.android_push_devices where recipient=subject;
+    delete from mushavo_internal.business_notice_preferences where recipient=subject;
+    delete from mushavo_internal.business_invitation_settings where recipient=subject;
+    delete from mushavo_internal.business_notices where recipient=subject;
+    delete from mushavo_internal.business_opening_drafts where saved_by=subject;
+    delete from mushavo_internal.pending_signup_agreements where user_id=subject;
+    delete from mushavo_internal.notice_mail where recipient=subject and kind<>'deletion_completed';
+    update mushavo_internal.closures set workspace_name='',mailbox=null,code_hash=null,signature='',
+      status=case when status='Pending verification' then 'Cancelled' else status end where user_id=subject;
+    delete from public.users where user_id=subject;
+  end if;
+  if r.kind<>'account' or exists(select from public.staff where user_id=subject) or
+    exists(select from public.users where user_id=subject) or exists(select from public.workspaces where owner_id=subject)
+      then raise exception 'The customer is still active.';end if;
+  select exists(select from auth.users where id=subject and deleted_at is not null) into removed;
+  update mushavo_internal.closures set lease=gen_random_uuid(),last_try=now(),lease_until=now()+interval '5 minutes'
+    where id=r.id returning * into r;
+  return jsonb_build_object('status','Processing','id',r.id,'subject',subject,'lease',r.lease,
+    'removed',removed,'files',mushavo_internal.closure_files(subject));
+end$$;
+
+create function public.closure_finish(p_id uuid,p_lease uuid) returns boolean
+language plpgsql security definer set search_path='' as $$
+declare r mushavo_internal.closures;
+begin
+  perform pg_advisory_xact_lock(721304,98);
+  select * into r from mushavo_internal.closures where id=p_id and status='Processing'
+    and kind='account' and lease=p_lease and lease_until>=now() for update;
+  if not found then return false;end if;
+  if not exists(select from auth.users where id=r.user_id and deleted_at is not null)
+    or exists(select from public.users where user_id=r.user_id) or exists(select from public.members where user_id=r.user_id)
+    or exists(select from public.workspaces where owner_id=r.user_id)
+    or mushavo_internal.closure_files(r.user_id)<>'[]'::jsonb then return false;end if;
+  update mushavo_internal.closures set status='Completed',lease=null,lease_until=null where id=r.id returning * into r;
+  perform mushavo_internal.closure_alert(r,'completed');
+  delete from mushavo_internal.closure_notices where recipient=r.user_id;
+  return true;
+end$$;
+revoke all on function public.closure_work(),public.closure_finish(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.closure_work(),public.closure_finish(uuid,uuid) to service_role;
+
 -- Helpers are only reached from the scoped RPCs above.
 do $priv$ declare f record;begin
- for f in select oid::regprocedure as fn from pg_proc where pronamespace='mushavo_internal'::regnamespace
+ for f in select oid::regprocedure as fn from pg_proc where pronamespace='mushavo_internal'::regnamespace and proname<>'closure_export'
    and proname like 'closure\_%' escape '\' loop
   execute format('revoke all on function %s from public,anon,authenticated,service_role',f.fn);
  end loop;

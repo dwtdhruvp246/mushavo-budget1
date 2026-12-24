@@ -11,8 +11,8 @@ $$;
 create function pg_temp.wo_login(n integer) returns void language sql as $$
   select set_config('request.jwt.claim.sub',coalesce(pg_temp.wo(n)::text,''),true)
 $$;
-insert into auth.users(id,email,raw_user_meta_data)
-  select pg_temp.wo(n),'transfer-'||n||'@example.invalid',jsonb_build_object('full_name','Team member '||n)
+insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
+  select pg_temp.wo(n),'transfer-'||n||'@example.invalid',case when n<>5 then now() end,jsonb_build_object('full_name','Team member '||n)
     from generate_series(1,5) n;
 insert into public.workspaces(id,owner_id,kind,plan,name,currency,paid_through,seats,business_setup_complete)
   select pg_temp.wo(n),pg_temp.wo(1),k,k,'Test '||n,'USD',now()+interval '1 year',5,true
@@ -20,7 +20,7 @@ insert into public.workspaces(id,owner_id,kind,plan,name,currency,paid_through,s
 insert into public.members(workspace_id,user_id,role,relationship_role)
   select pg_temp.wo(w),pg_temp.wo(n),access_level,relation from (values
     (10,2,'Member','Adult'),(10,3,'Viewer','Teen'),(11,2,'Reviewer','Adult'),
-    (11,3,'Member','Adult'),(12,4,'Member','Adult')) t(w,n,access_level,relation);
+    (11,3,'Member','Adult'),(12,4,'Member','Adult'),(12,5,'Member','Adult')) t(w,n,access_level,relation);
 do $$
 declare
   fam uuid:=pg_temp.wo(10); co uuid:=pg_temp.wo(11); expired uuid:=pg_temp.wo(12);
@@ -75,12 +75,14 @@ begin
   assert exists(select from mushavo_internal.removed_family_members where workspace_id=fam and user_id=minor_id
     and email is null and phone is null);
   perform pg_temp.wo_login(1);
+  assert jsonb_array_length(mushavo_internal.transfer_candidates(expired))=1,'Unverified account offered ownership';
   update public.workspaces set paid_through=now()-interval '1 day' where id=expired;
   assert mushavo_internal.transfer_candidates(expired)='[]'::jsonb;
   assert cardinality(mushavo_internal.closure_blockers(expired))=0;
   perform pg_temp.wo_login(null);
   perform mushavo_internal.perform_leave(expired,pg_temp.wo(4));
-  assert not exists(select from public.members where workspace_id=expired);
+  assert not exists(select from public.members where workspace_id=expired and user_id=pg_temp.wo(4));
+  assert exists(select from public.members where workspace_id=expired and user_id=pg_temp.wo(5));
   -- A Reviewer cannot walk away if this would strand the Owner's approval.
   perform pg_temp.wo_login(1);
   perform public.business_record(co,req,'Employee claim',
@@ -110,7 +112,7 @@ begin
   assert public.member_role(co) is null;
   assert exists(select from public.requests where id=req and creator=boss and status='Approved');
   insert into public.prices(plan,cycle,currency,amount,active)
-    values('Personal','Monthly','USD',7,false) on conflict do nothing;
+    values('Personal','Monthly','USD',7,true) on conflict(plan,cycle,currency) do update set active=true;
   select id into strict price from public.prices where plan='Personal' and cycle='Monthly' and currency='USD';
   insert into public.invoices(user_id,workspace_id,price_id,plan,cycle,currency,amount,status,purchase_type)
     values(boss,home,price,'Personal','Monthly','USD',7,'In review','renew');

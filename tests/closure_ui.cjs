@@ -39,6 +39,9 @@ const click=async(closure,key='')=>handlers.click({target:{closest:()=>({dataset
   assert.match(read('workspace-frame'),/data-closure="open"/);
   assert.match(read('family-hub'),/accountClosure.open/);
   assert.match(read('staff'),/data-closure="admin"/);
-  assert.match(read('policy-content'),/manage=deletion/);
+  if(process.argv.includes('--android')) {
+    assert.match(read('transport'),/async function shareAccountData/);
+    assert.match(read('transport'),/mushavo-data-/);
+  } else assert.match(read('policy-content'),/manage=deletion/);
   console.log('Account closure controls passed for restricted staff, blockers, separate workspaces and stale confirmation.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -333,7 +333,8 @@ const accountClosure = (() => {
   const row=content=>content?'<div class="closure-actions">'+content+'</div>':'';
   const block=items=>items?.length?'<div class="closure-block"><strong>Resolve before continuing</strong><ul>'+
     items.map(text=>'<li>'+safe(text)+'</li>').join('')+'</ul></div>':'';
-  const itemName=w=>'<bdi>'+safe(w.name)+'</bdi> · '+safe(w.kind);
+  const itemName=w=>'<bdi>'+safe(w.name)+'</bdi> · '+safe(w.kind)+
+    (w.owned&&w.kind!=='Personal'&&Number.isInteger(w.member_count)?' · Other members '+w.member_count+' · Pending invitations '+w.invitations:'');
   const eventHistory=r=>r.events?.length?'<details><summary>Activity history</summary><ol>'+
     r.events.map(e=>'<li>'+safe(e.action)+' · '+safe(stamp(e.at))+'</li>').join('')+'</ol></details>':'';
   const back=()=>command('back','Back to requests');
@@ -452,7 +453,7 @@ const accountClosure = (() => {
       account:'Your sign-in and Personal workspace will be removed. Every workspace you own will close for all members. You will leave all other workspaces.',
       workspace:'This workspace will close for everyone. Your other workspaces and your sign-in stay active.',
       leave:'You will lose access as soon as you verify the code. Other members will keep their shared history.',
-      transfer:'The selected member has seven days to accept. You remain the owner until they confirm. Ownership includes control of workspace finances, settings and membership.',
+      transfer:'The selected member has seven days to accept. You remain the owner until they confirm. You then become a member and can leave separately. Ownership includes control of workspace finances, settings and membership.',
       accept:'You will become the owner as soon as you verify the code. You will take responsibility for the workspace, its members and billing.'
     }[action];
     const people=action==='transfer'?'<label>New owner<select name="target" required><option value="">Choose a member</option>'+
