@@ -52,8 +52,10 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   node tests/credential_forms.cjs
   node tests/business_daily_browser.cjs
   node tests/plan_availability_ui.cjs
-  node tests/section_headers_browser.cjs
-  node tests/plan_editor_browser.cjs
+  browser_status=0
+  node tests/section_headers_browser.cjs || browser_status=1
+  node tests/plan_editor_browser.cjs || browser_status=1
+  test "$browser_status" = 0
   node tests/cashbook_browser.cjs
 fi
 node tests/savings_goals.cjs

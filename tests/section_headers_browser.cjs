@@ -41,7 +41,7 @@ async function exercise(){
     [work(panel('settings-card panel','Account settings','first')+panel('settings-card panel','Bill reminders','second')),390,'workspace','.workspace-topbar','Account settings','Bill reminders'],
     [work('<div class="biz-panel"><div class="biz-panel-head"><div><h2 id="first">Reporting</h2></div></div>'+content+'</div>'+
       '<div class="biz-panel"><h2 id="second">Financial activity</h2>'+content+'</div>','business-frame'),1024,'workspace','.workspace-topbar','Reporting','Financial activity'],
-    ['<header class="pub-header" data-compact><div class="nav">Menu</div></header><main class="wrap public-page"><div class="policy-body">'+
+    ['<header class="pub-header" data-menu-ready data-compact><div class="nav">Menu</div></header><main class="wrap public-page"><div class="policy-body">'+
       '<section class="policy-section"><h2 id="first">Data and privacy</h2>'+content+'</section>'+
       '<section class="policy-section"><h2 id="second">Your requests</h2>'+content+'</section></div></main>',375,'public','.pub-header','Data and privacy','Your requests']
   ];
