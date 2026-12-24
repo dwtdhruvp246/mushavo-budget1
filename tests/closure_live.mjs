@@ -80,10 +80,24 @@ await checkBytes(linked,receipt);
 await checkBytes(unused,discarded);
 assert.equal(sql(`select count(*) from storage.objects where bucket_id='payment-proofs' and owner_id='${id}'
   and name in ('${linked}','${unused}')`),'2');
+// Same customer owns three workspaces and also belongs to another person's
+// company. Only the owned workspaces should close.
+const other=randomUUID(),family=randomUUID(),company=randomUUID(),outside=randomUUID();
+sql(`insert into auth.users(id,email,created_at,email_confirmed_at)
+      values('${other}','fixture-other-${other}@example.invalid',now(),now());
+    insert into public.workspaces(id,owner_id,kind,plan,name,currency,paid_through,seats,business_setup_complete) values
+      ('${family}','${id}','Family','Family','Example household','USD',now()+interval '1 year',5,true),
+      ('${company}','${id}','Business','Business','Example business','USD',now()+interval '1 year',5,true),
+      ('${outside}','${other}','Business','Business','Separate business','USD',now()+interval '1 year',5,true);
+    insert into public.members(workspace_id,user_id,role,relationship_role) values
+      ('${family}','${other}','Member','Adult'),('${company}','${other}','Member','Adult'),
+      ('${outside}','${id}','Member','Adult');`);
 try {
   sql("update mushavo_internal.notice_mail_config set enabled_at=now()-interval '1 second' where singleton");
   const snapshot=await request(centre,{},token);
   assert.deepEqual(snapshot.account.blockers,[]);
+  assert.equal(snapshot.workspaces.filter(w=>w.owned).length,3);
+  assert.ok(snapshot.workspaces.some(w=>w.id===outside&&!w.owned));
   const proof=await request(login,credentials);
   const pending=await request(action,{p_action:'account',p_signature:snapshot.account.signature},proof.access_token);
   await request('/auth/v1/logout?scope=local',{},proof.access_token);
@@ -113,6 +127,15 @@ try {
   assert.equal(state(),'Completed','Worker did not finish verified fictional closure');
   assert.equal(sql(`select deleted_at is not null from auth.users where id='${id}'`),'t');
   assert.equal(sql(`select count(*) from public.users where user_id='${id}'`),'0');
+  assert.equal(sql(`select count(*) from public.workspaces where id in ('${personal}','${family}','${company}')
+    and owner_id is null and suspended and name='Closed workspace'`),'3','Owner scope incomplete');
+  assert.equal(sql(`select count(*) from public.members where user_id='${id}' or workspace_id in ('${family}','${company}')`),'0');
+  assert.equal(sql(`select count(*) from public.workspaces where id='${outside}' and owner_id='${other}' and not suspended`),'1');
+  assert.equal(sql(`select count(*) from mushavo_internal.closure_notices where request_id='${req}'
+    and recipient='${other}' and event in ('scheduled','completed')`),'2','Shared member notice missing');
+  assert.equal(sql(`select count(*) from mushavo_internal.notice_mail where recipient='${id}' and kind='deletion_completed'
+    and closure_request='${req}' and closure_event='completed' and state='waiting' and next_attempt<=now()`),'1',
+    'Completion did not release exactly one customer receipt');
   // Auth may pseudonymise the identity in different ways. Check only that the
   // original customer values disappeared, without outputting profile data.
   assert.equal(sql(`select position('${credentials.email}' in lower(coalesce(u.email,'')||coalesce(u.raw_user_meta_data::text,'')))=0
