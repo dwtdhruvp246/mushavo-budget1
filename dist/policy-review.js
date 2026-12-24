@@ -333,6 +333,9 @@ globalThis.policyReview = (() => {
   });
   return {mount(host,notice=false) {
     if (!host) return;
+    // The server declines agreement reads and writes until staff MFA is
+    // complete. Leave the verification route accessible, as on Android.
+    if (!notice && session?.appAccess?.staff_mfa_required) return;
     onNotice=notice;
     if (onNotice && panel.parentNode!==host) host.prepend(panel);
     if (!started) {started=true;void read();}

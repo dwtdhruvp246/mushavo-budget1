@@ -732,6 +732,7 @@ async function exerciseConsole() {
   await checkTextLayout({frame, doc, q, resize, until, fits, expect}, specimens);
   // One identity can have both grants. Opening the other app must leave the
   // directory and the customer's own workspace picker independent.
+  document.cookie='staff_fixture_subject=currency-owner; path=/';
   document.cookie='staff_fixture_role=SuperAdmin; path=/';
   document.cookie='workspace_access=1; path=/';
   localStorage.setItem('mb.session',JSON.stringify({
@@ -1175,9 +1176,13 @@ async function run() {
       }
       if (url.pathname==='/rest/v1/rpc/policy_acceptance_status') {
         const versions=require('../dist/policy-content.js').versions;
-        const owner=req.headers.authorization==='Bearer currency-customer' ? personal.owner_id : 'fixture-staff';
+        // This test uses the staff token for two fictional users. The
+        // dual-role owner keeps the same identity when either grant changes.
+        const dualOwner=req.headers.authorization==='Bearer fixture-access' &&
+          /(?:^|;\s*)staff_fixture_subject=currency-owner(?:;|$)/.test(req.headers.cookie||'');
+        const owner=req.headers.authorization==='Bearer currency-customer'||dualOwner ? personal.owner_id : 'fixture-staff';
         return send('application/json',JSON.stringify({user_id:owner,terms_version:versions.terms,
-          privacy_version:versions.privacy,accepted_at:'2026-12-21T09:00:00Z'}));
+          privacy_version:versions.privacy,accepted_at:'2026-12-24T09:00:00Z'}));
       }
       const fixtureRole=/staff_fixture_role=(Finance|Support|Revoked)/.exec(req.headers.cookie||'')?.[1];
       const role=fixtureRole==='Revoked'?null:fixtureRole || 'Super Admin';
