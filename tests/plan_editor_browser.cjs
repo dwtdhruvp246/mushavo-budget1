@@ -9,6 +9,8 @@ const {spawnSync}=require('node:child_process');
 
 
 async function exercise(width) {
+  const errors=[];
+  window.addEventListener('error',e=>errors.push(e.message+' at '+e.lineno));
   const check=(ok,message)=>{if(!ok)throw Error(message+' at '+width);};
   const find=q=>document.querySelector(q), click=q=>{const el=find(q);check(el,'Missing '+q);el.click();};
   const rows=()=>[...document.querySelectorAll('[data-feature-row]')];
@@ -72,7 +74,8 @@ async function exercise(width) {
   check(name(rows().at(-2)).value===label,'Reorder failed');
   click('[data-pf="preview"]');await pause();
   const pane=preview();
-  check(pane && !writes.length && form().hidden,'Draft preview must not save');
+  check(!writes.length,'Preview made a write');
+  check(pane && form().hidden,'Preview unavailable '+JSON.stringify({pane:!!pane,hidden:form()?.hidden,busy:find('[data-pf="preview"]')?.disabled,errors,invalid:rows().map(r=>name(r).validationMessage).filter(Boolean),open:dlg.open}));
   const card=pane.querySelector('#family');
   const shown=[...card.querySelectorAll('[data-feature]')];
   check(shown.length===9 && !card.innerText.includes(hidden) && shown.at(-2).dataset.feature===label &&
