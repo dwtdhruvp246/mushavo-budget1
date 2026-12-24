@@ -84,10 +84,12 @@ function workspaceSections(kind=data.w.kind,role=data?.role,w=data?.w) {
   const readRole=scope?.businessBook?.read_role || scope?.businessReadRole || role;
   const accounts=(owner || readRole==='Reviewer') && w?.business_setup_complete!==false &&
     (scope?.businessBook===undefined || !!scope.businessBook?.cashbook);
-  return companyTabs.filter(name=>name==='Accounts'?accounts:owner && !expired || !['Team','Settings'].includes(name));
+  const history=(owner || readRole==='Reviewer') && w?.business_setup_complete!==false;
+  return companyTabs.filter(name=>name==='Audit History'?history:name==='Accounts'?accounts:owner && !expired || !['Team','Settings'].includes(name));
 }
 function workspaceResources(section,kind) {
   if(section==='Subscription' || section==='Subscription & Billing')return ['billing'];
+  if(kind==='Business'&&section==='Audit History')return ['role','businessBook','businessAudit'];
   if(kind==='Business')return section==='Team'?['role','invites','roster']:['role','businessBook'];
   switch(section) {
     case 'Dashboard': return kind==='Family'?['bills','payments','roster','role','commandPersonal']:['bills','payments'];
@@ -108,6 +110,7 @@ function readWorkspaceResource(name, scope) {
     case 'cashAccess': return rpc('cashbook_access',{p_workspace:id}).then(access=>({...access,checkedAt:Date.now()}));
     case 'commandPersonal': return ensureWorkspaceFeature('command-center').then(()=>readCommandPersonal(scope));
     case 'familyHub': return rpc('family_hub',{p_workspace:id});
+    case 'businessAudit': return rpc('business_audit',{p_workspace:id,p_record:null});
     case 'businessBook': return ensureWorkspaceFeature('business-ledger').then(()=>businessLedger.read(name,scope));
     case 'billing': return ensureWorkspaceFeature('workspace-billing').then(()=>readWorkspaceBilling(id));
     case 'role':

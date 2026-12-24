@@ -22,6 +22,7 @@ node tests/business_notice_delivery.mjs
 node tests/business_notices.cjs
 node tests/business_reporting_periods.cjs
 node tests/business_budget_revisions.cjs
+node tests/business_audit.cjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
 node tests/policy_versions.cjs

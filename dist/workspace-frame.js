@@ -1,11 +1,11 @@
 'use strict';
 
-const companyTabs = ['Overview','Accounts','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Team','Settings','Subscription & Billing'];
+const companyTabs = ['Overview','Accounts','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Audit History','Team','Settings','Subscription & Billing'];
 const workspaceIcons = {
   Dashboard:'dashboard', Overview:'dashboard', Accounts:'accounts', Payments:'finance', Cashbook:'book', 'Family & Members':'users',
   Reports:'analytics', Subscription:'plans', Settings:'settings', Support:'support', Team:'users',
   'Activity & Transactions':'activity','Bills & Recurring':'clock','Requests & Approvals':'enquiries',
-  Budgets:'budget','Subscription & Billing':'plans'
+  Budgets:'budget','Audit History':'history','Subscription & Billing':'plans'
 };
 
 // Local outline symbols keep the workspace navigation available offline.
@@ -17,6 +17,7 @@ const workspacePaths = {
   book:'M5 19V6a3 3 0 0 1 3-3h11v14H7a2 2 0 0 0 0 4h12M9 8h6m-6 4h4',
   analytics:'M4 3v17h17M9 15v-5m5 5V5m5 10V8',
   budget:'M10 3a9 9 0 1 0 11 11H10ZM14 3v7h7a8 8 0 0 0-7-7Z',
+  history:'M3 4v5h5M3 9a9 9 0 1 1 0 6m9-8v5l4 2',
   clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
   plans:'M4 6h16v13H4zM8 6V4h8v2M4 11h16m-10 0v2h4v-2',
   users:'M12 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20a6.5 5.5 0 0 1 13 0m0-15a3.5 3.5 0 0 1 0 6.8M17 15a6 5 0 0 1 5 5',

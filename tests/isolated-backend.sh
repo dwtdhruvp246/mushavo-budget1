@@ -186,6 +186,9 @@ select format('alter table %s enable %s trigger %I',relation,
 -- Rebuild only open work after the trigger-free restore. Do not replay deliveries.
 select mushavo_internal.seed_staff_alerts();
 do $$begin
+  if not exists(select from mushavo_internal.business_audit_events
+      where section='Team' and action='Invitation created' and not legacy)
+    then raise exception 'Business invitation history missing from restored journal'; end if;
   if exists(select from public.invoices i where i.status='In review' and not exists
       (select from mushavo_internal.staff_alerts where kind='invoice' and source=i.id::text and state='action'))
     or exists(select from mushavo_internal.payment_instruction_requests r where closed_at is null and not exists

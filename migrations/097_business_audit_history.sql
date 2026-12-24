@@ -51,6 +51,8 @@ begin
         into person from auth.users u where u.id=who;
     end if;
   end if;
+  -- Some earlier roster labels fell back to the account email address.
+  if position('@' in person)>0 then person:=null; end if;
   insert into mushavo_internal.business_audit_events
     (workspace_id,section,action,ref,title,actor,actor_name,happened_at,amount,currency,reason,
      before_value,after_value,links,legacy,event_key,balance,reference)
@@ -91,6 +93,14 @@ begin
       select b.id into invoice from public.payments p join public.bills b on b.id=p.bill_id
         where b.workspace_id=p_workspace and 'payment/'||p.id=p_record;
     elsif not finance then return '[]'::jsonb;
+    elsif topic in ('entry','fee') then
+      -- Both sides of a transfer and its optional fee form one timeline.
+      select coalesce(array_agg((case when sibling.kind='fee' then 'fee/' else 'entry/' end)||sibling.id),'{}'::text[])
+        into account_sources
+        from mushavo_internal.business_entries item join mushavo_internal.business_entries sibling
+          on sibling.workspace_id=item.workspace_id and sibling.transfer_id=item.transfer_id
+        where item.workspace_id=p_workspace and
+          (case when item.kind='fee' then 'fee/' else 'entry/' end)||item.id=p_record;
     elsif topic='account' then
       select coalesce(array_agg(e.kind||'/'||e.source_id),'{}'::text[]) into account_sources
       from mushavo_internal.business_entries e
@@ -366,7 +376,7 @@ begin
             p_at=>stamp,p_amount=>amt,p_currency=>cc,p_after=>concat_ws(' · ',j->>'recurrence','Due '||(j->>'due_date')),
             p_legacy=>historical,p_key=>ref_key||'/created',
             p_balance=>case when not historical then amt end,p_reference=>refs);
-        elsif historical or (j->>'purchase')::boolean then
+        else
           perform mushavo_internal.audit_business(wid,'Bills','Bill recorded',ref_key,title,
             p_at=>stamp,p_amount=>amt,p_currency=>cc,p_after=>j->>'due_date',
             p_legacy=>historical,p_key=>ref_key||'/created',p_reference=>refs);
@@ -559,7 +569,8 @@ revoke all on function mushavo_internal.capture_business_finance() from public,a
 create trigger audit_company_requests after insert or update of status,proof_path on public.requests
   for each row execute function mushavo_internal.capture_business_finance();
 create trigger audit_company_bills after insert or update of supplier_matched_at,business_stopped_at,proof_path on public.bills
-  for each row execute function mushavo_internal.capture_business_finance();
+  for each row when (current_user='authenticated' or new.supplier is not null or new.purchase or new.proof_path is not null)
+  execute function mushavo_internal.capture_business_finance();
 create trigger audit_company_payments after insert or update of voided_at,proof_path on public.payments
   for each row execute function mushavo_internal.capture_business_finance();
 create trigger audit_company_income after insert or update of voided_at,proof_path on public.business_income

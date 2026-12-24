@@ -120,6 +120,7 @@ begin
     jsonb_build_object('transfer',pg_temp.af(33),'reason','Transfer cancelled'));
   perform public.business_account_action(co,gen_random_uuid(),'reverse_fee',jsonb_build_object('entry',fee,'reason','Fee refunded'));
   events:=public.business_audit(co);
+  assert jsonb_array_length(public.business_audit(co,'fee/'||fee))=4,'Transfer and fee corrections must link from either side';
   assert (select count(*)=1 from jsonb_array_elements(events) e where e->>'action'='Transfer recorded');
   assert (select count(*)=1 from jsonb_array_elements(events) e where e->>'action'='Transfer reversed');
   assert (select count(*)=1 from jsonb_array_elements(events) e where e->>'action'='Transfer fee reversed');

@@ -24,7 +24,7 @@ const visible=()=>Array.from(run('workspaceSections()'));
 const render=tab=>run('businessLedger.render('+JSON.stringify(tab)+')');
 assert.match(render('Overview'),/Supplier test/);
 assert.match(render('Overview'),/Renew Business workspace/);
-assert.deepEqual(visible(),['Overview','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Subscription & Billing']);
+assert.deepEqual(visible(),['Overview','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Audit History','Subscription & Billing']);
 for(const section of visible().slice(0,-1)){
   const html=render(section);
   assert.match(html,/read-only/i);
@@ -41,6 +41,7 @@ assert.match(render('Reports'),/Company totals/);
 assert.doesNotMatch(render('Reports'),/Renew Business workspace/);
 scope.businessBook={...book,read_role:'Member',bills:[]};
 assert.match(render('Reports'),/figures are private/);
+assert.ok(!visible().includes('Audit History'));
 scope.w={...co,suspended:true};
 scope.businessBook=book;
 assert.doesNotMatch(render('Overview'),/Supplier test|Renew Business workspace/);

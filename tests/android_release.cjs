@@ -124,7 +124,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.writeFileSync(dest,bytes);
       execFileSync(process.execPath,['--check',dest]);
     }
-    for(const suite of ['approvals_phase1','periods_phase1','reconcile_phase1','income_phase1','schedules_phase1','reporting_periods','budget_revisions']){
+    for(const suite of ['approvals_phase1','periods_phase1','reconcile_phase1','income_phase1','schedules_phase1','reporting_periods','budget_revisions','audit']){
       const name='business_'+suite+'.cjs',test=path.join(root,'tests',name);
       fs.copyFileSync(path.join(__dirname,name),test);
       execFileSync(process.execPath,[test],{stdio:'inherit'});
