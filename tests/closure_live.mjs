@@ -89,6 +89,10 @@ try {
   await request('/auth/v1/logout?scope=local',{},proof.access_token);
   assert.equal(pending.status,'Pending verification');
   const req=uuid(pending.id);
+  for(const [path,body] of [[centre,{}],['/rest/v1/rpc/closure_export',{}],[action,{p_action:'cancel',p_id:req}]]) {
+    const revoked=await send(path,body,proof.access_token);
+    assert.ok([401,403].includes(revoked.status),'Logged-out verification session retained access');
+  }
   const code=sql(`select closure_code from mushavo_internal.notice_mail where recipient='${id}' and
     closure_request='${req}' and closure_event='verification' and state='waiting'`);
   assert.ok(/^\d{8}$/.test(code),'Missing isolated verification message');

@@ -9,12 +9,15 @@ create function pg_temp.ex(n integer) returns uuid language sql immutable as $$
   select ('98020000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
 $$;
 create function pg_temp.ex_login(n integer) returns void language sql as $$
-  select set_config('request.jwt.claim.sub',coalesce(pg_temp.ex(n)::text,''),true)
+  select set_config('request.jwt.claim.sub',coalesce(pg_temp.ex(n)::text,''),true);
+  select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.ex(n),'session_id',pg_temp.ex(n+100))::text,true)
 $$;
 insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
   select pg_temp.ex(n),'export-'||n||'@example.invalid',now(),
     jsonb_build_object('full_name','Example '||n,'extra','Never include private metadata')
     from generate_series(1,3) n;
+insert into auth.sessions(id,user_id,created_at)
+  select pg_temp.ex(n+100),pg_temp.ex(n),now() from generate_series(1,3) n;
 insert into public.workspaces(id,owner_id,kind,plan,name,currency,paid_through,seats,business_setup_complete)
   select pg_temp.ex(n),pg_temp.ex(1),k,k,'Fictional '||k,'USD',now()+interval '1 year',5,true
     from (values(10,'Family'),(11,'Business')) t(n,k);

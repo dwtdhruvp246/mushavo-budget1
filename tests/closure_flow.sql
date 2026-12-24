@@ -193,5 +193,46 @@ begin
   assert public.member_role(transfer_id) is null;
   assert (select owner_id=pg_temp.cf(7) from public.workspaces where id=transfer_id);
   assert exists(select from public.users where user_id=pg_temp.cf(6));
+
+  -- A grant that was started before finalisation must not let a customer
+  -- regain access between database clean-up and the Auth API response.
+  perform pg_temp.cf_login(null);
+  insert into mushavo_internal.closures(user_id,kind,status) values(pg_temp.cf(3),'account','Processing');
+  begin
+    insert into public.members(workspace_id,user_id,role,relationship_role)
+      values(transfer_id,pg_temp.cf(3),'Member','Adult');
+    assert false,'Rejoined after processing started';
+  exception when insufficient_privilege then null; end;
+  begin
+    update public.workspaces set owner_id=pg_temp.cf(3) where id=transfer_id;
+    assert false,'Acquired ownership after processing started';
+  exception when insufficient_privilege then null; end;
 end $checks$;
+
+-- One failed customer transaction should not delay every later customer.
+create function pg_temp.simulate_closure_fault() returns trigger language plpgsql as $$
+begin
+  if old.owner_id=pg_temp.cf(1) and new.owner_id is null then raise exception 'Simulated failure'; end if;
+  return new;
+end$$;
+create trigger simulate_closure_fault before update on public.workspaces
+  for each row execute function pg_temp.simulate_closure_fault();
+do $$
+declare first_req uuid; next_req uuid;
+begin
+  perform pg_temp.cf_login(1);
+  first_req:=pg_temp.cf_begin('account');
+  perform pg_temp.cf_verify(first_req,'Scheduled');
+  perform pg_temp.cf_due(first_req);
+  assert exists(select from mushavo_internal.closures where id=first_req and status='Scheduled' and last_try is not null);
+  assert exists(select from public.users where user_id=pg_temp.cf(1));
+  assert exists(select from public.workspaces where owner_id=pg_temp.cf(1) and not suspended);
+  assert not exists(select from mushavo_internal.closure_events where request_id=first_req and action='Processing');
+  perform pg_temp.cf_login(6);
+  next_req:=pg_temp.cf_begin('account');
+  perform pg_temp.cf_verify(next_req,'Scheduled');
+  perform pg_temp.cf_due(next_req);
+  assert exists(select from mushavo_internal.closures where id=next_req and status='Processing');
+  assert exists(select from mushavo_internal.closures where id=first_req and status='Scheduled');
+end$$;
 rollback;

@@ -10,6 +10,7 @@ export async function processClosures(db,service,fetcher=fetch) {
     return raw?JSON.parse(raw):null;
   };
   const row=await send('/rest/v1/rpc/closure_work',{});
+  if(row?.status==='Retry')throw Error('Closure retry pending');
   if(row?.status!=='Processing')return row?.status||'Idle';
   const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(v);
   if(![row.id,row.subject,row.lease].every(uuid)||!Array.isArray(row.files)||typeof row.removed!=='boolean')

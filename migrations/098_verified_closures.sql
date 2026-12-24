@@ -50,9 +50,11 @@ alter table public.workspaces alter column owner_id drop not null;
 alter table public.workspaces add constraint closure_no_owner check(owner_id is not null or
   (suspended and paid_through is null and name='Closed workspace'));
 create function mushavo_internal.closure_guard() returns trigger language plpgsql security definer set search_path='' as $$
+declare person uuid;
 begin
   if tg_table_name='workspaces' then
     if tg_op='UPDATE' and old.owner_id is null then raise exception 'This workspace is closed.'; end if;
+    if tg_op='INSERT' or old.owner_id is distinct from new.owner_id then person:=new.owner_id; end if;
     if new.owner_id is null and (tg_op='INSERT' or not exists(select from mushavo_internal.closures c
         where c.user_id=old.owner_id and c.status='Processing' and (c.kind='account' or c.workspace_id=old.id)))
       then raise exception 'Use the verified closure process.'; end if;
@@ -62,6 +64,16 @@ begin
   else
     perform from public.workspaces where id=new.workspace_id and owner_id is not null for key share;
     if not found then raise exception 'This workspace is closed.'; end if;
+    if tg_table_name='members' then person:=new.user_id; end if;
+  end if;
+  if person is not null then
+    -- Serialize invitation acceptance and owner changes with the worker's
+    -- customer lock, including the gap before Auth deletion finishes.
+    perform from public.users where user_id=person for key share;
+    if exists(select from mushavo_internal.closures where user_id=person and kind='account'
+        and status in ('Processing','Completed')) then
+      raise insufficient_privilege using message='This account is closed.';
+    end if;
   end if;
   return new;
 end$$;
@@ -497,7 +509,11 @@ begin
       end if;
       reasons:=mushavo_internal.leave_blockers(x.id,subject);
     end if;
-    if cardinality(reasons)>0 then problems:=array_append(problems,x.name||' · '||array_to_string(reasons,' '));end if;
+    if cardinality(reasons)>0 then
+      problems:=array_append(problems,case when temporary_proof and x.owner_id<>subject then
+        'Review outstanding shared workspace responsibilities in your signed-in session.'
+        else x.name||' · '||array_to_string(reasons,' ') end);
+    end if;
   end loop;
   return problems;
 end$$;
@@ -517,9 +533,17 @@ language sql stable security invoker set search_path='' as $$
       (r.target_id=subject and r.kind='transfer' and r.status<>'Pending verification' and r.confirmed_at is not null
         and public.member_role(r.workspace_id) is not null)
 $$;
+create function mushavo_internal.closure_session() returns void language plpgsql stable security invoker set search_path='' as $$
+begin
+  if not exists(select from auth.sessions s where s.user_id=auth.uid() and s.id::text=auth.jwt()->>'session_id'
+      and (s.not_after is null or s.not_after>now())) then
+    raise insufficient_privilege using message='Sign in again to manage your data.';
+  end if;
+end$$;
 create function public.closure_centre() returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare me uuid:=auth.uid(); spaces jsonb;
 begin
+  perform mushavo_internal.closure_session();
   if not exists(select from public.users where user_id=me) then raise insufficient_privilege; end if;
   select coalesce(jsonb_agg(jsonb_build_object('id',w.id,'kind',w.kind,'name',w.name,'owned',w.owner_id=me,
     'signature',mushavo_internal.closure_signature(me,w.id),
@@ -529,7 +553,9 @@ begin
     'member_count',(select count(*) from public.members m where m.workspace_id=w.id and m.user_id<>w.owner_id),
     'invitations',(select count(*) from public.invites i where i.workspace_id=w.id and i.status='Pending'))
     order by w.kind,w.id),'[]'::jsonb) into spaces from public.workspaces w where public.member_role(w.id) is not null;
-  return jsonb_build_object('account',jsonb_build_object('signature',mushavo_internal.closure_signature(me,null),
+  return jsonb_build_object('account',jsonb_build_object('signature',case when not exists(
+      select from public.members where user_id=me and public.member_role(workspace_id) is null)
+      then mushavo_internal.closure_signature(me,null) end,
     'blockers',mushavo_internal.closure_issues(me,null,'account')),'workspaces',spaces,
     'requests',mushavo_internal.closure_feed(me,false),'notices',
     (select coalesce(jsonb_agg(jsonb_build_object('at',n.at,'message',n.message) order by n.at desc),'[]'::jsonb)
@@ -537,6 +563,7 @@ begin
 end$$;
 create function public.closure_admin() returns jsonb language plpgsql stable security definer set search_path='' as $$
 begin
+  perform mushavo_internal.closure_session();
   if coalesce(public.app_access()->>'staff_role','') not in ('Super Admin','Support') then raise insufficient_privilege; end if;
   return mushavo_internal.closure_feed(null,true);
 end$$;
@@ -584,6 +611,7 @@ declare me uuid:=auth.uid(); r mushavo_internal.closures; offer mushavo_internal
   claims jsonb:=auth.jwt(); pin text; sig text; problems text[]; title text:=''; ws public.workspaces; ev text;
 begin
   perform pg_advisory_xact_lock(721304,98);
+  perform mushavo_internal.closure_session();
   perform from public.users where user_id=me for update;
   if not found then raise insufficient_privilege; end if;
   perform mushavo_internal.closure_expire();
@@ -613,9 +641,7 @@ begin
   else
     if p_action is null or p_action not in ('account','workspace','transfer','leave','accept')
       or (p_action='account')<>(p_workspace is null) then raise exception 'Choose a valid management action.';end if;
-    if not exists(select from auth.sessions s where s.user_id=me and s.id::text=claims->>'session_id'
-        and (s.not_after is null or s.not_after>clock_timestamp()))
-      or not exists(select from jsonb_array_elements(claims->'amr') m where m->>'method'='password'
+    if not exists(select from jsonb_array_elements(claims->'amr') m where m->>'method'='password'
         and jsonb_typeof(m->'timestamp')='number' and (m->>'timestamp')::numeric between
         extract(epoch from clock_timestamp())-300 and extract(epoch from clock_timestamp())+5)
       then raise insufficient_privilege using message='Confirm your password again.'; end if;
@@ -685,6 +711,7 @@ declare
   person uuid:=auth.uid(); profile jsonb; space public.workspaces;
   spaces jsonb:='[]'; item jsonb; owns boolean;
 begin
+  perform mushavo_internal.closure_session();
   select jsonb_build_object('email',u.email,
     'name',coalesce(u.raw_user_meta_data->>'full_name',u.raw_user_meta_data->>'name'),
     'created_at',u.created_at) into profile
@@ -884,6 +911,9 @@ begin
       and (status='Scheduled' or (status='Processing' and coalesce(lease_until,'-infinity')<=now()))
     order by last_try nulls first,due_at,id for update skip locked limit 1;
   if not found then return null; end if;
+  -- A fault in one workspace must roll back all of its changes without
+  -- pinning later requests behind the same first row on every tick.
+  begin
   subject:=r.user_id;
   if r.status='Scheduled' then
     perform from public.users where user_id=subject for update;
@@ -902,7 +932,7 @@ begin
       perform mushavo_internal.closure_alert(r,'blocked');
       return jsonb_build_object('status',r.status);
     end if;
-    update mushavo_internal.closures set status='Processing',last_try=now() where id=r.id returning * into r;
+    update mushavo_internal.closures set status='Processing',last_try=now(),detail='' where id=r.id returning * into r;
     if r.kind='account' then
       perform mushavo_internal.closure_completion_address(r.id,subject);
       for wid in select m.workspace_id from public.members m join public.workspaces x on x.id=m.workspace_id
@@ -940,10 +970,15 @@ begin
     exists(select from public.users where user_id=subject) or exists(select from public.workspaces where owner_id=subject)
       then raise exception 'The customer is still active.';end if;
   select exists(select from auth.users where id=subject and deleted_at is not null) into removed;
-  update mushavo_internal.closures set lease=gen_random_uuid(),last_try=now(),lease_until=now()+interval '5 minutes'
+  update mushavo_internal.closures set lease=gen_random_uuid(),last_try=now(),lease_until=now()+interval '5 minutes',detail=''
     where id=r.id returning * into r;
   return jsonb_build_object('status','Processing','id',r.id,'subject',subject,'lease',r.lease,
     'removed',removed,'files',mushavo_internal.closure_files(subject));
+  exception when others then
+    update mushavo_internal.closures set last_try=clock_timestamp(),
+      detail='Processing could not finish. A retry is pending.' where id=r.id;
+    return jsonb_build_object('status','Retry');
+  end;
 end$$;
 
 create function public.closure_finish(p_id uuid,p_lease uuid) returns boolean
@@ -965,6 +1000,66 @@ begin
 end$$;
 revoke all on function public.closure_work(),public.closure_finish(uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.closure_work(),public.closure_finish(uuid,uuid) to service_role;
+
+-- Extend the existing staff-only and second-factor route lists together.
+-- closure_admin separately limits the result to Support and Super Admin.
+do $guard$
+declare
+  src text:=pg_get_functiondef('public.check_app_request()'::regprocedure);
+  marker constant text:=$match$'rpc/accept_policies'$match$;
+begin
+  if array_length(string_to_array(src,marker),1) is distinct from 3 or strpos(src,'rpc/closure_admin')>0 then
+    raise exception 'Review the staff request allowlist before deploying verified closures';
+  end if;
+  execute replace(src,marker,marker||$extra$,'rpc/closure_admin'$extra$);
+end $guard$;
+
+-- Keep the existing five-minute cron and six-hour idle transport probe.
+-- A confirmed closure or an expired worker lease also needs a wake on quiet
+-- installations. No target or instruction to delete is sent. The authenticated
+-- worker still checks its separate opt-in before asking for an eligible job.
+alter table mushavo_internal.reminder_transport add column closure_wake_slot timestamptz;
+create or replace function mushavo_internal.reminder_tick() returns void
+language plpgsql security definer set search_path='' as $$
+declare
+  subscription_due boolean:=false; payment_due boolean:=false; notice_due boolean:=false;
+  wake_slot timestamptz;
+begin
+  perform mushavo_internal.enqueue_reminders();
+  begin
+    subscription_due:=mushavo_internal.enqueue_subscription_mail();
+  exception when others then
+    raise warning 'Subscription notifications deferred (SQLSTATE %)',sqlstate;
+  end;
+  begin
+    payment_due:=mushavo_internal.enqueue_payment_mail();
+  exception when others then
+    raise warning 'Payment notifications deferred (SQLSTATE %)',sqlstate;
+  end;
+  begin
+    notice_due:=mushavo_internal.enqueue_notice_mail();
+  exception when others then
+    raise warning 'Customer notices deferred (SQLSTATE %)',sqlstate;
+  end;
+  if not notice_due and not subscription_due and not payment_due
+    and not exists(select from mushavo_internal.reminder_deliveries where state='waiting' and next_attempt<=now())
+    and exists(select from mushavo_internal.reminder_transport where probed_at>now()-interval '6 hours') then
+    -- Match closure_work without claiming, updating, or locking requests.
+    if not exists(select from mushavo_internal.closures
+      where kind in ('workspace','account') and due_at<=now() and confirmed_at is not null
+        and due_at>=confirmed_at+interval '720 hours' and confirmed_at>=created_at
+        and (status='Scheduled' or (status='Processing' and coalesce(lease_until,'-infinity')<=now())))
+      then return; end if;
+    -- The singleton update coalesces concurrent or repeated closure-only
+    -- ticks. A dispatch error rolls it back. Never defer unrelated mail.
+    wake_slot:=date_bin(interval '5 minutes',now(),timestamptz '2000-01-01 00:00:00+00');
+    update mushavo_internal.reminder_transport set closure_wake_slot=wake_slot
+      where singleton and (closure_wake_slot is null or closure_wake_slot<wake_slot);
+    if not found then return; end if;
+  end if;
+  perform mushavo_internal.dispatch_reminder_worker();
+end $$;
+revoke all on function mushavo_internal.reminder_tick() from public,anon,authenticated,service_role;
 
 -- Helpers are only reached from the scoped RPCs above.
 do $priv$ declare f record;begin

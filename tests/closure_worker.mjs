@@ -62,6 +62,9 @@ for(simulate of ['storage','identity','ack']) {
 simulate='';payload={...example,removed:true,files:[]};
 assert.equal((await scheduled('true')).status,200);
 assert.ok(!calls.includes(example.subject)&&calls.includes('closure_finish'));
+payload={status:'Retry'};
+assert.equal((await scheduled('true')).status,503);
+assert.ok(calls.includes('claim_notice_mail')&&!calls.includes('closure_finish'));
 payload={...example,lease:'bad'};calls=[];
 await assert.rejects(processClosures(db,service,fake),/Invalid closure lease/);
 assert.deepEqual(calls,['closure_work']);
