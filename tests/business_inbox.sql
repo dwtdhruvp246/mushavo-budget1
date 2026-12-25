@@ -131,9 +131,27 @@ begin
   response:=public.business_access_notices();
   assert response#>>'{items,0,kind}'='removed' and response#>>'{items,0,ref}'='';
   perform pg_temp.login(1);
+  -- Reviewer and Member choose email preferences before expiry.
+  perform pg_temp.login(3);
+  perform public.business_notifications(w,null,'{"push":false,"email":true,"decisions":true,"digest":true}');
+  perform pg_temp.login(4);
+  perform public.business_notifications(w,null,'{"push":false,"email":false,"decisions":true,"digest":false}');
+  perform pg_temp.login(1);
   update public.workspaces set paid_through=now()-interval '1 hour' where id=w;
   perform pg_temp.login(3);
   assert public.business_notifications(w)#>>'{items,0,kind}'='plan_readonly';
   assert not exists(select from mushavo_internal.business_outbox(daylight) where kind not in ('removed','access'));
+  -- Emulate older clients sending false for fields removed from the form.
+  response:=public.business_notifications(w,null,'{"push":true,"email":false,"decisions":false,"digest":false}');
+  assert (response->'preferences') @> '{"push":true,"email":true,"decisions":true,"digest":true}'::jsonb;
+  perform pg_temp.login(4);
+  response:=public.business_notifications(w,null,'{"push":true,"email":true,"decisions":false,"digest":false}');
+  assert (response->'preferences') @> '{"push":true,"email":false,"decisions":true,"digest":false}'::jsonb;
+  perform pg_temp.login(1);
+  update public.workspaces set paid_through=now()+interval '1 month' where id=w;
+  perform pg_temp.login(3);
+  assert public.business_notifications(w)#>>'{preferences,digest}'='true';
+  response:=public.business_notifications(w,null,'{"push":true,"email":true,"decisions":false,"digest":false}');
+  assert response#>>'{preferences,digest}'='false' and response#>>'{preferences,decisions}'='false';
 end$$;
 rollback;

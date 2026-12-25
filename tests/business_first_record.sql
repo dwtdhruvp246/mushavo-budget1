@@ -102,5 +102,31 @@ begin
   perform public.business_record(w,other,'Income received',sale||'{"separate_income":"yes"}');
   book:=public.business_book(w);
   assert jsonb_array_length(book->'income')=2 and (book#>>'{cashbook,accounts,0,balance}')::numeric=2900;
+  -- The reporting currency is still USD until Finish setup. A previous
+  -- client must not change a saved ZAR draft silently on the first post.
+  prev:=(book#>>'{setup,draft_version}')::uuid;
+  perform public.save_business_setup(w,4,jsonb_build_object('enabled','ZAR','draft_title','Freight',
+    'draft_amount','250','draft_currency','ZAR','draft_date','2024-01-05',
+    'draft_type','Company expense','draft_version',prev),false);
+  other:=(public.business_book(w)#>>'{setup,draft_version}')::uuid;
+  item:='{"title":"Freight","owner_entry":"ready","amount":"250","date":"2024-01-05","currency":"USD","setup_draft":"yes"}';
+  begin
+    perform public.business_record(w,other,'Company expense',item);
+    assert false,'A draft in a pending currency was posted as USD';
+  exception when raise_exception then assert sqlerrm like 'Enable the saved draft currency%'; end;
+  -- Completed receipt retries remain valid even during new setup edits.
+  perform public.business_record(w,version,'Income received',sale);
+  book:=public.business_book(w);
+  assert book#>>'{setup,draft_version}'=other::text and book#>>'{setup,draft,draft_currency}'='ZAR';
+  assert jsonb_array_length(book->'requests')=1 and jsonb_array_length(book->'income')=2;
+  perform public.save_business_setup(w,4,'{}',true);
+  item:=item||'{"currency":"ZAR","reporting_amount":"15"}'::jsonb;
+  perform public.business_record(w,other,'Company expense',item);
+  perform public.business_record(w,other,'Company expense',item);
+  book:=public.business_book(w);
+  assert jsonb_array_length(book->'requests')=2;
+  assert exists(select from jsonb_array_elements(book->'requests') r
+    where r->>'currency'='ZAR' and (r->>'amount')::numeric=250);
+  assert book#>>'{setup,draft,draft_title}' is null;
 end $$;
 rollback;

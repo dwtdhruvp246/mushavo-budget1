@@ -212,7 +212,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
     }
     console.log('Android plan preview, draft Back handling and shared section header assets verified.');
     execFileSync(process.execPath,[path.resolve('tests/password_mobile.cjs'),path.join(root,'dist')],{stdio:'inherit'});
-    for(const file of ['currency-data','currency-core','exchange','currencies','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends','family-hub','staff','transport']){
+    for(const file of ['currency-data','currency-core','exchange','currencies','command-center','business-notices','budget-planner','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends','family-hub','staff','transport']){
       const bytes=execFileSync('unzip',['-p',apk,'assets/public/'+file+'.js']);
       const dest=path.join(root,'dist',file+'.js');
       fs.writeFileSync(dest,bytes);
@@ -225,6 +225,9 @@ if (process.env.GITHUB_ACTIONS==='true') {
     execFileSync(process.execPath,[path.resolve('tests/phone_policy.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/customer_screenshots.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/settings_order.cjs'),path.join(root,'dist')],{stdio:'inherit'});
+    for(const suite of ['settings_recovery','settings_alerts','settings_company','settings_currencies','settings_reminders']) {
+      execFileSync(process.execPath,[path.resolve('tests',suite+'.cjs'),path.join(root,'dist')],{stdio:'inherit'});
+    }
     for(const suite of ['approvals_phase1','periods_phase1','reconcile_phase1','income_phase1','schedules_phase1','reporting_periods','budget_revisions','audit','setup_lists']){
       const name='business_'+suite+'.cjs',test=path.join(root,'tests',name);
       fs.copyFileSync(path.join(__dirname,name),test);

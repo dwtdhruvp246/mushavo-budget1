@@ -220,26 +220,41 @@ function proofButton(p,bill) {
   const target=bill || data.bills.find(b=>b.id===p.bill_id);
   return target && workspaceCanRecord(target)?action('Attach proof','attach',p.id):'';
 }
-async function handleExtra(type,v,f){const jobs={
-'account-currencies':async()=>{
-  const home=personalCurrencyWorkspace();
-  if(!home)throw Error('Your Personal workspace could not be loaded.');
+async function saveCurrencySettings(type,v,f) {
+  const scope=data, personal=type==='account-currencies';
+  const target=personal ? personalCurrencyWorkspace() : scope.w;
+  if(!target)throw Error('Your Personal workspace could not be loaded.');
+  if(!personal && (target.kind!=='Family'||scope.role!=='Owner'))throw Error('Only the workspace owner can change its default currency.');
   if(!currencies.has(v.currency))throw Error('Choose a valid default currency.');
-  const list=budgetingCurrencyCodes(v.currency,v.selected_currencies);
-  const updated=await api(q('workspaces?id=eq.'+home.id+'&owner_id=eq.'+session.user.id+'&kind=eq.Personal&select=id'),{
-    method:'PATCH',body:{currency:v.currency,additional_currencies:list.filter(code=>code!==v.currency)},
-    headers:{Prefer:'return=representation'}
-  });
-  if(updated.length!==1)throw Error('Your currency preferences could not be saved. Please try again.');
-  if(localStorage.getItem('mb.currency.'+home.id)===home.currency)localStorage.setItem('mb.currency.'+home.id,v.currency);
-},
-'workspace-currency':async()=>{
-  const changed=await api(q('workspaces?id=eq.'+data.w.id+'&select=id,currency'),{
-    method:'PATCH',body:{currency:v.currency},headers:{Prefer:'return=representation'}
-  });
-  if(changed.length!==1)throw Error('Only the workspace owner can change its default currency.');
-  if(currency===data.w.currency)localStorage.setItem('mb.currency.'+data.w.id,v.currency);
-},
+  const body={currency:v.currency}, previous=target.currency;
+  if(personal)body.additional_currencies=budgetingCurrencyCodes(v.currency,v.selected_currencies).slice(1);
+  const suffix=personal ? '&owner_id=eq.'+session.user.id+'&kind=eq.Personal&select=id' : '&select=id,currency';
+  if(f)f.inert=true;
+  try {
+    const updated=await api(q('workspaces?id=eq.'+target.id+suffix),{
+      method:'PATCH',body,headers:{Prefer:'return=representation'}
+    });
+    if(scope!==data || session?.user?.id!==scope.userId)return;
+    if(updated.length!==1 || updated[0].id!==target.id)throw Error(personal
+      ? 'Your currency preferences could not be saved. Please try again.'
+      : 'Only the workspace owner can change its default currency.');
+    const key='mb.currency.'+target.id;
+    if(localStorage.getItem(key)===previous || !personal && currency===previous)localStorage.setItem(key,v.currency);
+    // Refresh the saved card only. The other form may still have edits or a pending save.
+    if(scope.w.id===target.id && currency===previous)currency=v.currency;
+    Object.assign(target,body);
+    scope.checkedAt=0; // Reload permissions, rates and workspace data on the next visit.
+    if(f && !f.isConnected)return;
+    if(f)f.outerHTML=personal ? budgetingCurrencyForm(target) : sharedCurrencyForm(target);
+    notify(personal?'Your budgeting currencies were saved.':'Family workspace default saved.');
+  } finally { if(f)f.inert=false; }
+}
+async function handleExtra(type,v,f){
+if(type==='account-currencies'||type==='workspace-currency'){
+  await saveCurrencySettings(type,v,f);
+  return true;
+}
+const jobs={
 purchase:()=>rpc('record_purchase',{p_id:v.key,p_workspace:data.w.id,p_name:v.name,p_amount:v.amount,p_currency:v.currency,p_category:v.category,p_date:v.date,p_method:v.method,p_ref:v.reference,p_notes:v.notes,p_payer:v.payer||null}),
 account:()=>post(q('accounts'),{...v,workspace_id:data.w.id}),
 cash:()=>rpc('cash_entry_once',{p_request_id:v.key,p_account:v.account,p_kind:v.kind,p_amount:v.amount||null,p_date:v.date||null,p_label:v.label,p_payment:v.payment||null,p_target:v.target||null,p_received:v.received||null}),

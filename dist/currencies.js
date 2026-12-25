@@ -56,6 +56,8 @@ function updateCurrencySelection(group, selectedCodes) {
     field.value = value;
     group.querySelector('.currency-chips').innerHTML = currencyChips(codes);
     group.querySelector('.currency-count').textContent = codes.length;
+    // Chip buttons and direct list selections do not emit native input events.
+    field.dispatchEvent(new Event('change',{bubbles:true}));
   }
   group.querySelector('[data-selected]').dataset.preferred = value;
 }

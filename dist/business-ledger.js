@@ -1052,7 +1052,13 @@ const businessLedger = (() => {
       return layoutDialog(type,'Another reviewer is needed',empty(reviewerHint())+(owner()?link('Manage team','Team'):''));
     }
     const cash=type==='Income received',bill=type==='Supplier bill',claim=type==='Employee claim';
-    const d=draft || {},cc=enabled().includes(d.draft_currency)?d.draft_currency:data.w.currency;
+    const d=draft || {};
+    if(d.draft_currency&&!enabled().includes(d.draft_currency)) {
+      return layoutDialog('Setup draft','Review the draft currency',
+        empty('This draft uses '+d.draft_currency+'. Enable it in Company details and finish setup before recording it. Your draft is saved.')+
+        button('Open company settings','draft-settings'));
+    }
+    const cc=d.draft_currency||data.w.currency;
     const categoryChoices=clean(settings().categories),tagOptions=clean(settings().tags);
     // Never infer an expense category from the order of a company's list.
     const fallback=cash?'Income':'Operating expense';
@@ -1066,7 +1072,7 @@ const businessLedger = (() => {
     const body=hidden('key',key)+hidden('kind',type)+(draft?hidden('setup_draft','yes'):'')+
       (bill?purchaseSelector():'')+fieldValue('Title','title',d.draft_title,'text','maxlength="160"')+
       (cash||bill?fieldValue(cash?'Received from':'Supplier','party','','text','maxlength="160" minlength="2"'):'')+
-      `<div class="biz-fields-pair">${choices('Currency','currency',enabled(),cc)}${amountInput('Amount','amount',cc,{value:d.draft_amount||''})}</div>`+
+      `<div class="biz-fields-pair">${draft&&!d.draft_currency?choices('Currency','currency',enabled(),'','Choose a currency',true):choices('Currency','currency',enabled(),cc)}${amountInput('Amount','amount',cc,{value:d.draft_amount||''})}</div>`+
       reporting+fieldValue(bill?'Due or first date':cash?'Date received':claim?'Employee paid date':type==='Spending request'?'Planned date':'Expense date','date',d.draft_date||operatingDay(),'date',!bill&&type!=='Spending request'?`max="${operatingDay()}"`:'')+
       (cash?accountContext(true,cc,d.draft_date||operatingDay()):'')+
       (cash||claim?choices(claim?'Employee payment source':'Payment source','source',sources):'')+category+
@@ -1465,10 +1471,12 @@ const businessLedger = (() => {
     const preferred=draft.timezone??settings().timezone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
     const zone=validSetupZone(preferred)?preferred:'';
     const step=edit||!zone?1:Math.min(4,Math.max(1,Number(b.setup?.step || 1)));
-    const primary=draft.currency||w.currency;
+    const primary=currencies.has(draft.currency)?draft.currency:w.currency;
     const extras=draft.enabled??(w.additional_currencies||[]).join(',');
     const enabledChoices=[primary,...setupValues('enabled',extras,primary).filter(code=>currencies.has(code))];
-    const missingDraftCurrency=draft.draft_title?.trim()&&draft.draft_currency&&!enabledChoices.includes(draft.draft_currency);
+    const missingDraftCurrency=draft.draft_title?.trim()&&!enabledChoices.includes(draft.draft_currency);
+    const amountStep=currencyStep(enabledChoices.includes(draft.draft_currency)?draft.draft_currency:primary);
+    const setupToday=new Intl.DateTimeFormat('en-CA',{timeZone:zone||'UTC'}).format(new Date());
     const stageNames=['Company details','Categories','Organisation tags','First record'];
     let content='';
     if(step===1)content=fieldValue('Company name','name',draft.name||w.name,'text','minlength="2" maxlength="120"')+
@@ -1482,12 +1490,13 @@ const businessLedger = (() => {
     if(step===4)content='<p>Save an optional first record as a draft. You can complete it from your overview.</p>'+
       choices('Record type','draft_type',['Income received','Company expense','Supplier bill'],draft.draft_type)+
       fieldValue('Description','draft_title',draft.draft_title,'text','maxlength="160"',false)+
-      fieldValue('Amount','draft_amount',draft.draft_amount,'number','min="0.0001" step="any"',false)+
+      fieldValue('Amount','draft_amount',draft.draft_amount,'number',`min="${amountStep}" step="${amountStep}" inputmode="decimal"`,false)+
       choices('Currency','draft_currency',enabledChoices,draft.draft_currency,missingDraftCurrency?'Choose a currency':'')+
-      (missingDraftCurrency?'<p class="biz-meta">The draft used '+safe(draft.draft_currency)+'. Enable it again or choose a currency and check the amount.</p>':'')+
-      fieldValue('Record or due date','draft_date',draft.draft_date||new Intl.DateTimeFormat('en-CA',{timeZone:zone}).format(new Date()),'date','',false);
+      (missingDraftCurrency?'<p class="biz-meta">'+(draft.draft_currency?'The draft used '+safe(draft.draft_currency)+'. Enable it again or choose a currency':'Choose the draft currency')+' and check the amount.</p>':'')+
+      fieldValue('Record or due date','draft_date',draft.draft_date||setupToday,'date',
+        `data-today="${setupToday}"`+(draft.draft_type==='Supplier bill'?'':` max="${setupToday}"`),false);
     const nav=`<ol class="biz-steps">${stageNames.map((s,i)=>`<li ${i+1===step?'aria-current="step"':''}><span>${i+1}</span> ${safe(s)}</li>`).join('')}</ol>`;
-    const picker=`<div class="biz-step-actions">${step>1?button('Back','setup-back'):''}${step>1&&step<4?button('Skip','setup-skip'):''}${button('Save draft','setup-save')}</div>`;
+    const picker=`<div class="biz-step-actions">${step>1?button('Back','setup-back'):''}${step>1&&step<4?button('Keep previous list','setup-skip'):''}${button('Save draft','setup-save')}</div>`;
     return panelHeading('Company setup',w.business_setup_complete?'Company settings':'Make this workspace yours','')+
       nav+group(`Step ${step} of 4`,stageNames[step-1],form('biz-setup',hidden('step',step)+
         (step===4?hidden('draft_version',b.setup?.draft_version||''):'')+content+picker,step===4?'Finish setup':'Save and continue'));
@@ -1556,9 +1565,30 @@ const businessLedger = (() => {
     }
     const next=mode==='back'?Math.max(1,step-1):mode==='save'?step:Math.min(4,step+1);
     const finish=step===4&&mode==='next';
-    if(finish && values.draft_title?.trim() && (!Number(values.draft_amount)||!values.draft_date))throw Error('Enter the draft amount and date, or clear its description.');
+    if(step===4&&mode!=='back'&&(values.draft_title?.trim()||values.draft_amount)) {
+      const {draft_amount:amount,draft_date:date,draft_currency:code,draft_type:type}=values;
+      if(finish&&values.draft_title?.trim()&&(!amount||!date))throw Error('Enter the draft amount and date, or clear its description.');
+      if(!currencies.has(code))throw Error('Choose a valid draft currency.');
+      if(amount) {
+        const units=minorUnits(amount,code);
+        if(units<=0n)throw Error('Enter a positive draft amount.');
+        if(units>=minorUnits('100000000000000',code))throw Error('Enter a draft amount below 100,000,000,000,000.');
+      }
+      if(date) {
+        if(!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||plusDays(date,0)!==date)
+          throw Error('Choose a valid date with a four-digit year.');
+        const timeZone=book().setup?.draft?.timezone||settings().timezone||'UTC';
+        if(type!=='Supplier bill'&&date>new Intl.DateTimeFormat('en-CA',{timeZone}).format(new Date()))
+          throw Error('Income and expenses cannot be dated in the future.');
+      }
+    }
     const field=step===2?'categories':'tags';
     const prior=book().setup?.draft?.[field]??settings()[field];
+    if(mode==='skip') {
+      const original=prior??(step===2?initialCategories:'');
+      if((values[field]!==original||pending?.value.trim())&&!confirm('Discard your changes to '+(step===2?'categories':'organisation tags')+' and continue with the previous list?'))
+        return false;
+    }
     const skipped=prior==null?{}:{[field]:prior};
     await rpc('save_business_setup',{p_workspace:scope.w.id,p_step:next,p_values:mode==='skip'?skipped:values,p_finish:finish});
     await refresh(finish?'Company setup saved.':mode==='save'?'Setup draft saved.':'',scope);
@@ -2232,6 +2262,15 @@ const businessLedger = (() => {
   registerDialogSave('biz-record',async(_,v,f)=>{
     requireWritable();
     const scope=data,{key,kind,attach_receipt,...values}=v;
+    if(values.setup_draft==='yes') {
+      const setup=book().setup,code=setup?.draft?.draft_currency;
+      if(!owner()||!key||setup?.draft_version!==key||!setup.draft?.draft_title)
+        throw Error('Refresh and reopen the current setup draft as its owner.');
+      if(code&&!enabled().includes(code))throw Error('Enable '+code+' and finish setup before recording this draft.');
+      if(!enabled().includes(values.currency))throw Error('Choose an enabled currency and check the draft amount.');
+      if(code&&code!==values.currency&&!confirm('Record this '+code+' draft as '+values.currency+' '+values.amount+'? Check the amount before continuing.'))
+        throw Error('Review the draft currency and amount.');
+    }
     if(book().can_submit_for_review===false && needsReview(kind,values.owner_entry))throw Error(reviewerHint());
     if(kind==='Income received') {
       const match=matchingIncome(v),warned=f&&incomeWarnings.get(f)===incomeKey(v);
@@ -2281,6 +2320,14 @@ const businessLedger = (() => {
   });
   document.addEventListener('change',e=>{
     const el=e.target,form=el.form,formName=form?.dataset.form;
+    if(formName==='biz-setup'&&el.name==='draft_currency'&&currencies.has(el.value)) {
+      const amount=form.elements.draft_amount;
+      amount.min=amount.step=currencyStep(el.value);
+    }
+    if(formName==='biz-setup'&&el.name==='draft_type') {
+      const date=form.elements.draft_date;
+      date.max=el.value==='Supplier bill'?'':date.dataset.today;
+    }
     if(formName==='biz-setup'&&el.name==='currency') {
       const group=form.querySelector('[data-setup-list=enabled]');
       if(group)swapSetupCurrency(group,el.value);
@@ -2333,6 +2380,7 @@ const businessLedger = (() => {
       if(op==='add')add();
       if(op==='new')recordForm(val);
       if(op==='draft')draftDialog();
+      if(op==='draft-settings'&&owner())return await switchToWorkspaceScreen(data.w.id,'Settings',{userNavigation:true});
       if(op==='view')detail(val);
       if(op==='end-schedule')endSchedule(val);
       if(op==='withdraw')withdrawalForm(val);
@@ -2364,7 +2412,7 @@ const businessLedger = (() => {
       if(op.startsWith('setup-')) {
         el.disabled=true;
         const finish=globalThis.unsavedWork?.begin(el.form);
-        try {await saveSetup(el.form,op.slice(6));finish?.(true);}
+        try {const saved=await saveSetup(el.form,op.slice(6));finish?.(saved!==false);}
         finally {finish?.();}
       }
       if(op==='renew') {await ensureWorkspaceFeature('workspace-billing');await openWorkspaceBilling('renew',data.w.id);}

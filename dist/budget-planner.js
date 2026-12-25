@@ -14,7 +14,7 @@ const budgetPlanner=(()=>{
   const display=(units,c)=>money(decimalAmount(units,c),c);
   async function byWorkspace(table,space) {
     const filter='&workspace_id=eq.'+space;
-    if(table==='reminder_preferences'||table==='payday_plans')return read(table,filter);
+    if(table==='payday_plans')return read(table,filter);
     if(table==='expected_inflows')return listRows(table,filter,'due_on','amount');
     const keys={payday_plan_accounts:'account_id',bill_funding_rules:'bill_id',payment_cash_treatments:'payment_id'};
     const sort=keys[table];
@@ -194,26 +194,68 @@ const budgetPlanner=(()=>{
     }
     return '<label>Time zone<select name="zone" required>'+options+'</select></label>';
   }
-  async function reminders(s){
-    const [[p],ready,zones]=await Promise.all([byWorkspace('reminder_preferences',s.scope.w.id),rpc('reminder_sender_available',{}),loadReminderZones().catch(()=>null)]);
-    let body=info(p?.enabled?'Email reminders are enabled for this workspace.':'Verify your email to receive bill reminders for this workspace.');
-    if(!ready)body+=info('Reminder email delivery is temporarily unavailable. You can still check upcoming bills in your workspace.');
-    if(p&&!p.enabled){
-      // Outstanding codes from the previous release can still be pasted until they expire.
+  function reminderCountdown(s){
+    const submit=dlg.querySelector?.('[data-form="bp-reminder-request"] button[type=submit]');
+    if(!submit||s.retryAt<=Date.now())return;
+    const label=submit.textContent;
+    function update(){
+      if(!alive(s)||!dlg.open||!submit.isConnected)return;
+      const seconds=Math.max(0,Math.ceil((s.retryAt-Date.now())/1000));
+      submit.disabled=seconds>0;
+      submit.textContent=seconds?'Request a new code in '+seconds+'s':label;
+      if(seconds)setTimeout(update,1000);
+    }
+    update();
+  }
+  async function reminders(s,message='',sourceElement){
+    const visible=()=>alive(s)&&(!sourceElement||dlg.open&&sourceElement.isConnected);
+    let p,ready,zones;
+    try{
+      [p,ready,zones]=await Promise.all([
+        rpc('reminder_status',{p_workspace:s.scope.w.id}),
+        rpc('reminder_sender_available',{}).catch(()=>false),loadReminderZones().catch(()=>null)]);
+      if(!p||typeof p.active!=='boolean'||!['enabled','disabled','pending','expired'].includes(p.status))
+        throw Error('Reminder status unavailable.');
+    }catch(error){
+      if(!visible()||redirectSessionError(error))return;
+      show(s,'Email reminders',info(message+' Could not refresh reminder settings. Check the latest status before making changes.')+button('Refresh status','reminders'));
+      return;
+    }
+    if(!visible())return;
+    const enabled=p.status==='enabled',pending=p.status==='pending';
+    s.retryAt=Date.now()+1000*p.retry_seconds;
+    let body=info(!p.active?'Paused. Email reminders need an active workspace.':
+      enabled?'Email reminders are enabled for this workspace.':
+      pending?'Awaiting email verification. Use the latest code from your email.':
+      p.status==='expired'?'The verification is no longer valid. Request a new code to enable reminders.':
+      'Email reminders are off. Verify your email to receive bill reminders for this workspace.');
+    if(s.scope.w.kind==='Family')body+=info('You receive reminders only for Family bills assigned to you.');
+    if(p.active&&!ready)body+=info('Reminder email delivery is temporarily unavailable. You can still check upcoming bills in your workspace.');
+    if(p.active&&pending){
       const code=input('6-digit code from your email','code','text','',
         'inputmode="numeric" autocomplete="one-time-code" maxlength="10" pattern="[0-9]{6}|[0-9A-Fa-f]{10}" title="Enter the code from your email."');
-      body+=makeForm('reminder-confirm',info('Use the latest code from your email. Each code expires after 30 minutes.')+code,'Verify email');
+      body+=makeForm('reminder-confirm',info('Each code expires after 30 minutes.')+code,'Verify email');
     }
-    if(ready&&zones)body+=makeForm('reminder-request',reminderZoneSelect(zones,p?.timezone)+input('Delivery time','time','time',p?.local_time?.slice(0,5)||'09:00'),
-      p?.enabled?'Save delivery time':'Request verification code');
-    else if(ready)body+=info('Time zones could not be loaded.')+button('Retry time zones','reminders');
-    if(p)body+=makeForm('reminder-off','',p.enabled?'Turn off reminders':'Cancel verification request');
+    if(p.active&&ready&&zones)body+=makeForm('reminder-request',reminderZoneSelect(zones,p.timezone)+input('Delivery time','time','time',p.local_time?.slice(0,5)||'09:00'),
+      enabled?'Save delivery time':pending?'Request a new code':'Request verification code');
+    else if(p.active&&ready)body+=info('Time zones could not be loaded.')+button('Retry time zones','reminders');
+    if(enabled||pending)body+=makeForm('reminder-off','',enabled?'Turn off reminders':'Cancel verification request');
     show(s,'Email reminders',body);
+    reminderCountdown(s);
+    if(message)notify(message);
   }
-  for(const act of ['request','confirm','off'])recordForm('reminder-'+act,async(s,v)=>{
-    const result=await rpc('reminder_settings',{p_workspace:s.scope.w.id,p_action:act,p_zone:v.zone||null,p_time:v.time||null,p_code:v.code||null});
-    if(['expired','incorrect'].includes(result))throw Error(result==='expired'?'Request a new code.':'Check the verification code.');
-    await reminders(s);notify(result==='pending'?'Verification requested. Check your email.':result==='disabled'?'Reminders turned off.':'Reminder settings saved.');
+  for(const act of ['request','confirm','off'])recordForm('reminder-'+act,async(s,v,el)=>{
+    if(s.changingReminder)throw Error('A reminder change is already in progress.');
+    if(act==='request'&&s.retryAt>Date.now())throw Error('Wait for the countdown before requesting another code.');
+    s.changingReminder=true;
+    try{
+      const result=await rpc('reminder_settings',{p_workspace:s.scope.w.id,p_action:act,p_zone:v.zone||null,p_time:v.time||null,p_code:v.code||null});
+      if(!alive(s)||!dlg.open||!el.isConnected)return;
+      if(result==='incorrect')throw Error('Check the verification code.');
+      const message=result==='pending'?'Verification pending. Check your email for the latest code.':
+        result==='disabled'?'Reminders turned off.':result==='expired'?'Request a new code.':'Reminder settings saved.';
+      await reminders(s,message,el);
+    }finally{s.changingReminder=false;}
   });
 
 async function forecast(s,code=s.code||s.scope.w.currency){
@@ -437,7 +479,7 @@ async function imports(s){
     await refresh();
   });
   recordForm('correct',async(s,v)=>{await rpc('correct_statement_line',{p_id:v.intent,p_line:v.line,p_reason:v.reason});await refresh();});
-  async function action(s,a){
+  async function action(s,a,control){
     if(a.startsWith('target-')){
       const slot=s.targets.get(a.slice(7));
       return installment(s,slot.bill_id,slot.effective_due,{...slot,amount:slot.exact_amount??slot.amount});
@@ -447,7 +489,7 @@ async function imports(s){
     if(a==='skip')return show(s,'Skip this installment?',makeForm('skip',info('The unpaid amount and reminders for '+s.item.date+' will be removed from the schedule.'),'Skip installment'));
     if(a==='close-target')return show(s,'Close this set-aside target?',makeForm('close-target',info('Any remaining earmarks will become available again.'),'Close target'));
     if(a==='forecast')return forecast(s);
-    if(a==='reminders')return reminders(s);
+    if(a==='reminders')return reminders(s,'',control);
     if(a==='payday-settings')return paydaySettings(s);
     if(a==='payday-funding')return funding(s);
     if(a.startsWith('batch-'))return review(s,a.slice(6));
@@ -463,7 +505,7 @@ async function imports(s){
   document.addEventListener('click',async event=>{
     const control=event.target.closest?.('[data-plan-action]'),s=current;
     if(!control?.dataset?.planAction||!s||!alive(s))return;
-    try{await action(s,control.dataset.planAction);}catch(error){notify(error.message);}
+    try{await action(s,control.dataset.planAction,control);}catch(error){notify(error.message);}
   });
   return {suggested,async open(mode,id,day){
     const s=current={scope:data,user:session.user.id,sequence:++serial,visit:workspaceVisit};

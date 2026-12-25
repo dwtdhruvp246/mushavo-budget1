@@ -1252,6 +1252,11 @@ async function run() {
           }
           if (['personal_payment_edit_info','edit_personal_payment','save_dashboard_schedule'].includes(method))
             return edits.reply(method,params,editing && req.method==='POST',send);
+          if (reminderFixture && method==='reminder_status') {
+            const [p]=reminder.rows('reminder_preferences');
+            return send('application/json',JSON.stringify(reminderAccess && params.p_workspace===reminder.workspace.id?
+              {...p,active:true,status:!p?'disabled':p.enabled?'enabled':'pending',retry_seconds:p&&!p.enabled?120:0}:null));
+          }
           if (reminderFixture && method==='reminder_settings') return send('application/json',JSON.stringify(reminder.settings(params)));
           if (installmentFixture && method==='record_payment') {
             installmentRows.payments.push({id:params.p_id,bill_id:params.p_bill,due_date:params.p_due,

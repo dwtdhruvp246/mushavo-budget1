@@ -3,7 +3,7 @@
 const nativeApp = window.Capacitor?.Plugins?.App;
 const staffDocument = typeof adminPage === 'function';
 const onCustomerPage = () => !staffDocument && isWorkspaceRoute();
-const mobileLinks = new Set(['/privacy','/privacy#requests','/terms','/contact?topic=Support','/sign-in/?next=invitations']);
+const mobileLinks = new Set(['/privacy','/privacy#requests','/terms','/forgot-password','/contact?topic=Support','/sign-in/?next=invitations']);
 let leaving = false;
 
 // Only the signed Android build exposes the system credential sheet. Keep
@@ -213,11 +213,15 @@ document.addEventListener('click',async event=>{
      !/[\r\n]/.test(link.textContent) && href==='mailto:'+encodeURIComponent(link.textContent).replaceAll('%40','@')) return;
   event.preventDefault();
   if (!mobileLinks.has(href)) return;
-  const url='https://mushavobudget.com'+href;
+  // Signed-in customers can request a reset in the public form without
+  // replacing their app session or passing any credentials in the link.
+  const recovery=href==='/forgot-password';
+  const url='https://mushavobudget.com'+(recovery?'/forgot-password/':href);
   try { await window.Capacitor.Plugins.Browser.open({url}); }
   catch {
     const error=link.closest('[data-policy-review]')?.querySelector('[role=alert]');
     if (error) error.textContent='Could not open this document. Visit '+url+' in your browser.';
+    else if (recovery) notify('Could not open password reset. Try again or visit mushavobudget.com/forgot-password/ in your browser.');
     else notify('Could not open this page. Use mushavobudget.com in your browser.');
   }
 },true);
