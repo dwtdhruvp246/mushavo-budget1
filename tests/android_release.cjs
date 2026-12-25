@@ -225,7 +225,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
     execFileSync(process.execPath,[path.resolve('tests/phone_policy.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/customer_screenshots.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/settings_order.cjs'),path.join(root,'dist')],{stdio:'inherit'});
-    for(const suite of ['settings_recovery','settings_alerts','settings_company','settings_currencies','settings_reminders']) {
+    for(const suite of ['settings_recovery','settings_alerts','settings_company','settings_editor','settings_currencies','settings_reminders']) {
       execFileSync(process.execPath,[path.resolve('tests',suite+'.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     }
     for(const suite of ['approvals_phase1','periods_phase1','reconcile_phase1','income_phase1','schedules_phase1','reporting_periods','budget_revisions','audit','setup_lists']){

@@ -40,7 +40,9 @@ module.exports=async function layout({width,paint,check,select,change,flush}) {
     }
     amount.style.removeProperty('font-family');
     fits();
-    paint('Settings');
+    // The first-time wizard appears on Overview for a company awaiting setup.
+    data.w={...original.w,business_setup_complete:false};
+    paint('Overview');
     const steps=document.querySelectorAll('.biz-steps li');
     check(steps.length===4,'Expected four setup steps');
     for(const step of steps) {
@@ -53,14 +55,14 @@ module.exports=async function layout({width,paint,check,select,change,flush}) {
     }
     fits();
     check(zone()?.required&&zone().value==='Africa/Harare','Company time zone not selected');
-    data.w={...original.w,business_preferences:{}};
-    paint('Settings');
+    data.w={...data.w,business_preferences:{}};
+    paint('Overview');
     check(zone().value===Intl.DateTimeFormat().resolvedOptions().timeZone,'Missing device time zone default');
     data.businessBook.setup={step:1,draft:{timezone:'US/Eastern'}};
-    paint('Settings');
+    paint('Overview');
     check(zone().value==='US/Eastern','Saved time zone alias was lost');
     data.businessBook.setup={step:4,draft:{timezone:'Harare'}};
-    paint('Settings');
+    paint('Overview');
     check(zone()?.value===''&&!zone().checkValidity(),'Invalid draft should require a replacement on the first step');
     zone().form.requestSubmit();
     save();

@@ -4,29 +4,34 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 async function suite(dir) {
 const source=name=>fs.readFileSync(dir+'/'+name+'.js','utf8');
 const w={id:'company',owner_id:'o',kind:'Business',name:'Company',currency:'USD',additional_currencies:[],
-  paid_through:'2099-01-01',business_setup_complete:true,business_preferences:{
+  paid_through:'2099-01-01',business_setup_complete:false,business_preferences:{
     categories:'Income,Operating expense',tags:'Shop',timezone:'Africa/Harare'}};
 const setup={step:1,draft:{}},cashbook={accounts:[]},data={w,role:'Owner',userId:'o',businessBook:{setup,cashbook,income:[],requests:[],payments:[],bills:[],budgets:[]}};
-const writes=[],session={user:{id:'o'}},pageForms=new Map(),listeners={},notices=[];
+const writes=[],session={user:{id:'o'}},pageForms=new Map(),listeners={},notices=[],routes=[];
 let dialog,discard=false,questions=0;
 const confirm=()=>{questions++;return discard;};
 const ctx=vm.createContext({confirm,document:{addEventListener(k,f){(listeners[k]??=[]).push(f)}},navigator:{language:'en-ZA'},session,data,pageForms,
   URLSearchParams,location:{search:'?tab=Overview'},dlg:{open:false},FormData:class{constructor(f){return Object.entries(f.values);}},
   workspaceUrl:()=>'',workspaceAccessLabel:w=>w.paid_through.startsWith('2099')?'Active':'Expired',
+  switchToWorkspaceScreen:async(id,tab,options)=>routes.push([id,tab,options?.companyDetails]),
   modal:(_,body)=>dialog=body,hidden:(name,value)=>'<input type="hidden" name="'+name+'" value="'+value+'">',
   workspace:async()=>{},notify(m){notices.push(m);},rpc:async(method,args)=>{writes.push({method,...args});if(method==='save_business_setup'){
   // Model 049_business_first_record.sql lines 20,38–42,49–51. No network.
   setup.step=args.p_finish?1:args.p_step;const {draft_version,...prefs}=args.p_values;
   Object.assign(setup.draft,prefs);
   if('draft_title' in prefs)setup.draft_version='fake-shared-draft-id';
-  if(args.p_finish){w.currency=setup.draft.currency;w.additional_currencies=setup.draft.enabled.split(',').filter(Boolean)}
+  if(args.p_finish){
+    w.business_setup_complete=true;
+    w.currency=setup.draft.currency;
+    w.additional_currencies=setup.draft.enabled.split(',').filter(Boolean);
+  }
   }}});
 const run=text=>vm.runInContext(text,ctx),runtime=source('runtime');
 run(runtime.slice(runtime.indexOf('const safe='),runtime.indexOf('// ISO 3166')));
 run(runtime.slice(runtime.indexOf('function displayText('),runtime.indexOf('const money')));
 run(runtime.slice(runtime.indexOf('const field='),runtime.indexOf('const pagehead')));
 for(const name of ['currency-data','currency-core','currencies','business-ledger'])run(source(name));
-const render=()=>run("businessLedger.render('Settings')");
+const render=()=>run("businessLedger.render('Overview')");
 const form=values=>({values,querySelector:()=>null});
 const submit=values=>pageForms.get('biz-setup')('',values,form(values));
 const button=async(biz,values)=>{
@@ -34,6 +39,7 @@ const button=async(biz,values)=>{
   const event={target:{closest:sel=>sel==='[data-biz]'?el:null}};
   await listeners.click.at(-1)(event);
 };
+assert.match(render(),/data-form="biz-setup"/);
 await submit({step:1,name:'Company',currency:'USD',enabled:'ZAR',timezone:'Africa/Harare',year_start:'1',period_start:'1'});
 await submit({step:2,categories:'Income,Operating expense'});await submit({step:3,tags:'Shop'});
 assert.match(render(),/<option >ZAR/);
@@ -47,17 +53,30 @@ const values={step:4,draft_type:'Company expense',draft_title:'Freight',draft_am
 await button('setup-save',values);
 assert.equal(writes.at(-1).p_finish,false);assert.equal(setup.draft.draft_currency,'ZAR');
 assert.match(render(),/<option selected>ZAR/);
+// Older versions allowed an unfinished ZAR setup draft in a configured USD company.
+// Reopen that saved state without letting the active company use the wizard again.
+const pending=structuredClone(setup);
+data.w={...w,business_setup_complete:true};
+data.businessBook.setup=structuredClone(pending);
 run('businessLedger.add()');assert.match(dialog,/data-biz="draft"/);
 await button('draft');
 assert.doesNotMatch(dialog,/data-form="biz-record"/);
 assert.match(dialog,/ZAR/);
-assert.match(dialog,/finish setup/i);
-assert.equal(setup.draft.draft_amount,'250');
+assert.match(dialog,/company (details|settings)/i);
+assert.match(dialog,/data-biz="draft-settings"/);
+await button('draft-settings');
+assert.deepEqual(routes,[[w.id,'Settings',true]]);
+assert.deepEqual(data.businessBook.setup,pending);
 const post=payload=>pageForms.get('biz-record')('',payload,{});
-const stale={key:setup.draft_version,kind:values.draft_type,setup_draft:'yes',currency:'USD',amount:'250',date:values.draft_date,owner_entry:'ready'};
-await assert.rejects(post(stale),/finish setup/i);
+const stale={key:pending.draft_version,kind:values.draft_type,setup_draft:'yes',currency:'USD',amount:'250',date:values.draft_date,owner_entry:'ready'};
+await assert.rejects(post(stale),/company (details|settings)/i);
 assert.equal(writes.filter(r=>r.method==='business_record').length,0);
+// The unconfigured workspace can still finish setup and post in its newly enabled currency.
+data.w=w;data.businessBook.setup=setup;
 await submit({...values,draft_version:setup.draft_version});
+assert.ok(w.business_setup_complete);
+assert.deepEqual(w.additional_currencies,['ZAR']);
+run('businessLedger.add()');assert.match(dialog,/data-biz="draft"/);
 await button('draft');
 assert.match(dialog,/<option selected>ZAR/);
 assert.match(dialog,/name="amount"[^>]*data-money="ZAR"[^>]*value="250"/);
@@ -81,6 +100,10 @@ await post(postFromForm);
 assert.equal(writes.at(-1).method,'business_record');
 assert.equal(writes.at(-1).p_values.currency,'ZAR');
 assert.equal(writes.at(-1).p_values.amount,'250');
+// Restart at the saved onboarding snapshot to exercise validation before completion.
+w.business_setup_complete=false;
+w.additional_currencies=[];
+Object.assign(setup,structuredClone(pending));
 const draft={...values,draft_currency:'USD',draft_version:setup.draft_version};
 const future='2099-01-01';
 const before=writes.length;
@@ -104,7 +127,10 @@ await submit({...draft,draft_type:'Supplier bill',draft_date:future});
 assert.equal(writes.at(-1).p_values.draft_date,future);
 assert.equal(writes.at(-1).p_finish,true);
 
+w.business_setup_complete=false;
+Object.assign(setup,structuredClone(pending));
 for(const [step,field] of [[2,'categories'],[3,'tags']]) {
+  setup.step=step;
   const original=setup.draft[field],edited=original+', New item';
   const count=writes.length,asked=questions;
   discard=false;

@@ -1,10 +1,10 @@
 'use strict';
 
-// Company setup and saved settings in the isolated Business frame at each supported width.
+// New company onboarding in the isolated Business frame at each supported width.
 module.exports=async function setupLists({width,paint,check,select,change,flush}) {
   const prior={data,session,workspace,drawWorkspace,fetch:window.fetch,children:[...root.childNodes]};
   const w={id:'company-lists',owner_id:'owner',kind:'Business',name:'Sunrise Supplies',currency:'USD',
-    additional_currencies:['KWD'],paid_through:'2099-12-31',business_setup_complete:true,
+    additional_currencies:['KWD'],paid_through:'2099-12-31',business_setup_complete:false,
     business_preferences:{timezone:'Africa/Harare',period_start:1}};
   const setup={step:1,draft:{categories:'Sales, Local delivery',tags:'Store A'}};
   const writes=[];
@@ -54,8 +54,8 @@ module.exports=async function setupLists({width,paint,check,select,change,flush}
     session={user:{id:'owner'},access_token:'fictional'};
     data={userId:'owner',w,role:'Owner',businessBook:{income:[],payments:[],requests:[],budgets:[],bills:[],setup}};
     root.innerHTML='<div class="workspace-screen business-frame"><main id="workspace-content" class="workspace-content"></main></div>';
-    drawWorkspace=()=>paint('Settings');
-    workspace=async()=>paint('Settings');
+    drawWorkspace=()=>paint('Overview');
+    workspace=async()=>paint('Overview');
     window.fetch=async(url,options)=>{
       check(String(url).endsWith('/save_business_setup'),'Unexpected setup request');
       const body=JSON.parse(options.body);
@@ -65,7 +65,8 @@ module.exports=async function setupLists({width,paint,check,select,change,flush}
       Object.assign(setup.draft,body.p_values);
       return Response.json(null);
     };
-    paint('Settings');
+    paint('Overview');
+    check(form()&&select('.biz-steps li[aria-current=step]'),'Onboarding did not open at Overview');
     expect('enabled','KWD');
     add('south africa','ZAR');
     expect('enabled','KWD','ZAR');
@@ -137,10 +138,9 @@ module.exports=async function setupLists({width,paint,check,select,change,flush}
     // A full legacy list must survive an unsuccessful attempt to add another value.
     const full=Array.from({length:25},(_,i)=>String(i).padStart(2,'0')+'x'.repeat(37));
     setup.draft.categories=full.join(',');
-    paint('Settings');
+    paint('Overview');
     search('Overflow item');key('Enter');
     expect('categories',...full);
-    w.business_setup_complete=false;
     setup.step=1;
     setup.draft.currency='USD';
     setup.draft.enabled='';

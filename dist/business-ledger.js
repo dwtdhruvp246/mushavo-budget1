@@ -1055,7 +1055,7 @@ const businessLedger = (() => {
     const d=draft || {};
     if(d.draft_currency&&!enabled().includes(d.draft_currency)) {
       return layoutDialog('Setup draft','Review the draft currency',
-        empty('This draft uses '+d.draft_currency+'. Enable it in Company details and finish setup before recording it. Your draft is saved.')+
+        empty('This draft uses '+d.draft_currency+'. Enable it in Company details and save your changes before recording it. Your draft is saved.')+
         button('Open company settings','draft-settings'));
     }
     const cc=d.draft_currency||data.w.currency;
@@ -1466,11 +1466,176 @@ const businessLedger = (() => {
       next.scrollIntoView({block:'nearest'});
     }
   });
-  function setupView(edit=false) {
+  // A completed company edits live preferences. An older setup draft can contain
+  // unapplied changes and an independent first record. Never use it as the form.
+  const companyLabels={name:'Company name',timezone:'Time zone',year_start:'Financial year starts',
+    period_start:'Reporting start day',currency:'Reporting currency',enabled:'Other currencies',
+    categories:'Categories',tags:'Organisation tags'};
+  const companyMonths=Array.from({length:12},(_,i)=>new Intl.DateTimeFormat('en-GB',
+    {month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2024,i,1))));
+  const companyEditors=new WeakMap(),companyReviews=new WeakMap();
+  let companySequence=0;
+  function companyOwner(){
+    return data?.w.kind==='Business'&&data.userId===session?.user?.id&&owner()&&data.role==='Owner'&&
+      data.w.business_setup_complete===true&&!!data.businessBook&&!readOnly();
+  }
+  function companySnapshot(){
+    const w=data.w,s=book().setup;
+    return {name:w.name,currency:w.currency,additional_currencies:w.additional_currencies||[],
+      business_preferences:settings(),draft:s?.draft||{},draft_version:s?.draft_version||null};
+  }
+  function companyText(key,value){
+    if(key==='year_start')return companyMonths[Number(value)-1]||String(value);
+    if(['categories','tags','enabled'].includes(key)){
+      const items=clean(value);
+      return items.length?items.length+' · '+items.join(', '):'No selections';
+    }
+    return String(value||'None');
+  }
+  function oldCompanyValue(expected,key,current){
+    const d=expected.draft;
+    if(!Object.hasOwn(d,key)||d[key]==null)return '';
+    if(key==='enabled'&&clean(d[key]).sort().join()===clean(current).sort().join())return '';
+    const before=companyText(key,d[key]);
+    return before===companyText(key,current)?'':before;
+  }
+  function companyEditor(){
+    const expected=JSON.parse(JSON.stringify(companySnapshot())),p=expected.business_preferences,d=expected.draft;
+    const live={name:expected.name,currency:expected.currency,enabled:expected.additional_currencies.join(','),
+      timezone:p.timezone||'UTC',year_start:String(p.year_start||1),period_start:String(p.period_start||1),
+      categories:p.categories??'',tags:p.tags??''};
+    const id=String(++companySequence);
+    companyEditors.set(data,{expected,live,id});
+    const earlier=Object.entries(companyLabels).map(([key,label])=>{
+      const value=oldCompanyValue(expected,key,live[key]);
+      return value?'<li><strong>'+safe(label)+'</strong> · '+safe(value)+'</li>':'';
+    }).join('');
+    const info=earlier?'<details class="biz-previous"><summary>Earlier setup edits</summary>'+
+      '<p>The fields below show live settings. Enter any earlier changes you still want to apply. Saving a field replaces its earlier edit.</p><ul>'+earlier+'</ul></details>':'';
+    const first=d.draft_title?.trim()?'<p class="biz-company-note">Saved first record · <strong>'+safe(d.draft_title)+'</strong> · '+
+      safe(d.draft_currency||live.currency)+' '+safe(d.draft_amount||'')+
+      '. Open it from '+link('Overview','Overview')+'. Saving settings leaves the record unposted.</p>':'';
+    const financial='<label>Financial year starts<select name="year_start" required>'+companyMonths.map((m,i)=>
+      '<option value="'+(i+1)+'"'+(i+1===Number(live.year_start)?' selected':'')+'>'+m+'</option>').join('')+'</select></label>';
+    const profile=group('Company','Name and time zone',
+      fieldValue('Company name','name',live.name,'text','minlength="2" maxlength="120"')+
+      setupZonePicker(validSetupZone(live.timezone)?live.timezone:''));
+    const reporting=group('Reporting','Financial periods',financial+
+      fieldValue('Reporting period start day','period_start',live.period_start,'number','min="1" max="28" step="1" inputmode="numeric"')+
+      '<p class="biz-meta">Choose day 1 to 28. Saved budget periods keep their dates.</p>');
+    const money=group('Currencies','Company currencies','<div class="biz-company-pair"><div>'+
+      currencyPicker('Reporting currency','currency',live.currency)+
+      '<p class="biz-meta">Existing transactions keep their original amounts and currencies.</p></div>'+
+      setupList('enabled',live.enabled,live.currency)+'</div>'+first);
+    const lists=group('Income and expenses','Categories',setupList('categories',live.categories))+
+      group('Projects and departments','Organisation tags',setupList('tags',live.tags));
+    return panelHeading('Company details',live.name,'Edit the fields you need, then review your changes before saving.')+info+
+      form('biz-company',hidden('editor_id',id)+'<div class="biz-company-grid">'+profile+reporting+
+        '<div class="biz-company-wide">'+money+'</div>'+lists+'</div>','Review changes');
+  }
+  function companyChanges(values,editor){
+    const current=editor.live,changes={};
+    const next={...values,name:values.name.trim()};
+    if(next.name.length<2||next.name.length>120)throw Error('Enter a company name of 2 to 120 characters.');
+    if(!validSetupZone(next.timezone))throw Error('Choose a time zone from the list.');
+    for(const [key,max] of [['year_start',12],['period_start',28]]) {
+      const n=Number(next[key]);
+      if(!Number.isInteger(n)||n<1||n>max)throw Error(companyLabels[key]+' must be between 1 and '+max+'.');
+      next[key]=String(n);
+    }
+    for(const key of ['name','timezone','year_start','period_start','categories','tags']){
+      if(next[key]===current[key])continue;
+      if(key==='categories'||key==='tags'){
+        const names=clean(next[key]);
+        if(next[key].length>1000||names.length!==new Set(names.map(x=>x.toLowerCase())).size)
+          throw Error('Check the length and remove duplicates in '+companyLabels[key].toLowerCase()+'.');
+        if(companyText(key,next[key])===companyText(key,current[key]))continue;
+      }
+      changes[key]=next[key];
+    }
+    const extra=setupValues('enabled',next.enabled,next.currency);
+    if(next.currency!==current.currency||[...extra].sort().join()!==clean(current.enabled).sort().join()){
+      const enabled=[next.currency,...extra],draft=editor.expected.draft;
+      if(enabled.some(code=>!currencies.has(code)))throw Error('Select valid currencies from the list.');
+      const blocked=book().cashbook?.accounts?.filter(a=>!a.archived&&!enabled.includes(a.currency))||[];
+      if(blocked.length)throw Error('Keep the currency enabled for each active account. Check '+
+        blocked.map(a=>a.name+' ('+a.currency+')').join(', ')+'.');
+      if(draft.draft_title?.trim()){
+        if(!draft.draft_currency&&current.currency!==next.currency)throw Error('Review the first record in Overview before changing the reporting currency. The draft has no saved currency.');
+        if([current.currency,...clean(current.enabled)].includes(draft.draft_currency)&&!enabled.includes(draft.draft_currency))
+          throw Error('Keep '+draft.draft_currency+' enabled for the first record saved in Overview.');
+      }
+      changes.currency=next.currency;
+      changes.enabled=extra.join(',');
+    }
+    if(!Object.keys(changes).length)throw Error('No company settings have changed.');
+    return changes;
+  }
+  function reviewCompany(_,values,f){
+    const editor=companyEditors.get(data);
+    if(!companyOwner()||!editor||editor.id!==values.editor_id||!f.isConnected||dlg.open)
+      throw Error('Reopen Company details as the current owner.');
+    const pending=Array.from(f.querySelectorAll('[data-setup-list] [role=combobox]')).find(el=>el.value.trim());
+    if(pending){pending.focus();throw Error('Select an item, press + to add it or clear the search before reviewing.');}
+    const changes=companyChanges(values,editor);
+    const rows=Object.keys(changes).map(key=>{
+      const old=companyText(key,editor.live[key]),next=companyText(key,changes[key]);
+      const prior=oldCompanyValue(editor.expected,key,editor.live[key]);
+      if(old===next&&!prior&&!!changes[key]===!!editor.live[key])return '';
+      return '<section class="biz-company-change"><h3>'+safe(companyLabels[key])+'</h3><div>'+
+        '<div><small>Current</small><strong>'+safe(old)+'</strong></div>'+
+        '<div><small>Proposed</small><strong>'+safe(next)+'</strong></div></div>'+
+        (prior?'<p class="biz-meta">Replaces earlier setup edit · '+safe(prior)+'</p>':'')+'</section>';
+    }).join('');
+    const notes=[];
+    if(changes.timezone)notes.push('The new time zone applies to company dates and local reminder times.');
+    if(changes.year_start||changes.period_start)notes.push('Saved budget periods keep their dates. The next budget continues from the previous period.');
+    if(changes.currency){
+      notes.push('Existing amounts and account currencies stay unchanged.');
+      const draft=editor.expected.draft;
+      if(draft.draft_title?.trim())notes.push('Saved first record · '+draft.draft_title+' · '+(draft.draft_currency||editor.live.currency)+
+        (draft.draft_currency&&![changes.currency,...clean(changes.enabled)].includes(draft.draft_currency)?' remains disabled.':' will be enabled.'));
+    }
+    if('categories' in changes||'tags' in changes)notes.push('Existing entries keep their saved categories and tags.');
+    layoutDialog(editor.live.name,'Review company changes',form('biz-company-confirm',
+      '<div class="biz-company-review">'+rows+'</div>'+notes.map(s=>'<p class="biz-meta">'+safe(s)+'</p>').join('')+
+      '<button type="button" data-close>Back to editing</button>'+
+      '<button type="button" data-biz="company-reload" hidden>Reload latest settings</button>','Save company changes'));
+    const target=dlg.querySelector('form[data-form="biz-company-confirm"]');
+    companyReviews.set(target,{scope:data,editor,changes,source:f});
+    return {keepDraft:true};
+  }
+  async function applyCompany(_,v,f){
+    const review=companyReviews.get(f);
+    if(!review||review.busy||review.stale||!companyOwner()||data!==review.scope||!f.isConnected||!dlg.open||
+      companyEditors.get(data)!==review.editor||!review.source.isConnected)
+      throw Error('Close this review and reopen Company details.');
+    const {scope,editor,source,changes}=review;
+    const latest=companyChanges(Object.fromEntries(new FormData(source)),editor);
+    if(JSON.stringify(latest)!==JSON.stringify(changes))throw Error('Your edits changed. Go back and review them again.');
+    review.busy=true;
+    try{
+      await rpc('save_company_settings',{p_workspace:scope.w.id,p_expected:editor.expected,p_values:changes});
+      companyReviews.delete(f);
+      if(data!==scope||!f.isConnected||!dlg.open||scope.userId!==session?.user?.id)return;
+      companyEditors.delete(scope);
+      dlg.close();
+      notify('Company changes saved.');
+      await workspace();
+    }catch(error){
+      if(error.code==='MB409'){
+        review.stale=true;
+        f.querySelector('[data-biz="company-reload"]').hidden=false;
+        f.querySelector('[type=submit]').hidden=true;
+      }
+      throw error;
+    }finally{review.busy=false;}
+  }
+  function setupView() {
     const b=book(),draft=b.setup?.draft||{},w=data.w;
     const preferred=draft.timezone??settings().timezone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
     const zone=validSetupZone(preferred)?preferred:'';
-    const step=edit||!zone?1:Math.min(4,Math.max(1,Number(b.setup?.step || 1)));
+    const step=!zone?1:Math.min(4,Math.max(1,Number(b.setup?.step || 1)));
     const primary=currencies.has(draft.currency)?draft.currency:w.currency;
     const extras=draft.enabled??(w.additional_currencies||[]).join(',');
     const enabledChoices=[primary,...setupValues('enabled',extras,primary).filter(code=>currencies.has(code))];
@@ -1520,7 +1685,7 @@ const businessLedger = (() => {
     if(!data.w.business_setup_complete && data.w.business_setup_complete!==undefined) {
       html=owner()?setupView():group('Company setup','Workspace setup in progress',empty('The owner is completing the initial company setup.'));
     } else if(tab==='Settings') {
-      html=owner()?setupView():group('Company settings','Company configuration',empty('The workspace owner manages company settings.'));
+      html=companyOwner()?companyEditor():group('Company settings','Company configuration',empty('The workspace owner manages company settings.'));
     } else {
       const m=snapshot();
       switch(tab) {
@@ -2184,7 +2349,7 @@ const businessLedger = (() => {
   }
   document.addEventListener('input',e=>{
     const f=e.target.form;
-    if(f?.dataset.form==='biz-setup'&&e.target.matches('[data-setup-list] [role=combobox]'))
+    if(['biz-setup','biz-company'].includes(f?.dataset.form)&&e.target.matches('[data-setup-list] [role=combobox]'))
       showSetupList(e.target.closest('[data-setup-list]'));
     if(f?.dataset.form==='biz-account')updateAccountPreview(f);
     if(f?.dataset.form==='biz-revise-budget'&&e.target.name==='amount')previewRevision(f);
@@ -2226,6 +2391,8 @@ const businessLedger = (() => {
     await refresh(operation==='transfer'?'Transfer recorded.':'Account record saved.',scope);
   });
 
+  pageForms.set('biz-company',reviewCompany);
+  registerDialogSave('biz-company-confirm',applyCompany);
   pageForms.set('biz-setup',(_,v,f)=>saveSetup(f,'next'));
   pageForms.set('biz-filter',async(_,v)=>{
     const screen=v.screen;delete v.screen;
@@ -2269,7 +2436,7 @@ const businessLedger = (() => {
       const setup=book().setup,code=setup?.draft?.draft_currency;
       if(!owner()||!key||setup?.draft_version!==key||!setup.draft?.draft_title)
         throw Error('Refresh and reopen the current setup draft as its owner.');
-      if(code&&!enabled().includes(code))throw Error('Enable '+code+' and finish setup before recording this draft.');
+      if(code&&!enabled().includes(code))throw Error('Enable '+code+' in Company details before recording this draft.');
       if(!enabled().includes(values.currency))throw Error('Choose an enabled currency and check the draft amount.');
       if(code&&code!==values.currency&&!confirm('Record this '+code+' draft as '+values.currency+' '+values.amount+'? Check the amount before continuing.'))
         throw Error('Review the draft currency and amount.');
@@ -2331,7 +2498,7 @@ const businessLedger = (() => {
       const date=form.elements.draft_date;
       date.max=el.value==='Supplier bill'?'':date.dataset.today;
     }
-    if(formName==='biz-setup'&&el.name==='currency') {
+    if(['biz-setup','biz-company'].includes(formName)&&el.name==='currency') {
       const group=form.querySelector('[data-setup-list=enabled]');
       if(group)swapSetupCurrency(group,el.value);
       return;
@@ -2382,6 +2549,13 @@ const businessLedger = (() => {
       if(op.startsWith('acct-') && finance() && book().cashbook && typeof accountAction==='function')return await accountAction(op,val);
       if(op==='add')add();
       if(op==='new')recordForm(val);
+      if(op==='company-reload'){
+        const review=companyReviews.get(el.form);
+        if(review?.stale&&data===review.scope&&companyOwner()&&confirm('Discard these edits and load the latest company settings?')) {
+          dlg.close();await workspace();
+        }
+        return;
+      }
       if(op==='draft')draftDialog();
       if(op==='draft-settings'&&owner())return await switchToWorkspaceScreen(data.w.id,'Settings',{userNavigation:true,companyDetails:true});
       if(op==='view')detail(val);

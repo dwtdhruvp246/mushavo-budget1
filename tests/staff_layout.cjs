@@ -705,7 +705,7 @@ async function exerciseConsole() {
   const personalForm='form[data-form=account-currencies]';
   for(const width of [320,1440]) {
     await resize(width);
-    expect(q('.settings-layout [data-theme-picker]')&&q(personalForm)&&!q('form[data-form=biz-setup]')&&
+    expect(q('.settings-layout [data-theme-picker]')&&q(personalForm)&&!q('form[data-form=biz-setup],form[data-form=biz-company]')&&
       q('.settings-layout [data-closure=data]')&&fits(width),'Business account Settings overflow or missing shortcuts');
   }
   q(action).click();
@@ -719,10 +719,55 @@ async function exerciseConsole() {
   q('#dialog [data-notices=cancel]').click();
   await until(()=>!q('#dialog[open]'),'Closing routing did not return to Settings');
   q('.settings-layout a[href*="company=details"]').click();
-  await until(()=>q('form[data-form=biz-setup]')&&q('.settings-back'),'Company editor did not open');
-  expect(!q(personalForm),'Company editor shared a save surface with account currencies');
+  const directCompany=()=>q('form[data-form=biz-company]');
+  await until(()=>directCompany()&&q('.settings-back'),'Company editor did not open');
+  expect(!q(personalForm)&&!q('.biz-steps,form[data-form=biz-setup]'),'Company editing shared the onboarding or personal form');
+  const companyForm=directCompany();
+  for(const width of [320,390,760,1024,1440]){
+    await resize(width);
+    expect(fits(width)&&[...companyForm.querySelectorAll('select,input:not([type=hidden]),button')].every(el=>{
+      const box=el.getBoundingClientRect();return box.width>=36&&box.left>=-1&&box.right<=width+1;
+    }),'Company controls are clipped at '+width);
+  }
+  await preview('company-settings-desktop',1440,1200);
+  await preview('company-settings-mobile',390,1450);
+  await resize(390);
+  const fields=companyForm.elements;
+  expect(fields.namedItem('name').value==='Studio budget'&&fields.period_start.value==='1','Editor did not start with live company values');
+  fields.period_start.value='29';
+  expect(!companyForm.checkValidity(),'Invalid reporting period was accepted');
+  fields.period_start.value='25';fields.period_start.dispatchEvent(inputEvent());
+  const addCompanyChoice=(list,word)=>{
+    const target=companyForm.querySelector('[data-setup-list='+list+']');
+    const input=target.querySelector('[role=combobox]');
+    searchCurrency(input,word);target.querySelector('[data-list-add]').click();
+  };
+  addCompanyChoice('categories','Studio supplies');
+  addCompanyChoice('tags','Project West');
+  addCompanyChoice('enabled','ZAR');
+  expect(fields.tags.value==='Project West'&&fields.categories.value==='Studio supplies'&&fields.enabled.value==='ZAR',
+    'Company list selections were mixed');
+  const confirmCompany=()=>q('#dialog[open] form[data-form=biz-company-confirm]');
+  companyForm.requestSubmit();
+  await until(()=>confirmCompany(),'Company review did not open');
+  const reviewBody=confirmCompany().textContent;
+  expect(['Current','Proposed','Project West','Studio supplies','ZAR','25'].every(t=>reviewBody.includes(t)),
+    'Company review omitted changed values');
+  expect(q('#dialog').scrollWidth<=q('#dialog').clientWidth+1,'Review overflowed on mobile');
+  await preview('company-review-mobile',390,940);
+  confirmCompany().querySelector('[data-close]').click();
+  await until(()=>!confirmCompany(),'Back to editing failed');
+  expect(directCompany()===companyForm&&fields.tags.value==='Project West'&&frame.contentWindow.unsavedWork.hasPending(),
+    'Closing the review lost the form draft or its navigation guard');
+  companyForm.requestSubmit();
+  await until(()=>confirmCompany(),'Reopening company review failed');
+  confirmCompany().requestSubmit();
+  await until(()=>directCompany()&&directCompany()!==companyForm,'The reviewed update did not refresh the company');
+  expect(directCompany().elements.tags.value==='Project West'&&directCompany().elements.period_start.value==='25'&&
+    directCompany().elements.enabled.value==='ZAR'&&directCompany().elements.categories.value==='Studio supplies'&&
+    !frame.contentWindow.unsavedWork.hasPending(),'Company edits did not survive a fresh server read');
   q('.settings-back').click();
-  await until(()=>q(action)&&!q('form[data-form=biz-setup]'),'Back to Settings failed');
+  await until(()=>q(action)&&!directCompany()&&!q('form[data-form=biz-setup]'),'Back to Settings failed');
   await openSettings('design-family','[data-closure=membership]');
   q('.settings-layout [data-closure=membership]').click();
   await until(()=>q('#dialog[open] [data-closure=leave]'),'Family membership review did not open');
@@ -976,6 +1021,7 @@ const previewSizes = {
   'finance-desktop':[1536,924], 'finance-mobile':[390,930], 'finance-analytics-desktop':[1536,1160],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
+  'company-settings-desktop':[1440,1200], 'company-settings-mobile':[390,1450], 'company-review-mobile':[390,940],
   'company-overview-desktop':[1440,924], 'company-overview-mobile':[390,900],
   'personal-family-workspaces-mobile':[360,924],
   'family-members-desktop':[1440,924], 'family-members-mobile':[390,900], 'family-subscription-desktop':[1440,924],
@@ -1278,6 +1324,16 @@ async function run() {
               value_date:'2026-11-16',party:'Example customer',source:'Bank transfer'}],budgets:[],setup:null}
           };
           const method=url.pathname.split('/').pop();
+          if(method==='save_company_settings'){
+            const values=params.p_values;
+            if(selected!==business||params.p_expected?.name!==business.name||business.business_preferences||
+              Object.keys(values).sort().join()!=='categories,currency,enabled,period_start,tags'||values.currency!=='USD'||
+              values.period_start!=='25'||values.tags!=='Project West'||values.categories!=='Studio supplies'||values.enabled!=='ZAR')
+              return send('application/json','{"message":"Unexpected company change"}',400);
+            business.additional_currencies=values.enabled.split(',');
+            business.business_preferences={categories:values.categories,tags:values.tags,period_start:values.period_start};
+            return send('application/json','null');
+          }
           if (invitationFixture) {
             if (method==='verify_invitation_mailbox' && invitationStep==='exchanged') {
               invitationStep='verified';
