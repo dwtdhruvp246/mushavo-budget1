@@ -285,10 +285,11 @@ function commandCenter() {
     ? 'The status filter keeps totals and earlier unpaid bills unchanged.'
     : 'The status filter keeps totals unchanged.';
   const rates=commandRateNote(view);
-  return start + `<div class="cc-controls"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2><label><span>Month</span>
+  return start + `<div class="cc-controls"><div class="cc-period"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2>
+    <div data-cc-rate-note${rates?'':' hidden'}>${rates}</div></div><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
     ${scopeNote ? '<p class="cc-scope-note">'+scopeNote+'</p>' : ''}
-    <div class="cc-metrics">${commandMetrics(view)}</div><div data-cc-rate-note${rates?'':' hidden'}>${rates}</div>
+    <div class="cc-metrics">${commandMetrics(view)}</div>
     <div class="cc-columns${family?'':' cc-personal-bills'}">
     <section class="cc-panel"><div class="cc-schedule-head"><h2>Bill schedule</h2>${targets}</div>
       ${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
