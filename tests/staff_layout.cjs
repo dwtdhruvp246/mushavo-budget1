@@ -639,7 +639,10 @@ async function exerciseConsole() {
   noChoice('Business','Coming soon');
   document.cookie='pricing_fixture=error; path=/';
   frame.src='/pricing/?currency=USD';
-  await until(()=>visible(q('[data-retry-prices]')), 'Failed public catalogue must show the retry control');
+  // Wait for the API failure in the new frame. A layout box alone can
+  // appear while the static page is loading, before the catalogue settles.
+  await until(()=>q('[data-price-status]')?.textContent.includes('Plan prices and features couldn’t load.') &&
+    visible(q('[data-retry-prices]:not([hidden])')), 'Failed public catalogue must show its error and retry control');
   checkPublicPlans(doc(), publishedPlans, 5);
   expect(!q('[data-plan-cta][href]'),'A failed catalogue must not offer stale signups');
   document.cookie='pricing_fixture=on; path=/';
