@@ -114,6 +114,9 @@ module.exports=async function setupLists({width,paint,check,select,change,flush}
       const values=await save(step);
       check(split(values[field]).join()===[...initial,custom].sort().join(),'Uncommitted search or removed '+field+' saved');
     }
+    const review=form().querySelector('[data-setup-review]')?.textContent;
+    check(review?.includes('Repairs & painting')&&review.includes('Project East')&&
+      !review.includes('Travel')&&!review.includes('Operations'),'The final review lost the saved categories or tags.');
     const first=form().querySelector('select[name=draft_currency]');
     check(first&&[...first.options].map(x=>x.value).sort().join()==='KWD,USD,ZAR','Wrong first-record currencies');
     const {draft_amount:amount,draft_type:type,draft_date:date}=form().elements;

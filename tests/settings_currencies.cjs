@@ -118,6 +118,18 @@ async function saveOne(personal) {
   for(const f of [a,b])fire('unsaved-work','change',{form:f});
   ctx.saved=saved;
   ctx.values=personal?{currency:'USD',selected_currencies:'USD,EUR,JPY,JPY'}:{currency:'GBP'};
+  const interrupted=run('unsavedWork.begin(saved)');
+  run("api=async()=>{throw Error('Connection interrupted')}");
+  await assert.rejects(run('handleExtra(saved.dataset.form,values,saved)'),/Connection interrupted/);
+  interrupted(false);
+  assert.ok(a.isConnected&&b.isConnected&&!a.inert&&!b.inert);
+  assert.equal(a.elements.selected_currencies.value,'USD,EUR,JPY');
+  assert.equal(b.elements.currency.value,'GBP');
+  assert.equal(home.additional_currencies.join(','),'EUR');
+  assert.equal(family.currency,'ZAR');
+  assert.equal(run('unsavedWork.hasPending()'),true);
+  assert.equal(messages.length,0);
+  run('api=save');
   const finish=run('unsavedWork.begin(saved)');
   await run('handleExtra(saved.dataset.form,values,saved)');
   finish(true);

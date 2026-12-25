@@ -37,6 +37,12 @@ const button=async(biz,values)=>{
 await submit({step:1,name:'Company',currency:'USD',enabled:'ZAR',timezone:'Africa/Harare',year_start:'1',period_start:'1'});
 await submit({step:2,categories:'Income,Operating expense'});await submit({step:3,tags:'Shop'});
 assert.match(render(),/<option >ZAR/);
+assert.match(render(),/data-setup-review.*Income, Operating expense.*Shop/);
+setup.draft.tags='Sales & <east>';
+assert.match(render(),/Sales &amp; &lt;east&gt;/);
+setup.draft.tags='';
+assert.match(render(),/Organisation tags<\/strong> · None/);
+setup.draft.tags='Shop';
 const values={step:4,draft_type:'Company expense',draft_title:'Freight',draft_amount:'250',draft_currency:'ZAR',draft_date:'2024-01-01',draft_version:''};
 await button('setup-save',values);
 assert.equal(writes.at(-1).p_finish,false);assert.equal(setup.draft.draft_currency,'ZAR');

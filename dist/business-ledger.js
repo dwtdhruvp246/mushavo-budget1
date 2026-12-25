@@ -1487,7 +1487,10 @@ const businessLedger = (() => {
       <p class="biz-meta">Changing the start day affects new budgets. Saved periods keep their dates. The next budget continues from the previous period.</p>`;
     if(step===2)content=setupList('categories',draft.categories??settings().categories??initialCategories);
     if(step===3)content=setupList('tags',draft.tags??settings().tags??'');
-    if(step===4)content='<p>Save an optional first record as a draft. You can complete it from your overview.</p>'+
+    if(step===4)content='<div class="biz-meta" data-setup-review>'+
+      '<p><strong>Categories</strong> · '+safe(clean(draft.categories??settings().categories).join(', ')||'None')+'</p>'+
+      '<p><strong>Organisation tags</strong> · '+safe(clean(draft.tags??settings().tags).join(', ')||'None')+'</p></div>'+
+      '<p>Save an optional first record as a draft. You can complete it from your overview.</p>'+
       choices('Record type','draft_type',['Income received','Company expense','Supplier bill'],draft.draft_type)+
       fieldValue('Description','draft_title',draft.draft_title,'text','maxlength="160"',false)+
       fieldValue('Amount','draft_amount',draft.draft_amount,'number',`min="${amountStep}" step="${amountStep}" inputmode="decimal"`,false)+
