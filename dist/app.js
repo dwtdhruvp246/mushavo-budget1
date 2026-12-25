@@ -210,7 +210,7 @@ function workspaceSettings() {
     '<div class="settings-links"><a href="/privacy#requests">Privacy and account data requests</a><a href="/terms">Terms of use</a>'+
     (data.staff?.length?'<a href="/admin">Open platform console</a>':'')+'</div>');
   const reminders=settingsCard('Bill reminders','clock',
-    '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'))+closureSettings();
+    '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'));
   let currencies=home?settingsCard('My budgeting currencies','finance',
     '<p>Your default currency is used for estimates across your workspaces.</p>'+
     form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies,'Country, name or code'),'Save currencies')):'';
@@ -219,8 +219,8 @@ function workspaceSettings() {
       form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):
       '<p>Workspace default · '+safe(w.currency)+'</p>');
   }
-  return '<div class="settings-layout"><div class="settings-column">'+account+reminders+'</div>'+
-    (currencies?'<div class="settings-column">'+currencies+'</div>':'')+'</div>';
+  return '<div class="settings-layout"><div class="settings-column">'+account+reminders+
+    (currencies?'</div><div class="settings-column">'+currencies:'')+closureSettings()+'</div></div>';
 }
 function exchangeContents(lookup) {
   const selected=myBudgetingCurrencies();
