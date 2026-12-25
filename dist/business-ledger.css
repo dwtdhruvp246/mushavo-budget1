@@ -324,3 +324,33 @@
 .biz-setup-list .currency-chips{padding:0;gap:8px}
 .biz-setup-list .currency-chips li{padding:0 0 0 12px;min-height:42px;border-radius:12px;gap:2px}
 .biz-setup-list .currency-chips button{height:40px;width:40px;min-height:40px;padding:0;border-radius:10px}
+
+/* Completed companies edit only the settings they choose. */
+.biz-screen form[data-form="biz-company"]{max-width:none;min-width:0;grid-template-columns:minmax(0,1fr);gap:18px}
+.biz-company-grid,.biz-company-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.biz-company-grid .biz-panel,.biz-company-grid .biz-panel-head,.biz-company-wide,.biz-company-pair>div{min-width:0}
+.biz-company-grid .biz-panel{display:grid;align-content:start;grid-template-columns:minmax(0,1fr);gap:12px}
+.biz-company-grid .biz-panel-head{margin-bottom:0}
+.biz-company-grid p.biz-meta{margin:0}
+.biz-company-wide{grid-column:1/-1}
+.biz-company-pair>div:first-child{display:grid;align-content:start;gap:10px}
+.biz-company-grid .currency-picker{position:relative}
+.biz-company-grid .currency-options{max-height:14rem}
+.biz-company-grid .biz-panel:focus-within{position:relative;z-index:2}
+.biz-company-note,.biz-previous{margin:0;background:var(--mb-soft);padding:12px 16px;border-radius:12px;font-size:.92rem;line-height:1.5}
+.biz-previous summary{cursor:pointer;font-weight:650}
+.biz-previous ul{margin-bottom:0}
+.biz-company-review{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.biz-company-change{padding-block-end:12px;border-bottom:1px solid var(--mb-line)}
+.biz-company-change h3{font-size:1rem;margin:0 0 8px}
+.biz-company-change>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.biz-company-change>div>div{display:grid;gap:4px;padding:10px;background:var(--mb-soft);border-radius:10px;min-width:0;align-content:start}
+.biz-company-change>div>div+div{background:var(--mb-mint);color:var(--mb-green)}
+.biz-company-change small{font-size:.8rem}
+.biz-company-change strong{font-size:.93rem;line-height:1.45;overflow-wrap:anywhere}
+.biz-company-change p{margin-bottom:0}
+@container (min-width:46rem){
+  .biz-company-grid,.biz-company-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .biz-screen [data-form="biz-company"]>button[type=submit]{justify-self:end;min-width:14rem}
+}
+@media(max-width:380px){.biz-company-change>div{grid-template-columns:minmax(0,1fr)}}

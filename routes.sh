@@ -30,7 +30,7 @@ node tests/closure_worker.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
 node tests/settings_order.cjs
-for suite in settings_recovery settings_alerts settings_company settings_currencies settings_reminders; do
+for suite in settings_recovery settings_alerts settings_company settings_editor settings_currencies settings_reminders; do
   node "tests/$suite.cjs"
 done
 node tests/customer_screenshots.cjs

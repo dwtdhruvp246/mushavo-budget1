@@ -3,7 +3,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=name=>fs.readFileSync(__dirname+'/../dist/'+name+'.js','utf8');
 const w={id:'company',owner_id:'o',kind:'Business',name:'Company',currency:'USD',additional_currencies:['KWD'],
-  paid_through:'2099-01-01',business_setup_complete:true,business_preferences:{
+  paid_through:'2099-01-01',business_setup_complete:false,business_preferences:{
     categories:'Income,Local delivery',tags:'Branch <West> & "East"',timezone:'Africa/Harare'}};
 const setup={step:1,draft:{}},cashbook={accounts:[]},data={w,role:'Owner',businessBook:{setup,cashbook}};
 const writes=[],session={user:{id:'o'}},pageForms=new Map();
@@ -14,11 +14,12 @@ const run=text=>vm.runInContext(text,ctx),runtime=source('runtime');
 run(runtime.slice(runtime.indexOf('const safe='),runtime.indexOf('// ISO 3166')));
 run(runtime.slice(runtime.indexOf('const field='),runtime.indexOf('const pagehead')));
 for(const name of ['currency-data','currency-core','currencies','business-ledger'])run(source(name));
-const render=step=>{setup.step=step;return run("businessLedger.render('Settings')");};
+const render=step=>{setup.step=step;return run("businessLedger.render('Overview')");};
 const submit=values=>pageForms.get('biz-setup')('',values,{values,querySelector:()=>null});
 const details={step:'1',currency:'USD',enabled:'USD,kwd, KWD, zar',timezone:'Africa/Harare'};
 (async()=>{
   const html=render(1);
+  assert.match(html,/Make this workspace yours/);
   assert.match(html,/name="enabled" value="KWD"/);
   assert.match(html,/data-list-add/);
   assert.doesNotMatch(html,/comma-separated/);

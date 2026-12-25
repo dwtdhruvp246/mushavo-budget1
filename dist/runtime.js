@@ -387,7 +387,8 @@ document.addEventListener('submit', async event => {
   try {
     if (values.confirm && values.password !== values.confirm) throw Error('The passwords must match.');
     const result = await save(type, values, currentForm);
-    finish?.(true);
+    // A preview leaves the source form unsaved until its separate confirmation.
+    finish?.(result?.keepDraft!==true);
     if (result?.redirectTo) location.assign(result.redirectTo);
   } catch (ex) {
     if (type !== 'login' && type !== 'signup' && redirectSessionError(ex)) return;

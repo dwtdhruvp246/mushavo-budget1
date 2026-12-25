@@ -21,7 +21,7 @@ globalThis.unsavedWork = (() => {
     'plan-features','grant','savings-goal','bill','record','purchase','proof','invoice','movement','edit-payment',
     'cc-schedule','cc-record','cc-purchase','bp-edit','confirm-amount',
     'cash-payment','cash-movement','cash-edit','cash-reverse','cash-account',
-    'biz-record','biz-command','biz-proof','biz-opening','biz-account','biz-budget','biz-revise-budget','biz-notices'
+    'biz-record','biz-command','biz-proof','biz-opening','biz-account','biz-budget','biz-revise-budget','biz-notices','biz-company-confirm'
   ]);
   function canDismiss(dialog, phoneBack=false) {
     const forms = Array.from(dialog.querySelectorAll('form')).filter(form =>
