@@ -48,7 +48,12 @@ const businessNotices=(()=>{
       while(size<r.id.length && others.some(p=>p.id.slice(-size)===r.id.slice(-size)))size+=4;
       return name+' · ID '+r.id.slice(-size);
     };
-    const people=(key,first)=>option('',first,!v[key])+list.map(r=>option(r.id,reviewerName(r),r.id===v[key])).join('');
+    // A saved Reviewer may be temporarily absent from the eligible list.
+    // Keep the saved selection so the browser cannot silently choose a default.
+    const unavailable=key=>v[key]&&!list.some(r=>r.id===v[key]);
+    const people=(key,first)=>option('',first,!v[key])+
+      (unavailable(key)?option(v[key],'Unavailable Reviewer (saved)',true):'')+
+      list.map(r=>option(r.id,reviewerName(r),r.id===v[key])).join('');
     const active=workspaceAccessLabel(scope.w)==='Active';
     const canSubmit=owner(scope)||active&&['Reviewer','Member'].includes(scope.role);
     const finance=owner(scope)||active&&scope.role==='Reviewer';
@@ -71,9 +76,11 @@ const businessNotices=(()=>{
         '<small>Everyone eligible sees open reviews in the app. No one can approve their own submission.</small>'+
         '<label>Primary Reviewer<select name="primary">'+people('primary','Automatic · '+(list.length?reviewerName(list[0]):'Owner'))+'</select></label>'+
         '<small>If the chosen Reviewer cannot act, the Owner or another eligible Reviewer takes over. After 24 hours the Owner gets a reminder email, or a Reviewer if the Owner submitted it. Each person must enable their own alerts.</small>'+
-        '<label>Supplier bill reminders<select name="bills">'+people('bills','Owner (default)')+'</select></label></fieldset>':'';
+        '<label>Supplier bill reminders<select name="bills">'+people('bills','Owner (default)')+'</select></label>'+
+        (unavailable('primary')||unavailable('bills')?'<small>To change routing, replace each unavailable Reviewer or select the default.</small>':'')+'</fieldset>':'';
     return '<form data-form="biz-notices">'+(view==='routing'?'':personal)+routing+
-      '<p class="error" role="alert" hidden></p><div class="bn-tools">'+button('Cancel','cancel')+
+      '<p class="error" role="alert" hidden></p>'+button('Reload latest settings','reload','','hidden')+
+      '<div class="bn-tools">'+button('Cancel','cancel')+
       '<button type="submit" class="primary">'+(view==='routing'?'Save company routing':view==='personal'?'Save my alerts':'Save preferences')+'</button></div></form>';
   }
 
@@ -133,40 +140,44 @@ const businessNotices=(()=>{
     function showPreferences(){
       if(view==='routing'&&(!canRoute(scope)||!info.preferences.mode))throw Error('Check company routing access.');
       panel.innerHTML=heading+preferences(scope,info,view);
-      const form=panel.querySelector('form'),f=form.elements,original=route(f);
+      const form=panel.querySelector('form'),f=form.elements,original={...info.preferences};
       saves.set(form,()=>save(form,original));
       if(f.email)f.email.onchange=()=>{form.querySelector('[data-email-options]').hidden=!f.email.checked;};
       (f.push||f.mode).focus();
     }
     async function save(form,original) {
       if(!valid()||busy||panel.querySelector('form')!==form)throw Error('Reopen notifications for the current company.');
-      const f=form.elements,routing=route(f);
-      const routingChange=view==='routing'||routing&&Object.keys(routing).some(name=>routing[name]!==original?.[name]);
-      if(routingChange&&(!routing||!canRoute(scope)))throw Error('Only the owner of an active company can change routing.');
+      const f=form.elements,routing=route(f),changes={},expected={};
+      // Compare against the values shown when this form opened. A routing
+      // edit must never carry a copy of the owner's alert preferences.
+      if(routing&&Object.keys(routing).some(key=>routing[key]!==original[key])){
+        if(!canRoute(scope))throw Error('Only the owner of an active company can change routing.');
+        Object.assign(changes,routing);
+        for(const key of Object.keys(routing))expected[key]=original[key];
+      }
+      for(const key of ['push','email','decisions','digest']){
+        if(!f[key]||f[key].checked===original[key])continue;
+        changes[key]=f[key].checked;
+        expected[key]=original[key];
+      }
+      const changed=Object.keys(changes).length>0;
       setBusy(true);
       try {
-        // The existing RPC requires all four personal choices even for a routing
-        // change. Read them again in case the owner saved on another device.
-        if(view==='routing'){
-          if(!await load())return;
-          if(!canRoute(scope)||!info.preferences.mode)throw Error('Check company routing access.');
+        if(changed&&!await load({p_preferences:{changes,expected}}))return;
+        setBusy(false);
+        if(direct){
+          dlg.close();
+          notify(!changed?'No changes to save.':view==='routing'?'Company routing saved.':'Your alerts were saved.');
+          return;
         }
-        const v={};
-        for(const name of ['push','email','decisions','digest']){
-          // Expired access hides email choices. Never turn them off by omission.
-          v[name]=view!=='routing'&&f[name]?f[name].checked:info.preferences[name]===true;
+        paint(changed?'Preferences saved.':'No changes to save.');
+        panel.querySelector('[data-notices=settings]').focus();
+      } catch(error) {
+        if(valid()&&error.code==='MB409'){
+          form.querySelector('[data-notices=reload]').hidden=false;
+          throw Error('These settings changed elsewhere. Nothing was saved. Reload to discard your edits and review the latest settings.');
         }
-        if(routingChange)Object.assign(v,routing);
-        if(await load({p_preferences:v})) {
-          setBusy(false);
-          if(direct){
-            dlg.close();
-            notify(view==='routing'?'Company routing saved.':'Your alerts were saved.');
-            return;
-          }
-          paint('Preferences saved.');
-          panel.querySelector('[data-notices=settings]').focus();
-        }
+        throw error;
       } finally {setBusy(false);}
     }
     function setBusy(value) {
@@ -176,6 +187,22 @@ const businessNotices=(()=>{
     }
     async function act(action,id) {
       if(!valid()||busy)return;
+      if(action==='reload'){
+        const form=panel.querySelector('form');
+        if(!form||form.querySelector('[data-notices=reload]').hidden||globalThis.unsavedWork?.canDismiss?.(dlg)===false)return;
+        setBusy(true);
+        try {
+          if(!await load())return;
+          setBusy(false);
+          showPreferences();
+        } catch(error){
+          if(!valid()||redirectSessionError(error))return;
+          const message=form.querySelector('.error');
+          message.hidden=false;
+          message.textContent='Couldn’t reload. Your edits are still here. Check your connection and company access, then try again.';
+        } finally {setBusy(false);}
+        return;
+      }
       if(direct&&action!=='refresh'&&action!=='cancel')return;
       try {
         if(action==='settings')return showPreferences();
