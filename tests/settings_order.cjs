@@ -1,51 +1,94 @@
 'use strict';
-
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
-const vm=require('node:vm');
+// Settings layout, permission boundaries and client parity. Controls 10–24, 58–59, 72–76, 79–80, 119.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const dist=process.argv[2] || path.join(__dirname,'../dist');
-const app=fs.readFileSync(path.join(dist,'app.js'),'utf8');
-function functions(first,next) {
-  const start=app.indexOf('function '+first+'('), end=app.indexOf('function '+next+'(');
-  assert.ok(start>=0 && end>start,first);
-  return app.slice(start,end);
+const read=name=>fs.readFileSync(path.join(dist,name+'.js'),'utf8');
+const app=read('app'),shared=read('shared'),frame=read('workspace-frame');
+function between(code,a,b) {
+  const start=code.indexOf(a),end=code.indexOf(b,start+1);
+  assert.ok(start>=0&&end>start,a);
+  return code.slice(start,end);
 }
-const render=new vm.Script(functions('personalCurrencyWorkspace','billCurrencyPicker')+
-  functions('settingsCard','exchangeContents')+functions('drawWorkspace','paymentList')+'drawWorkspace();');
-const home={kind:'Personal',currency:'USD',owner_id:'customer'};
-const family={kind:'Family',currency:'ZAR'};
-const business={kind:'Business',currency:'ZAR'};
-const settings=(w,role,spaces)=>render.runInNewContext({
-  data:{w,role,spaces},session:{user:{id:'customer',email:'customer@example.invalid'}},
-  tab:()=>'Settings',today:()=>'2026-01-01',workspaceDay:'2026-01-01',
-  writeWorkspaceScreen:(_,body)=>body,businessLedger:{render:()=>'<section>Company settings</section>'},
-  window:{androidPush:{link:()=>'Push settings'},phoneLock:{link:()=>'Phone lock'}},
-  safe:String,displayText:String,staffIcon:()=>'',btn:()=>'',installmentButton:()=>'',
-  form:(key,fields)=>'<form data-form="'+key+'">'+fields+'</form>',
-  currencyPreferencesFields:String,currencyPicker:()=>'',budgetingCurrencyCodes:code=>[code]
-});
-function check(html,columns,headings) {
+const controller=new vm.Script(between(frame,'const companyTabs','const workspaceIcons')+
+  between(frame,'function workspaceFeature(','const workspaceLogo')+
+  between(shared,'function workspaceSections(','function readWorkspaceResource(')+
+  between(app,'function personalCurrencyWorkspace(','function billCurrencyPicker(')+
+  between(app,'function settingsCard(','function exchangeContents(')+between(app,'function drawWorkspace(','function paymentList(')+
+  '({html:drawWorkspace(),resources:workspaceResources("Settings",data.w.kind),tabs:workspaceSections(),feature:workspaceFeature("Settings",data.w.kind)})');
+const home={id:'self',kind:'Personal',currency:'USD',owner_id:'customer'};
+const family={id:'family',kind:'Family',currency:'ZAR',paid_through:'2099-01-01'};
+const business={id:'biz',kind:'Business',currency:'ZAR',paid_through:'2099-01-01',business_setup_complete:true};
+function page(w,role,withHome=true,mobile=false,company=false,owner=role==='Owner') {
+  const space={owner_id:owner?'customer':'other',...w};
+  return controller.runInNewContext({
+    data:{w:space,userId:'customer',role,spaces:withHome?[home,space]:w===home?[]:[space]},
+    session:{user:{id:'customer',email:'customer@example.invalid'}},sections:['Settings'],
+    URLSearchParams,location:{search:'?workspace='+w.id+'&tab=Settings'+(company?'&company=details':'')},
+    tab:()=>'Settings',today:()=>'2026-01-01',workspaceDay:'2026-01-01',
+    writeWorkspaceScreen:(_,body)=>body,businessLedger:{render:()=>'<section>Company editor</section>'},
+    window:mobile?{androidPush:{link:()=>'<section>Phone alerts</section>'},phoneLock:{link:()=>'<section>App lock</section>'}}:{},
+    mushavoTheme:{control:()=>'<select data-theme-picker></select>'},
+    safe:String,displayText:String,staffIcon:()=>'',btn:label=>label,installmentButton:label=>label,
+    form:(key,fields)=>'<form data-form="'+key+'">'+fields+'</form>',
+    currencyPreferencesFields:String,currencyPicker:()=>'',budgetingCurrencyCodes:code=>[code]
+  });
+}
+function check(result,mobile,homePresent,columns=2) {
+  const {html,tabs}=result;
+  assert.ok(tabs.includes('Settings'));
+  assert.match(html,/<h2>My account<\/h2>/);
+  for(const label of ['data-signout','Request password reset','data-theme-picker','data-closure="data"','data-closure="open"','Danger zone'])
+    assert.equal(html.split(label).length-1,1,label);
+  for(const label of ['Phone alerts','App lock'])assert.equal(html.split(label).length-1,+mobile);
+  assert.equal(html.includes('data-form="account-currencies"'),homePresent);
   assert.equal(html.split('class="settings-column"').length-1,columns);
-  assert.equal(html.split('data-closure="open"').length-1,1);
-  assert.match(html,/<button type="button" data-closure="open">/);
   const danger=html.indexOf('<section class="closure-entry">');
-  assert.ok(danger>html.lastIndexOf('</form>') && danger===html.lastIndexOf('<section'),
-    'Danger zone should follow all currency forms and be the last section');
-  if(columns) assert.ok(html.slice(html.lastIndexOf('class="settings-column"')).includes('</section><section class="closure-entry">'),
-    'Danger zone should share the final card’s column');
-  assert.deepEqual([...html.matchAll(/<h2>(.*?)<\/h2>/g)].map(match=>match[1]),[...headings,'Danger zone']);
+  assert.ok(danger>html.lastIndexOf('</form>')&&danger===html.lastIndexOf('<section'));
+  assert.ok(html.slice(html.lastIndexOf('class="settings-column"')).includes('</section><section class="closure-entry">'));
+  assert.match(html,/<button type="button" data-closure="open">/);
+  assert.doesNotMatch(html,/data-closure="(?:account|leave|transfer|workspace)"|Company editor/);
 }
-const general=['Account settings','Bill reminders'], personal=[...general,'My budgeting currencies'];
-check(settings(home,'Owner',[home]),2,personal);
-check(settings(home,'Owner',[]),1,general);
-for(const role of ['Owner','Viewer']) {
-  const html=settings(family,role,[family,home]);
-  check(html,2,[...personal,'Shared workspace currency']);
-  assert.equal(html.includes('data-form="workspace-currency"'),role==='Owner');
-  check(settings(family,role,[family]),2,[...general,'Shared workspace currency']);
-  const company=settings(business,role,[business,home]);
-  assert.ok(company.startsWith('<section>Company settings</section>'));
-  check(company,0,[]);
+for(const mobile of [false,true]) {
+  for(const hasHome of [true,false]) {
+    const personal=page(home,'Owner',hasHome,mobile);
+    check(personal,mobile,hasHome,hasHome?2:1);
+    assert.match(personal.html,/Email reminder settings/);
+    assert.doesNotMatch(personal.html,/data-closure="membership"|workspace-currency|Company routing/);
+    for(const role of ['Owner','Reviewer','Member','Viewer']) {
+      const owner=role==='Owner',f=page(family,role,hasHome,mobile);
+      check(f,mobile,hasHome);
+      assert.match(f.html,/Family &amp; Members/);
+      assert.match(f.html,/data-closure="membership" data-key="family"/);
+      assert.equal(f.html.includes('data-form="workspace-currency"'),owner);
+      if(!owner)assert.match(f.html,/Workspace default · ZAR/);
+      assert.match(f.html,/assigned to you/);
+      const co=page(business,role,hasHome,mobile);
+      check(co,mobile,hasHome);
+      assert.match(co.html,/data-alert-settings="personal"/);
+      assert.match(co.html,/data-closure="membership" data-key="biz"/);
+      assert.doesNotMatch(co.html,/workspace-currency|Email reminder settings/);
+      assert.equal(co.html.includes('company=details'),owner);
+      assert.equal(co.html.includes('data-alert-settings="routing"'),owner);
+      assert.equal(co.tabs.includes('Team'),owner);
+      assert.equal(co.feature,null);
+      assert.deepEqual([...co.resources],['role']);
+      const editor=page(business,role,hasHome,mobile,true);
+      assert.equal(editor.html.includes('Company editor'),owner);
+      assert.equal(editor.resources.includes('businessBook'),owner);
+      assert.equal(editor.feature==='business-ledger',owner);
+      const expired=page({...business,paid_through:'2001-01-01'},role,hasHome,mobile,true);
+      check(expired,mobile,hasHome);
+      assert.match(expired.html,/data-alert-settings="personal"/);
+      assert.doesNotMatch(expired.html,/company=details|data-alert-settings="routing"/);
+      assert.ok(!expired.tabs.includes('Team'));
+    }
+  }
 }
-console.log('Settings order passed for Personal, Family and Business, including missing personal currencies.');
+for(const w of [{...business,suspended:true},{...business,paid_through:null}]){
+  const limited=page(w,'Owner',true,false,true);
+  check(limited,false,true);
+  assert.doesNotMatch(limited.html,/company=details|data-alert-settings/);
+}
+assert.doesNotMatch(page({...family,paid_through:'2001-01-01'},'Owner').html,/data-form="workspace-currency"/);
+assert.doesNotMatch(page(business,'Owner',true,false,true,false).html,/data-alert-settings="routing"|Company editor/);
+console.log('Settings Phase 2 passed for Personal, Family and Business, all roles, account separation, expiry, device controls and owner-only links.');

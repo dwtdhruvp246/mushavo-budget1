@@ -74,6 +74,7 @@ function ensureWorkspaceFeature(feature) {
 
 function workspaceFeature(section,kind) {
   if (section === 'Subscription' || section === 'Subscription & Billing') return 'workspace-billing';
+  if (section === 'Settings') return kind==='Business' && companyEditorOpen() ? 'business-ledger' : null;
   if (kind === 'Business') return section === 'Team' ? null : 'business-ledger';
   return {Dashboard:'command-center',Payments:'payment-history',Cashbook:'cashbook','Family & Members':'family-hub'}[section];
 }
@@ -87,6 +88,13 @@ function workspaceAccessLabel(space) {
   if (space.suspended) return 'Suspended';
   if (space.kind!=='Personal' && !space.paid_through || space.paid_through && Date.parse(space.paid_through)<=Date.now()) return 'Expired';
   return 'Active';
+}
+
+function companyEditorOpen() {
+  const w=data?.w,params=new URLSearchParams(location.search);
+  return params.get('company')==='details' && params.get('workspace')===w?.id && w?.kind==='Business' &&
+    data.userId===session?.user?.id && w.owner_id===data.userId && data.role==='Owner' &&
+    workspaceAccessLabel(w)==='Active' && w.business_setup_complete!==false;
 }
 
 const workspaceLogo = '<img class="workspace-logo" src="/assets/mushavo-budget-wb2.png" width="180" height="180" alt="Mushavo Budget">';
@@ -133,16 +141,21 @@ document.addEventListener('visibilitychange',checkWorkspaceBadge);
 window.addEventListener?.('focus',checkWorkspaceBadge);
 window.addEventListener?.('online',checkWorkspaceBadge);
 
-async function openWorkspaceNotifications(target) {
+async function openWorkspaceNotifications(target,preference='') {
   const scope=data;
   const company=scope?.w?.kind==='Business';
   const valid=()=>scope===data && scope?.userId && scope.userId===session?.user?.id &&
-    (company?scope.w.id: 'private')===target && !dlg.open && !document.querySelector('#policy-dialog[open]');
+    (company?scope.w.id: 'private')===target && !dlg.open && !document.querySelector('#policy-dialog[open]') &&
+    (!preference || (company && tab()==='Settings' && !scope.w.suspended && scope.w.paid_through &&
+      (preference==='personal' || preference==='routing' && scope.w.owner_id===scope.userId &&
+        scope.role==='Owner' && workspaceAccessLabel(scope.w)==='Active' && scope.w.business_setup_complete!==false)));
   if(!valid())return;
   setWorkspaceDrawer(false);
   try {
     await ensureWorkspaceFeature(company?'business-notices':'family-hub');
-    if(valid())await (company?businessNotices.open(scope):openFamilyNotifications());
+    if(!valid())return;
+    if(preference)await businessNotices.openPreferences(scope,preference==='routing');
+    else await (company?businessNotices.open(scope):openFamilyNotifications());
   } catch(error) {
     if(valid()&&!redirectSessionError(error))notify('Notifications could not be loaded. Please try again.');
   }
@@ -263,6 +276,7 @@ document.addEventListener('click',async event=>{
     if(b.hasAttribute('data-workspace-menu'))setWorkspaceDrawer(true,b);
     if(b.hasAttribute('data-workspace-dismiss'))setWorkspaceDrawer(false);
     if(b.hasAttribute('data-workspace-bell'))await openWorkspaceNotifications(data?.w?.kind==='Business'?data.w.id:'private');
+    if(b.hasAttribute('data-alert-settings'))await openWorkspaceNotifications(data?.w?.id,b.dataset.alertSettings);
     if(b.hasAttribute('data-business-quick-add')){
       const scope=data;
       if(scope?.w.kind!=='Business')return;

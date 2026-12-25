@@ -316,6 +316,17 @@
 }
 .settings-links a { display: inline-flex; align-items: center; min-height: var(--mb-target); color: var(--mb-green); text-decoration: underline; text-underline-offset: .17em; }
 .settings-card .fields { max-width: none; }
+.settings-column { min-width: 0; }
+.settings-layout :is(button, a, p, strong) { overflow-wrap: anywhere; max-width: 100%; }
+.settings-card .mb-appearance { padding-block-start: .8rem; border-top: 1px solid var(--ws-divider); }
+.settings-layout .closure-entry { margin-block: 0; gap: .9rem; }
+.settings-risk { display: flex; gap: .75rem 1rem; align-items: center; flex-wrap: wrap; }
+.settings-risk > div { flex: 1 1 15rem; min-width: 0; }
+.settings-risk > button { flex: 0 1 auto; }
+.settings-risk + .settings-risk { border-top: 1px solid var(--ws-divider); padding-top: .9rem; }
+.settings-risk p { line-height: 1.5; }
+.settings-risk strong { display: block; margin-bottom: .25rem; }
+.settings-back { display: inline-flex; align-items: center; min-height: var(--mb-target); font-weight: 600; color: var(--mb-green); }
 .settings-card form[data-form="account-currencies"] { container: settings-currencies / inline-size; }
 .settings-card .currency-picker { position: relative; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .settings-card .currency-query { grid-row: 2; }

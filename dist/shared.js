@@ -77,19 +77,20 @@ const selectedTab=()=>new URLSearchParams(location.search).get('tab');
 function workspaceSections(kind=data.w.kind,role=data?.role,w=data?.w) {
   if(kind!=='Business')return sections.filter(name=>kind==='Personal'||name!=='Cashbook');
   const owner=w?.owner_id===session?.user?.id || role==='Owner' && w===data?.w;
-  if(w?.suspended || w && !w.paid_through)return owner ? ['Subscription & Billing'] : ['Overview','Subscription & Billing'];
+  if(w?.suspended || w && !w.paid_through)return owner ? ['Subscription & Billing','Settings'] : ['Overview','Settings','Subscription & Billing'];
   const expired=w && workspaceAccessLabel(w)==='Expired';
-  if(w?.business_setup_complete===false && (expired || owner))return ['Overview','Subscription & Billing'];
+  if(w?.business_setup_complete===false && (expired || owner))return ['Overview','Settings','Subscription & Billing'];
   const scope=w===data?.w?data:null;
   const readRole=scope?.businessBook?.read_role || scope?.businessReadRole || role;
   const accounts=(owner || readRole==='Reviewer') && w?.business_setup_complete!==false &&
     (scope?.businessBook===undefined || !!scope.businessBook?.cashbook);
   const history=(owner || readRole==='Reviewer') && w?.business_setup_complete!==false;
-  return companyTabs.filter(name=>name==='Audit History'?history:name==='Accounts'?accounts:owner && !expired || !['Team','Settings'].includes(name));
+  return companyTabs.filter(name=>name==='Audit History'?history:name==='Accounts'?accounts:name!=='Team'||owner && !expired);
 }
 function workspaceResources(section,kind) {
   if(section==='Subscription' || section==='Subscription & Billing')return ['billing'];
   if(kind==='Business'&&section==='Audit History')return ['role','businessBook','businessAudit'];
+  if(kind==='Business'&&section==='Settings'&&!companyEditorOpen())return ['role'];
   if(kind==='Business')return section==='Team'?['role','invites','roster']:['role','businessBook'];
   switch(section) {
     case 'Dashboard': return kind==='Family'?['bills','payments','roster','role','commandPersonal']:['bills','payments'];
@@ -357,6 +358,8 @@ const accountClosure = (() => {
   let current=null;
   function active(s) {
     return s&&current===s&&s.host.isConnected&&dlg.open&&s.id===session?.user?.id&&
+      (!s.source||s.source.scope===data&&s.source.visit===workspaceVisit&&data?.userId===s.id&&
+        data.w?.id===s.source.key&&data.w.kind===s.source.kind)&&
       (!s.staff||s.role===adminData?.role&&s.id===adminData.userId);
   }
   function paint(s,html,msg='') {
@@ -400,8 +403,32 @@ const accountClosure = (() => {
     return '<article><small>'+(w.owned?'You own':'You belong to')+'</small><h4>'+itemName(w)+'</h4>'+
       block(blockers)+row(controls)+'</article>';
   }
-  function home(s,message) {
+  function privateCopy(s) {
     s.intent=null;
+    paint(s,'<h3 tabindex="-1">Save a private copy</h3><p>The JSON file includes account details and authorised financial history. It excludes attached files. Save it somewhere private and only share with people you trust.</p>'+
+      row(command('export',typeof mobileTransport==='undefined'?'Download JSON':'Save or share JSON','','dark')+back()));
+  }
+  function membership(s) {
+    const {key,kind}=s.source;
+    const w=s.snapshot.workspaces.find(w=>w.id===key&&w.kind===kind);
+    if(!w?.signature||w.owned!==(data.w.owner_id===s.id)||!Array.isArray(w.owned?w.members:w.leave_blockers))
+      return paint(s,row(back()),'Workspace access changed. Refresh this workspace before continuing.');
+    const action=w.owned?'transfer':'leave';
+    // Owner blockers in this snapshot concern deletion. Transfer eligibility comes from
+    // the server's current candidate list and is checked again with the password proof.
+    const issues=w.owned?(w.members.length?[]:['No eligible member can take ownership right now.']):
+      [...w.leave_blockers];
+    const pending=s.snapshot.requests.some(r=>(r.workspace_id===key||r.kind==='account')&&
+      (['Scheduled','Processing','Awaiting acceptance'].includes(r.status)||r.kind===action&&r.status==='Pending verification'));
+    if(pending)issues.push('Check the open request in Your requests before starting another.');
+    s.source.allowed=issues.length?null:action;
+    paint(s,'<h3 tabindex="-1">Workspace membership</h3><p>'+itemName(w)+'</p><p>'+
+      (w.owned?'You own this workspace. Transfer ownership before leaving.':
+        'Leaving ends access to this workspace. You keep your account and your other workspaces.')+
+      '</p>'+block(issues)+row((issues.length?'':command(action,labels[action],key))+back()));
+  }
+  function home(s,message) {
+    s.intent=null;s.source=null;
     const {account,workspaces,requests,notices}=s.snapshot;
     const shared=workspaces.filter(w=>w.kind!=='Personal');
     const open=requests.filter(r=>!['Completed','Cancelled','Expired'].includes(r.status));
@@ -430,7 +457,9 @@ const accountClosure = (() => {
       } else {
         if(!result?.account||!Array.isArray(result.workspaces)||!Array.isArray(result.requests))throw Error('Refresh to check your account.');
         s.snapshot=result;
-        home(s,message);
+        if(s.source?.action==='data')privateCopy(s);
+        else if(s.source?.action==='membership')membership(s);
+        else home(s,message);
       }
     } catch(error) {
       if(!active(s))return;
@@ -438,13 +467,19 @@ const accountClosure = (() => {
       paint(s,row(command('refresh','Retry')),error.message||'Could not check requests.');
     }
   }
-  async function open(staff=false) {
+  async function open(staff=false,action='',key='') {
     const id=session?.user?.id;
     if(!id||dlg.open)return;
     if(staff&&(!['Support','Super Admin'].includes(adminData?.role)||adminData.userId!==id))return;
+    let source=null;
+    if(action) {
+      if(staff||!data?.w?.id||data.userId!==id)return;
+      if(action==='membership'&&(!['Family','Business'].includes(data.w.kind)||key!==data.w.id))return;
+      source={action,scope:data,visit:workspaceVisit,key:data.w.id,kind:data.w.kind};
+    }
     if(!staff&&typeof setWorkspaceDrawer==='function')setWorkspaceDrawer(false);
     modal(staff?'Account requests':'Account and workspaces','<section class="closure-view"></section>');
-    const s=current={host:dlg.querySelector('.closure-view'),id,staff,role:staff?adminData.role:null,filter:''};
+    const s=current={host:dlg.querySelector('.closure-view'),id,staff,source,role:staff?adminData.role:null,filter:''};
     const cleanup=()=>{
       // A previous dialog may deliver its queued close after this one opens.
       if(current===s&&dlg.open&&s.host.isConnected)return;
@@ -499,6 +534,7 @@ const accountClosure = (() => {
       verify(s,{id:response.id,kind:action,workspace_name:w?.name});
       return;
     }
+    s.source=null;
     const message={
       Scheduled:'Deletion scheduled. You can cancel before the scheduled time.',
       Completed:'Change completed. Your workspace access has been updated.',
@@ -576,26 +612,28 @@ const accountClosure = (() => {
   });
   document.addEventListener('click',async event=>{
     const button=event.target.closest?.('button[data-closure]');
-    if(!button||button.disabled)return;
+    if(!button||button.disabled||button.isConnected===false)return;
     const {closure:action,key}=button.dataset;
     if(action==='open'||action==='admin')return open(action==='admin');
+    if(action==='data'||action==='membership')return open(false,action,key);
     const s=current;
     if(!active(s)||s.busy||!s.host.contains(button))return;
     s.busy=true;
     let finish;
     try {
-      if(action==='refresh')return await load(s);
+      if(action==='refresh'){
+        if(s.snapshot)s.source=null;
+        return await load(s);
+      }
       if(s.staff||!s.snapshot)return;
       const request=s.snapshot.requests.find(r=>r.id===key);
       if(action==='back')home(s);
-      else if(action==='download') {
-        paint(s,'<h3 tabindex="-1">Save a private copy</h3><p>The JSON file includes account details and authorised financial history. It excludes attached files. Save it somewhere private and only share with people you trust.</p>'+
-          row(command('export',typeof mobileTransport==='undefined'?'Download JSON':'Save or share JSON','','dark')+back()));
-      } else if(action==='export') {
+      else if(action==='download')privateCopy(s);
+      else if(action==='export') {
         await download(s);
         if(active(s))s.host.querySelector('[role=status]').textContent='Export prepared. Check your selected destination.';
       } else if(action==='code'&&request?.can_confirm)verify(s,request);
-      else if(Object.hasOwn(labels,action))review(s,action,key);
+      else if(Object.hasOwn(labels,action)&&(!s.source||s.source.key===key&&s.source.allowed===action))review(s,action,key);
       else if((action==='cancel'&&request?.can_cancel)||(action==='decline'&&request?.incoming)) {
         paint(s,'<h3 tabindex="-1">'+(action==='decline'?'Decline transfer?':'Cancel this request?')+'</h3>'+requestCard({...request,can_confirm:false,can_cancel:false,incoming:false},false)+
           row(command('finish-'+action,action==='decline'?'Decline offer':'Yes, cancel request',key)+back()));

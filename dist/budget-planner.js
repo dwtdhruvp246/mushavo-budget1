@@ -207,6 +207,36 @@ const budgetPlanner=(()=>{
     }
     update();
   }
+  function reminderDelivery(p,ready){
+    if(!p.timezone||!/^([01]\d|2[0-3]):[0-5]\d(:00)?$/.test(p.local_time))return '';
+    const time=p.local_time.slice(0,5),saved='Saved delivery time · '+time+' ('+p.timezone+')';
+    if(!ready||!p.active||p.status!=='enabled')return info(saved);
+    try{
+      // The sender checks the local wall clock at or after the saved time.
+      // Use UTC fields as calendar coordinates so the device zone never affects the result.
+      const format=new Intl.DateTimeFormat('en-GB',{timeZone:p.timezone,year:'numeric',month:'2-digit',day:'2-digit',
+        hourCycle:'h23',hour:'2-digit',minute:'2-digit'});
+      function local(at){
+        const v=Object.fromEntries(format.formatToParts(at).map(part=>[part.type,part.value]));
+        return Date.UTC(v.year,v.month-1,v.day,v.hour,v.minute);
+      }
+      const minute=60000,day=1440*minute,now=Math.floor(Date.now()/minute)*minute,here=local(now);
+      const [hour,min]=time.split(':').map(Number);
+      const start=here-here%day+(hour*60+min)*minute,open=here>=start,target=start+(open?day:0);
+      let next=now+(target-here);
+      // A change in offset can skip the chosen minute or repeat it. Find the first
+      // real minute meeting the local threshold, or omit the estimate if uncertain.
+      if(local(next)!==target){
+        const limit=now+26*60*minute;
+        for(next=now+minute;next<=limit&&local(next)<target;next+=minute){}
+        if(next>limit)return info(saved);
+      }
+      const label=new Intl.DateTimeFormat('en-GB',{timeZone:p.timezone,year:'numeric',month:'short',day:'numeric',
+        hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(next);
+      return block(saved,info((open?'Today’s window is open. ':'')+'Next daily window · '+label+' (estimated).')+
+        info('Only eligible unpaid bills can trigger an email.'));
+    }catch{return info(saved);} // An older device may not recognise a saved time zone.
+  }
   async function reminders(s,message='',sourceElement){
     const visible=()=>alive(s)&&(!sourceElement||dlg.open&&sourceElement.isConnected);
     let p,ready,zones;
@@ -230,6 +260,7 @@ const budgetPlanner=(()=>{
       p.status==='expired'?'The verification is no longer valid. Request a new code to enable reminders.':
       'Email reminders are off. Verify your email to receive bill reminders for this workspace.');
     if(s.scope.w.kind==='Family')body+=info('You receive reminders only for Family bills assigned to you.');
+    if(enabled||pending)body+=reminderDelivery(p,ready);
     if(p.active&&!ready)body+=info('Reminder email delivery is temporarily unavailable. You can still check upcoming bills in your workspace.');
     if(p.active&&pending){
       const code=input('6-digit code from your email','code','text','',

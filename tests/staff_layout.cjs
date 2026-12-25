@@ -694,6 +694,45 @@ async function exerciseConsole() {
 
   await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand,checkMenuVersion});
   expect(!q('#workspace-navigation a[href="/admin"]'),'Customer-only login offered the admin console');
+  // Reach the new destinations through the real shell, without posting a live request.
+  const openSettings=async(id,control)=>{
+    const previous=doc();
+    frame.src='/workspace?workspace='+id+'&tab=Settings';
+    await until(()=>doc()!==previous && q('.settings-layout '+control),'Missing Settings shortcut for '+id);
+  };
+  const action='button[data-alert-settings=personal]';
+  await openSettings('design-business',action);
+  const personalForm='form[data-form=account-currencies]';
+  for(const width of [320,1440]) {
+    await resize(width);
+    expect(q('.settings-layout [data-theme-picker]')&&q(personalForm)&&!q('form[data-form=biz-setup]')&&
+      q('.settings-layout [data-closure=data]')&&fits(width),'Business account Settings overflow or missing shortcuts');
+  }
+  q(action).click();
+  await until(()=>q('#dialog[open] form[data-form=biz-notices] [name=digest]'),'Personal Business preferences did not open');
+  expect(!q('#dialog [data-routing]'),'Personal preferences included company routing');
+  q('#dialog [data-notices=cancel]').click();
+  await until(()=>!q('#dialog[open]'),'Closing preferences did not return to Settings');
+  q('[data-alert-settings=routing]').click();
+  await until(()=>q('#dialog[open] [data-routing]'),'Owner company routing did not open');
+  expect(!q('#dialog [name=push]'),'Company routing showed personal choices');
+  q('#dialog [data-notices=cancel]').click();
+  await until(()=>!q('#dialog[open]'),'Closing routing did not return to Settings');
+  q('.settings-layout a[href*="company=details"]').click();
+  await until(()=>q('form[data-form=biz-setup]')&&q('.settings-back'),'Company editor did not open');
+  expect(!q(personalForm),'Company editor shared a save surface with account currencies');
+  q('.settings-back').click();
+  await until(()=>q(action)&&!q('form[data-form=biz-setup]'),'Back to Settings failed');
+  await openSettings('design-family','[data-closure=membership]');
+  q('.settings-layout [data-closure=membership]').click();
+  await until(()=>q('#dialog[open] [data-closure=leave]'),'Family membership review did not open');
+  expect(!q('#dialog [data-closure=account]')&&!q('#dialog [data-closure=transfer]'),'Member received owner or account deletion controls');
+  q('#dialog [data-close]').click();
+  await until(()=>!q('#dialog[open]'),'Membership review did not close');
+  q('.settings-layout [data-closure=data]').click();
+  await until(()=>q('#dialog[open] [data-closure=export]'),'Missing private data review');
+  expect(!q('#dialog [data-closure=leave]')&&!q('#dialog [data-closure=account]'),'Private download review mixed with deletion');
+  q('#dialog [data-close]').click();
   const beforeSettings=doc();
   frame.src='/workspace?tab=Settings&workspace=currency-personal';
   const settingsSelector='form[data-form=account-currencies]';
@@ -1224,6 +1263,10 @@ async function run() {
             reminder_status:{active:true,status:'disabled',timezone:null,local_time:null,retry_seconds:0},
             record_workspace_visit:null,member_role:role,business_notice_count:0,
             business_access_notices:{items:[],unread:0,invite_push:false},
+            business_notifications:{items:[],unread:0,reviewers:[],preferences:{mode:'primary',primary:null,bills:null,
+              email:true,push:false,decisions:true,digest:true}},
+            closure_centre:{account:{blockers:[]},requests:[],workspaces:[
+              {id:family.id,name:family.name,kind:'Family',signature:'fictional-workspace',owned:false,leave_blockers:[]}]},
             free_payment_states:installmentFixture && selected.id===personal.id?[{id:'free-locked',active:false}]:[],
             command_roster:familyHistory && selected.id===family.id?[assignedMember]:[],roster:[],family_notifications:[],family_cleanup_paths:[],
             family_hub:{owned:1,limit:1,subscribed:true,editable:selected.id===ownedFamily.id,owner:selected.id===ownedFamily.id,
