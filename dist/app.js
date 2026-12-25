@@ -202,6 +202,12 @@ function closureSettings() {
   return '<section class="closure-entry"><h2>Danger zone</h2><p>Download your data, manage workspace ownership or request deletion.</p>'+
     '<button type="button" data-closure="open">Manage account and workspaces</button></section>';
 }
+function budgetingCurrencyForm(home) {
+  return form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies,'Country, name or code'),'Save currencies');
+}
+function sharedCurrencyForm(w) {
+  return form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default');
+}
 function workspaceSettings() {
   const home=personalCurrencyWorkspace(), w=data.w;
   const account=settingsCard('Account settings','users',
@@ -212,11 +218,11 @@ function workspaceSettings() {
   const reminders=settingsCard('Bill reminders','clock',
     '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'));
   let currencies=home?settingsCard('My budgeting currencies','finance',
-    '<p>Your default currency is used for estimates across your workspaces.</p>'+
-    form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies,'Country, name or code'),'Save currencies')):'';
+    '<p>Your default currency is used for estimates on your Personal and Family dashboards and reports.</p>'+
+    budgetingCurrencyForm(home)):'';
   if(w.kind==='Family'){
     currencies+=settingsCard('Shared workspace currency','workspaces',data.role==='Owner'?
-      form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default'):
+      '<p>This sets the starting currency for new Family entries. Existing amounts keep their currencies.</p>'+sharedCurrencyForm(w):
       '<p>Workspace default · '+safe(w.currency)+'</p>');
   }
   return '<div class="settings-layout"><div class="settings-column">'+account+reminders+
@@ -600,8 +606,9 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     const showsTotals = scope.w.kind!=='Business' && (section === 'Dashboard' || section === 'Reports');
     if (showsTotals && !workspaceCurrencies().includes(currency)) currency = scope.w.currency;
-    const dashboardFx = section==='Dashboard' && [scope.bills,scope.commandPersonal?.bills].some(rows=>
-      rows?.some(bill=>bill.currency!==currency));
+    const dashboardTarget = section==='Dashboard' && myBudgetingCurrencies()[0];
+    const dashboardFx = dashboardTarget && [scope.bills,scope.commandPersonal?.bills].some(rows=>
+      rows?.some(bill=>bill.currency!==dashboardTarget));
     if (showsTotals && (section==='Reports' || dashboardFx) || (section === 'Cashbook' && scope.accounts.some(a => a.currency !== myBudgetingCurrencies()[0]))) {
       // An added or removed currency needs a matching exchange-rate response.
       const codes = workspaceCurrencies().join(',');

@@ -56,6 +56,16 @@ globalThis.unsavedWork = (() => {
   function markEdited(event) {
     const form = event.target.form || event.target.closest?.('form');
     if (!activeForm(form)) return;
+    if (form.dataset?.form==='account-currencies') {
+      const selected=form.elements.selected_currencies;
+      const primary=form.querySelector('[data-selected]');
+      if (selected && primary && selected.value===selected.dataset.initial &&
+          primary.value===primary.defaultValue && form.elements.currency.value===primary.dataset.initial) {
+        drafts.delete(form);
+        stopIfClean();
+        return;
+      }
+    }
     drafts.set(form, Symbol());
     listen();
   }

@@ -107,7 +107,8 @@ function commandData(scope, userId, period, status, day) {
 function commandTotals(items) {
   const codes = groupRows(items, item => item.b.currency);
   const rows = [...codes].map(([code,occurrences]) => ({code,totals:monthlyTotals(occurrences,code)}));
-  const target = currency || data.w.currency;
+  // The original-currency report filter and shared entry default are separate preferences.
+  const target = myBudgetingCurrencies()[0];
   const rates = exchangeDate(data.rateSnapshot) ? data.rateSnapshot.rates : null;
   const {totals} = exchangeTotals(rows,target,rates);
   const display = key => {
@@ -150,7 +151,7 @@ function commandMetrics(view) {
   const late = open.filter(item => item.overdue).length;
   const assigned = open.filter(item => item.space.kind === 'Personal' || item.member?.id === session.user.id).length;
   const helper = !open.length ? 'All clear' : all.remaining === null ? 'Original currencies' :
-    all.foreign ? 'Converted to '+currency : view.previous.length ? 'Includes earlier bills' : 'Still outstanding';
+    all.foreign ? 'Converted to '+myBudgetingCurrencies()[0] : view.previous.length ? 'Includes earlier bills' : 'Still outstanding';
   const cards = [
     ['Due this month',totals.display('due'),selected.length ? totals.percent+'% paid this month'+(view.inactiveHistory.length?' · Includes history from inactive bills':'') : 'No bills in this view',commandMeter(totals.percent,'Paid this month')],
     ['Outstanding',all.display('remaining'),helper,''],['Overdue',late,late?'Due date has passed':'No overdue bills',''],
@@ -260,6 +261,15 @@ function commandSpotlight(view) {
     <div class="cc-actions">${writable ? commandPaymentAction(item) : commandAction('View bill','view',key)}</div></section>`;
 }
 
+function commandRateNote(view) {
+  const target=myBudgetingCurrencies()[0];
+  const foreign=items=>items.some(item=>item.b.currency!==target);
+  if (!foreign(view.attention) && !foreign(view.inactiveHistory) && !view.groups.some(foreign)) return '';
+  const snapshot=data.rateSnapshot;
+  if (!snapshot && data.ratesLoading) return '<p class="exchange-rate-note">Loading exchange rates…</p>';
+  return exchangeRateNote(snapshot,exchangeDate(snapshot));
+}
+
 function commandCenter() {
   const day = today();
   const view = commandView = commandData(data,session.user.id,month,filter,day);
@@ -274,10 +284,13 @@ function commandCenter() {
   const scopeNote = view.status === 'All statuses' ? '' : view.previous.length
     ? 'The status filter keeps totals and earlier unpaid bills unchanged.'
     : 'The status filter keeps totals unchanged.';
-  return start + `<div class="cc-controls"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2><label><span>Month</span>
+  const rates=commandRateNote(view);
+  return start + `<div class="cc-controls"><div class="cc-period"><h2>${month===day.slice(0,7)?'This month':'Selected month'}</h2>
+    <div data-cc-rate-note${rates?'':' hidden'}>${rates}</div></div><label><span>Month</span>
     <input type="month" data-month value="${safe(month)}" required></label>${select('Status','status',commandStates,filter)}</div>
     ${scopeNote ? '<p class="cc-scope-note">'+scopeNote+'</p>' : ''}
-    <div class="cc-metrics">${commandMetrics(view)}</div><div class="cc-columns${family?'':' cc-personal-bills'}">
+    <div class="cc-metrics">${commandMetrics(view)}</div>
+    <div class="cc-columns${family?'':' cc-personal-bills'}">
     <section class="cc-panel"><div class="cc-schedule-head"><h2>Bill schedule</h2>${targets}</div>
       ${view.previous.length?commandGroup(view,-1):''}${view.groups.map((_,i)=>commandGroup(view,i)).join('')}</section>
     ${family?'<section class="cc-panel"><h2>Who’s looking after each bill?</h2><div class="cc-workload">'+commandWorkload(view)+'</div></section>':''}</div></section>`;
@@ -287,6 +300,9 @@ function refreshCommandRates() {
   const screen = document.getElementById('command-center');
   if (!screen || commandView?.scope !== data || commandView.firstBill) return;
   screen.querySelector('.cc-metrics').innerHTML=commandMetrics(commandView);
+  const note=screen.querySelector('[data-cc-rate-note]');
+  note.innerHTML=commandRateNote(commandView);
+  note.hidden=!note.innerHTML;
   for (const el of screen.querySelectorAll('[data-cc-group-total]')) {
     const i=Number(el.dataset.ccGroupTotal);
     el.textContent=commandGroupAmount(i<0 ? commandView.previous : commandView.groups[i],commandView.status!=='All statuses');

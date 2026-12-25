@@ -58,6 +58,7 @@ const businessNotices=(()=>{
       (canSubmit?', Payment updates for company activity':'')+(finance(scope)?' and Bill reminders for suppliers':'')+
       '. Quiet hours run from 20:00 to 08:00 company time.</small>'+
       (canSubmit?choice('email','Email alerts to my verified address',v.email):'')+
+      (!active&&!canSubmit?'<small>Only push can be changed here while the plan is expired. Your email preferences are saved for renewal.</small>':'')+
       '<div data-email-options '+(!v.email?'hidden':'')+'>'+
       (canSubmit?choice('decisions','Email me decisions on my submissions',v.decisions):'')+
       (finance(scope)?choice('digest','Daily summary at 08:00 company time',v.digest):'')+'</div>'+
@@ -125,7 +126,11 @@ const businessNotices=(()=>{
     async function save(form) {
       if(!valid()||busy)throw Error('Reopen notifications for the current company.');
       const f=form.elements;
-      const v={push:f.push.checked,email:f.email?.checked??info.preferences.email,decisions:!!f.decisions?.checked,digest:!!f.digest?.checked};
+      // During expiry a Reviewer or Member has a read-only workspace role.
+      // An absent checkbox does not mean the user switched that channel off.
+      const v={push:f.push.checked};
+      for(const name of ['email','decisions','digest'])
+        v[name]=f[name]?.checked ?? (info.preferences[name]===true);
       if(owner(scope)&&!form.querySelector('[data-routing]').disabled) {
         Object.assign(v,{mode:f.mode.value,primary:f.primary.value||null,bills:f.bills.value||null});
       }

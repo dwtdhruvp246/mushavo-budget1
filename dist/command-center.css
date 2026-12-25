@@ -36,7 +36,8 @@
 .cc-screen .cc-spotlight p:not(.cc-eyebrow) {font-size:.875rem;line-height:1.5;color:var(--cc-muted)}
 .cc-controls {flex-wrap:wrap;column-gap:14px}
 .cc-screen .cc-scope-note {font-size:.8125rem;line-height:1.4;color:var(--cc-muted)}
-.cc-controls h2 {margin-right:auto;align-self:center}
+.cc-period {margin-right:auto;align-self:center}
+.cc-period .exchange-rate-note {font-size:.8125rem;line-height:1.35;color:var(--cc-muted)}
 .cc-controls label {display:flex;align-items:center;gap:8px;font-size:.8125rem;font-weight:600;color:var(--cc-muted)}
 .cc-controls input,.cc-controls select {width:auto;min-width:max-content;min-height:44px;font-size:1rem}
 .cc-screen button,.cc-dialog button {min-height:44px;font-size:.875rem;font-weight:600}
@@ -179,6 +180,8 @@ details[open]>summary>.cc-chevron {transform:rotate(225deg);margin-top:3px}
   .cc-screen .cc-head .cc-scope {flex:1 1 100%}
   .workspace-content .cc-head .cc-scope button {padding-inline:5px}
   .cc-screen .cc-controls {gap:8px}
+  .cc-screen .cc-period {display:contents}
+  .cc-screen [data-cc-rate-note] {order:1;flex-basis:100%;margin-block:-3px}
   .cc-screen .cc-controls h2 {display:none}
   .cc-screen .cc-controls label {display:grid;gap:3px;flex:1 1 max-content;min-width:max-content}
   .cc-screen .cc-controls :is(input,select) {justify-self:stretch;padding-inline:8px}

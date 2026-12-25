@@ -1,4 +1,4 @@
-# Mushavo Budget 1.3.28
+# Mushavo Budget 1.3.29
 
 Buildless web client with Supabase Auth, Postgres and private receipt storage. The public trial bill is fictional. Account data is stored in the separately provisioned Mushavo Budget 2 project.
 

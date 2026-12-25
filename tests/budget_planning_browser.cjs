@@ -30,16 +30,22 @@ async function scenario(){
   }
   const click=async selector=>{const el=select(selector);if(!el)throw Error('Missing '+selector);el.click();await tick();};
   const timeZones=['UTC','Africa/Johannesburg','America/Argentina/Buenos_Aires','America/New_York','Asia/Kathmandu','US/Eastern','posix/Africa/Johannesburg'];
-  let preference=null, zonesAvailable=false, senderAvailable=true;
+  let preference=null, zonesAvailable=false, senderAvailable=true, pending=false;
   window.fetch=async(url,opts={})=>{
     const address=new URL(url,'https://fictional.invalid'),route=address.pathname.split('/').pop(),body=opts.body?JSON.parse(opts.body):null;
     calls.push({route,body});
     if(route==='reminder_sender_available')return Response.json(senderAvailable);
     if(route==='reminder_time_zones')return zonesAvailable?Response.json(timeZones):Response.json({message:'Temporary failure'},{status:503});
-    if(route==='reminder_preferences')return Response.json(preference?[preference]:[]);
+    if(route==='reminder_status')return Response.json({...preference,active:true,
+      status:preference?.enabled?'enabled':pending?'pending':'disabled',retry_seconds:pending?120:0});
     if(route==='reminder_settings'){
       if(body.p_action==='request')preference={workspace_id:'personal',enabled:!!preference?.enabled,timezone:body.p_zone,local_time:body.p_time};
       if(body.p_action==='confirm')preference.enabled=body.p_code==='004261';
+      if(body.p_action==='off'){
+        pending=preference.enabled=false;
+        return Response.json('disabled');
+      }
+      pending=!preference.enabled;
       return Response.json(preference.enabled?'enabled':'pending');
     }
     if(route==='edit_installment'||route==='manage_set_aside')return new Response(null,{status:204});
@@ -77,7 +83,13 @@ async function scenario(){
   zone.value='Mars/Olympus';request.requestSubmit();await tick();
   if(!zone.validity.valueMissing||calls.some(c=>c.route==='reminder_settings'))throw Error('Unlisted time zone submitted');
   zone.value='Africa/Johannesburg';request.elements.time.value='08:15';request.requestSubmit();
-  const savedZone=await waitFor('[data-form="bp-reminder-request"]',request);
+  const first=await waitFor('[data-form="bp-reminder-request"]',request);
+  if(!first.querySelector('button[type=submit]').disabled||!first.textContent.includes('Request a new code in'))throw Error('Missing retry countdown');
+  await click('[data-form="bp-reminder-off"] button[type=submit]');
+  const cancelled=await waitFor('[data-form="bp-reminder-request"]',first);
+  if(select('[data-form="bp-reminder-confirm"],[data-form="bp-reminder-off"]')||pending)throw Error('A cancelled code is still pending');
+  cancelled.requestSubmit();
+  const savedZone=await waitFor('[data-form="bp-reminder-request"]',cancelled);
   if(preference?.timezone!=='Africa/Johannesburg'||preference?.local_time!=='08:15'||savedZone.elements.zone.value!==preference.timezone||savedZone.elements.time.value!=='08:15')throw Error('Selected zone and delivery time did not round-trip');
   const confirm=await waitFor('[data-form="bp-reminder-confirm"]');
   const codeInput=confirm.elements.code;
@@ -100,6 +112,9 @@ async function scenario(){
   dlg.close();senderAvailable=false;
   await click('[data-planner="reminders"]');requireText('email delivery is temporarily unavailable');
   if(select('[data-form="bp-reminder-request"]')||!select('[data-form="bp-reminder-off"]'))throw Error('Offline sender offered delivery changes or blocked opting out');
+  await click('[data-form="bp-reminder-off"] button[type=submit]');
+  if(select('[data-form="bp-reminder-confirm"],[data-form="bp-reminder-off"]')||pending)throw Error('Opt-out offered an invalid code field');
+  requireText('Email reminders are off');
   dlg.close();
   await click('[data-planner="imports"]');requireText('Bank or mobile-money statement');if(select('input[type=file]').accept!=='.csv,text/csv')throw Error('Missing CSV selector');
   const upload=select('[data-form="bp-file"]'), transfer=new DataTransfer();

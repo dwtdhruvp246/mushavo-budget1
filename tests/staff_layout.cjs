@@ -1221,6 +1221,7 @@ async function run() {
             cashbook_payments:{paid:[{id:'rent-paid',bill_id:'rent',name:'Apartment rent',category:'Housing',currency:'USD',
               amount:'50.00',due_date:'2026-11-01',paid_date:'2026-11-01',method:'EFT',payer_name:'Owner',can_link:true,revision:0}],unpaid:[]},
             reminder_sender_available:true,reminder_time_zones:['UTC','Africa/Johannesburg'],
+            reminder_status:{active:true,status:'disabled',timezone:null,local_time:null,retry_seconds:0},
             record_workspace_visit:null,member_role:role,business_notice_count:0,
             business_access_notices:{items:[],unread:0,invite_push:false},
             free_payment_states:installmentFixture && selected.id===personal.id?[{id:'free-locked',active:false}]:[],
@@ -1252,6 +1253,11 @@ async function run() {
           }
           if (['personal_payment_edit_info','edit_personal_payment','save_dashboard_schedule'].includes(method))
             return edits.reply(method,params,editing && req.method==='POST',send);
+          if (reminderFixture && method==='reminder_status') {
+            const [p]=reminder.rows('reminder_preferences');
+            return send('application/json',JSON.stringify(reminderAccess && params.p_workspace===reminder.workspace.id?
+              {...p,active:true,status:!p?'disabled':p.enabled?'enabled':'pending',retry_seconds:p&&!p.enabled?120:0}:null));
+          }
           if (reminderFixture && method==='reminder_settings') return send('application/json',JSON.stringify(reminder.settings(params)));
           if (installmentFixture && method==='record_payment') {
             installmentRows.payments.push({id:params.p_id,bill_id:params.p_bill,due_date:params.p_due,

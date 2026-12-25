@@ -102,11 +102,34 @@ module.exports=async function setupLists({width,paint,check,select,change,flush}
       expect(field,...initial,suggestion,custom);
       remove(suggestion);
       expect(field,...initial,custom);
+      const count=writes.length,priorConfirm=window.confirm;
+      let warned=false;
+      try {
+        window.confirm=()=>{warned=true;return false;};
+        form().querySelector('[data-biz="setup-skip"]').click();
+        await flush();
+        check(warned&&writes.length===count,'An edited list was skipped without confirmation.');
+        expect(field,...initial,custom);
+      } finally {window.confirm=priorConfirm;}
       const values=await save(step);
       check(split(values[field]).join()===[...initial,custom].sort().join(),'Uncommitted search or removed '+field+' saved');
     }
+    const review=form().querySelector('[data-setup-review]')?.textContent;
+    check(review?.includes('Repairs & painting')&&review.includes('Project East')&&
+      !review.includes('Travel')&&!review.includes('Operations'),'The final review lost the saved categories or tags.');
     const first=form().querySelector('select[name=draft_currency]');
     check(first&&[...first.options].map(x=>x.value).sort().join()==='KWD,USD,ZAR','Wrong first-record currencies');
+    const {draft_amount:amount,draft_type:type,draft_date:date}=form().elements;
+    change(first,'USD');change(amount,'0.001');
+    check(!amount.checkValidity(),'Expense draft allowed fractional USD cents');
+    change(first,'KWD');
+    check(amount.checkValidity(),'A three-decimal KWD draft was refused');
+    const today=date.value;
+    change(type,'Company expense');change(date,'2099-01-01');
+    check(!date.checkValidity(),'Future expense accepted');
+    change(type,'Supplier bill');
+    check(date.checkValidity(),'Future supplier due date rejected');
+    change(date,today);change(amount,'');
     await save(3,'back');
     expect('tags','Store A','Project East');
     await save(2,'back');
