@@ -76,6 +76,17 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
         'Currency search placeholder is clipped at '+width);
       checkFit('Settings',width);
     }
+    await resize(390);
+    q('.workspace-topbar [data-workspace-bell]').click();
+    await until(()=>visible(q('#dialog[open] [data-inbox-empty]')),'Empty inbox did not settle');
+    expect(!/Verify email|Verify your email|Check for invitations|Business access|Use Android push/i.test(q('#dialog').textContent) &&
+      !q('#dialog a, #dialog button:not([data-close])'),'Empty inbox included setup or delivery controls');
+    await preview('customer-inbox-mobile',390,844);
+    q('#dialog [data-close]').click();
+    q('[data-invitation-settings]').click();
+    await until(()=>q('#dialog[open] [data-invite-settings] [data-notices=invite]'),'Invitation delivery is missing from Settings');
+    expect(q('#dialog a[href="/sign-in/?next=invitations"]')&&!q('#dialog article'),'Invitation recovery missing or private messages leaked into Settings');
+    q('#dialog [data-close]').click();
     await resize(1440);
     input.focus();
     const list=doc().getElementById(input.getAttribute('aria-controls')), bounds=list.getBoundingClientRect();
@@ -404,12 +415,15 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
   expect(q(bell+' [data-notification-count]').textContent==='1' && !q('.family-hub').textContent.includes('No family invitations'),
     'The pending invitation was hidden before verification');
   q(bell).click();
-  const link='dialog[open] a[href="/sign-in/?next=invitations"]';
-  await until(()=>q(link),'Invitation bell did not offer verification');
+  const link='dialog[open] [data-review-family]';
+  await until(()=>q(link),'Pending invitation missing from the bell');
   const panel=q('dialog[open]');
   expect(panel.textContent.includes('You have a Family invitation') && !panel.querySelector('[data-family-action]') &&
-    !panel.textContent.includes('Mokoena household') && panel.scrollWidth<=panel.clientWidth+1,'Invitation prompt exposed details or overflowed');
+    !panel.querySelector('a[href*="next=invitations"]') && !/Mokoena household|Verify email|Business access/.test(panel.textContent) &&
+    panel.scrollWidth<=panel.clientWidth+1,'Invitation prompt exposed details or overflowed');
   q(link).click();
+  await until(()=>!q('dialog[open]')&&q('[data-family-pending] a[href="/sign-in/?next=invitations"]'),'Family invitation could not be reviewed from Family & Members');
+  q('[data-family-pending] a').click();
   await until(()=>q('form[data-form=invitation-verification]'),'Invitation verification form missing');
   q('form[data-form=invitation-verification]').requestSubmit();
   await until(()=>q('form[data-form=invitation-verification] [role=status]'),'No verification link requested');

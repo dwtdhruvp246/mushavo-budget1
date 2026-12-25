@@ -66,13 +66,10 @@ function familyInviteRow(invite) {
 function familyEmpty(title, detail) {
   return '<div class="fh-empty"><strong>'+title+'</strong><p>'+detail+'</p></div>';
 }
-function invitationVerificationLink() {
-  return '<p><a class="btn" href="/sign-in/?next=invitations">Verify email for shared workspaces</a></p>';
-}
 function pendingFamilyNotice() {
   return familyNotice('You have a Family invitation',
-    'Verify your email to see the family name and accept or reject the invitation in this browser.',
-    invitationVerificationLink());
+    'Open the invitation to see the family name and respond.',
+    '<a class="btn" href="/sign-in/?next=invitations">Review invitation</a>');
 }
 function familyNeedsVerification(rows) {
   return rows.some(row=>row.verification_required===true);
@@ -82,7 +79,7 @@ function pendingForCurrentSession() {
 }
 function familyInvitationList(h) {
   return h.invitations.map(familyInviteRow).join('') ||
-    (h.mailbox_verified===false?'':familyEmpty('No family invitations','Invites you send or receive will appear here.'));
+    (pendingForCurrentSession()?'':familyEmpty('No family invitations','Invites you send or receive will appear here.'));
 }
 function syncFamilyInvitations(rows) {
   // The hub can be reused across page changes. Only replace pending incoming
@@ -92,7 +89,6 @@ function syncFamilyInvitations(rows) {
   if (!h || scope.userId!==session?.user?.id) return;
   const incoming=rows.filter(i=>i.incoming && i.status==='Pending' && i.kind!=='Business');
   const keep=h.invitations.filter(i=>!i.incoming || i.status!=='Pending');
-  if (!incoming.length && keep.length===h.invitations.length) return;
   h.invitations=[...incoming,...keep].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
   const list=document.querySelector('[data-family-invitations]');
   if (list) {
@@ -102,7 +98,7 @@ function syncFamilyInvitations(rows) {
 }
 function familyInvitationPanel(h) {
   return '<section class="fh-panel"><p class="fh-eyebrow">Invitations</p><h2>Join requests and invites</h2><p>Track invitations sent and received.</p>'+
-    (h.mailbox_verified===false?invitationVerificationLink():'')+'<div class="fh-list" data-family-invitations>'+
+    '<div class="fh-list" data-family-invitations>'+
     familyInvitationList(h)+'</div></section>';
 }
 // Use only the current customer's accessible workspaces. Invitation history can
@@ -208,8 +204,9 @@ async function refreshFamilyNotifications(force=false,retry=true) {
     syncFamilyInvitations(rows);
     const panel=document.querySelector?.('dialog[open] .fh-notifications');
     if (panel) {
-      const next=familyNotificationContent(rows,panel.dataset.verified==='true' || rows.some(row=>row.incoming===true));
+      const next=familyNotificationContent(rows);
       if (panel.innerHTML!==next) panel.innerHTML=next;
+      updatePrivateInboxEmpty();
     }
     return rows;
   }).finally(()=>{if (familyNoticeRequest?.promise===promise) familyNoticeRequest=null;});
@@ -228,26 +225,45 @@ if (typeof window!=='undefined') {
   window.addEventListener?.('online',checkFamilyNotices);
   window.addEventListener?.('pageshow',event=>{if(event.persisted)checkFamilyNotices();});
 }
-function familyNotificationContent(rows,verified) {
-  if (familyNeedsVerification(rows)) return pendingFamilyNotice();
-  if (!verified) return familyEmpty('Check for invitations','Verify your email to view invitations sent to your address.')+invitationVerificationLink();
-  return rows.length?rows.map(familyInviteRow).join(''):familyEmpty('No workspace invitations','Pending invitations appear here.');
+function familyNotificationContent(rows) {
+  // The server returns only invitations this session may see. A protected
+  // Family invitation may arrive as a marker with no names or actions.
+  if (familyNeedsVerification(rows)) return '<article class="fh-record"><strong>You have a Family invitation</strong>'+
+    '<button type="button" data-review-family class="fh-button">View in Family &amp; Members</button></article>';
+  return rows.map(familyInviteRow).join('');
+}
+function updatePrivateInboxEmpty() {
+  const empty=dlg.querySelector?.('[data-inbox-empty]');
+  if(empty)empty.hidden=Boolean(dlg.querySelector('.fh-notifications > *, [data-inbox-history] > *'));
 }
 async function openFamilyNotifications(retry=true) {
   try {
     const scope=typeof data==='undefined'?null:data;
     if (scope?.w?.kind==='Business')return;
     const user=session?.user?.id, token=session?.access_token;
-    const [rows,verified]=await Promise.all([refreshFamilyNotifications(!matchesFamilySession(familyNoticeRequest)),rpc('invitation_mailbox_verified',{})]);
+    const rows=await refreshFamilyNotifications(!matchesFamilySession(familyNoticeRequest));
     if (!user || user!==session?.user?.id || (scope && scope!==data)) return;
     if (token!==session?.access_token) return retry?openFamilyNotifications(false):undefined;
     if (dlg.open || document.querySelector?.('#policy-dialog[open]')) return;
-    modal('Notifications','<section class="fh-list fh-notifications" data-verified="'+(verified===true)+'">'+
-      familyNotificationContent(rows,verified===true)+'</section><section data-business-access></section>');
-    const panel=dlg.querySelector?.('[data-business-access]');
+    modal('Notifications','<section class="fh-list fh-notifications">'+familyNotificationContent(rows)+'</section>'+
+      '<section data-inbox-history><p role="status">Loading notifications…</p></section>'+
+      '<div data-inbox-empty role="status" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">'+
+      '<path d="M4 17h16c-2-2-2-4-2-7a6 6 0 0 0-12 0c0 3 0 5-2 7Zm6 3a2 2 0 0 0 4 0"/></svg>No notifications</div>');
+    const panel=dlg.querySelector?.('[data-inbox-history]');
     if (scope?.w && panel) {
-      await ensureWorkspaceFeature('business-notices');
-      if(scope===data && panel.isConnected && dlg.open)await businessNotices.privateAccess(scope,panel);
+      const current=()=>scope===data && user===session?.user?.id && panel.isConnected && dlg.open;
+      async function loadHistory(){
+        if(!current())return;
+        try {
+          await ensureWorkspaceFeature('business-notices');
+          if(current())await businessNotices.privateAccess(scope,panel,updatePrivateInboxEmpty);
+        } catch {
+          if(!current())return;
+          panel.innerHTML='<p role="alert">Some notifications couldn’t load.</p><button type="button">Retry</button>';
+          panel.querySelector('button').onclick=loadHistory;
+        }
+      }
+      await loadHistory();
     }
   } catch(error) {notify(error.message||'Notifications could not be loaded.');}
 }
@@ -286,6 +302,11 @@ async function familyUpdated(message) {
   notify(message);
 }
 document.addEventListener('click',async event=>{
+  if(event.target.closest('dialog[open] [data-review-family]')){
+    if(!data?.w||data.w.kind==='Business'||data.userId!==session?.user?.id)return;
+    await switchToWorkspaceScreen(data.w.id,'Family & Members',{userNavigation:true});
+    return;
+  }
   const button=event.target.closest('[data-family-action]');
   if (!button || button.disabled) return;
   const action=button.dataset.familyAction, id=button.dataset.id;

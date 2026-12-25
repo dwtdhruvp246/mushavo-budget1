@@ -222,6 +222,12 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.writeFileSync(path.join(root,'dist',file),payload('assets/public/'+file));
     assert.ok(fs.readFileSync(path.join(root,'dist','family-hub.js')).equals(fs.readFileSync('dist/family-hub.js')),
       'The Family privacy protections must match the website');
+    for(const asset of ['business-notices.js','business-notices.css','family-hub.css']){
+      assert.ok(payload('assets/public/'+asset).equals(fs.readFileSync('dist/'+asset)),'Outdated notification asset '+asset);
+    }
+    const familyCheck=path.join(root,'tests','family_hub.cjs');
+    fs.copyFileSync(path.join(__dirname,'family_hub.cjs'),familyCheck);
+    execFileSync(process.execPath,[familyCheck],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/phone_policy.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/customer_screenshots.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/settings_order.cjs'),path.join(root,'dist')],{stdio:'inherit'});

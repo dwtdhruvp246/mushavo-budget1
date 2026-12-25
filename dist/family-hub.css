@@ -116,6 +116,27 @@
 .family-hub :is(input, select), .fh-dialog :is(input, select) { min-width: 0; width: 100%; }
 .fh-dialog input[readonly] { background-color: var(--mb-canvas); }
 #dialog:has(.fh-dialog), #dialog:has(.fh-notifications) { width: min(680px, calc(100% - 1.25rem)); overflow: auto; }
+#dialog :is(.fh-notifications,[data-inbox-history]):empty, #dialog [data-inbox-empty][hidden] {display:none}
+#dialog .fh-notifications .fh-record:first-child {border-top:0;padding-top:0}
+#dialog [data-inbox-empty] {
+  display:grid;
+  justify-items:center;
+  gap:.8rem;
+  margin:0;
+  padding:1.5rem 1rem 2rem;
+  color:var(--mb-muted);
+  font-size:.98rem;
+  font-weight:600;
+}
+#dialog [data-inbox-empty] svg {
+  box-sizing:content-box;
+  width:1.6rem;
+  height:1.6rem;
+  padding:.85rem;
+  border-radius:50%;
+  background:var(--mb-mint);
+  color:var(--mb-dark);
+}
 #dialog > .fh-eyebrow:first-child { padding-top: 1rem; }
 #dialog:has(> .fh-eyebrow) > .dialog-heading { padding-top: .35rem; }
 @container (max-width: 760px) { .fh-row-actions { width: 100%; justify-content: flex-start; } }

@@ -9,7 +9,8 @@ module.exports=async function notices({check,select,change,flush}) {
   const entry=(id,action,unread,tab,ref)=>({id,action,unread,created_at,tab,ref,title:'Fixture '+id,body:'<b>Private</b> '+'X'.repeat(90)});
   const items=[entry('claim',true,true,'Requests & Approvals','request/req'),entry('bill',true,false,'Bills & Recurring','due/item/2026-12-22'),
     entry('budget',false,true,'Budgets','budget/example')];
-  const personal=[entry('removed',false,true,'','')];
+  const personal=[],invitations=[];
+  let verificationRequests=0;
   const writes=[];
   const defaults={mode:'primary',bills:null,primary:null};
   const same=(actual,expected)=>actual&&Object.keys(actual).length===Object.keys(expected).length&&
@@ -56,9 +57,15 @@ module.exports=async function notices({check,select,change,flush}) {
   };
   window.fetch=async(url,opts)=>{
     const name=String(url).split('/').pop(),p=JSON.parse(opts.body);
-    if(name==='business_notice_count'){countReads++;return Response.json(2);}
-    if(name==='invitation_mailbox_verified')return Response.json(true);
-    if(name==='family_notifications')return Response.json([{id:'pending',kind:'Business',incoming:true,status:'Pending',role:'Member',created_at,workspace_name:'Invitation'}]);
+    if(name==='business_notice_count'){
+      countReads++;
+      return Response.json(p.p_workspace?2:personal.filter(r=>r.unread).length);
+    }
+    if(name==='invitation_mailbox_verified'){
+      verificationRequests++;
+      throw Error('The bell must not request mailbox verification');
+    }
+    if(name==='family_notifications')return Response.json(invitations);
     const company=name==='business_notifications';
     check(company||name==='business_access_notices','Unexpected notice endpoint '+name);
     if(offline)throw Error('Fixture offline');
@@ -74,7 +81,10 @@ module.exports=async function notices({check,select,change,flush}) {
         return Response.json({code:'MB409',message:'Notification settings changed.'},{status:400});
       Object.assign(prefs,changes);
     }
-    if('p_invite_push' in p)invitePush=p.p_invite_push;
+    if('p_invite_push' in p){
+      check(!company&&!p.p_read&&typeof p.p_invite_push==='boolean','Invitation settings mixed with a read or company write');
+      invitePush=p.p_invite_push;
+    }
     const response={items:rows,actions:rows.filter(r=>r.action).length,unread:rows.filter(r=>r.unread).length};
     return Response.json(company?{...response,preferences:prefs,reviewers:[{name:'Same',id:'alice-00000001'},{name:'Same',id:'alice-00000002'}]}:
       {...response,invite_push:invitePush});
@@ -196,14 +206,51 @@ module.exports=async function notices({check,select,change,flush}) {
   check(control('refresh')?.textContent==='Try again'&&!control('open','bill'),'Offline reload displayed stale data');
   offline=false;await click('refresh');
   check(control('open','bill'),'Retry failed');dlg.close();
-  forRole('Owner',{kind:'Personal',owner_id:office.owner_id,id:'private-fixture'});
+  const home={kind:'Personal',owner_id:office.owner_id,id:'private-fixture'};
+  const privateBell=empty=>{
+    check(dlg.open&&!verificationRequests&&!control('invite')&&!select('dialog[open] [data-invitation-settings]'),
+      'The bell requested verification or exposed invitation preferences');
+    check(!/verify (your )?email|check for invitations|business access|use android push|use email|business invitations arrive/i.test(dlg.textContent),
+      'The bell displayed invitation settings or an unrelated panel');
+    const status=select('dialog[open] [data-inbox-empty]');
+    check(Boolean(status?.getClientRects().length)===empty&&(!empty||status.textContent.includes('No notifications')),
+      'The empty message must reflect both invitations and private access notices');
+    fits();
+  };
+  forRole('Owner',home);
   await openWorkspaceNotifications(office.id);check(!dlg.open,'Company notification opened in Personal');
   await openWorkspaceNotifications('private');await flush();
+  privateBell(true);
+  check(count().hidden,'An empty bell showed an unread count');
+  dlg.close();
+  personal.push(entry('removed',false,true,'',''));
+  await openWorkspaceNotifications('private');await flush();
+  privateBell(false);
+  check(count().textContent==='1'&&control('read','removed'),'Missing private access notice without invitations');
+  dlg.close();
+  invitations.push({id:'pending',kind:'Business',incoming:true,status:'Pending',role:'Member',created_at,workspace_name:'Invitation'});
+  await openWorkspaceNotifications('private');await flush();
+  privateBell(false);
   check(count().textContent==='2'&&select('[data-family-action=accept]')&&control('read','removed'),'Invitation and private access counts');
-  check(!select('[data-business-access] a')&&!control('open','removed'),'Removed user retained a link');
-  fits();await click('read','removed');
+  check(!select('dialog[open] article a')&&!control('open','removed'),'Removed user retained a link');
+  await click('read','removed');
+  privateBell(false);
   check(count().textContent==='1'&&select('[data-family-action=accept]'),'Private read affected a pending invitation');
+  dlg.close();
+  forRole('Owner',{...home,kind:'Family',id:'family-fixture'});
+  await openWorkspaceNotifications('private');await flush();
+  privateBell(false);
+  check(count().textContent==='1'&&select('[data-family-action=reject]'),'Family bell lost an invitation');
+  dlg.close();
+
+  forRole('Owner',home);
+  await businessNotices.invitationSettings(data);await flush();
+  check(control('invite')?.textContent.includes('Use Android push')&&!select('dialog[open] article'),
+    'Personal invitation settings missing or showing private messages');
+  fits();
   await click('invite');
-  check(invitePush&&control('invite').textContent.includes('email'),'Invitation push opt-in');
+  check(invitePush&&control('invite').textContent.includes('Use email'),'Invitation push opt-in');
+  await click('invite');
+  check(!invitePush&&control('invite').textContent.includes('Use Android push'),'Invitation email opt-in');
   dlg.close();
 };

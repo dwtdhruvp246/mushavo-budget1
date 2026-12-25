@@ -117,8 +117,8 @@ assert.match(file,/accountClosure\.open\(\)/);
   assert.ok(indicators.every(i=>i.hidden));
   const marker=[{verification_required:true}];
   const hub={...base,owner:false,editable:false,mailbox_verified:false,invitations:[],people:[]};
-  const prompt={hidden:true},panel={dataset:{verified:'false'}},list={innerHTML:''};
-  let html='',rows=marker,verified=false;
+  const prompt={hidden:true},panel={},list={innerHTML:''};
+  let html='',rows=[];
   c.dlg={open:false};
   c.modal=(title,body)=>{assert.equal(title,'Notifications');html=body;};
   c.navigator={onLine:true};
@@ -126,14 +126,26 @@ assert.match(file,/accountClosure\.open\(\)/);
     '[data-family-invitations]':list,'dialog[open] .fh-notifications':c.dlg.open?panel:null})[query];
   c.rpc=async name=>{
     calls.push(name);
-    assert.ok(['family_notifications','invitation_mailbox_verified'].includes(name));
-    return name==='family_notifications'?rows:verified;
+    return name==='family_notifications'?rows:false;
   };
+  // An empty bell on a session without mailbox proof once showed two setup panels.
+  const before=calls.length;
   await c.openFamilyNotifications();
-  for (const content of [html,prompt.innerHTML,render({kind:'Personal'},hub),c.familyNotificationContent(marker,true)]) {
+  assert.doesNotMatch(html,/Verify|Check for invitations|next=invitations|Business access|Android push/);
+  assert.match(html,/No notifications/);
+  assert.deepEqual(calls.slice(before),['family_notifications']);
+  assert.doesNotMatch(render({kind:'Personal'},hub),/Verify email|next=invitations/);
+  rows=marker;
+  await c.openFamilyNotifications();
+  for (const content of [prompt.innerHTML,render({kind:'Personal'},hub)]) {
     assert.match(content,/You have a Family invitation/);
     assert.match(content,/href="\/sign-in\/\?next=invitations"/);
     assert.doesNotMatch(content,/undefined|No family invitations|Green family|data-family-action="(accept|reject)"/);
+  }
+  for(const content of [html,c.familyNotificationContent(marker)]){
+    assert.match(content,/You have a Family invitation/);
+    assert.match(content,/data-review-family/);
+    assert.doesNotMatch(content,/Verify|next=invitations|Green family|data-family-action="(accept|reject)"/);
   }
   assert.equal(prompt.hidden,false);
   assert.ok(indicators.every(i=>i.textContent==='1'&&!i.hidden));
@@ -179,7 +191,6 @@ assert.match(file,/accountClosure\.open\(\)/);
   assert.deepEqual(timers,[]);
   c.dlg.open=false;
   rows=fixture;
-  verified=true;
   await c.openFamilyNotifications();
   assert.match(html,/Green family/);
   assert.match(html,/data-family-action="accept"/);
@@ -191,7 +202,7 @@ assert.match(file,/accountClosure\.open\(\)/);
   assert.doesNotMatch(html,/Verify|next=invitations/);
   rows=[];
   await c.openFamilyNotifications();
-  assert.match(html,/No workspace invitations/);
+  assert.match(html,/No notifications/);
   assert.doesNotMatch(html,/Verify|next=invitations/);
   rows=fixture;
   const previous=c.rpc;
@@ -207,5 +218,5 @@ assert.match(file,/accountClosure\.open\(\)/);
   await c.openFamilyNotifications();
   assert.equal(html,'');
   assert.doesNotMatch(render({kind:'Personal'},hub),/Green family|You have a Family invitation/);
-  console.log('Invitation checks passed for idle tabs without polling, return events, updated Family lists, verification and account isolation.');
+  console.log('Personal and Family bell passed empty, protected and actionable invitations, live refresh and account isolation.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

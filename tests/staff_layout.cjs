@@ -1024,6 +1024,7 @@ const previewSizes = {
   'finance-desktop':[1536,924], 'finance-mobile':[390,930], 'finance-analytics-desktop':[1536,1160],
   'cashbook-desktop':[1440,1000], 'cashbook-mobile':[390,900],
   'customer-settings-desktop':[1440,900], 'customer-settings-mobile':[390,900],
+  'customer-inbox-mobile':[390,844],
   'company-settings-desktop':[1440,1200], 'company-settings-mobile':[390,1450], 'company-review-mobile':[390,940],
   'company-overview-desktop':[1440,924], 'company-overview-mobile':[390,900],
   'personal-family-workspaces-mobile':[360,924],
