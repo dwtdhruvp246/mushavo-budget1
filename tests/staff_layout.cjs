@@ -1221,6 +1221,7 @@ async function run() {
             cashbook_payments:{paid:[{id:'rent-paid',bill_id:'rent',name:'Apartment rent',category:'Housing',currency:'USD',
               amount:'50.00',due_date:'2026-11-01',paid_date:'2026-11-01',method:'EFT',payer_name:'Owner',can_link:true,revision:0}],unpaid:[]},
             reminder_sender_available:true,reminder_time_zones:['UTC','Africa/Johannesburg'],
+            reminder_status:{active:true,status:'disabled',timezone:null,local_time:null,retry_seconds:0},
             record_workspace_visit:null,member_role:role,business_notice_count:0,
             business_access_notices:{items:[],unread:0,invite_push:false},
             free_payment_states:installmentFixture && selected.id===personal.id?[{id:'free-locked',active:false}]:[],
