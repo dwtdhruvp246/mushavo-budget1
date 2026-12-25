@@ -11,10 +11,14 @@ module.exports=async function notices({check,select,change,flush}) {
     entry('budget',false,true,'Budgets','budget/example')];
   const personal=[entry('removed',false,true,'','')];
   const writes=[];
-  let prefs={mode:'primary',bills:null,primary:null,email:true,push:false,digest:false,decisions:false};
+  const defaults={mode:'primary',bills:null,primary:null};
+  const same=(actual,expected)=>actual&&Object.keys(actual).length===Object.keys(expected).length&&
+    Object.keys(expected).every(key=>actual[key]===expected[key]);
+  let prefs;
   let invitePush=false,offline=false,retire=false,countReads=0,opened=0;
   const forRole=(name,w=office)=>{
     const userId=name==='Owner'?office.owner_id:name.toLowerCase();
+    prefs={email:true,push:false,digest:false,decisions:false,...(name==='Owner'?defaults:{})};
     session={user:{id:userId},access_token:'fictional-'+userId};
     data={userId,w,role:name,spaces:[w],businessBook:book};
     root.innerHTML='<div class="workspace-screen '+(w.kind==='Business'?'business-frame':'')+'">'+
@@ -30,6 +34,17 @@ module.exports=async function notices({check,select,change,flush}) {
   };
   const bell=()=>select('[data-workspace-bell]');
   const count=()=>select('[data-notification-count]');
+  const submit=async(changes,expected,conflict=false)=>{
+    const form=select('dialog[open] [data-form=biz-notices]'),before=writes.length;
+    form.requestSubmit();await flush();
+    check(writes.length===before+(changes?1:0),'Unexpected number of notification writes');
+    if(changes){
+      const patch=writes.at(-1);
+      check(Object.keys(patch).length===2&&same(patch.changes,changes)&&same(patch.expected,expected),
+        'Expected only edited choices and their matching original values for '+data.role);
+    }
+    check((dlg.open&&form.isConnected)===conflict,'Incorrect form state after notification save');
+  };
   ensureWorkspaceFeature=async name=>check(['family-hub','business-notices'].includes(name),'Unexpected feature '+name);
   switchToWorkspaceScreen=async(id,tab,opts)=>{
     check(id===office.id && opts.refresh,'Missing fresh record check');
@@ -51,7 +66,14 @@ module.exports=async function notices({check,select,change,flush}) {
     const rows=company?items:personal;
     if(retire&&p.p_read==='claim')items.shift();
     if(p.p_read)for(const r of rows)if(p.p_read==='all'||p.p_read===r.id)r.unread=false;
-    if(p.p_preferences){writes.push(p.p_preferences);prefs={...prefs,...p.p_preferences};}
+    if(p.p_preferences){
+      const {changes,expected}=p.p_preferences;
+      writes.push(p.p_preferences);
+      check(company&&changes&&expected&&!p.p_read,'Unexpected preference command');
+      if(Object.keys(expected).some(key=>expected[key]!==prefs[key]))
+        return Response.json({code:'MB409',message:'Notification settings changed.'},{status:400});
+      Object.assign(prefs,changes);
+    }
     if('p_invite_push' in p)invitePush=p.p_invite_push;
     const response={items:rows,actions:rows.filter(r=>r.action).length,unread:rows.filter(r=>r.unread).length};
     return Response.json(company?{...response,preferences:prefs,reviewers:[{name:'Same',id:'alice-00000001'},{name:'Same',id:'alice-00000002'}]}:
@@ -78,11 +100,27 @@ module.exports=async function notices({check,select,change,flush}) {
   check(f.primary.options[1].text!==f.primary.options[2].text,'Duplicate reviewers indistinguishable');
   fits();
   change(f.mode,'all');change(f.primary,'alice-00000001');change(f.bills,'alice-00000002');change(f.push,true);change(f.digest,true);
-  form.requestSubmit();await flush();
-  check(writes.length===1&&writes[0].mode==='all'&&writes[0].bills==='alice-00000002'&&writes[0].push&&writes[0].digest,
-    'Owner routing or opt-in did not save');
+  const route={mode:'all',primary:'alice-00000001',bills:'alice-00000002'};
+  await submit({...route,push:true,digest:true},{...defaults,push:false,digest:false});
   await click('settings');
-  check(select('dialog [name=mode]').value==='all','Saved routing not shown');
+  f=select('dialog form').elements;
+  check(f.mode.value==='all'&&f.push.checked&&f.digest.checked,'Saved preferences not shown');
+  // Two devices edit different settings while the owner has the bell open.
+  prefs.email=false;
+  change(f.mode,'primary');
+  const primary={...route,mode:'primary'};
+  await submit(primary,route);
+  check(!prefs.email,'Changing routing restored an email choice disabled elsewhere');
+  await click('settings');
+  f=select('dialog form').elements;
+  check(!f.email.checked,'Latest email preference not shown');
+  prefs.bills=null;
+  change(f.push,false);
+  await submit({push:false},{push:true});
+  check(prefs.bills===null,'Changing push restored the old bill handler');
+  await click('settings');
+  await submit();
+  await click('settings');
   await click('cancel');await click('filter','all');
   check(!opened,'Opening the list triggered navigation');
   await click('open','claim');
@@ -92,13 +130,50 @@ module.exports=async function notices({check,select,change,flush}) {
   retire=true;await click('open','claim');
   check(opened===1&&!control('open','claim'),'Obsolete task reopened');
   dlg.close();
+  // Direct Company routing protects the whole routing group, even when
+  // the other device modified a different selector within the group.
+  await businessNotices.openPreferences(data,true);
+  form=select('dialog form');f=form.elements;
+  check(!f.push&&f.bills.value==='','Routing shortcut did not load current settings');
+  const original={...primary,bills:null};
+  change(f.mode,'all');
+  prefs.primary=null;
+  await submit({...original,mode:'all'},original,true);
+  check(control('reload')&&f.mode.value==='all'&&prefs.mode==='primary'&&prefs.primary===null,
+    'A stale routing save lost the draft or changed the stored values');
+  fits();
+  const priorConfirm=window.confirm;
+  let prompts=0;
+  try {
+    window.confirm=()=>++prompts===2;
+    await click('reload');
+    check(prompts===1&&form.isConnected&&f.mode.value==='all','Declining reload discarded the draft');
+    await click('reload');
+    check(prompts===2&&!form.isConnected,'Accepting reload did not replace old routing');
+  } finally {window.confirm=priorConfirm;}
+  f=select('dialog[open] form').elements;
+  check(f.mode.value==='primary'&&!f.primary.value&&!f.bills.value,'Reloaded routing was stale');
+  prefs.email=true;
+  change(f.mode,'all');
+  await submit({...defaults,mode:'all'},defaults);
+  check(!dlg.open&&prefs.email,'Routing retry overwrote the new personal choice');
+  await businessNotices.openPreferences(data);
+  f=select('dialog form').elements;
+  check(!f.mode&&f.email.checked,'Personal shortcut did not load current settings');
+  prefs.mode='primary';
+  change(f.decisions,true);
+  await submit({decisions:true},{decisions:false});
+  check(!dlg.open&&prefs.mode==='primary','Personal shortcut overwrote newer routing');
   for(const role of ['Reviewer','Member','Viewer']) {
     forRole(role);await openWorkspaceNotifications(office.id);await click('settings');
     form=select('dialog form');f=form.elements;
     check(!f.mode&&!f.primary&&!f.bills,'Owner routing exposed to '+role);
     check(!!f.digest===(role==='Reviewer')&&!!f.decisions===(role!=='Viewer'),'Wrong preferences for '+role);
-    form.requestSubmit();await flush();
-    check(!('mode' in writes.at(-1))&&!('primary' in writes.at(-1))&&!('bills' in writes.at(-1)),'Personal save overwrote routing');
+    const key=role==='Reviewer'?'digest':role==='Member'?'decisions':'push';
+    change(f[key],true);
+    await submit({[key]:true},{[key]:false});
+    await click('settings');
+    check(select('dialog form').elements[key].checked,'Choice was not saved for '+role);
     dlg.close();
   }
   offline=true;await openWorkspaceNotifications(office.id);
