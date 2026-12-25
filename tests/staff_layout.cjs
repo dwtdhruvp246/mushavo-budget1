@@ -694,9 +694,21 @@ async function exerciseConsole() {
 
   await checkCustomerScreens({frame,doc,q,expect,visible,fits,resize,until,preview,checkBrand,checkMenuVersion});
   expect(!q('#workspace-navigation a[href="/admin"]'),'Customer-only login offered the admin console');
-  frame.src='/workspace?tab=Settings';
+  const beforeSettings=doc();
+  frame.src='/workspace?tab=Settings&workspace=currency-personal';
   const settingsSelector='form[data-form=account-currencies]';
-  await until(()=>q(settingsSelector),'Customer could not open currency Settings');
+  await until(()=>doc()!==beforeSettings && q(settingsSelector),'Customer could not open currency Settings');
+  for(const width of [1440,320]) {
+    await resize(width);
+    const card=q(settingsSelector).closest('.settings-card');
+    const danger=q('.settings-layout .closure-entry');
+    expect(visible(danger) && danger===card.nextElementSibling && !danger.closest('form') &&
+      danger.querySelector('button[type=button][data-closure=open]'),
+      'Danger zone must follow the budgeting currencies card at '+width+'px');
+    const a=card.getBoundingClientRect(), b=danger.getBoundingClientRect();
+    expect(b.top>=a.bottom && Math.abs(b.left-a.left)<1 && fits(width),
+      'Danger zone must sit below budgeting currencies without overflow at '+width+'px');
+  }
   const settings=q(settingsSelector);
   expect(selected()==='USD,EUR','Settings did not load the persisted selections');
   selectCurrency(settings.querySelector('[data-selected]'),'Japan');

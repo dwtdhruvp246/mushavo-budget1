@@ -29,6 +29,8 @@ node tests/closure_mail.mjs
 node tests/closure_worker.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
+node tests/settings_order.cjs
+node tests/customer_screenshots.cjs
 node tests/plan_preview.cjs
 node tests/section_headers.cjs
 node tests/policy_versions.cjs
