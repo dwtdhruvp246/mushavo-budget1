@@ -199,34 +199,63 @@ function settingsCard(title,icon,body) {
     '</span><h2>'+safe(title)+'</h2></header><div class="settings-card-body">'+body+'</div></section>';
 }
 function closureSettings() {
-  return '<section class="closure-entry"><h2>Danger zone</h2><p>Download your data, manage workspace ownership or request deletion.</p>'+
-    '<button type="button" data-closure="open">Manage account and workspaces</button></section>';
+  const w=data.w,owner=w.owner_id===session.user.id;
+  const membership=w.kind==='Personal'?'':'<div class="settings-risk"><div><strong>'+safe(w.name||w.kind)+'</strong>'+
+    '<p>'+(owner?'Review ownership and transfer options for this workspace.':'Review leaving this workspace. You keep your account and other workspaces.')+'</p></div>'+
+    '<button type="button" data-closure="membership" data-key="'+safe(w.id)+'">'+(owner?'Review ownership':'Review leaving')+'</button></div>';
+  return '<section class="closure-entry"><h2>Danger zone</h2>'+membership+
+    '<div class="settings-risk"><div><strong>Entire account</strong><p>Deleting your account affects all workspaces you own. You have 15 days to cancel a scheduled deletion.</p></div>'+
+    '<button type="button" data-closure="open">Review deletion and requests</button></div></section>';
 }
 function budgetingCurrencyForm(home) {
-  return form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies,'Country, name or code'),'Save currencies');
+  return form('account-currencies',currencyPreferencesFields(home.currency,home.additional_currencies,'Country, name or code'),'Save my currencies');
 }
 function sharedCurrencyForm(w) {
-  return form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save workspace default');
+  return form('workspace-currency',currencyPicker('Workspace default','currency',w.currency,myBudgetingCurrencies()),'Save Family default');
 }
 function workspaceSettings() {
-  const home=personalCurrencyWorkspace(), w=data.w;
-  const account=settingsCard('Account settings','users',
+  const home=personalCurrencyWorkspace(),w=data.w,business=w.kind==='Business',family=w.kind==='Family';
+  const owner=w.owner_id===session.user.id && data.role==='Owner',active=workspaceAccessLabel(w)==='Active';
+  const mobileAlerts=window.androidPush?.link('settings')||'';
+  const inbox=mobileAlerts?'':'<button type="button" data-workspace-bell>Notification inbox</button>';
+  const account=settingsCard('My account','users',
     '<p class="settings-identity"><span>Signed in as</span><strong>'+displayText(session.user?.email||'')+'</strong></p>'+
     '<div class="settings-actions">'+btn('Request password reset','/forgot-password')+'<button type="button" data-signout>Sign out</button></div>'+
+    (globalThis.mushavoTheme?.control()||'')+
     '<div class="settings-links"><a href="/privacy#requests">Privacy and account data requests</a><a href="/terms">Terms of use</a>'+
     (data.staff?.length?'<a href="/admin">Open platform console</a>':'')+'</div>');
-  const reminders=settingsCard('Bill reminders','clock',
-    '<p>Choose when reminder emails arrive.</p>'+installmentButton('Email reminder settings','reminders'));
-  let currencies=home?settingsCard('My budgeting currencies','finance',
-    '<p>Your default currency is used for estimates on your Personal and Family dashboards and reports.</p>'+
+  const alerts=business?settingsCard('My notifications','clock',
+    !w.suspended&&w.paid_through?'<p>Choose how you receive updates for this company.</p><div class="settings-actions">'+
+      '<button type="button" data-alert-settings="personal">Notification preferences</button>'+inbox+'</div>':
+      '<p>Company notifications are unavailable until this workspace is active.</p>'):
+    settingsCard('Bill reminders','clock','<p>'+(family?'You receive reminders only for Family bills assigned to you.':'Choose the time and time zone for your bill reminder emails.')+'</p>'+
+      '<div class="settings-actions">'+installmentButton('Email reminder settings','reminders')+inbox+'</div>');
+  const personal=account+alerts+mobileAlerts+(window.phoneLock?.link('settings')||'')+
+    settingsCard('My data','plans','<p>Save a private copy of your account and financial history. Attachments are excluded.</p>'+
+      '<button type="button" data-closure="data">Download my data</button>');
+  let preferences=home?settingsCard('My budgeting currencies','finance',
+    '<p>Your default currency applies to Personal and Family estimates. '+(business?'Company reporting and records keep their own currencies.':'Existing amounts keep their original currencies.')+'</p>'+
     budgetingCurrencyForm(home)):'';
-  if(w.kind==='Family'){
-    currencies+=settingsCard('Shared workspace currency','workspaces',data.role==='Owner'?
-      '<p>This sets the starting currency for new Family entries. Existing amounts keep their currencies.</p>'+sharedCurrencyForm(w):
-      '<p>Workspace default · '+safe(w.currency)+'</p>');
+  if(family) {
+    preferences+=settingsCard('Shared workspace currency','workspaces',
+      '<p class="settings-identity"><span>Family workspace</span><strong>'+displayText(w.name||'Family')+'</strong></p>'+
+      (owner&&active?'<p>Choose the starting currency for new entries by everyone in this Family.</p>'+sharedCurrencyForm(w):
+        '<p>Workspace default · '+safe(w.currency)+'</p><p>Only the owner can change this currency while the Family plan is active.</p>')+
+      '<div class="settings-links"><a href="'+safe(workspaceUrl('Family & Members',w.id))+'">Family &amp; Members</a></div>');
   }
-  return '<div class="settings-layout"><div class="settings-column">'+account+reminders+
-    (currencies?'</div><div class="settings-column">'+currencies:'')+closureSettings()+'</div></div>';
+  if(business) {
+    const manage=owner&&active&&w.business_setup_complete!==false;
+    const controls=manage?'<div class="settings-links"><a href="'+safe(workspaceUrl('Settings',w.id)+'&company=details')+'">Company details</a>'+
+      '<a href="'+safe(workspaceUrl('Team',w.id))+'">Team access</a></div>'+
+      '<p>Choose who receives approval requests and supplier bill alerts.</p><button type="button" data-alert-settings="routing">Company routing</button>':
+      !active?'<p>Company changes are unavailable while the workspace is inactive.</p>':
+      owner?'<a href="'+safe(workspaceUrl('Overview',w.id))+'">Continue company setup</a>':
+      '<p>The owner manages company details, team access and notification routing.</p>';
+    preferences+=settingsCard('Company settings','workspaces',
+      '<p class="settings-identity"><span>'+safe(w.name||'Business')+'</span><strong>Reporting currency · '+safe(w.currency)+'</strong></p>'+controls);
+  }
+  return '<div class="settings-layout"><div class="settings-column">'+personal+
+    (preferences?'</div><div class="settings-column">'+preferences:'')+closureSettings()+'</div></div>';
 }
 function exchangeContents(lookup) {
   const selected=myBudgetingCurrencies();
@@ -409,7 +438,7 @@ function beginWorkspaceRead(section) {
 }
 
 function prefetchSection(scope,section) {
-  if(section==='Audit History')return; // Fetch only on a deliberate visit.
+  if(section==='Audit History'||section==='Settings'&&scope?.w.kind==='Business')return; // Check membership before loading company data.
   if (!scope || !workspaceSections(scope.w.kind,scope.role,scope.w).includes(section)) return;
   ensureWorkspaceFeature(workspaceFeature(section,scope.w.kind)).catch(()=>{});
   for (const name of workspaceResources(section,scope.w.kind)) {
@@ -507,7 +536,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       refresh=true;
     }
     const noticeTarget=params.has('notices') && reminderReturnParams()?.get('workspace');
-    if(noticeTarget)refresh=true;
+    if(noticeTarget||params.get('company')==='details'&&tab()==='Settings')refresh=true;
     const warm = !refresh && freshWorkspace();
     if (!warm) {
       if (data && (!wantedWorkspaceId() || wantedWorkspaceId()===data.w.id) && document.getElementById('workspace-navigation')) {
@@ -567,7 +596,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     localStorage.setItem('mb.workspace.'+session.user.id,scope.w.id);
     const auditVisit=section==='Audit History'&&scope.w.kind==='Business';
-    if ((detail || verifyReminders || auditVisit) && warm) {
+    if ((detail || section==='Settings'&&scope.w.kind!=='Personal' || auditVisit) && warm) {
       // Recheck membership before opening a link using previously loaded workspace data.
       writeWorkspaceScreen(section,workspaceLoading(section),false);
       const role=await rpc('member_role',{w:scope.w.id});
@@ -590,7 +619,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       await Promise.all([ensureWorkspaceFeature(feature),...missing.map(name => loadWorkspaceResource(name,scope))]);
       if (visit !== workspaceVisit || data !== scope || scope.generation !== loadGeneration) return;
     }
-    if ((detail || verifyReminders) && scope.w.kind==='Family' && !scope.role) { showUnavailableWorkspaceLink(section); return; }
+    if ((detail || section==='Settings') && scope.w.kind!=='Personal' && !scope.role) { showUnavailableWorkspaceLink(section); return; }
     if (subscriptionLink) {
       if (scope.billing.role!=='Owner') { showUnavailableWorkspaceLink('Subscription'); return; }
       if (params.has('receipt') || params.has('review')) {
@@ -666,13 +695,13 @@ function workspace() {
   return showWorkspaceSection({refresh:true});
 }
 
-async function switchToWorkspaceScreen(id, section, {refresh=false, userNavigation=false}={}) {
+async function switchToWorkspaceScreen(id, section, {refresh=false, userNavigation=false,companyDetails=false}={}) {
   const target=data?.spaces?.find(space=>space.id===id);
   if (!section) {
     const sameShell=target && (target.kind==='Business')===(data.w.kind==='Business');
     section=sameShell && workspaceSections(target.kind,undefined,target).includes(tab()) ? tab() : workspaceHome(target?.kind);
   }
-  const url=workspaceUrl(section,id);
+  const url=workspaceUrl(section,id)+(companyDetails&&section==='Settings'?'&company=details':'');
   if (userNavigation && globalThis.unsavedWork?.hasPending()) {
     const picker=document.querySelector('[data-space]');
     if(picker) picker.value=data.w.id;
@@ -779,11 +808,15 @@ if (workspaceDay!==day) {
   if (followCurrentMonth) month=day.slice(0,7);
 }
 if(t==='Subscription' || t==='Subscription & Billing') return writeWorkspaceScreen(t,renderWorkspaceBilling(data));
-if(w.kind==='Business' && t!=='Team')return writeWorkspaceScreen(t,businessLedger.render(t)+(t==='Settings'?closureSettings():''));
+if(t==='Settings'){
+  if(w.kind==='Business'&&companyEditorOpen())return writeWorkspaceScreen(t,
+    '<a class="settings-back" href="'+safe(workspaceUrl('Settings',w.id))+'">← Back to Settings</a>'+businessLedger.render(t));
+  return writeWorkspaceScreen(t,workspaceSettings());
+}
+if(w.kind==='Business' && t!=='Team')return writeWorkspaceScreen(t,businessLedger.render(t));
 if(t==='Dashboard')return writeWorkspaceScreen(t,commandCenter());
 if(t==='Family & Members')return writeWorkspaceScreen(t,familyHubScreen(data));
 if(t==='Cashbook')return writeWorkspaceScreen(t,cashbook());
-if(t==='Settings')return writeWorkspaceScreen(t,workspaceSettings());
 const lookup = ['Reports','Payments'].includes(t) ? occurrenceLookup() : undefined;
 if(t==='Reports') {
   const os=monthOccurrences(month,currency,lookup);

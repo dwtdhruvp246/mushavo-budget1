@@ -2383,7 +2383,7 @@ const businessLedger = (() => {
       if(op==='add')add();
       if(op==='new')recordForm(val);
       if(op==='draft')draftDialog();
-      if(op==='draft-settings'&&owner())return await switchToWorkspaceScreen(data.w.id,'Settings',{userNavigation:true});
+      if(op==='draft-settings'&&owner())return await switchToWorkspaceScreen(data.w.id,'Settings',{userNavigation:true,companyDetails:true});
       if(op==='view')detail(val);
       if(op==='end-schedule')endSchedule(val);
       if(op==='withdraw')withdrawalForm(val);

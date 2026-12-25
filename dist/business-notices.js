@@ -5,7 +5,7 @@
 const businessNotices=(()=>{
   const current=(scope,panel)=>scope===data && scope.userId===session?.user?.id && dlg.open && panel.isConnected;
   const owner=scope=>scope.w.owner_id===scope.userId;
-  const finance=scope=>owner(scope)||scope.role==='Reviewer';
+  const canRoute=scope=>owner(scope)&&workspaceAccessLabel(scope.w)==='Active';
   const tabs={all:'All',action:'Needs action',unread:'Unread',updates:'Updates'};
   const keys={account:'Accounts',request:'Requests & Approvals',bill:'Bills & Recurring',due:'Bills & Recurring',
     budget:'Budgets',payment:'Activity & Transactions',income:'Activity & Transactions',fee:'Activity & Transactions'};
@@ -35,7 +35,7 @@ const businessNotices=(()=>{
     const controls=(label?button(label,'open',row.id):'')+(row.unread?button('Mark as read','read',row.id):'');
     return '<article><div>'+content+'</div>'+(controls?'<div class="bn-controls">'+controls+'</div>':'')+'</article>';
   }
-  function preferences(scope,info) {
+  function preferences(scope,info,view) {
     const v=info.preferences;
     const choice=(name,label,on)=>'<label class="bn-choice"><input type="checkbox" name="'+name+'"'+(on?' checked':'')+'>'+label+'</label>';
     const list=info.reviewers||[];
@@ -50,30 +50,31 @@ const businessNotices=(()=>{
     };
     const people=(key,first)=>option('',first,!v[key])+list.map(r=>option(r.id,reviewerName(r),r.id===v[key])).join('');
     const active=workspaceAccessLabel(scope.w)==='Active';
-    const canSubmit=owner(scope)||['Reviewer','Member'].includes(scope.role);
-    return '<form data-form="biz-notices">'+
+    const canSubmit=owner(scope)||active&&['Reviewer','Member'].includes(scope.role);
+    const finance=owner(scope)||active&&scope.role==='Reviewer';
+    const personal=
       '<fieldset><legend>My alerts</legend><p>Notifications stay in this company’s inbox. Adjust where else you receive them.</p>'+
       choice('push','Android push notifications',v.push)+
       '<small>Allow notifications on your phone. In Push notifications, enable Workspace invitations for access changes'+
-      (canSubmit?', Payment updates for company activity':'')+(finance(scope)?' and Bill reminders for suppliers':'')+
+      (canSubmit?', Payment updates for company activity':'')+(finance?' and Bill reminders for suppliers':'')+
       '. Quiet hours run from 20:00 to 08:00 company time.</small>'+
       (canSubmit?choice('email','Email alerts to my verified address',v.email):'')+
       (!active&&!canSubmit?'<small>Only push can be changed here while the plan is expired. Your email preferences are saved for renewal.</small>':'')+
       '<div data-email-options '+(!v.email?'hidden':'')+'>'+
       (canSubmit?choice('decisions','Email me decisions on my submissions',v.decisions):'')+
-      (finance(scope)?choice('digest','Daily summary at 08:00 company time',v.digest):'')+'</div>'+
-      '<small>Role and access changes are emailed separately.'+(owner(scope)?' Subscription alerts keep their own settings.':'')+'</small></fieldset>'+
-      (owner(scope)?'<fieldset data-routing '+(active?'':'disabled')+'><legend>Company routing</legend>'+
+      (finance?choice('digest','Daily summary at 08:00 company time',v.digest):'')+'</div>'+
+      '<small>Role and access changes are emailed separately.'+(owner(scope)?' Subscription alerts keep their own settings.':'')+'</small></fieldset>';
+    const routing=canRoute(scope)&&view!=='personal'?'<fieldset data-routing><legend>Company routing</legend>'+
         '<label>Approval push notifications<select name="mode">'+
         option('primary','One primary Reviewer (default)',v.mode!=='all')+
         option('all','Everyone eligible',v.mode==='all')+'</select></label>'+
         '<small>Everyone eligible sees open reviews in the app. No one can approve their own submission.</small>'+
         '<label>Primary Reviewer<select name="primary">'+people('primary','Automatic · '+(list.length?reviewerName(list[0]):'Owner'))+'</select></label>'+
         '<small>If the chosen Reviewer cannot act, the Owner or another eligible Reviewer takes over. After 24 hours the Owner gets a reminder email, or a Reviewer if the Owner submitted it. Each person must enable their own alerts.</small>'+
-        '<label>Supplier bill reminders<select name="bills">'+people('bills','Owner (default)')+'</select></label>'+
-        (active?'':'<small>Renew access to edit company routing.</small>')+'</fieldset>':'')+
+        '<label>Supplier bill reminders<select name="bills">'+people('bills','Owner (default)')+'</select></label></fieldset>':'';
+    return '<form data-form="biz-notices">'+(view==='routing'?'':personal)+routing+
       '<p class="error" role="alert" hidden></p><div class="bn-tools">'+button('Cancel','cancel')+
-      '<button type="submit" class="primary">Save preferences</button></div></form>';
+      '<button type="submit" class="primary">'+(view==='routing'?'Save company routing':view==='personal'?'Save my alerts':'Save preferences')+'</button></div></form>';
   }
 
   // Advisory target only. Re-read the record and role before opening it, even
@@ -96,9 +97,12 @@ const businessNotices=(()=>{
     if(!save)throw Error('Reopen your notification preferences.');
     await save(form);
   });
-  async function open(scope) {
+  async function open(scope,view='inbox') {
     if(scope!==data || scope.userId!==session?.user?.id || scope.w.kind!=='Business' || dlg.open)return;
-    modal('Notifications','<section class="bn-centre" aria-label="Business notifications"><p role="status">Checking notifications…</p></section>');
+    if(view==='routing'&&!canRoute(scope))return notify('Only the owner of an active company can change notification routing.');
+    const direct=view!=='inbox';
+    const title=view==='routing'?'Company routing':direct?'Notification preferences':'Notifications';
+    modal(title,'<section class="bn-centre" aria-label="Business notifications"><p role="status">Checking notifications…</p></section>');
     const panel=dlg.querySelector('.bn-centre');
     let info,filter='all',busy=false;
     const valid=()=>current(scope,panel);
@@ -123,21 +127,43 @@ const businessNotices=(()=>{
       updateWorkspaceBadge(scope,info.unread);
       return true;
     }
-    async function save(form) {
-      if(!valid()||busy)throw Error('Reopen notifications for the current company.');
-      const f=form.elements;
-      // During expiry a Reviewer or Member has a read-only workspace role.
-      // An absent checkbox does not mean the user switched that channel off.
-      const v={push:f.push.checked};
-      for(const name of ['email','decisions','digest'])
-        v[name]=f[name]?.checked ?? (info.preferences[name]===true);
-      if(owner(scope)&&!form.querySelector('[data-routing]').disabled) {
-        Object.assign(v,{mode:f.mode.value,primary:f.primary.value||null,bills:f.bills.value||null});
-      }
+    function route(f) {
+      return view!=='personal'&&f.mode?{mode:f.mode.value,primary:f.primary.value||null,bills:f.bills.value||null}:null;
+    }
+    function showPreferences(){
+      if(view==='routing'&&(!canRoute(scope)||!info.preferences.mode))throw Error('Check company routing access.');
+      panel.innerHTML=heading+preferences(scope,info,view);
+      const form=panel.querySelector('form'),f=form.elements,original=route(f);
+      saves.set(form,()=>save(form,original));
+      if(f.email)f.email.onchange=()=>{form.querySelector('[data-email-options]').hidden=!f.email.checked;};
+      (f.push||f.mode).focus();
+    }
+    async function save(form,original) {
+      if(!valid()||busy||panel.querySelector('form')!==form)throw Error('Reopen notifications for the current company.');
+      const f=form.elements,routing=route(f);
+      const routingChange=view==='routing'||routing&&Object.keys(routing).some(name=>routing[name]!==original?.[name]);
+      if(routingChange&&(!routing||!canRoute(scope)))throw Error('Only the owner of an active company can change routing.');
       setBusy(true);
       try {
+        // The existing RPC requires all four personal choices even for a routing
+        // change. Read them again in case the owner saved on another device.
+        if(view==='routing'){
+          if(!await load())return;
+          if(!canRoute(scope)||!info.preferences.mode)throw Error('Check company routing access.');
+        }
+        const v={};
+        for(const name of ['push','email','decisions','digest']){
+          // Expired access hides email choices. Never turn them off by omission.
+          v[name]=view!=='routing'&&f[name]?f[name].checked:info.preferences[name]===true;
+        }
+        if(routingChange)Object.assign(v,routing);
         if(await load({p_preferences:v})) {
           setBusy(false);
+          if(direct){
+            dlg.close();
+            notify(view==='routing'?'Company routing saved.':'Your alerts were saved.');
+            return;
+          }
           paint('Preferences saved.');
           panel.querySelector('[data-notices=settings]').focus();
         }
@@ -150,22 +176,18 @@ const businessNotices=(()=>{
     }
     async function act(action,id) {
       if(!valid()||busy)return;
+      if(direct&&action!=='refresh'&&action!=='cancel')return;
       try {
-        if(action==='settings') {
-          panel.innerHTML=heading+preferences(scope,info);
-          const form=panel.querySelector('form');
-          saves.set(form,save);
-          if(form.elements.email)form.elements.email.onchange=()=>{form.querySelector('[data-email-options]').hidden=!form.elements.email.checked;};
-          form.elements.push.focus();
-          return;
-        }
+        if(action==='settings')return showPreferences();
         if(action==='cancel' && globalThis.unsavedWork?.canDismiss?.(dlg)===false)return;
+        if(action==='cancel'&&direct)return dlg.close();
         if(action==='filter'&&Object.hasOwn(tabs,id))filter=id;
         const read=action==='clear'?'all':action==='open'||action==='read'?id:null;
         if(read||action==='refresh') {
           setBusy(true);
           if(!await load(read?{p_read:read}:{}))return;
           setBusy(false);
+          if(direct)return showPreferences();
         }
         if(action==='open') {
           const latest=info.items.find(row=>row.id===id);
@@ -217,5 +239,6 @@ const businessNotices=(()=>{
     };
     await refresh();
   }
-  return {open,privateAccess};
+  const openPreferences=(scope,routing=false)=>open(scope,routing?'routing':'personal');
+  return {open,openPreferences,privateAccess};
 })();

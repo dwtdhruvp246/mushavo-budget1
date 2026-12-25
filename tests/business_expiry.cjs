@@ -24,7 +24,7 @@ const visible=()=>Array.from(run('workspaceSections()'));
 const render=tab=>run('businessLedger.render('+JSON.stringify(tab)+')');
 assert.match(render('Overview'),/Supplier test/);
 assert.match(render('Overview'),/Renew Business workspace/);
-assert.deepEqual(visible(),['Overview','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Audit History','Subscription & Billing']);
+assert.deepEqual(visible(),['Overview','Activity & Transactions','Bills & Recurring','Requests & Approvals','Budgets','Reports','Audit History','Settings','Subscription & Billing']);
 for(const section of visible().slice(0,-1)){
   const html=render(section);
   assert.match(html,/read-only/i);
