@@ -52,11 +52,14 @@ for(const mobile of [false,true]) {
   for(const hasHome of [true,false]) {
     const personal=page(home,'Owner',hasHome,mobile);
     check(personal,mobile,hasHome,hasHome?2:1);
-    assert.match(personal.html,/Email reminder settings/);
+    assert.match(personal.html,/<h2>My notifications<\/h2>.*Email reminder settings.*<button type="button" data-invitation-settings>Invitations<\/button>/);
+    assert.equal(personal.html.split('data-invitation-settings').length,2);
+    assert.equal(personal.html.includes('data-workspace-bell'),!mobile);
     assert.doesNotMatch(personal.html,/data-closure="membership"|workspace-currency|Company routing/);
     for(const role of ['Owner','Reviewer','Member','Viewer']) {
       const owner=role==='Owner',f=page(family,role,hasHome,mobile);
       check(f,mobile,hasHome);
+      assert.doesNotMatch(f.html,/data-invitation-settings/);
       assert.match(f.html,/Family &amp; Members/);
       assert.match(f.html,/data-closure="membership" data-key="family"/);
       assert.equal(f.html.includes('data-form="workspace-currency"'),owner);
@@ -66,7 +69,7 @@ for(const mobile of [false,true]) {
       check(co,mobile,hasHome);
       assert.match(co.html,/data-alert-settings="personal"/);
       assert.match(co.html,/data-closure="membership" data-key="biz"/);
-      assert.doesNotMatch(co.html,/workspace-currency|Email reminder settings/);
+      assert.doesNotMatch(co.html,/workspace-currency|Email reminder settings|data-invitation-settings/);
       assert.equal(co.html.includes('company=details'),owner);
       assert.equal(co.html.includes('data-alert-settings="routing"'),owner);
       assert.equal(co.tabs.includes('Team'),owner);
@@ -92,3 +95,36 @@ for(const w of [{...business,suspended:true},{...business,paid_through:null}]){
 assert.doesNotMatch(page({...family,paid_through:'2001-01-01'},'Owner').html,/data-form="workspace-currency"/);
 assert.doesNotMatch(page(business,'Owner',true,false,true,false).html,/data-alert-settings="routing"|Company editor/);
 console.log('Settings Phase 2 passed for Personal, Family and Business, all roles, account separation, expiry, device controls and owner-only links.');
+
+// Drive the same Settings button handler used by the browser and Android.
+async function invitationShortcut(){
+  let click,policy=false,section='Settings',loads=0,opens=0,onLoad=()=>{};
+  const scope={w:home,userId:'customer'};
+  const context={
+    data:scope,session:{user:{id:'customer'}},dlg:{open:false},tab:()=>section,
+    document:{querySelector:()=>policy,addEventListener:(event,fn)=>{if(event==='click')click=fn;}},
+    ensureWorkspaceFeature:async name=>{assert.equal(name,'business-notices');loads++;onLoad();},
+    businessNotices:{invitationSettings:async target=>{assert.equal(target,scope);opens++;}},
+    setWorkspaceDrawer:()=>{},redirectSessionError:()=>false,notify:message=>assert.fail(message)
+  };
+  vm.runInNewContext(between(frame,'async function openWorkspaceNotifications(','function workspaceHeader(')+
+    frame.slice(frame.indexOf("document.addEventListener('click',async event=>")),context);
+  const press=()=>click({target:{closest:()=>({hasAttribute:name=>name==='data-invitation-settings'})}});
+  await press();
+  assert.equal(opens,1);
+  for(const w of [family,business,{...home,owner_id:'other'}]){
+    context.data={...scope,w};
+    await press();
+  }
+  context.data=scope;
+  section='Dashboard';await press();section='Settings';
+  policy=true;await press();policy=false;
+  context.dlg.open=true;await press();context.dlg.open=false;
+  assert.equal(loads,1,'An unrelated workspace, tab or dialog loaded invitation settings');
+  onLoad=()=>{context.session.user.id='other';};
+  await press();
+  assert.equal(loads,2);
+  assert.equal(opens,1,'Invitation settings opened after the signed-in customer changed');
+  console.log('Personal invitation settings opened only for the current customer on Settings.');
+}
+invitationShortcut().catch(error=>{console.error(error);process.exitCode=1;});

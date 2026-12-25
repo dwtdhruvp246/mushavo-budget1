@@ -1,5 +1,5 @@
 /* Shared inbox on desktop and Android. Use the signed-in shell's colours. */
-#dialog:has(.bn-centre:not(.bn-access)) {width:min(42rem,calc(100% - 1.25rem))}
+#dialog:has(.bn-centre:not(.bn-history)) {width:min(42rem,calc(100% - 1.25rem))}
 .bn-centre {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;font-size:.94rem;line-height:1.5}
 .bn-centre * {min-width:0}
 .bn-company {font-size:1.03rem;line-height:1.35;font-weight:700;color:var(--mb-title)}
@@ -34,7 +34,7 @@
 .bn-centre .bn-choice input {margin:0;width:20px;height:20px}
 .bn-centre [hidden] {display:none}
 .bn-centre[aria-busy=true] {opacity:.72}
-.bn-access {margin-top:24px;padding-top:16px;border-top:1px solid var(--mb-border)}
+.fh-notifications:empty + .bn-history article:first-child {border-top:0;padding-top:0}
 @media (max-width:560px) {
   .bn-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
   .bn-centre article {grid-template-columns:1fr}

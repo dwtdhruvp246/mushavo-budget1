@@ -144,17 +144,24 @@ window.addEventListener?.('online',checkWorkspaceBadge);
 async function openWorkspaceNotifications(target,preference='') {
   const scope=data;
   const company=scope?.w?.kind==='Business';
-  const valid=()=>scope===data && scope?.userId && scope.userId===session?.user?.id &&
-    (company?scope.w.id: 'private')===target && !dlg.open && !document.querySelector('#policy-dialog[open]') &&
-    (!preference || (company && tab()==='Settings' && !scope.w.suspended && scope.w.paid_through &&
+  const invitations=preference==='invitations';
+  const allowed=()=>{
+    if(!preference)return true;
+    if(tab()!=='Settings')return false;
+    if(invitations)return scope.w?.kind==='Personal'&&scope.w.owner_id===scope.userId;
+    return company && !scope.w.suspended && scope.w.paid_through &&
       (preference==='personal' || preference==='routing' && scope.w.owner_id===scope.userId &&
-        scope.role==='Owner' && workspaceAccessLabel(scope.w)==='Active' && scope.w.business_setup_complete!==false)));
+        scope.role==='Owner' && workspaceAccessLabel(scope.w)==='Active' && scope.w.business_setup_complete!==false);
+  };
+  const valid=()=>scope===data && scope?.userId && scope.userId===session?.user?.id &&
+    (company?scope.w.id: 'private')===target && !dlg.open && !document.querySelector('#policy-dialog[open]') && allowed();
   if(!valid())return;
   setWorkspaceDrawer(false);
   try {
-    await ensureWorkspaceFeature(company?'business-notices':'family-hub');
+    await ensureWorkspaceFeature(company||invitations?'business-notices':'family-hub');
     if(!valid())return;
-    if(preference)await businessNotices.openPreferences(scope,preference==='routing');
+    if(invitations)await businessNotices.invitationSettings(scope);
+    else if(preference)await businessNotices.openPreferences(scope,preference==='routing');
     else await (company?businessNotices.open(scope):openFamilyNotifications());
   } catch(error) {
     if(valid()&&!redirectSessionError(error))notify('Notifications could not be loaded. Please try again.');
@@ -276,6 +283,7 @@ document.addEventListener('click',async event=>{
     if(b.hasAttribute('data-workspace-menu'))setWorkspaceDrawer(true,b);
     if(b.hasAttribute('data-workspace-dismiss'))setWorkspaceDrawer(false);
     if(b.hasAttribute('data-workspace-bell'))await openWorkspaceNotifications(data?.w?.kind==='Business'?data.w.id:'private');
+    if(b.hasAttribute('data-invitation-settings'))await openWorkspaceNotifications('private','invitations');
     if(b.hasAttribute('data-alert-settings'))await openWorkspaceNotifications(data?.w?.id,b.dataset.alertSettings);
     if(b.hasAttribute('data-business-quick-add')){
       const scope=data;

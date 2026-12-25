@@ -218,6 +218,8 @@ function workspaceSettings() {
   const owner=w.owner_id===session.user.id && data.role==='Owner',active=workspaceAccessLabel(w)==='Active';
   const mobileAlerts=window.androidPush?.link('settings')||'';
   const inbox=mobileAlerts?'':'<button type="button" data-workspace-bell>Notification inbox</button>';
+  const invitations=w.kind==='Personal'&&w.owner_id===session.user.id?
+    '<button type="button" data-invitation-settings>Invitations</button>':'';
   const account=settingsCard('My account','users',
     '<p class="settings-identity"><span>Signed in as</span><strong>'+displayText(session.user?.email||'')+'</strong></p>'+
     '<div class="settings-actions">'+btn('Request password reset','/forgot-password')+'<button type="button" data-signout>Sign out</button></div>'+
@@ -228,8 +230,8 @@ function workspaceSettings() {
     !w.suspended&&w.paid_through?'<p>Choose how you receive updates for this company.</p><div class="settings-actions">'+
       '<button type="button" data-alert-settings="personal">Notification preferences</button>'+inbox+'</div>':
       '<p>Company notifications are unavailable until this workspace is active.</p>'):
-    settingsCard('Bill reminders','clock','<p>'+(family?'You receive reminders only for Family bills assigned to you.':'Choose the time and time zone for your bill reminder emails.')+'</p>'+
-      '<div class="settings-actions">'+installmentButton('Email reminder settings','reminders')+inbox+'</div>');
+    settingsCard(family?'Bill reminders':'My notifications','clock','<p>'+(family?'You receive reminders only for Family bills assigned to you.':'Set your bill reminder time and manage workspace invitations.')+'</p>'+
+      '<div class="settings-actions">'+installmentButton('Email reminder settings','reminders')+inbox+invitations+'</div>');
   const personal=account+alerts+mobileAlerts+(window.phoneLock?.link('settings')||'')+
     settingsCard('My data','plans','<p>Save a private copy of your account and financial history. Attachments are excluded.</p>'+
       '<button type="button" data-closure="data">Download my data</button>');

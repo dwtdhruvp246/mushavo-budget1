@@ -236,10 +236,9 @@ const businessNotices=(()=>{
 
   // These notices belong to the recipient account, even after removal.
   // Never offer a link back to a company from this private history.
-  async function privateAccess(scope,panel) {
+  async function privateAccess(scope,panel,updateEmpty) {
     if(!current(scope,panel)||scope.w.kind==='Business')return;
-    panel.className='bn-centre bn-access';
-    const heading='<h3>Business access</h3>';
+    panel.className='bn-centre bn-history';
     let busy=false;
     async function refresh(args={}) {
       if(!current(scope,panel)||busy)return;
@@ -250,22 +249,57 @@ const businessNotices=(()=>{
         if(!current(scope,panel))return;
         if(!Array.isArray(info?.items))throw Error();
         updateWorkspaceBadge(scope,info.unread);
-        panel.innerHTML=heading+info.items.map(row=>record(row)).join('')+
-          '<p role="status">New Business invitations arrive by '+(info.invite_push?'Android push':'email')+' and in this bell.</p>'+
-          button(info.invite_push?'Use email for invitations':'Use Android push for invitations','invite',String(!info.invite_push))+
-          '<small>Android push requires permission and Workspace invitations enabled on your phone.</small>';
+        panel.innerHTML=info.items.map(row=>record(row)).join('');
       } catch(error) {
-        if(current(scope,panel) && !redirectSessionError(error))panel.innerHTML=heading+'<p role="alert">Access messages are unavailable.</p>'+button('Retry','refresh');
-      } finally {busy=false;panel.inert=false;}
+        if(current(scope,panel) && !redirectSessionError(error))panel.innerHTML=
+          '<p role="alert">Some notifications couldn’t load.</p>'+button('Retry','refresh');
+      } finally {
+        busy=false;
+        panel.inert=false;
+        if(current(scope,panel))updateEmpty();
+      }
     }
     panel.onclick=e=>{
       const b=e.target.closest('[data-notices]');
       if(!b)return;
       const {notices,id}=b.dataset;
-      void refresh(notices==='invite'?{p_invite_push:id==='true'}:notices==='read'?{p_read:id}:{});
+      if(notices==='read')void refresh({p_read:id});
+      if(notices==='refresh')void refresh();
+    };
+    await refresh();
+  }
+
+  // This delivery choice belongs to the recipient, including people who
+  // have not joined a company. Inspecting it never marks notices as read.
+  async function invitationSettings(scope) {
+    if(scope!==data||!scope?.userId||scope.userId!==session?.user?.id||scope.w.kind!=='Personal'||dlg.open)return;
+    modal('Invitations','<section class="bn-centre" data-invite-settings><p role="status">Loading preferences…</p></section>');
+    const panel=dlg.querySelector('[data-invite-settings]');
+    let busy=false,selected;
+    async function refresh(save=false){
+      if(!current(scope,panel)||busy)return;
+      busy=true;
+      panel.inert=true;
+      try {
+        const info=await rpc('business_access_notices',save?{p_invite_push:!selected}:{});
+        if(!current(scope,panel))return;
+        if(typeof info?.invite_push!=='boolean'||(save&&info.invite_push===selected))throw Error();
+        selected=info.invite_push;
+        panel.innerHTML='<p role="status">Business invitations arrive by <strong>'+(selected?'Android push':'email')+'</strong> and appear in Notifications.</p>'+
+          button(selected?'Use email':'Use Android push','invite')+
+          '<small>For push, allow notifications and turn on Workspace invitations on your Android phone.</small>'+
+          '<a href="/sign-in/?next=invitations">Find a missing invitation</a>';
+      } catch(error){
+        if(current(scope,panel)&&!redirectSessionError(error))panel.innerHTML=
+          '<p role="alert">Couldn’t confirm your delivery choice. Please reload it.</p>'+button('Reload','refresh');
+      } finally {busy=false;panel.inert=false;}
+    }
+    panel.onclick=e=>{
+      const action=e.target.closest('[data-notices]')?.dataset.notices;
+      if(action==='refresh'||(action==='invite'&&typeof selected==='boolean'))void refresh(action==='invite');
     };
     await refresh();
   }
   const openPreferences=(scope,routing=false)=>open(scope,routing?'routing':'personal');
-  return {open,openPreferences,privateAccess};
+  return {open,openPreferences,privateAccess,invitationSettings};
 })();
