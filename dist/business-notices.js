@@ -48,7 +48,12 @@ const businessNotices=(()=>{
       while(size<r.id.length && others.some(p=>p.id.slice(-size)===r.id.slice(-size)))size+=4;
       return name+' · ID '+r.id.slice(-size);
     };
-    const people=(key,first)=>option('',first,!v[key])+list.map(r=>option(r.id,reviewerName(r),r.id===v[key])).join('');
+    // A saved Reviewer may be temporarily absent from the eligible list.
+    // Keep the saved selection so the browser cannot silently choose a default.
+    const unavailable=key=>v[key]&&!list.some(r=>r.id===v[key]);
+    const people=(key,first)=>option('',first,!v[key])+
+      (unavailable(key)?option(v[key],'Unavailable Reviewer (saved)',true):'')+
+      list.map(r=>option(r.id,reviewerName(r),r.id===v[key])).join('');
     const active=workspaceAccessLabel(scope.w)==='Active';
     const canSubmit=owner(scope)||active&&['Reviewer','Member'].includes(scope.role);
     const finance=owner(scope)||active&&scope.role==='Reviewer';
@@ -71,7 +76,8 @@ const businessNotices=(()=>{
         '<small>Everyone eligible sees open reviews in the app. No one can approve their own submission.</small>'+
         '<label>Primary Reviewer<select name="primary">'+people('primary','Automatic · '+(list.length?reviewerName(list[0]):'Owner'))+'</select></label>'+
         '<small>If the chosen Reviewer cannot act, the Owner or another eligible Reviewer takes over. After 24 hours the Owner gets a reminder email, or a Reviewer if the Owner submitted it. Each person must enable their own alerts.</small>'+
-        '<label>Supplier bill reminders<select name="bills">'+people('bills','Owner (default)')+'</select></label></fieldset>':'';
+        '<label>Supplier bill reminders<select name="bills">'+people('bills','Owner (default)')+'</select></label>'+
+        (unavailable('primary')||unavailable('bills')?'<small>To change routing, replace each unavailable Reviewer or select the default.</small>':'')+'</fieldset>':'';
     return '<form data-form="biz-notices">'+(view==='routing'?'':personal)+routing+
       '<p class="error" role="alert" hidden></p>'+button('Reload latest settings','reload','','hidden')+
       '<div class="bn-tools">'+button('Cancel','cancel')+

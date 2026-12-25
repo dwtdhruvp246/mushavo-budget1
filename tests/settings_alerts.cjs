@@ -19,8 +19,8 @@ async function fixture(priorRole,expired=false,enabled=true){
      this.value=html;form.elements={};reload.hidden=error.hidden=true;
      for(const field of html.matchAll(/<input type="checkbox" name="(\w+)"( checked)?>/g))
        form.elements[field[1]]={checked:!!field[2],focus(){}};
-     for(const [,field] of html.matchAll(/<select name="(\w+)"/g))
-       form.elements[field]={value:route[field]||'',focus(){}};
+     for(const [,field,options] of html.matchAll(/<select name="(\w+)">([\s\S]*?)<\/select>/g))
+       form.elements[field]={value:options.match(/<option value="([^"]*)" selected>/)?.[1]||'',focus(){}};
    }
  };
  const dlg={open:false,querySelector:()=>panel,close(){this.open=false;panel.isConnected=false;}};
@@ -125,6 +125,13 @@ async function shortcuts(){
  assert.equal(retry.writes.length,0);
 }
 async function simultaneousEdits(){
+ const absent=await fixture('Owner');
+ absent.route.bills='saved-reviewer';
+ await absent.open('bell');
+ absent.form.elements.push.checked=true;
+ await absent.save();
+ assert.equal(absent.route.bills,'saved-reviewer','An unavailable Reviewer was silently replaced when saving Push');
+ assert.deepEqual(absent.writes,[{expected:{push:false},changes:{push:true}}]);
  for(const entry of ['routing','bell']){
    const a=await fixture('Owner');
    await a.open(entry);

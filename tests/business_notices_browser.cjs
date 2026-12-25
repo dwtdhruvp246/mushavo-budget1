@@ -164,6 +164,22 @@ module.exports=async function notices({check,select,change,flush}) {
   change(f.decisions,true);
   await submit({decisions:true},{decisions:false});
   check(!dlg.open&&prefs.mode==='primary','Personal shortcut overwrote newer routing');
+  prefs.primary='unavailable';prefs.bills='unavailable';
+  await openWorkspaceNotifications(office.id);await click('settings');
+  f=select('dialog form').elements;
+  for(const key of ['primary','bills']){
+    check(f[key].value==='unavailable'&&f[key].selectedOptions[0].text.includes('Unavailable Reviewer'),
+      'An unavailable Reviewer appeared to be the default');
+  }
+  fits();
+  change(f.push,true);
+  await submit({push:true},{push:false});
+  check(prefs.primary==='unavailable'&&prefs.bills==='unavailable','Push cleared an unavailable Reviewer');
+  await click('settings');
+  f=select('dialog form').elements;
+  change(f.primary,'');change(f.bills,'');
+  await submit(defaults,{...defaults,primary:'unavailable',bills:'unavailable'});
+  dlg.close();
   for(const role of ['Reviewer','Member','Viewer']) {
     forRole(role);await openWorkspaceNotifications(office.id);await click('settings');
     form=select('dialog form');f=form.elements;
