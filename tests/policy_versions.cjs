@@ -1,11 +1,13 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const vm = require('node:vm');
 const {createHash} = require('node:crypto');
 const policies = require('../dist/policy-content.js');
-const sql = fs.readFileSync('migrations/100_policy_refresh.sql','utf8');
 const page = name=>fs.readFileSync('dist/'+name+'/index.html','utf8');
 const pair = policies.versions;
+assert.deepEqual(pair,{terms:'2026-12-24.1',privacy:'2026-12-26.1'});
+const sql = fs.readFileSync('migrations/109_activity_privacy.sql','utf8');
 for (const name of ['terms','privacy']) {
   const version = pair[name];
   const html = page(name);
@@ -35,12 +37,16 @@ for (const name of ['terms','privacy']) {
   const doc = policies[name](false);
   for (const match of doc.matchAll(/href="#([^"]+)"/g))
     assert.ok(doc.includes('id="'+match[1]+'"'), 'Missing '+name+' section '+match[1]);
-  assert.equal(pair[name],'2026-12-24.1');
   assert.match(doc,/15 days \(360 hours\)/);
-  assert.match(doc,/24 December 2026/);
+  const day=name==='terms'?'24':'26';
+  assert.ok(doc.includes('<time datetime="2026-12-'+day+'">'+day+' December 2026</time>'));
 }
 assert.ok(require('./policy_versions.json').privacy['2026-12-21.3']);
+assert.equal(require('./policy_versions.json').privacy['2026-12-24.1'],
+  '876f5fd03452371d4c2b211ecc1d14cae6ebdef85f0fcb6c2397a790d937cf6a');
 assert.ok(require('./policy_versions.json').terms['2026-12-21.2']);
+assert.match(privacy,/most recent visit[\s\S]+acknowledge this Privacy policy[\s\S]+30 calendar days[\s\S]+Zimbabwe time/);
+assert.match(privacy,/Only Super Admins[\s\S]+7 and 30 days[\s\S]+individual actions[\s\S]+workspace contents[\s\S]+time spent/);
 assert.match(privacy,/remove your email and phone number from the former member entry/);
 assert.match(privacy,/Business records and audit history[\s\S]+Reviewers[\s\S]+CSV/);
 assert.match(privacy,/Google Password Manager[\s\S]+does not remove a copy/);
@@ -51,8 +57,16 @@ assert.match(privacy,/Support to review your account does not schedule deletion/
 assert.match(terms,/cannot approve or record payment of your own reimbursement claim/);
 assert.match(terms,/seven days to accept[\s\S]*previous Owner becomes a Member/);
 assert.match(terms,/separate from a request to cancel a subscription/);
-for(const file of ['dist/auth.js','android-credentials/web/account-forms.js']){
+// The signed 1.3.33 app cannot indicate a new acknowledgement on signup.
+// The server returns the new pair for explicit review after sign-in.
+for(const [file,versions] of [['dist/auth.js',pair],
+  ['android-credentials/web/account-forms.js',{terms:'2026-12-24.1',privacy:'2026-12-24.1'}]]){
   const js=fs.readFileSync(file,'utf8');
-  assert.ok(js.includes("signup_agreement:{action:'create_account',terms:'"+pair.terms+"',privacy:'"+pair.privacy+"'}"),file);
+  assert.ok(js.includes("signup_agreement:{action:'create_account',terms:'"+versions.terms+"',privacy:'"+versions.privacy+"'}"),file);
 }
+const review=fs.readFileSync('dist/policy-review.js','utf8');
+const summary=vm.runInNewContext(review.slice(review.indexOf('  function summary('),review.indexOf('  function canManage('))+'\nsummary');
+assert.match(summary(pair.terms,pair.privacy),/active days[\s\S]+Zimbabwe time[\s\S]+Super Admins[\s\S]+7 and 30 days/);
+assert.equal(summary(pair.terms,'2026-12-24.1'),'');
+assert.equal(summary('2026-12-27.1',pair.privacy),'');
 console.log('Versioned Terms and Privacy notices, tracking entry points and release text verified.');

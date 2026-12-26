@@ -403,6 +403,7 @@
 .staff-app i[data-series="tickets"] { background: var(--series-tickets); }
 .staff-app i[data-series="invoices"] { background: var(--series-invoices); }
 .staff-chart-dates {
+  container-type: inline-size;
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
@@ -410,6 +411,13 @@
   padding-inline-start: 2.55rem;
   line-height: 1.2;
   text-align: center;
+}
+.staff-chart-dates span { white-space: nowrap; justify-self: center; }
+/* Preserve each label's column when the chart has room for only three ticks. */
+@container (max-width: 31rem) {
+  .staff-chart-dates span:not(.staff-key-tick) { visibility: hidden; overflow: hidden; }
+  .staff-chart-dates span:first-child:not(:only-child) { justify-self: start; }
+  .staff-chart-dates span:last-child:not(:only-child) { justify-self: end; }
 }
 .staff-empty-chart {
   margin: .55rem 0 0;
@@ -678,8 +686,8 @@
   .staff-content { padding: .5rem; }
   .staff-panel, .staff-content .panel { padding: .9rem; }
   .staff-metric:not(:last-child:nth-child(odd)) .staff-metric-top { flex-direction: column; align-items: flex-start; }
-  .staff-chart-dates span { visibility: hidden; }
-  .staff-chart-dates span:is(:first-child,:nth-child(4),:last-child) { visibility: visible; white-space: nowrap; }
+  .staff-activity .staff-legend { column-gap: .55rem; }
+  .staff-activity .staff-legend > span { gap: .22rem; }
 }
 @media print {
   .staff-app { display: block; min-height: 0; background: white; }
@@ -742,11 +750,6 @@
   }
   [data-staff-page="Dashboard"] .staff-activity .staff-panel-head > div { display: contents; }
   [data-staff-page="Dashboard"] .staff-activity .staff-panel-head p { grid-area: 2 / 1 / 3 / -1; margin: 0; }
-}
-@media screen and (max-width: 470px) {
-  [data-staff-page="Dashboard"] .staff-chart-dates span:not(:first-child,:nth-child(4),:last-child) { display: none; }
-  [data-staff-page="Dashboard"] .staff-chart-dates span:first-child { text-align: left; }
-  [data-staff-page="Dashboard"] .staff-chart-dates span:last-child { text-align: right; }
 }
 
 .staff-loading, .staff-notice > [role="status"] {

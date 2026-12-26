@@ -100,6 +100,57 @@ begin
     raise exception 'Control endpoint accepted an unrelated tab';
   exception when invalid_parameter_value then null; end;
 end $$;
+
+-- Share one statement timestamp between fixture setup and the authenticated
+-- read. Exercise UTC calendar boundaries in a non-UTC session, both endpoints
+-- of the rolling window and each transition between four-hour slots.
+reset role;
+do $$
+declare
+  cutoff timestamptz := statement_timestamp();
+  today_utc date := (cutoff at time zone 'UTC')::date;
+  year_utc timestamp := date_trunc('year',cutoff at time zone 'UTC');
+  overview jsonb; actual jsonb; days jsonb; months jsonb; hours jsonb;
+begin
+  insert into public.enquiries(name,email,country,topic,message,created_at)
+  select 'Navigation boundaries','boundaries@example.invalid','NZ','Time window','Synthetic test message',ts
+  from (
+    select cutoff - n*interval '4 hours' as ts from generate_series(0,6) n
+    union all select cutoff - interval '24 hours 1 microsecond'
+    union all select cutoff + interval '1 microsecond'
+    union all select (today_utc - 89)::timestamp at time zone 'UTC'
+    union all select ((today_utc - 89)::timestamp - interval '1 microsecond') at time zone 'UTC'
+    union all select year_utc at time zone 'UTC'
+    union all select (year_utc - interval '1 microsecond') at time zone 'UTC'
+  ) fixtures;
+
+  set local role authenticated;
+  overview := public.staff_navigation('Dashboard')->'overview';
+  select value->'extended' into strict actual from jsonb_array_elements(overview->'services')
+    where value->>'key'='enquiries';
+  select jsonb_agg(to_jsonb(d) order by d.day) into days
+    from (select (created_at at time zone 'UTC')::date as day,count(*) as count
+          from public.enquiries where (created_at at time zone 'UTC')::date >= today_utc - 89
+            and created_at <= cutoff group by 1) d;
+  select jsonb_agg(to_jsonb(m) order by m.month) into months
+    from (select date_trunc('month',created_at at time zone 'UTC')::date as month,count(*) as count
+          from public.enquiries where (created_at at time zone 'UTC') >= year_utc
+            and created_at <= cutoff group by 1) m;
+  select jsonb_agg(to_jsonb(h) order by h.slot) into hours
+    from (select slot,count(*) as count from generate_series(0,5) slot
+          join public.enquiries on created_at >= cutoff - (6-slot)*interval '4 hours'
+            and (created_at < cutoff - (5-slot)*interval '4 hours' or (slot=5 and created_at=cutoff))
+          group by slot) h;
+  if (overview->>'now')::timestamptz is distinct from cutoff or jsonb_array_length(hours) is distinct from 6
+     or actual is distinct from jsonb_build_object('days',days,'months',months,'hours',hours) then
+    raise exception 'Incorrect service period totals, boundaries or extra private fields';
+  end if;
+  if not exists(select from jsonb_array_elements(public.staff_navigation('Analytics')#>'{overview,services}')
+      where value->>'key'='enquiries' and value->'extended'=actual) then
+    raise exception 'Dashboard and Analytics disagree on activity';
+  end if;
+end $$;
+
 do $$
 declare first_page jsonb := public.staff_navigation('Enquiries'); next_page jsonb;
   data jsonb; service jsonb; overview jsonb; expected jsonb; total bigint;
@@ -174,7 +225,10 @@ begin
   data := public.staff_navigation('Dashboard');
   if data->>'role' is distinct from 'Support' or data->'customer' is distinct from 'true'::jsonb
      or (select array_agg(value->>'key' order by value->>'key') from jsonb_array_elements(data#>'{overview,services}'))
-        is distinct from array['enquiries','tickets'] then raise exception 'Incorrect Support dashboard'; end if;
+        is distinct from array['enquiries','tickets']
+     or exists(select from jsonb_array_elements(data#>'{overview,services}')
+       where (value->'extended' ?& array['hours','days','months']) is not true)
+     then raise exception 'Incorrect Support dashboard'; end if;
   foreach tab in array array['Finance','Plans','Users','Workspaces','Settings','Analytics','invalid',null] loop
     if public.staff_navigation(tab) is distinct from '{"role":"Support","customer":true,"rows":[],"total":0}'::jsonb then
       raise exception 'Support saw restricted tab %',tab;
@@ -196,7 +250,9 @@ begin
     raise exception 'Previous Support access survived role change'; end if;
   data := public.staff_navigation('Dashboard');
   if jsonb_array_length(data#>'{overview,services}') is distinct from 1
-     or data#>>'{overview,services,0,key}' is distinct from 'invoices' then raise exception 'Incorrect Finance dashboard'; end if;
+     or data#>>'{overview,services,0,key}' is distinct from 'invoices'
+     or (data#>'{overview,services,0,extended}' ?& array['hours','days','months']) is not true
+     then raise exception 'Incorrect Finance dashboard'; end if;
   select value into strict inv from jsonb_array_elements(public.staff_navigation('Finance')->'rows')
   where value->>'id'='18000000-0000-4000-a000-000000000010';
   if inv->'amount' is distinct from '"123.456"'::jsonb or inv->>'reference' is distinct from 'Navigation reference'
@@ -237,6 +293,7 @@ select set_config('request.jwt.claim.sub','18000000-0000-4000-a000-000000000001'
 select set_config('request.jwt.claims','{"sub":"18000000-0000-4000-a000-000000000001","aal":"aal1"}',true);
 select pg_temp.check_hidden_controls('{"role":null,"customer":false}');
 do $$ begin
+  if public.staff_navigation('Dashboard') ? 'overview' then raise exception 'Activity bypassed MFA'; end if;
   begin perform public.check_app_request(); raise exception 'Staff controls bypassed MFA';
   exception when sqlstate 'PT403' then null; end;
 end $$;

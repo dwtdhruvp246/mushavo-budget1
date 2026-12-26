@@ -55,12 +55,11 @@ globalThis.policyReview = (() => {
   // This summary belongs to a specific pair. In particular, an installed
   // Android build may receive a different pair from the server in the future.
   function summary(terms,privacy) {
-    if (terms!=='2026-12-24.1' || privacy!=='2026-12-24.1') return '';
+    if (terms!=='2026-12-24.1' || privacy!=='2026-12-26.1') return '';
     return '<section data-policy-summary aria-labelledby="policy-changes"><h3 id="policy-changes">What changed</h3><ul>'+
-      '<li>You have 15 days after verification to cancel account or workspace deletion. Some financial, audit and support records may remain.</li>'+
-      '<li>Family members can see your email and any phone number you provide. We remove these from the Family list when you leave or are removed.</li>'+
-      '<li>Your Business role affects which activity history and alerts you see.</li>'+
-      '<li>Your browser or Android password manager can save and fill sign-in details if you choose.</li>'+
+      '<li>After you acknowledge the Privacy policy, we keep the dates of your account’s active days for 30 calendar days, using Zimbabwe time.</li>'+
+      '<li>Only Super Admins see the totals for the last 7 and 30 days to help with enquiries and understand usage.</li>'+
+      '<li>These counts exclude individual actions, workspace contents and time spent. The Terms of use are unchanged.</li>'+
       '</ul></section>';
   }
   // Allow cancellation before the deadline without requiring policy acceptance

@@ -354,23 +354,67 @@ const workspaceFreshMs = 30000;
 let openingWorkspace;
 let workspaceVisit = 0;
 let renderedGeneration = null;
-const visitRecordedUntil = new Map();
+const visitReports = new Map();
+let currentWorkspaceVisit;
 
 function recordWorkspaceVisit(scope) {
-  const key = scope.userId + '/' + scope.w.id;
+  currentWorkspaceVisit = {visit:workspaceVisit,user:scope.userId,workspace:scope.w.id};
+  reportWorkspaceActivity();
+}
+
+// Only the last settled screen can report. Loading, failed access checks,
+// redraws and background work must never advance the user's last visit.
+function reportWorkspaceActivity() {
+  const current = currentWorkspaceVisit;
+  if (!current || current.visit!==workspaceVisit || calendarVisit!==workspaceVisit ||
+      document.hidden || document.prerendering || !session?.access_token || session.user?.id!==current.user ||
+      session.appAccess?.customer===false || data?.userId!==current.user ||
+      data.w?.id!==current.workspace || data.generation!==loadGeneration) return;
+  const key = current.user + '/' + current.workspace;
   const now = Date.now();
-  if (visitRecordedUntil.get(key) > now) return;
-  for (const [entry,expiry] of visitRecordedUntil) {
-    if (expiry <= now) visitRecordedUntil.delete(entry);
+  const previous = visitReports.get(key);
+  if (previous?.until>now && previous.until-now<=60000) return;
+  if (window.phoneLock?.blocked?.() || !isWorkspaceRoute() ||
+      new URLSearchParams(location.search).get('workspace')!==current.workspace) return;
+  if (globalThis.navigator?.onLine===false) {
+    current.offlineAt = now;
+    return;
   }
-  const expiry = now + 5 * 60000;
-  visitRecordedUntil.set(key,expiry);
-  // Opening the page never waits for usage reporting. Retry a failed report
-  // on subsequent navigation, without adding a request to every tab switch.
-  void rpc('record_workspace_visit',{p_workspace:scope.w.id}).catch(() => {
-    if (visitRecordedUntil.get(key) === expiry) visitRecordedUntil.set(key,Date.now() + 30000);
+  delete current.offlineAt;
+  for (const [id,report] of visitReports) {
+    if (report.until<=now) visitReports.delete(id);
+  }
+  // A visit just before midnight must not suppress the next Zimbabwe day.
+  // The server independently assigns its own timestamp and calendar date.
+  const untilMidnight = 86400000 - (now + 2*3600000) % 86400000;
+  const report = {until:now+Math.min(60000,untilMidnight)};
+  visitReports.set(key,report);
+  // Never delay navigation or poll. After a failure the next genuine use can
+  // retry after 15, 30, then 60 seconds. Only the server timestamps a visit.
+  void rpc('record_workspace_visit',{p_workspace:current.workspace},{
+    signal:globalThis.AbortSignal?.timeout?.(10000),priority:'low'
+  }).catch(() => {
+    if (visitReports.get(key)!==report) return;
+    report.backoff = previous?.backoff ? Math.min(60000,previous.backoff*2) : 15000;
+    report.until = Date.now()+report.backoff;
   });
 }
+
+function onWorkspaceActivity(event) {
+  if (!event?.isTrusted || !currentWorkspaceVisit) return;
+  if (event.type==='pointerdown' && (!event.isPrimary || event.button!==0)) return;
+  if (event.type==='keydown' && (event.repeat || ['Alt','Control','Meta','Shift'].includes(event.key))) return;
+  if (event.type==='wheel' && !event.deltaX && !event.deltaY) return;
+  if (event.type==='online') {
+    const age = Date.now()-currentWorkspaceVisit.offlineAt;
+    if (!Number.isFinite(age) || age<0 || age>=60000) return;
+  }
+  reportWorkspaceActivity();
+}
+for (const type of ['pointerdown','keydown','wheel','visibilitychange']) {
+  document.addEventListener(type,onWorkspaceActivity,{capture:true,passive:true});
+}
+window.addEventListener?.('online',onWorkspaceActivity);
 
 function isWorkspaceRoute(path = loc()) {
   return ['/workspace','/v1'].includes(path.replace(/\/$/, ''));

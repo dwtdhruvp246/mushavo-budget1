@@ -1,5 +1,6 @@
 -- Fictional account, membership and billing history. No records survive this test.
 begin;
+set local plpgsql.check_asserts=on;
 set constraints all immediate;
 create schema staff_detail_fixture;
 grant usage on schema staff_detail_fixture to authenticated;
@@ -134,6 +135,59 @@ begin
   if public.staff_directory_detail('user',staff_detail_fixture.id(999))->'record' is distinct from 'null'::jsonb then
     raise exception 'Unknown profile returned data'; end if;
 end $$;
+
+-- An existing visit must not be converted into an active day before review.
+reset role;
+do $$ begin
+  assert (select active_days='{}' from mushavo_internal.customer_usage where user_id=staff_detail_fixture.id(4));
+  assert not has_function_privilege('authenticated','mushavo_internal.usage_since(uuid)','execute');
+  assert not has_function_privilege('authenticated','mushavo_internal.prune_usage_days()','execute');
+  assert not has_table_privilege('authenticated','mushavo_internal.customer_usage','select');
+end $$;
+insert into mushavo_internal.policy_acceptances(user_id,terms_version,privacy_version,accepted_at)
+  values(staff_detail_fixture.id(4),'2026-12-24.1','2026-12-26.1',statement_timestamp()-interval '40 days');
+set local role authenticated;
+select staff_detail_fixture.actor(4);
+select public.record_workspace_visit(staff_detail_fixture.id(10));
+select public.record_workspace_visit(staff_detail_fixture.id(10));
+select staff_detail_fixture.actor(1);
+do $$
+declare profile jsonb:=public.staff_directory_detail('user',staff_detail_fixture.id(4))->'record';
+begin
+  assert profile#>>'{activity,days_7}'='1' and profile#>>'{activity,days_30}'='1';
+  assert not profile ? 'active_days';
+  assert profile#>>'{activity,today}'=((statement_timestamp() at time zone 'Africa/Harare')::date)::text;
+  assert public.staff_directory_detail('user',staff_detail_fixture.id(3))#>'{record,activity}'='null'::jsonb;
+  assert not (public.staff_directory_detail('workspace',staff_detail_fixture.id(10))->'record' ? 'activity');
+end $$;
+reset role;
+do $$
+declare today date:=(statement_timestamp() at time zone 'Africa/Harare')::date;
+  subject uuid:=staff_detail_fixture.id(4); space uuid:=staff_detail_fixture.id(10);
+  stamp timestamptz; history jsonb;
+begin
+  assert (select active_days=array[today] from mushavo_internal.customer_usage where user_id=subject);
+  update mushavo_internal.customer_usage set active_days=array[today-31,today-30,today-29,today-7,today-6,today],
+    last_used_at=statement_timestamp()-interval '61 seconds' where user_id=subject;
+  update mushavo_internal.workspace_usage set last_used_at=statement_timestamp()-interval '61 seconds' where workspace_id=space;
+  history:=public.staff_directory_detail('user',subject)#>'{record,activity}';
+  assert history->>'days_7'='2' and history->>'days_30'='4','Boundary or stale day leaked into summaries';
+  perform mushavo_internal.prune_usage_days();
+  assert (select active_days=array[today-29,today-7,today-6,today] from mushavo_internal.customer_usage where user_id=subject);
+  perform staff_detail_fixture.actor(4);
+  perform public.record_workspace_visit(space);
+  select last_used_at into strict stamp from mushavo_internal.customer_usage where user_id=subject;
+  assert stamp=statement_timestamp() and (select last_used_at=stamp from mushavo_internal.workspace_usage where workspace_id=space);
+  update mushavo_internal.customer_usage set last_used_at=stamp-interval '1 millisecond' where user_id=subject;
+  perform public.record_workspace_visit(space);
+  assert (select last_used_at=stamp-interval '1 millisecond' from mushavo_internal.customer_usage where user_id=subject);
+  update mushavo_internal.customer_usage set last_used_at=stamp-interval '1 day',
+    active_days=array(select today-n from generate_series(30,1,-1) n) where user_id=subject;
+  perform public.record_workspace_visit(space);
+  assert (select cardinality(active_days)=30 and active_days[1]=today-29 and active_days[30]=today
+    from mushavo_internal.customer_usage where user_id=subject);
+end $$;
+set local role authenticated;
 
 select staff_detail_fixture.actor(2,'aal2');
 select set_config('request.path','/rpc/staff_invoice_detail',true);

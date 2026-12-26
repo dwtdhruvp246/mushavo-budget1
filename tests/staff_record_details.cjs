@@ -6,9 +6,13 @@ const ids = {
   familyPrice:'26000000-0000-4000-a000-000000000041', businessPrice:'26000000-0000-4000-a000-000000000042',
   retiredPrice:'26000000-0000-4000-a000-000000000043',
   invoice:'26000000-0000-4000-a000-000000000020', legacy:'26000000-0000-4000-a000-000000000021',
+  activeUser:'26000000-0000-4000-a000-000000000004',
   user:'26000000-0000-4000-a000-000000000003',workspace:'26000000-0000-4000-a000-000000000010'
 };
 const account={id:ids.user,name:'Eli Subscriber',email:'subscriber@example.invalid',profile_available:true};
+const activeUser={id:ids.activeUser,name:'Alex Member',email:'member@example.invalid',confirmed:true,
+  joined_at:'2026-12-15T22:20:00Z',last_used_at:'2026-12-25T22:01:00Z',last_sign_in_at:'2026-12-25T21:59:00Z',
+  activity:{days_7:3,days_30:6,since:'2026-12-16',today:'2026-12-26'},workspace_count:0,workspaces:[]};
 const workspace={id:ids.workspace,name:'Riverside household',kind:'Family',plan:'Family',role:'Owner',
   joined_at:'2025-04-03T12:00:00Z'};
 const summary={id:ids.invoice,plan:'Family',cycle:'Monthly',amount:'10.005',currency:'KWD',status:'Approved',
@@ -28,7 +32,7 @@ const prices = [
 
 function staffRecordLists(base) {
   return {...base,prices,platform_directory:[{wid:workspace.id,workspace:workspace.name,kind:'Family',plan:'Family',email:account.email}],
-    customer_access_directory:[{user_id:account.id,email:account.email,confirmed:true}],
+    customer_access_directory:[account,activeUser].map(u=>({user_id:u.id,email:u.email,confirmed:true})),
     invoices:invoices.map(row=>({...row,account_email:account.email,payer_name:row===summary?'Taylor <Payer>':null}))};
 }
 function staffRecordReply(endpoint,params,role) {
@@ -48,8 +52,9 @@ function staffRecordReply(endpoint,params,role) {
         created_at:workspace.joined_at,member_count:1,members:[member],seats:5,currency:'USD',
         status:'Active',billing_currency:'KWD',billing_cycle:'Monthly',last_used_at:'2026-10-08T08:31:00Z'};
     if(params.p_kind==='user' && params.p_id===account.id)
-      record={...account,confirmed:true,joined_at:workspace.joined_at,last_used_at:null,last_sign_in_at:null,
+      record={...account,confirmed:true,joined_at:workspace.joined_at,last_used_at:null,last_sign_in_at:null,activity:null,
         workspace_count:1,workspaces:[workspace]};
+    if(params.p_kind==='user' && params.p_id===activeUser.id) return {...empty,record:activeUser};
     const offset=params.p_offset||0;
     return record?{...empty,record,invoices:invoices.slice(offset,offset+20),invoice_total:invoices.length}:empty;
   }
@@ -78,7 +83,8 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,
   document.cookie='staff_details_fixture=1; path=/';
   await openList('Workspaces');
   await clickRecord(keys.workspace,'Riverside household');
-  expect(contains('subscriber@example.invalid') && contains('Last used') && contains('Account payment 1648'),
+  expect(contains('subscriber@example.invalid') && contains('Last used by any member') &&
+    contains('10:31 CAT') && contains('Account payment 1648'),
     'Workspace detail is missing account, activity or billing history');
   expect(fits(320),'Workspace record overflows at 320px');
   detail().querySelector('a[href*="payments=20"]').click();
@@ -99,13 +105,19 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,
   await openList('Users');
   await clickRecord(keys.user,'Eli Subscriber');
   expect(contains('Riverside household') && contains('Account payment 1648') && contains('Joined') &&
-    contains('No usage recorded') && contains('No sign-in recorded') && fits(1440),
+    contains('No usage recorded') && contains('No sign-in recorded') && contains('Available after privacy review') &&
+    !contains('0 active days') && fits(1440),
     'User profile is missing membership, dates, billing or unknown activity states');
   q('.staff-record-back').click();
   await until(()=>!detail() && link(keys.user) && !doc().location.search.includes('record='),
     'Back-to-list did not return to the user directory');
 
   await resize(320);
+  await clickRecord(keys.activeUser,'Alex Member');
+  expect(contains('26 Dec 2026, 00:01 CAT') && contains('25 Dec 2026, 23:59 CAT') &&
+    contains('Last 7 days') && contains('3 active days') && contains('Last 30 days') && contains('6 active days') &&
+    contains('Partial history since') && contains('Android 1.3.33') && fits(320),
+    'User activity needs distinct local times, active days and coverage that fit on a phone');
   await openList('Plans');
   expect(!link(keys.retiredPrice),'Inactive price appeared in the published list');
   await clickRecord(keys.familyPrice,'request instructions from the team');
