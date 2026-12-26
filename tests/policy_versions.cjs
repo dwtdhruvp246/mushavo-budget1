@@ -57,12 +57,9 @@ assert.match(privacy,/Support to review your account does not schedule deletion/
 assert.match(terms,/cannot approve or record payment of your own reimbursement claim/);
 assert.match(terms,/seven days to accept[\s\S]*previous Owner becomes a Member/);
 assert.match(terms,/separate from a request to cancel a subscription/);
-// The signed 1.3.33 app cannot indicate a new acknowledgement on signup.
-// The server returns the new pair for explicit review after sign-in.
-for(const [file,versions] of [['dist/auth.js',pair],
-  ['android-credentials/web/account-forms.js',{terms:'2026-12-24.1',privacy:'2026-12-24.1'}]]){
+for(const file of ['dist/auth.js','android-credentials/web/account-forms.js']){
   const js=fs.readFileSync(file,'utf8');
-  assert.ok(js.includes("signup_agreement:{action:'create_account',terms:'"+versions.terms+"',privacy:'"+versions.privacy+"'}"),file);
+  assert.ok(js.includes("signup_agreement:{action:'create_account',terms:'"+pair.terms+"',privacy:'"+pair.privacy+"'}"),file);
 }
 const review=fs.readFileSync('dist/policy-review.js','utf8');
 const summary=vm.runInNewContext(review.slice(review.indexOf('  function summary('),review.indexOf('  function canManage('))+'\nsummary');

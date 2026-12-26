@@ -148,7 +148,7 @@ window.phoneForms = (() => {
       if (!valid(view)) return;
       payload.password=values.password;
       payload.data={full_name:name,currency:values.currency,currencies:budgetingCurrencyCodes(values.currency,values.selected_currencies),
-        signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-24.1'}};
+        signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-26.1'}};
     } else if (mode==='resend') payload.type='signup';
     const recovery=mode==='forgot';
     const callback='https://mushavobudget.com'+(recovery?'/account-link/':'/confirm-email/');

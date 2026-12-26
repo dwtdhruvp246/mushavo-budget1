@@ -193,6 +193,11 @@ async function test(){
     dlg:{open:true,close(){this.open=false;state.closes++;}},session:stored,
     localStorage:{getItem:()=>state.stored},location:{replace(path){state.redirect=path;}},
     adminData:{pages:new Map()}});
+  if (process.argv[2]==='--android') {
+    context.sessionStorage=context.localStorage;
+    delete context.localStorage;
+    context.savedSession={flush:async()=>{state.flushes=(state.flushes||0)+1;}};
+  }
   run("adminPage = async () => { state.opens++; };");
   const initialRevision=run('staffRequest');
   state.stored=JSON.stringify({...stored,access_token:'refreshed'});
@@ -235,6 +240,7 @@ async function test(){
   assert.equal(steps[1].body.challenge_id,'fixture-challenge');
   assert.equal(context.session.user.id,stored.user.id);
   assert.equal(context.session.refresh_token,'rotated');
+  if (process.argv[2]==='--android') assert.equal(state.flushes,1,'Android must persist the verified session');
   assert.equal(state.opens,opens+1);
   for(const max of [0,1,3,5,9,11,51,111,999]){
     const scale=run(`chartScale(${max})`);

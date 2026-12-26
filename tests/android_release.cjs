@@ -180,12 +180,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
     for(const file of ['section-headers.js','section-headers.css','plan-comparison.js','plan-editor.js',
       'plan-editor.css','public.css','style.css','mushavo.css','unsaved-work.js','staff.css','workspace-billing.css']){
       const bytes=payload('assets/public/'+file);
-      // The website gained a responsive date axis after 1.3.33 was signed.
-      // Validate that immutable APK against its original styles until the next build.
-      if(file==='staff.css' && newest==='1.3.33'){
-        assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
-          '64bf2c174837adf764d918973bd5bf8145f45f9a6e3e54f36041157736a6cb3d','Unexpected 1.3.33 staff styles');
-      }else assert.ok(bytes.equals(fs.readFileSync(path.join('dist',file))),'Stale plan or header asset in APK '+file);
+      assert.ok(bytes.equals(fs.readFileSync(path.join('dist',file))),'Stale plan, chart or header asset in APK '+file);
       if(file.endsWith('.js'))new vm.Script(bytes.toString(),{filename:file});
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }
@@ -203,6 +198,9 @@ if (process.env.GITHUB_ACTIONS==='true') {
     // These scripts retain phone-only authentication and billing controls.
     // Compare just the shared renderers, independently of those differences.
     for (const [file,start,end] of [
+      ['staff.js','const activityPeriods=','function workQueues('],
+      ['staff.js','const staffHarareTime','function staffPriceTitle('],
+      ['staff.js','function staffWorkspaceDetail(','function staffInvoiceHistory('],
       ['staff.js','function staffPlanFeatures(','function staffPriceDetail('],
       ['staff.js','function staffPlanSwitches(','document.addEventListener('],
       ['workspace-billing.js','function planCard(','function catalogue(']
@@ -217,7 +215,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
     }
     console.log('Android plan preview, draft Back handling and shared section header assets verified.');
     execFileSync(process.execPath,[path.resolve('tests/password_mobile.cjs'),path.join(root,'dist')],{stdio:'inherit'});
-    for(const file of ['currency-data','currency-core','exchange','currencies','command-center','business-notices','budget-planner','runtime','app','workspace-frame','shared','business-ledger','business-receipts','spending-trends','family-hub','staff','transport']){
+    for(const file of ['currency-data','currency-core','exchange','currencies','command-center','business-notices','budget-planner','runtime','app','live-workspace','workspace-frame','shared','business-ledger','business-receipts','spending-trends','family-hub','staff','transport']){
       const bytes=execFileSync('unzip',['-p',apk,'assets/public/'+file+'.js']);
       const dest=path.join(root,'dist',file+'.js');
       fs.writeFileSync(dest,bytes);
@@ -230,9 +228,33 @@ if (process.env.GITHUB_ACTIONS==='true') {
     for(const asset of ['business-notices.js','business-notices.css','family-hub.css']){
       assert.ok(payload('assets/public/'+asset).equals(fs.readFileSync('dist/'+asset)),'Outdated notification asset '+asset);
     }
+    // Run the same period, role and activity regressions against the installed
+    // app scripts. No website script may stand in for a missing Android asset.
+    for (const test of ['staff_usage','staff_overview']) {
+      const check=path.join(root,'tests',test+'.cjs');
+      fs.copyFileSync(path.join(__dirname,test+'.cjs'),check);
+      execFileSync(process.execPath,[check,'--android'],{cwd:root,stdio:'inherit'});
+    }
+    execFileSync(process.execPath,[path.resolve('tests/workspace_visits.cjs'),path.join(root,'dist'),'--android'],{stdio:'inherit'});
+    for(const name of ['phone-policy.js','live-workspace.js','app.js']){
+      assert.ok(fs.existsSync(path.join(root,'dist',name)), 'Missing Android activity asset '+name);
+    }
+    execFileSync(process.execPath,[path.resolve('tests/android_activity.cjs'),path.join(root,'dist')],{stdio:'inherit'});
+    console.log('Signed Android service periods, local usage, activity reports and account switching passed.');
     const familyCheck=path.join(root,'tests','family_hub.cjs');
     fs.copyFileSync(path.join(__dirname,'family_hub.cjs'),familyCheck);
     execFileSync(process.execPath,[familyCheck],{stdio:'inherit'});
+    // 1.3.33 remains an optional download. It must ask for the new privacy
+    // review even though its bundled signup marker belongs to December 24.
+    if (versions.at(-2)==='1.3.33') {
+      const legacy=path.join(root,'prior');
+      fs.mkdirSync(legacy);
+      for (const file of ['account-forms.js','phone-policy.js','phone-policy.css','admin.html','app.html','staff.js','runtime.js','mobile.js']) {
+        const bytes=execFileSync('unzip',['-p',previous,'assets/public/'+file]);
+        fs.writeFileSync(path.join(legacy,file),bytes);
+      }
+      execFileSync(process.execPath,[path.resolve('tests/phone_policy.cjs'),legacy,'--legacy-1333'],{stdio:'inherit'});
+    }
     execFileSync(process.execPath,[path.resolve('tests/phone_policy.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/customer_screenshots.cjs'),path.join(root,'dist')],{stdio:'inherit'});
     execFileSync(process.execPath,[path.resolve('tests/settings_order.cjs'),path.join(root,'dist')],{stdio:'inherit'});

@@ -21,7 +21,8 @@ test('Usage, authentication and joining are distinct Harare times across midnigh
   assert.match(html,/2 Oct 2026, 01:45 CAT/);
   assert.match(html,/UTC\+2/);
   assert.match(html,/about a minute/);
-  assert.match(html,/Android 1\.3\.33 reports only workspace page loads/);
+  assert.match(html,/Android 1\.3\.34 activity can lag/);
+  assert.match(html,/Earlier Android versions report only workspace page loads/);
   assert.match(detail({last_used_at:null}),/No usage recorded/);
   assert.match(detail({last_sign_in_at:null}),/No sign-in recorded/);
   assert.doesNotMatch(html,/online now|live now/i);

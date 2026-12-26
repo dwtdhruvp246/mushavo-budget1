@@ -116,7 +116,7 @@ async function checkStaffRecordDetails({frame,doc,q,go,until,expect,resize,fits,
   await clickRecord(keys.activeUser,'Alex Member');
   expect(contains('26 Dec 2026, 00:01 CAT') && contains('25 Dec 2026, 23:59 CAT') &&
     contains('Last 7 days') && contains('3 active days') && contains('Last 30 days') && contains('6 active days') &&
-    contains('Partial history since') && contains('Android 1.3.33') && fits(320),
+    contains('Partial history since') && contains('Android 1.3.34') && fits(320),
     'User activity needs distinct local times, active days and coverage that fit on a phone');
   await openList('Plans');
   expect(!link(keys.retiredPrice),'Inactive price appeared in the published list');
