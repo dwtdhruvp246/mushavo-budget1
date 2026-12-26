@@ -357,6 +357,11 @@ let renderedGeneration = null;
 const visitReports = new Map();
 let currentWorkspaceVisit;
 
+// Zimbabwe uses Central Africa Time (UTC+2) throughout the year.
+function nextActivityMidnight(now) {
+  return now + 86400000 - (now + 2*3600000) % 86400000;
+}
+
 function recordWorkspaceVisit(scope) {
   currentWorkspaceVisit = {visit:workspaceVisit,user:scope.userId,workspace:scope.w.id};
   reportWorkspaceActivity();
@@ -396,8 +401,7 @@ function reportWorkspaceActivity() {
   }
   // A visit just before midnight must not suppress the next Zimbabwe day.
   // The server independently assigns its own timestamp and calendar date.
-  const untilMidnight = 86400000 - (now + 2*3600000) % 86400000;
-  const report = {until:now+Math.min(60000,untilMidnight)};
+  const report = {until:Math.min(now+60000,nextActivityMidnight(now))};
   visitReports.set(key,report);
   // Never delay navigation or poll. After a failure the next genuine use can
   // retry after 15, 30, then 60 seconds. Only the server timestamps a visit.
@@ -416,8 +420,9 @@ function onWorkspaceActivity(event) {
   if (event.type==='keydown' && (event.repeat || ['Alt','Control','Meta','Shift'].includes(event.key))) return;
   if (event.type==='wheel' && !event.deltaX && !event.deltaY) return;
   if (event.type==='online') {
-    const age = Date.now()-currentWorkspaceVisit.offlineAt;
-    if (!Number.isFinite(age) || age<0 || age>=60000) return;
+    const now = Date.now(), offlineAt = currentWorkspaceVisit.offlineAt;
+    const age = now-offlineAt;
+    if (!Number.isFinite(age) || age<0 || age>=60000 || now>=nextActivityMidnight(offlineAt)) return;
   }
   reportWorkspaceActivity();
 }

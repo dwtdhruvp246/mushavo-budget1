@@ -216,3 +216,12 @@ test('Only successful acknowledgement on a visible workspace records the newly e
     if(scenario==='hidden'){x.hide(false);assert.deepEqual(x.times(),[0,5000]);}
   }
 });
+
+test('Network recovery alone cannot turn yesterday’s offline visit into an active day',async()=>{
+  const x=fixture(),midnight=13*3600000;
+  x.at(midnight-5000);x.ctx.navigator.onLine=false;await x.render();
+  x.at(midnight+5000);x.ctx.navigator.onLine=true;x.fire('online');
+  assert.deepEqual(x.times(),[]);
+  x.at(midnight+6000);x.fire('pointerdown');
+  assert.deepEqual(x.times(),[midnight+6000]);
+});
