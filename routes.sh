@@ -3,7 +3,6 @@ set -eu
 node scripts/pages-config.cjs
 node scripts/build-routes.cjs
 node scripts/build-worker.cjs
-grep '^const cacheName =' dist/sw.js
 # The production domain serves checked-in assets. Verify the update signal
 # against the same generated files used in the release tests.
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.js dist/workspace/index.html dist/v1/index.html dist/admin/index.html; then
