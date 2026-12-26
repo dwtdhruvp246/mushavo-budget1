@@ -337,7 +337,7 @@ function staffFacts(title,facts,note='') {
   return '<section class="staff-panel"><h3>'+safe(title)+'</h3><dl class="staff-facts">'+facts.join('')+'</dl>'+
     (note?'<p class="staff-related-meta">'+safe(note)+'</p>':'')+'</section>';
 }
-const staffUsageNote='Web activity can lag by about a minute. Android 1.3.33 reports only workspace page loads.';
+const staffUsageNote='Web and Android 1.3.34 activity can lag by about a minute. Earlier Android versions report only workspace page loads.';
 function staffAccountActivity(user) {
   const facts=[
     staffFact('Last used',staffRecordDate(user.last_used_at,staffHarareTime),'No usage recorded'),
@@ -1787,7 +1787,7 @@ const staffBell=(()=>{
 
 // Bump this only after installing and checking the corresponding website APK.
 // It prefills the first draft, never overrides saved values or publishes a notice.
-const androidDownloadVersion='1.3.33';
+const androidDownloadVersion='1.3.34';
 // The website reads the latest revision on demand so opening Settings needs
 // only the navigation request. Never cache a draft in navigation history.
 function staffAndroidPanel() {

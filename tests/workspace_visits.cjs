@@ -3,7 +3,9 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const source=fs.readFileSync(path.join(process.argv[2]||path.join(__dirname,'../dist'),'app.js'),'utf8');
+const android=process.argv[3]==='--android';
+const read=name=>fs.readFileSync(path.join(process.argv[2]||path.join(__dirname,'../dist'),name),'utf8');
+const source=read('app.js');
 function portion(start,end) {
   const i=source.indexOf(start),j=source.indexOf(end,i);
   assert.ok(i>=0&&j>i,start);
@@ -46,6 +48,10 @@ function fixture() {
       if(ctx.hang)await new Promise((_,reject)=>opts?.signal?.addEventListener('abort',()=>reject(Error('Timeout'))));
     }
   });
+  if(android){
+    ctx.checkWorkspaceBadge=()=>{};
+    ctx.sessionStorage={setItem(){}};
+  }
   vm.runInContext(code,ctx);
   function fire(type,props={}) {
     for(const fn of events[type]||[]) fn({type,isTrusted:true,button:0,isPrimary:true,...props});
@@ -169,19 +175,45 @@ test('First interaction after midnight in Zimbabwe starts a new active day insid
   assert.deepEqual(x.times(),[midnight-8000,midnight]);
 });
 
-// Exercise the actual website review, including account and document checks.
+if(android) test('Android resume waits for unlock, access checks and a visible workspace',async()=>{
+  const x=fixture();
+  x.ctx.locked=true;await x.render();
+  const resume=()=>x.fire('phone-access-ready',{isTrusted:false});
+  resume();assert.deepEqual(x.times(),[]);
+  x.ctx.locked=false;x.hide(true);resume();assert.deepEqual(x.times(),[]);
+  x.ctx.document.hidden=false;
+  x.ctx.session.appAccess.staff_mfa_required=true;resume();assert.deepEqual(x.times(),[]);
+  x.ctx.session.appAccess.staff_mfa_required=false;
+  resume();resume();x.fire('pointerdown');
+  assert.deepEqual(x.times(),[0]);
+  x.at(61000);x.ctx.session.user.id='other';resume();assert.deepEqual(x.times(),[0]);
+});
+
+if(android) test('Android background refresh does not count as use',async()=>{
+  const x=fixture();await x.render();
+  x.at(61000);await x.ctx.showWorkspaceSection({passiveRefresh:true});
+  assert.deepEqual(x.times(),[0]);
+  x.fire('pointerdown');assert.deepEqual(x.times(),[0,61000]);
+  const live=read('live-workspace.js');
+  const refreshes=live.match(/(?:showWorkspaceSection|workspace)\s*\([^)]*\)/g)||[];
+  assert.ok(refreshes.length>=2 && refreshes.every(call=>/passiveRefresh:\s*true/.test(call)),
+    'Every automatic workspace refresh must identify itself');
+});
+
+// Exercise the shipped review, including account and document checks.
 // A pre-existing receipt or a mere status check must not duplicate the visit.
 test('Only successful acknowledgement on a visible workspace records the newly eligible day',async()=>{
-  const review=fs.readFileSync(path.join(process.argv[2]||path.join(__dirname,'../dist'),'policy-review.js'),'utf8');
+  const review=read(android?'phone-policy.js':'policy-review.js');
   const {terms,privacy}=require('../dist/policy-content.js').versions;
   for(const scenario of ['accept','already','stale','wrong-account','hidden','sign-out','locked','moved']){
     const x=fixture(),c=x.ctx;
     await x.render();
     const click={},box={checked:true},button={hasAttribute:key=>key==='data-policy-accept'};
+    const confirm={disabled:true,focus(){}};
     const dialog={
       setAttribute(){},removeAttribute(){},remove(){},replaceChildren(){},showModal(){this.open=true;},close(){this.open=false;},
       addEventListener(name,fn){click[name]=fn;},querySelectorAll:()=>[],
-      querySelector:selector=>({'[data-policy-check]':box,'[data-policy-accept]':button,
+      querySelector:selector=>({'[data-policy-check]':box,'[data-policy-accept]':android?confirm:button,input:box,'[data-signout]':{},
         '[role=alert]':{},h2:{focus(){}}})[selector]||null
     };
     c.safe=String;c.clearTimeout=()=>{};c.notify=()=>{};c.Date.parse=Date.parse;
@@ -205,11 +237,15 @@ test('Only successful acknowledgement on a visible workspace records the newly e
         privacy_version:scenario==='stale'?'2026-12-24.1':privacy};
     };
     vm.runInContext(review,c);
-    c.policyReview.mount({});await settle();
+    (android?c.window.phonePolicy:c.policyReview).mount({});await settle();
     assert.deepEqual(x.times(),[0]);
     if(scenario==='already'){assert.ok(!dialog.open);continue;}
     assert.ok(dialog.open&&dialog.innerHTML.includes('data-policy-summary'));
-    x.at(5000);click.click({target:{closest:()=>button},stopPropagation(){}});await settle();
+    x.at(5000);
+    if(android){
+      box.checked=true;box.onchange();await confirm.onclick();
+    }else click.click({target:{closest:()=>button},stopPropagation(){}});
+    await settle();
     assert.deepEqual(submitted,{p_terms:terms,p_privacy:privacy});
     if(scenario==='accept')x.fire('pointerdown');
     assert.deepEqual(x.times(),scenario==='accept'?[0,5000]:[0],scenario);

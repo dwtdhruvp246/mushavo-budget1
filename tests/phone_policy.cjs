@@ -10,10 +10,11 @@ const dir=sourceOnly?path.resolve(__dirname,'../android-credentials/web'):proces
 assert.ok(dir&&path.isAbsolute(dir),'Supply the absolute directory of extracted APK assets');
 const read=name=>fs.readFileSync(path.join(dir,name),'utf8');
 const file=name=>pathToFileURL(path.join(dir,name)).href;
-// Signed 1.3.33 still ships the previous signup disclosure and summary.
-const version='2026-12-24.1';
+const legacy=process.argv[3]==='--legacy-1333';
 const current=require('../dist/policy-content.js').versions;
-assert.ok(read('account-forms.js').includes("signup_agreement:{action:'create_account',terms:'"+version+"',privacy:'"+version+"'}"));
+const offered=legacy?{terms:'2026-12-24.1',privacy:'2026-12-24.1'}:current;
+const next=legacy?current:{terms:current.terms,privacy:'2027-01-01.1'};
+assert.ok(read('account-forms.js').includes("signup_agreement:{action:'create_account',terms:'"+offered.terms+"',privacy:'"+offered.privacy+"'}"));
 const phone=read('phone-policy.js');
 const helpers=code=>{
   const start=code.indexOf('  function canManage('),end=code.indexOf('  function policyLink(');
@@ -24,8 +25,16 @@ assert.equal(helpers(phone),helpers(fs.readFileSync(path.resolve(__dirname,'../d
   'Limited cancellation controls must agree across clients');
 const summary=vm.runInNewContext(phone.slice(phone.indexOf('  function summary('),phone.indexOf('  function canManage('))+'\nsummary');
 assert.equal(summary('2026-12-21.2','2026-12-21.3'),'');
-assert.match(summary(version,version),/15 days[\s\S]*Family[\s\S]*Business[\s\S]*password manager/);
-assert.equal(summary(current.terms,current.privacy),'','Never describe a new version with a stale summary');
+if(legacy){
+  assert.match(summary(offered.terms,offered.privacy),/15 days[\s\S]*Family[\s\S]*Business[\s\S]*password manager/);
+}else{
+  const web=fs.readFileSync(path.resolve(__dirname,'../dist/policy-review.js'),'utf8');
+  const text=source=>source.slice(source.indexOf('  function summary('),source.indexOf('  function canManage('));
+  assert.equal(text(phone),text(web),'Same policy change summary on phone and web');
+  assert.match(summary(offered.terms,offered.privacy),/active days[\s\S]+Zimbabwe time[\s\S]+Super Admins[\s\S]+7 and 30 days/);
+  assert.equal(summary('2026-12-24.1','2026-12-24.1'),'');
+}
+assert.equal(summary(next.terms,next.privacy),'','Never describe a new version with a stale summary');
 if(sourceOnly){
   console.log('Policy text and signup marker checks passed. Source-only mode skips APK and browser interactions.');
   process.exit(0);
@@ -40,12 +49,12 @@ assert.match(read('staff.js'),/phonePolicy\?\.mount\(document.getElementById\(['
 assert.match(read('runtime.js'),/window\.phonePolicy\?\.clear\(\)/);
 assert.match(read('mobile.js'),/mobileLinks = new Set\(\['\/privacy'.*'\/terms'/);
 
-async function exercise(version,current){
+async function exercise(offered,next){
   const check=(value,label)=>{if(!value)throw Error(label);};
   const el=query=>document.querySelector(query);
   const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
   const tap=async query=>{const target=el(query);check(target&&!target.disabled,'Unavailable '+query);target.click();await tick();};
-  const pair={terms_version:version,privacy_version:version,user_id:'alice',accepted_at:null};
+  const pair={terms_version:offered.terms,privacy_version:offered.privacy,user_id:'alice',accepted_at:null};
   const request={kind:'workspace',status:'Scheduled',id:'w',workspace_name:'<script> Example',
     can_cancel:true,due_at:'2030-01-10T02:00:00Z'};
   let record=pair,locked=false,changes=0,reads=0,accepts=0,stale=false,seenRole=false,failures=2;
@@ -75,7 +84,7 @@ async function exercise(version,current){
       accepts++;
       check(body.p_terms===record.terms_version&&body.p_privacy===record.privacy_version,'Wrong pair submitted');
       if(stale){
-        stale=false;record={...pair,terms_version:current.terms,privacy_version:current.privacy};
+        stale=false;record={...pair,terms_version:next.terms,privacy_version:next.privacy};
         throw Object.assign(Error(),{code:'22023'});
       }
       seenRole=!!session.appAccess.staff_role;
@@ -97,7 +106,7 @@ async function exercise(version,current){
   await tap(retry);
   check(el(panel)&&el('[data-policy-summary]')&&!el(box).checked&&el(accept).disabled,'Missing explicit review');
   check(el(panel).scrollWidth<=el(panel).clientWidth+1,'Dialog has horizontal overflow');
-  check(el('a[href="/terms"]')?.textContent.includes(version)&&el('a[href="/privacy"]')?.textContent.includes(version),
+  check(el('a[href="/terms"]')?.textContent.includes(offered.terms)&&el('a[href="/privacy"]')?.textContent.includes(offered.privacy),
     'Document links and offered versions');
   await tap(box);
   await tap('[data-policy-requests]');
@@ -113,8 +122,8 @@ async function exercise(version,current){
   check(changes===1&&accepts===0&&el(panel)&&el('[data-policy-result]').textContent.includes('cancelled'),'Cancellation must not accept or close review');
   await tap(box);stale=true;await tap(accept);
   check(el(panel)&&!el(box).checked&&el(accept).disabled&&!el('[data-policy-summary]')&&
-    el('a[href="/terms"]').textContent.includes(current.terms)&&
-    el('a[href="/privacy"]').textContent.includes(current.privacy),'A changed policy needs fresh review');
+    el('a[href="/terms"]').textContent.includes(next.terms)&&
+    el('a[href="/privacy"]').textContent.includes(next.privacy),'A changed policy needs fresh review');
   await tap(box);await tap(accept);
   check(!el(panel)&&accepts===2,'No valid customer receipt');
   reset();
@@ -155,7 +164,7 @@ try{
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src file: \'unsafe-inline\'; style-src file: \'unsafe-inline\'">'+
     '<link rel="stylesheet" href="'+file('phone-policy.css')+'"><style>:root{--mb-safe-top:0px;--mb-safe-bottom:0px;--mb-font:sans-serif}</style>'+
     '<body><main></main><output>pending</output><script src="'+file('phone-policy.js')+'"></script>'+
-    '<script>const report=s=>document.querySelector("output").textContent=s;('+exercise.toString()+')('+JSON.stringify(version)+','+JSON.stringify(current)+
+    '<script>const report=s=>document.querySelector("output").textContent=s;('+exercise.toString()+')('+JSON.stringify(offered)+','+JSON.stringify(next)+
     ').then(()=>report("passed")).catch(e=>report(e.message));</script>');
   const result=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
     '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(temp,'profile'),
