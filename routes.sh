@@ -10,6 +10,9 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.
   grep '^const cacheName =' dist/sw.js
   exit 1
 fi
+if [ "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}" = "push/audit/prepare-1334-android" ]; then
+  bash android-credentials/activity-134/check.sh
+fi
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
