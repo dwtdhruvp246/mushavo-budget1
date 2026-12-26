@@ -362,6 +362,16 @@ function recordWorkspaceVisit(scope) {
   reportWorkspaceActivity();
 }
 
+// The opening visit may have preceded acknowledgement. Give the first
+// eligible visit its own chance, still subject to all foreground checks.
+function workspacePolicyAccepted(user) {
+  const current = currentWorkspaceVisit;
+  if (!current || current.user!==user || current.visit!==workspaceVisit || current.reviewed) return;
+  current.reviewed = true;
+  visitReports.delete(current.user + '/' + current.workspace);
+  reportWorkspaceActivity();
+}
+
 // Only the last settled screen can report. Loading, failed access checks,
 // redraws and background work must never advance the user's last visit.
 function reportWorkspaceActivity() {

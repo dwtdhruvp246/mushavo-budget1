@@ -271,7 +271,10 @@ globalThis.policyReview = (() => {
       if (!current()) return changedAccount();
       if (!verified(result) || !result.accepted_at) throw Error();
       receipt(result);
-      if (!onNotice) notify('Agreement recorded. You can check it on either policy page.');
+      if (!onNotice) {
+        notify('Agreement recorded. You can check it on either policy page.');
+        globalThis.workspacePolicyAccepted?.(owner);
+      }
     } catch (e) {
       if (request!==generation) return;
       if (!current()) return changedAccount();

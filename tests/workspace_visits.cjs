@@ -168,3 +168,51 @@ test('First interaction after midnight in Zimbabwe starts a new active day insid
   x.at(midnight+4000);x.fire('keydown',{key:'Enter'});
   assert.deepEqual(x.times(),[midnight-8000,midnight]);
 });
+
+// Exercise the actual website review, including account and document checks.
+// A pre-existing receipt or a mere status check must not duplicate the visit.
+test('Only successful acknowledgement on a visible workspace records the newly eligible day',async()=>{
+  const review=fs.readFileSync(path.join(process.argv[2]||path.join(__dirname,'../dist'),'policy-review.js'),'utf8');
+  const {terms,privacy}=require('../dist/policy-content.js').versions;
+  for(const scenario of ['accept','already','stale','wrong-account','hidden','sign-out','locked','moved']){
+    const x=fixture(),c=x.ctx;
+    await x.render();
+    const click={},box={checked:true},button={hasAttribute:key=>key==='data-policy-accept'};
+    const dialog={
+      setAttribute(){},removeAttribute(){},remove(){},replaceChildren(){},showModal(){this.open=true;},close(){this.open=false;},
+      addEventListener(name,fn){click[name]=fn;},querySelectorAll:()=>[],
+      querySelector:selector=>({'[data-policy-check]':box,'[data-policy-accept]':button,
+        '[role=alert]':{},h2:{focus(){}}})[selector]||null
+    };
+    c.safe=String;c.clearTimeout=()=>{};c.notify=()=>{};c.Date.parse=Date.parse;
+    c.localStorage.getItem=()=>JSON.stringify(c.session);
+    c.document.createElement=()=>dialog;c.document.body={append(){}};
+    c.document.querySelector=s=>s.startsWith('meta')?{content:terms+' '+privacy}:null;
+    const stamp='2026-12-26T09:00:05Z';
+    const initial={user_id:'first',terms_version:terms,privacy_version:privacy,accepted_at:scenario==='already'?stamp:null};
+    const workspaceRpc=c.rpc;
+    let submitted;
+    c.rpc=async(name,args,opts)=>{
+      if(name==='policy_acceptance_status')return initial;
+      if(name!=='accept_policies')return workspaceRpc(name,args,opts);
+      submitted={...args};
+      if(scenario==='sign-out')c.session=null;
+      if(scenario==='locked')c.locked=true;
+      if(scenario==='moved')c.location.search='?workspace=elsewhere';
+      if(scenario==='hidden')x.hide(true);
+      return {...initial,accepted_at:stamp,
+        user_id:scenario==='wrong-account'?'second':'first',
+        privacy_version:scenario==='stale'?'2026-12-24.1':privacy};
+    };
+    vm.runInContext(review,c);
+    c.policyReview.mount({});await settle();
+    assert.deepEqual(x.times(),[0]);
+    if(scenario==='already'){assert.ok(!dialog.open);continue;}
+    assert.ok(dialog.open&&dialog.innerHTML.includes('data-policy-summary'));
+    x.at(5000);click.click({target:{closest:()=>button},stopPropagation(){}});await settle();
+    assert.deepEqual(submitted,{p_terms:terms,p_privacy:privacy});
+    if(scenario==='accept')x.fire('pointerdown');
+    assert.deepEqual(x.times(),scenario==='accept'?[0,5000]:[0],scenario);
+    if(scenario==='hidden'){x.hide(false);assert.deepEqual(x.times(),[0,5000]);}
+  }
+});
