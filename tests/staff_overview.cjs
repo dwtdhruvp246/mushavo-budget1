@@ -21,6 +21,34 @@ async function test(){
   assert.equal(month[0].start,Date.parse('2026-10-03T00:00:00Z'));
   const leap=json("staffActivityBuckets([{buckets:[{day:'2024-02-29',count:5}]}],new Date('2024-03-01T00:01:00Z'),7)");
   assert.deepEqual(leap.map(bin=>bin.total),[0,0,0,0,0,5,0]);
+  context.anchor=new Date('2024-03-01T00:05:20.000Z');
+  context.sparse=[{key:'tickets',label:'Tickets',buckets:[],extended:{
+    days:[['2023-12-02',1000],['2023-12-03',100],['2024-01-31',1],['2024-02-01',2],
+      ['2024-02-25',3],['2024-02-26',4],['2024-02-29',5],['2024-03-01',6],['2024-03-02',1000]]
+      .map(([day,count])=>({day,count})),
+    months:[['2023-12-01',100],['2024-01-01',1],['2024-02-01',14],['2024-03-01',6],['2024-04-01',1000]]
+      .map(([month,count])=>({month,count})),
+    hours:[{slot:0,count:5},{slot:5,count:6}]
+  }}];
+  const bins=period=>json('staffActivityBuckets(sparse,anchor,"'+period+'")');
+  const hours=bins('24h');
+  assert.deepEqual(hours.map(b=>b.total),[5,0,0,0,0,6]);
+  assert.equal(hours[0].start,Date.parse('2024-02-29T00:05:20Z'));
+  assert.equal(hours.at(-1).end,context.anchor.getTime());
+  assert.deepEqual(bins('week').map(b=>b.total),[4,0,0,5,6],'Weeks start on Monday UTC');
+  assert.deepEqual(bins('today').map(b=>b.total),[6]);
+  assert.deepEqual(bins('yesterday').map(b=>b.total),[5]);
+  assert.deepEqual(bins('month').map(b=>b.total),[6],'The first day must not include future rows');
+  const previous=bins('last-month');
+  assert.equal(previous.at(-1).end,Date.parse('2024-02-29T00:00:00Z'));
+  assert.equal(previous.reduce((sum,b)=>sum+b.total,0),14);
+  assert.equal(bins('90').length,6);
+  assert.equal(bins('90').reduce((sum,b)=>sum+b.total,0),121);
+  assert.deepEqual(bins('year').map(b=>b.total),[1,14,6]);
+  const december=json("staffActivityBuckets(sparse,new Date('2024-01-01T00:00:00Z'),'last-month')");
+  assert.equal(december[0].start,Date.parse('2023-12-01T00:00:00Z'));
+  assert.equal(december.at(-1).end,Date.parse('2023-12-31T00:00:00Z'));
+  assert.equal(december.reduce((sum,b)=>sum+b.total,0),1100);
   assert.deepEqual(json("permittedStaffTabs('Support')"),['Dashboard','Enquiries','Support']);
   assert.deepEqual(json("permittedStaffTabs('Finance')"),['Dashboard','Finance']);
   assert.deepEqual(json("permittedStaffTabs('other')"),[]);
@@ -145,6 +173,20 @@ async function test(){
   assert.deepEqual(Array.from(analytics.services,s=>s.label),['Enquiries','Tickets','Invoices']);
   assert.deepEqual(json("renderStaffPage('Dashboard','Finance',snapshot).overview.services.map(s=>s.tab)"),['Finance']);
   assert.equal(run("renderStaffPage('Dashboard','Support',snapshot).overview.workspaces"),null);
+  context.location={search:'?tab=Dashboard&period=__proto__'};
+  assert.equal(String(run('activityPeriod()')),'7');
+  const chart=(role,period)=>run("activityChart(renderStaffPage('Dashboard','"+role+"',snapshot).overview,'"+period+"')");
+  assert.match(chart('Super Admin','7'),/<b>6<\/b>/);
+  assert.match(chart('Super Admin','30'),/<b>6<\/b>/);
+  assert.match(chart('Super Admin','90'),/unavailable/i);
+  assert.doesNotMatch(chart('Super Admin','90'),/No new activity|staff-chart-total/);
+  services.forEach((service,i)=>service.extended={days:[],hours:[],months:[{month:'2026-01-01',count:2**i}]});
+  assert.match(chart('Super Admin','24h'),/No new activity/);
+  assert.match(chart('Super Admin','year'),/<b>7<\/b>/);
+  assert.match(chart('Support','year'),/<b>3<\/b>/);
+  assert.doesNotMatch(chart('Support','year'),/Invoices/);
+  assert.match(chart('Finance','year'),/<b>4<\/b>/);
+  assert.doesNotMatch(chart('Finance','year'),/Enquiries|Tickets/);
   const stored={access_token:'current',user:{id:'fixture-one'},appAccess:{staff_role:'Support'}};
   const state={stored:JSON.stringify(stored),clears:0,closes:0,redirect:null,opens:0};
   Object.assign(context,{state,loc:()=>'/admin',root:{replaceChildren(){state.clears++;}},

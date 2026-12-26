@@ -270,7 +270,7 @@ if (type === 'signup') {
   const {price} = await signupSelection();
   const signup = await submitSignup({email:v.email,password:v.password,data:{
     full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies),
-    signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-24.1'},
+    signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-26.1'},
     ...(price ? {signup_price:price} : {})
   }});
   if (price) sessionStorage.setItem('mb.intent', price);

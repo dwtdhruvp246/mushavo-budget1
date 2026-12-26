@@ -180,7 +180,12 @@ if (process.env.GITHUB_ACTIONS==='true') {
     for(const file of ['section-headers.js','section-headers.css','plan-comparison.js','plan-editor.js',
       'plan-editor.css','public.css','style.css','mushavo.css','unsaved-work.js','staff.css','workspace-billing.css']){
       const bytes=payload('assets/public/'+file);
-      assert.ok(bytes.equals(fs.readFileSync(path.join('dist',file))),'Stale plan or header asset in APK '+file);
+      // The website gained a responsive date axis after 1.3.33 was signed.
+      // Validate that immutable APK against its original styles until the next build.
+      if(file==='staff.css' && newest==='1.3.33'){
+        assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
+          '64bf2c174837adf764d918973bd5bf8145f45f9a6e3e54f36041157736a6cb3d','Unexpected 1.3.33 staff styles');
+      }else assert.ok(bytes.equals(fs.readFileSync(path.join('dist',file))),'Stale plan or header asset in APK '+file);
       if(file.endsWith('.js'))new vm.Script(bytes.toString(),{filename:file});
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }

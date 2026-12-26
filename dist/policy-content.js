@@ -2,14 +2,14 @@
 
 // The build renders these notices as HTML. Only their own pages load this script.
 const policyContent = (() => {
-  const versions = Object.freeze({terms:'2026-12-24.1', privacy:'2026-12-24.1'});
+  const versions = Object.freeze({terms:'2026-12-24.1', privacy:'2026-12-26.1'});
   function section(id, title, content) {
     return `<section id="${id}" class="policy-section" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${title}</h2>${content}</section>`;
   }
-  function page(version, title, intro, sections) {
+  function page(version, updated, title, intro, sections) {
     return `<header class="public-heading" data-policy-version="${version}"><h1>${title}</h1><p class="pub-lede">${intro}</p>
-      <p class="policy-date">Version ${version} · Updated <time datetime="2026-12-24">24 December 2026</time></p></header>
+      <p class="policy-date">Version ${version} · Updated <time datetime="${version.slice(0,10)}">${updated}</time></p></header>
       <div class="policy-body">${sections.join('')}</div>`;
   }
   function operator() {
@@ -22,7 +22,7 @@ const policyContent = (() => {
         '<p>Use the form below only if you want Support to review a request. This does not start the 15-day period.</p>'+
         '<div data-account-deletion><button type="button" class="dark" data-privacy-action="open">Request a Support review</button><p role="status" data-privacy-feedback></p></div>'
       : '<p><a class="pub-link" href="/sign-in?next=privacy">Sign in to review account deletion</a></p>';
-    return page(versions.privacy, 'Privacy policy', 'How Mushavo Budget handles information on the website and in the Android app. You can <a href="#requests">download your data or request deletion</a> and <a href="#changes">review what changed</a>.', [
+    return page(versions.privacy, '26 December 2026', 'Privacy policy', 'How Mushavo Budget handles information on the website and in the Android app. You can <a href="#requests">download your data or request deletion</a> and <a href="#changes">review what changed</a>.', [
       operator(),
       section('information', 'What you share with Mushavo', `
         <p>We use your name, email address and sign-in details to set up and protect your account. You choose your currencies and decide which bills, purchases, amounts, dates, cash movements, names, notes and receipt files to enter.</p>
@@ -53,7 +53,9 @@ const policyContent = (() => {
         <p>We keep the payment country you select when requesting payment instructions. Finance and Super Admin staff can review your account, invoice, payer name, payment reference and proof to verify a subscription payment.</p>
         <p>To check changes to paid access, verified Super Admins can review subscription history. It can show the workspace owner, staff member, previous and new plan details, dates, places and the reason for a staff grant.</p>`),
       section('services', 'Sign-in, storage and service providers', `
-        <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. To help with enquiries, Super Admin staff can see when an account joined and last signed in. We also record the latest visit to each account and workspace.</p>
+        <p>Cloudflare hosts mushavobudget.com. Supabase handles account sign-in, the database and private file storage. Super Admins can see when an account joined and last signed in.</p>
+        <p id="account-activity"><strong>Account activity.</strong> To help with enquiries and understand how people use Mushavo, we record the most recent visit to your account and to each workspace. After you acknowledge this Privacy policy, we also keep the dates your account was active during the last 30 calendar days, including today, using Zimbabwe time. Using several workspaces on the same day counts as one active day.</p>
+        <p>Only Super Admins can see the active day counts. The staff view shows totals for the last 7 and 30 days and omits individual dates. We collect no details of individual actions, workspace contents or time spent for these counts.</p>
         <p>Some processing takes place outside Zimbabwe. Our main Supabase database is in Germany. Hosting, email and notification providers may process data in other countries when they deliver these services. You can ask us about the providers and safeguards relevant to your information.</p>
         <p>Your browser keeps a sign-in session and can save appearance preferences and site files on your device. The Android app saves your user ID and a sign-in credential in an encrypted file on your device so you can stay signed in. This sign-in file does not contain your password. Sign out before sharing a device.</p>
         <p><strong>Saved passwords are optional.</strong> Your browser or Android password manager, such as Google Password Manager, can offer to fill, save or update your email address and password. The Android app receives the account details you select and can send the verified details to your chosen provider to offer a save. Mushavo does not need access to your other saved accounts. The provider controls storage and syncing. You can decline and type the details yourself. Signing out or deleting your Mushavo account does not remove a copy saved with your provider. Manage or delete that copy in the password manager.</p>
@@ -78,7 +80,7 @@ const policyContent = (() => {
         <p>We delete or anonymise records when their purpose ends. A legal duty, investigation or unresolved claim may delay disposal. We review exceptions at least every 90 days. Any backup copies remain restricted until their rotation expires. When restoring data, we check completed closures before allowing access. You can ask us which retention rule applies to your information.</p>
         <p>Removing a member from a Family ends their workspace access. The Family keeps its existing payment history, including attached receipts and any saved names of the person responsible, the payer and the person who recorded the payment.</p>`),
       section('changes', 'Policy updates and your choices', `
-        <p>This version explains <a href="#requests">downloads and the 15-day deletion process</a>, <a href="#retention">retention</a>, <a href="#members">Family contacts</a>, <a href="#business-history">Business history and exports</a>, <a href="#notifications">notifications</a> and <a href="#services">optional password managers</a>.</p>
+        <p>This version explains <a href="#account-activity">how we count active days</a>, how long we keep the dates and who can see the totals. The Terms of use are unchanged.</p>
         <p>When you accept the <a href="/terms">Terms of use</a> and acknowledge this Privacy policy, we record your account ID, both version numbers and the time you confirmed. This helps us identify which documents you reviewed and when to ask you to review changes. Confirmation leaves your marketing, notification and reminder choices unchanged.</p>`),
       section('requests', 'Access, objections, corrections and deletion', `
         <p>You can ask how we use your information, object to its use and request correction or deletion of inaccurate or misleading information. You can object to direct marketing at any time, free of charge. Use the privacy form or switch off promotions in Push notifications.</p>
@@ -93,7 +95,7 @@ const policyContent = (() => {
     ]);
   }
   function terms() {
-    return page(versions.terms, 'Terms of use', 'Using Mushavo Budget on the website and Android. You can <a href="#subscriptions">check plan and renewal rules</a>, <a href="#refunds">ask about a refund</a> or <a href="#changes">review what changed</a>.', [
+    return page(versions.terms, '24 December 2026', 'Terms of use', 'Using Mushavo Budget on the website and Android. You can <a href="#subscriptions">check plan and renewal rules</a>, <a href="#refunds">ask about a refund</a> or <a href="#changes">review what changed</a>.', [
       operator(),
       section('recording', 'Recording bills, payments and savings', `
         <p>Mushavo Budget helps you plan and record your finances. We do not hold your funds, make payments for you or provide financial advice. Pay the person or supplier through your usual bank, card, mobile-money service or cash arrangement. Then enter the payment and any receipt in Mushavo.</p>

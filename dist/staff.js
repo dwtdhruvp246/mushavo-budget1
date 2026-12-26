@@ -128,23 +128,61 @@ function workspaceMix(w) {
       <span><strong>${staffNumber.format(w.total)}</strong><small>${w.total===1?'workspace':'workspaces'}</small></span></div>
       <ul class="staff-mix-key" aria-label="Workspace counts and percentages">${rows.join('')}</ul></div></article>`;
 }
-function activityPeriod() { return new URLSearchParams(location.search).get('period')==='30'?30:7; }
-function staffActivityBuckets(services, now, days) {
-  const start=firstUtcDay(now,days);
-  const span=days===30?5:1;
-  const bins=Array.from({length:days/span},(_,i)=>({
-    start:start+i*span*utcDay, end:start+((i+1)*span-1)*utcDay, counts:services.map(()=>0),total:0
-  }));
-  services.forEach(({buckets},sourceIndex)=>{
-    for(const {day,count} of buckets){
-      const date=Date.parse(day+'T00:00:00Z');
-      const bin=bins[Math.floor((date-start)/(span*utcDay))];
-      if(bin && date<=now.getTime()) {
-        bin.counts[sourceIndex]+=count;
-        bin.total+=count;
-      }
+const activityPeriods=new Map([
+  ['24h','Last 24 hours'],['today','Today'],['yesterday','Yesterday'],
+  ['week','This week'],['7','Last 7 days'],['month','This month'],['last-month','Last month'],
+  ['30','Last 30 days'],['90','Last 90 days'],['year','This year']
+]);
+function activityPeriod(value=new URLSearchParams(location.search).get('period')) {
+  return activityPeriods.has(String(value))?String(value):'7';
+}
+// Use the server snapshot for both the latest instant and every calendar boundary.
+function staffActivityBuckets(services,now,value) {
+  const period=activityPeriod(value),year=now.getUTCFullYear(),month=now.getUTCMonth();
+  const today=firstUtcDay(now,1);
+  const bin=(start,end)=>({start,end,counts:services.map(()=>0),total:0});
+  let bins,rows,index;
+  if (period==='24h') {
+    const start=now.getTime()-utcDay,step=utcDay/6;
+    bins=Array.from({length:6},(_,i)=>bin(start+i*step,start+(i+1)*step));
+    rows=s=>s.extended?.hours;
+    index=row=>row.slot;
+  } else if (period==='year') {
+    bins=Array.from({length:month+1},(_,i)=>bin(Date.UTC(year,i,1),Math.min(today,Date.UTC(year,i+1,0))));
+    rows=s=>s.extended?.months;
+    index=row=>{
+      const start=Date.parse(row.month+'T00:00:00Z');
+      return bins.findIndex(b=>b.start===start);
+    };
+  } else {
+    let start=today,end=today;
+    switch (period) {
+      case 'yesterday': start=end=today-utcDay; break;
+      case 'week': start=today-((now.getUTCDay()+6)%7)*utcDay; break;
+      case 'month': start=Date.UTC(year,month,1); break;
+      case 'last-month': start=Date.UTC(year,month-1,1); end=Date.UTC(year,month,0); break;
+      case 'today': break;
+      default: start=firstUtcDay(now,Number(period));
     }
-  });
+    const days=1+(end-start)/utcDay,span=days<=7?1:days<=31?5:15;
+    bins=Array.from({length:Math.ceil(days/span)},(_,i)=>
+      bin(start+i*span*utcDay,Math.min(end,start+((i+1)*span-1)*utcDay)));
+    rows=s=>period==='7'||period==='30'?s.buckets:s.extended?.days;
+    index=row=>{
+      const day=Date.parse(row.day+'T00:00:00Z');
+      return day<=end?Math.floor((day-start)/(span*utcDay)):-1;
+    };
+  }
+  for (const [i,service] of services.entries()) {
+    const entries=rows(service);
+    if (!Array.isArray(entries)) return null; // An older snapshot has no extended counts.
+    for (const row of entries) {
+      const target=bins[index(row)];
+      if (!target) continue;
+      target.counts[i]+=row.count;
+      target.total+=row.count;
+    }
+  }
   return bins;
 }
 function chartScale(max) {
@@ -153,26 +191,44 @@ function chartScale(max) {
   const halfUnit=Math.max(2,unit);
   return Math.ceil(max/halfUnit)*halfUnit;
 }
-function activityChart(data,days) {
+function activityChart(data,value) {
   const {services,now}=data;
-  const bins=staffActivityBuckets(services,now,days);
+  const period=activityPeriod(value),bins=staffActivityBuckets(services,now,period);
+  const picker=`<label class="staff-period"><span class="pub-sr-only">Activity period</span>
+    <select data-period>${[...activityPeriods].map(([key,label])=>`<option value="${key}"${key===period?' selected':''}>${label}</option>`).join('')}</select></label>`;
+  const panel='<article class="staff-panel staff-activity" data-staff-chart aria-label="Service activity">';
+  if (!bins) return panel+staffPanelHead('Service activity','',picker)+
+    '<p class="staff-empty-chart" role="status">Activity is unavailable for this period. Refresh or choose another period.</p></article>';
   const total=bins.reduce((n,b)=>n+b.total,0);
   const scale=chartScale(Math.max(...bins.map(b=>b.total)));
-  const span=staffUtcDate.format(bins[0].start)+' – '+staffUtcDate.format(now)+' UTC';
-  const picker=`<label class="staff-period"><span class="pub-sr-only">Activity period</span>
-    <select data-period>${[7,30].map(d=>`<option value="${d}"${d===days?' selected':''}>Last ${d} days</option>`).join('')}</select></label>`;
+  const hourly=period==='24h',monthly=period==='year';
+  const time=ms=>new Date(ms).toISOString().slice(11,16);
+  const date=ms=>staffUtcDate.format(ms)+(hourly?' '+time(ms):'');
+  const range=(start,end)=>date(start)+(start===end?'':' – '+date(end));
+  const first=bins[0].start,last=bins[bins.length-1].end;
+  const span=range(first,last)+(monthly?' '+now.getUTCFullYear():'')+' UTC';
+  const group=hourly?'4-hour totals':monthly?'Monthly totals':period==='90'?'15-day totals':
+    bins[0].end!==bins[0].start?'5-day groups':'Daily totals';
   const bars=bins.map(bin=>{
-    const dates=staffUtcDate.format(bin.start)+(bin.start===bin.end?'':' – '+staffUtcDate.format(bin.end));
-    const caption=dates+'. '+services.map((s,i)=>s.label+' '+bin.counts[i]).join(', ')+'.';
+    const caption=range(bin.start,bin.end)+' UTC. '+services.map((s,i)=>s.label+' '+bin.counts[i]).join(', ')+'.';
     return `<li class="staff-column" title="${safe(caption)}"><span class="pub-sr-only">${safe(caption)}</span>
       <div class="staff-stack" style="--height:${bin.total*100/scale}%" aria-hidden="true">
       ${services.map((s,i)=>bin.counts[i]?`<i data-series="${s.key}" style="--part:${bin.counts[i]*100/bin.total}%"></i>`:'').join('')}</div></li>`;
   }).join('');
-  const ticks=bins.map(bin=>`<span>${staffUtcDate.format(bin.start)}</span>`).join('');
-  return `<article class="staff-panel staff-activity" data-staff-chart aria-label="Service activity">
-    ${staffPanelHead('Service activity',span+(days===30?' · 5-day totals':' · Daily totals'),picker)}
-    <div class="staff-chart-top"><span class="staff-chart-total"><b>${staffNumber.format(total)}</b><span>${total===1?'new record':'new records'}</span></span>
-      <div class="staff-legend">${services.map(s=>`<span><i data-series="${s.key}"></i>${s.label}</span>`).join('')}</div></div>
+  const monthName=monthly && new Intl.DateTimeFormat(undefined,{month:'short',timeZone:'UTC'});
+  const ticks=bins.map(({start},i)=>{
+    const label=hourly?time(start):monthly?monthName.format(start):date(start);
+    const key=i===0||i===bins.length-1||i===Math.floor(bins.length/2);
+    return `<span${key?' class="staff-key-tick"':''}>${safe(label)}</span>`;
+  }).join('');
+  const legend=services.map((s,i)=>{
+    const count=bins.reduce((n,b)=>n+b.counts[i],0);
+    return `<span><i data-series="${s.key}"></i>${s.label} <b>${staffNumber.format(count)}</b></span>`;
+  }).join('');
+  return `${panel}
+    ${staffPanelHead('Service activity',span+' · '+group,picker)}
+    <div class="staff-chart-top"><span class="staff-chart-total" role="status"><b>${staffNumber.format(total)}</b><span>${total===1?'new record':'new records'}</span></span>
+      <div class="staff-legend">${legend}</div></div>
     <div class="staff-plot"><div class="staff-axis" aria-hidden="true"><span>${staffNumber.format(scale)}</span><span>${staffNumber.format(scale/2)}</span><span>0</span></div>
       <ol class="staff-bars" style="--bins:${bins.length}" aria-label="${safe(span)}">${bars}</ol>
       ${total?'':'<p class="staff-empty-chart">No new activity in this period.</p>'}</div>
@@ -264,19 +320,45 @@ function staffInstructionRequests(requests,total,requestOffset=null) {
 function staffRecordBack(tab,offset) {
   return '<a class="staff-record-back" href="'+safe(staffHref(tab,'',offset))+'">Back to '+safe(staffDetailSections[tab].toLowerCase())+'</a>';
 }
-function staffRecordDate(value) {
+const staffHarareTime = new Intl.DateTimeFormat('en-GB',{year:'numeric',month:'short',day:'numeric',
+  hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Africa/Harare'});
+function staffRecordDate(value,format=staffTimeFormat) {
   if (!value) return '';
   const time=new Date(value);
   if (!Number.isFinite(time.getTime())) return '';
-  const format=/^\d{4}-\d{2}-\d{2}$/.test(value)?staffDateFormat:staffTimeFormat;
-  return '<time datetime="'+safe(value)+'">'+safe(format.format(time))+'</time>';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) format=staffDateFormat;
+  return '<time datetime="'+safe(value)+'">'+safe(format.format(time))+(format===staffHarareTime?' CAT':'')+'</time>';
 }
 // Each value is escaped by the text, link or date formatter that supplies it.
 function staffFact(label,html,fallback='Not recorded') {
   return '<div><dt>'+safe(label)+'</dt><dd>'+(html||'<span class="muted">'+safe(fallback)+'</span>')+'</dd></div>';
 }
-function staffFacts(title,facts) {
-  return '<section class="staff-panel"><h3>'+safe(title)+'</h3><dl class="staff-facts">'+facts.join('')+'</dl></section>';
+function staffFacts(title,facts,note='') {
+  return '<section class="staff-panel"><h3>'+safe(title)+'</h3><dl class="staff-facts">'+facts.join('')+'</dl>'+
+    (note?'<p class="staff-related-meta">'+safe(note)+'</p>':'')+'</section>';
+}
+const staffUsageNote='Web activity can lag by about a minute. Android 1.3.33 reports only workspace page loads.';
+function staffAccountActivity(user) {
+  const facts=[
+    staffFact('Last used',staffRecordDate(user.last_used_at,staffHarareTime),'No usage recorded'),
+    staffFact('Last sign-in',staffRecordDate(user.last_sign_in_at,staffHarareTime),'No sign-in recorded')
+  ];
+  // These are server calendar dates in Harare. Never infer usage from a sign-in
+  // or fill in days before the account's privacy review.
+  const {days_7:week,days_30:month,since,today}=user.activity||{};
+  const day=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)?Date.parse(value):NaN;
+  const coverage=1+(day(today)-day(since))/utcDay;
+  let note='Times use Central Africa Time (CAT, UTC+2). ';
+  if (coverage>=1 && Number.isInteger(week) && Number.isInteger(month) && week>=0 &&
+      week<=7 && week<=month && month<=Math.min(30,coverage) && month-week<=23) {
+    const active=n=>staffNumber.format(n)+(n===1?' active day':' active days');
+    facts.push(staffFact('Last 7 days',active(week)),staffFact('Last 30 days',active(month)));
+    note='Each day with workspace activity counts once, including today (CAT, UTC+2). ';
+    if (coverage<30) note+='Partial history since '+staffDateFormat.format(day(since))+'. ';
+  } else {
+    facts.push(staffFact('Active days','',user.activity===null?'Available after privacy review':'History unavailable'));
+  }
+  return staffFacts('Account activity',facts,note+staffUsageNote);
 }
 function staffPriceTitle(price) {
   return [price.plan,price.cycle,price.currency].join(' · ');
@@ -367,34 +449,32 @@ function staffRecordItems(title,total,items,render,empty) {
 }
 function staffWorkspaceDetail(w) {
   const details=staffFacts('Workspace details',[
-    staffFact('Created',staffRecordDate(w.created_at)),
-    staffFact('Last used',staffRecordDate(w.last_used_at),'No usage recorded'),
+    staffFact('Created',staffRecordDate(w.created_at,staffHarareTime)),
+    staffFact('Last used by any member',staffRecordDate(w.last_used_at,staffHarareTime),'No usage recorded'),
     staffFact('Owner',staffPerson({id:w.owner_id,name:w.owner_name,email:w.owner_email,profile_available:w.owner_profile_available},true)),
     staffFact('Workspace type',displayText(w.kind)),staffFact('Plan',displayText(w.plan)),
     staffFact('Subscription status',displayText(w.status)),staffFact('Billing cycle',displayText(w.billing_cycle)),
     staffFact('Paid through',staffRecordDate(w.paid_through)),staffFact('Seats',displayText(w.seats)),
     staffFact('Billing currency',displayText(w.billing_currency)),staffFact('Workspace currency',displayText(w.currency)),
     staffFact('Workspace ID',displayText(w.id))
-  ]);
+  ],'Member activity uses Central Africa Time (CAT, UTC+2). '+staffUsageNote);
   const members=staffRecordItems('Members',w.member_count,w.members,person=>
     staffPerson(person,true)+'<span class="staff-related-meta">'+displayText(person.role)+
-    (person.joined_at?' · Joined '+staffRecordDate(person.joined_at):'')+'</span>','No members recorded.');
+    (person.joined_at?' · Joined '+staffRecordDate(person.joined_at,staffHarareTime):'')+'</span>','No members recorded.');
   return {title:w.name,body:'<div class="staff-detail-grid">'+details+members+'</div>'};
 }
 function staffUserDetail(user) {
   const profile=staffFacts('Account details',[
     staffFact('Email address',displayText(user.email)),staffFact('Email status',user.confirmed?'Confirmed':'Confirmation pending'),
-    staffFact('Joined',staffRecordDate(user.joined_at)),
-    staffFact('Last used',staffRecordDate(user.last_used_at),'No usage recorded'),
-    staffFact('Last sign-in',staffRecordDate(user.last_sign_in_at),'No sign-in recorded'),
+    staffFact('Joined',staffRecordDate(user.joined_at,staffHarareTime)),
     staffFact('User ID',displayText(user.id))
   ]);
   const workspaces=staffRecordItems('Workspaces',user.workspace_count,user.workspaces,w=>
     staffRecordLink('Workspaces',w.id,w.name)+'<span class="staff-related-meta">'+
     displayText([w.kind,w.plan,w.role].filter(Boolean).join(' · '))+
-    (w.joined_at?' · Joined '+staffRecordDate(w.joined_at):'')+'</span>','This account has no workspaces.');
+    (w.joined_at?' · Joined '+staffRecordDate(w.joined_at,staffHarareTime):'')+'</span>','This account has no workspaces.');
   return {title:user.name||user.email,control:action('Family ownership allowance','family-allowance',user.id),
-    body:'<div class="staff-detail-grid">'+profile+workspaces+'</div>'};
+    body:'<div class="staff-detail-grid">'+profile+staffAccountActivity(user)+workspaces+'</div>'};
 }
 function staffInvoiceHistory(tab,id,listOffset,paymentsOffset,payload) {
   const {invoices,invoice_total:total}=payload;
@@ -998,12 +1078,12 @@ document.addEventListener('keydown',event=>{
 });
 document.addEventListener('change',event=>{
   if(!event.target.matches?.('select[data-period]')||!adminData?.overview)return;
-  const days=event.target.value==='30'?30:7;
+  const period=activityPeriod(event.target.value);
   const query=new URLSearchParams(location.search);
-  query.set('period',String(days));
-  history.replaceState(null,'',location.pathname+'?'+query+location.hash);
+  query.set('period',period);
+  history.replaceState(history.state,'',location.pathname+'?'+query+location.hash);
   const chart=event.target.closest('[data-staff-chart]');
-  chart.outerHTML=activityChart(adminData.overview,days);
+  chart.outerHTML=activityChart(adminData.overview,period);
   root.querySelector('select[data-period]')?.focus({preventScroll:true});
 });
 

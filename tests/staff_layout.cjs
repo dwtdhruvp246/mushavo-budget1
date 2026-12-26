@@ -210,6 +210,20 @@ async function exerciseConsole() {
     }
   }
   const activityTotal = () => Number(q('.staff-chart-total b')?.textContent.trim());
+  const activityReads = () => frame.contentWindow.performance.getEntriesByType('resource')
+    .filter(entry=>entry.name.includes('/rpc/staff_navigation')).length;
+  function selectActivity(value,expected) {
+    const select=q('select[data-period]');
+    select.value=value;
+    select.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+    const current=q('select[data-period]');
+    expect(current.value===value && doc().activeElement===current &&
+      new URLSearchParams(doc().location.search).get('period')===value,'Lost activity period or focus for '+value);
+    expect(activityTotal()===expected && q('.staff-activity .staff-panel-head').textContent.includes('UTC'),
+      'Incorrect UTC total for '+value);
+    const totals=[...doc().querySelectorAll('.staff-activity .staff-legend b')].map(el=>Number(el.textContent));
+    expect(totals.length>0 && totals.reduce((a,b)=>a+b,0)===expected,'Service counts do not add up for '+value);
+  }
 
   localStorage.setItem('mb.session', JSON.stringify({
     user:{id:'fixture-staff', email:'staff@example.invalid', user_metadata:{full_name:'Sam <Lane>'}},
@@ -224,6 +238,17 @@ async function exerciseConsole() {
   expect(q('.staff-role')?.textContent === 'Super Admin', 'Missing role badge');
   expect(q('.staff-account strong')?.textContent === 'Sam <Lane>' && !q('.staff-account lane'),
     'Staff account footer must safely show the signed-in name');
+  const picker=q('select[data-period]');
+  expect(picker.value==='7' && [...picker.options].map(option=>option.textContent).join('|')===
+    'Last 24 hours|Today|Yesterday|This week|Last 7 days|This month|Last month|Last 30 days|Last 90 days|This year',
+    'Dashboard needs the full period selector with seven days as default');
+  selectActivity('24h',0);
+  expect(q('.staff-bars').children.length===6 && q('.staff-empty-chart'),'Expected six empty four-hour groups');
+  const beforeRefresh=q('[data-staff-chart]');
+  q('[data-staff-refresh]').click();
+  await until(()=>q('[data-staff-chart]') && q('[data-staff-chart]')!==beforeRefresh &&
+    q('select[data-period]')?.value==='24h','Dashboard refresh discarded the period');
+  selectActivity('7',0);
 
   for (const width of widths) {
     await resize(width);
@@ -275,6 +300,7 @@ async function exerciseConsole() {
   checkMix({personal:2,family:1,business:2});
   const period = q('select[data-period]');
   expect(period?.value==='7' && activityTotal()===3,'Incorrect seven-day activity window');
+  const initialReads=activityReads();
   const fieldName = [period.getAttribute('aria-label'),...[...(period.labels||[])].map(el=>el.textContent)].join(' ');
   expect(fieldName.includes('Activity period'),'Activity period selector needs an accessible name');
   period.value='30';
@@ -287,6 +313,19 @@ async function exerciseConsole() {
   await resize(320);
   checkCanvas(320,'Analytics with 30 days of data');
   await preview('analytics-mobile',375,900);
+  await resize(320);
+  for (const [value,count] of [['24h',1],['today',0],['yesterday',1],['week',1],['7',3],
+    ['month',7],['last-month',2],['30',7],['90',9],['year',9]]) {
+    selectActivity(value,count);
+    checkCanvas(320,'Analytics '+value);
+  }
+  expect(q('.staff-bars').children.length===12,'The yearly chart must include months without records');
+  for(const width of widths) {
+    await resize(width);
+    checkCanvas(width,'Analytics year');
+  }
+  selectActivity('30',7);
+  expect(activityReads()===initialReads,'Period changes requested another staff overview');
   await resize(1920);
   checkCanvas(1920,'Analytics with 30 days of data');
   await checkDirectory(false);
@@ -519,8 +558,13 @@ async function exerciseConsole() {
   q('[data-close]').click();
   for (const [role, sections] of [['Finance','Dashboard,Finance'],['Support','Dashboard,Enquiries,Support']]) {
     document.cookie = 'staff_fixture_role=' + role + '; path=/';
+    document.cookie = 'analytics_fixture=mixed; path=/';
     await go('/admin', 'Dashboard');
+    document.cookie = 'analytics_fixture=single; path=/';
     expect(q('.staff-role')?.textContent === role, 'Wrong role on ' + role + ' dashboard');
+    selectActivity('90',role==='Finance'?3:6);
+    const series=[...doc().querySelectorAll('.staff-activity .staff-legend i')].map(el=>el.dataset.series);
+    expect(series.join(',')===(role==='Finance'?'invoices':'enquiries,tickets'),'Wrong activity series for '+role);
     const links = [...doc().querySelectorAll('#staff-sections a')].map(a => a.textContent.trim()).join(',');
     expect(links === sections, 'Incorrect sections for ' + role);
     expect(!q('[data-subscription-activity]'),'Private history offered to '+role);
@@ -891,8 +935,10 @@ async function exerciseConsole() {
 function staffFixtures(mixed) {
   const workspace = (wid,workspace,kind,plan) => ({wid,workspace,kind,plan});
   const customer = (user_id,email,confirmed) => ({user_id,email,confirmed});
+  // Tuesday morning makes yesterday's noon record part of the last 24 hours.
+  const activityNow='2024-12-31T06:30:00Z';
   const stamp = daysAgo => {
-    const date = new Date();
+    const date = new Date(activityNow);
     date.setUTCDate(date.getUTCDate()-daysAgo);
     date.setUTCHours(12,0,0,0);
     return date.toISOString();
@@ -906,6 +952,7 @@ function staffFixtures(mixed) {
     prices: [], tickets: [], invoices: [], enquiries: []
   };
   if (mixed) {
+    fixtures.activityNow=activityNow;
     fixtures.platform_directory.push(workspace('w2','B personal workspace','Personal','Free'),
       workspace('w3','C family workspace','Family','Family'),workspace('w4','Chiedza & Partners CommunityBookkeepingCollective','Business','Business'),
       workspace('w5','E business workspace','Business','Business'));
@@ -939,7 +986,7 @@ function staffNavigation(fixtures, role, tab, offset) {
   }
   if(tab==='Settings' && admin)payload.total=prices.length;
   if(tab!=='Dashboard' && !(tab==='Analytics' && admin))return payload;
-  const now=new Date();
+  const now=fixtures.activityNow?new Date(fixtures.activityNow):new Date();
   const start=new Date(now);
   start.setUTCHours(0,0,0,0);
   start.setUTCDate(start.getUTCDate()-29);
@@ -954,7 +1001,22 @@ function staffNavigation(fixtures, role, tab, offset) {
       const day=created_at.slice(0,10);
       days.set(day,(days.get(day)||0)+1);
     }
-    services.push({key,count:rows.filter(row=>row.status===status).length,buckets:[...days].map(([day,count])=>({day,count})),
+    const extended={days:[],months:[],hours:[]};
+    const add=(list,field,value)=>{
+      const existing=list.find(row=>row[field]===value);
+      if(existing)existing.count++;
+      else list.push({[field]:value,count:1});
+    };
+    for (const row of rows) {
+      const stamp=Date.parse(row.created_at);
+      if (!Number.isFinite(stamp) || stamp>now.getTime()) continue;
+      const iso=new Date(stamp).toISOString();
+      if (stamp>=start.getTime()-60*86400000) add(extended.days,'day',iso.slice(0,10));
+      if (stamp>=Date.UTC(now.getUTCFullYear(),0,1)) add(extended.months,'month',iso.slice(0,7)+'-01');
+      const elapsed=stamp-(now.getTime()-86400000);
+      if (elapsed>=0) add(extended.hours,'slot',Math.min(5,Math.floor(elapsed/14400000)));
+    }
+    services.push({key,count:rows.filter(row=>row.status===status).length,extended,buckets:[...days].map(([day,count])=>({day,count})),
       recent:tab==='Dashboard'?activity.slice(0,5).map(row=>({id:row.id,created_at:row.created_at,title:row[title]})):[]});
   }
   const directory=fixtures.platform_directory;

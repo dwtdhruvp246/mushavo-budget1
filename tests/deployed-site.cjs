@@ -136,6 +136,11 @@ async function verify() {
   const [versionTag, releaseVersion] = fs.readFileSync('dist/workspace/index.html','utf8').match(/<meta name="application-version" content="([\d.]+)">/);
   const {terms,privacy}=require('../dist/policy-content.js').versions;
   if (production) {
+    for (const asset of ['staff.js','staff.css','policy-content.js']) {
+      assert.ok(await get('/'+asset)===fs.readFileSync('dist/'+asset,'utf8'),'Waiting for the published '+asset);
+    }
+    assert.ok(await worker.text()===fs.readFileSync('dist/sw.js','utf8'),'Waiting for the current service worker');
+    console.log('Verified the published staff console, Privacy content and update signal.');
     for (const asset of ['policy-review.js','policy-review.css']) {
       assert.equal(await get('/'+asset),fs.readFileSync('dist/'+asset,'utf8'),'Waiting for the policy dialog in '+asset);
     }

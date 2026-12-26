@@ -242,7 +242,7 @@ async function checkPolicyReview(tab,origin,policy) {
   assert.equal(policy.writes.length,0,'Opening or trying to dismiss the dialog recorded acceptance');
 
   const summary=await evaluate('document.querySelector("[data-policy-summary]")?.textContent');
-  assert.match(summary,/15 days[\s\S]*Family[\s\S]*Business[\s\S]*password manager/);
+  assert.match(summary,/active days for 30 calendar days[\s\S]*Zimbabwe time[\s\S]*Only Super Admins[\s\S]*7 and 30 days[\s\S]*Terms of use are unchanged/);
   await tab.click('[data-policy-requests]');
   await wait('document.querySelector("[data-policy-cancel]")','review pending requests without assent');
   assert.equal(await evaluate('document.querySelectorAll("[data-policy-cancel]").length'),1);

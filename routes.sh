@@ -43,6 +43,8 @@ node tests/account_deletion.cjs
 node tests/signin.cjs
 node tests/account_email.cjs
 node tests/staff_overview.cjs
+node tests/staff_usage.cjs
+node tests/workspace_visits.cjs
 node tests/financial_views.cjs
 node tests/payment_dates.cjs
 node tests/workspace_day.cjs
