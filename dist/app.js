@@ -19,6 +19,7 @@ function installmentSlot(bill,effective) {
 // A payment-based rule has just one pending date. Only a server-confirmed
 // payment advances it. Past installments keep their original receipt keys.
 function renewalDate(bill) {
+  if(bill.archived_at)return null;
   const plan=bill.installment_plan, rule=plan?.versions.at(-1);
   if ((rule?.due_basis||bill.due_basis)!=='payment') return null;
   const nominal=rule?.renewal_due||rule?.first_due||bill.due_date;
@@ -26,6 +27,17 @@ function renewalDate(bill) {
   return bill.business_repeat_through && date>bill.business_repeat_through ? null : date;
 }
 function monthDates(bill,period) {
+  const dates=plannedMonthDates(bill,period);
+  if(!bill.archived_at)return dates;
+  return dates.filter(date=>{
+    const nominal=installmentSlot(bill,date).nominal;
+    const saved=bill.installment_plan?.slots.find(o=>o.nominal_due===nominal);
+    if(saved?.has_history)return true;
+    const basis=bill.installment_plan?.versions.filter(v=>v.starts<=nominal).at(-1)?.due_basis||bill.due_basis;
+    return !bill.archive_cancel && basis!=='payment' && date<=bill.archive_through;
+  });
+}
+function plannedMonthDates(bill,period) {
   const plan=bill.installment_plan;
   if (!plan && bill.due_basis==='payment') {
     const date=renewalDate(bill);
@@ -139,18 +151,27 @@ function occurrence(b,d,rows,asOf = Date.parse(today())) {
   if(b.installment_plan)b={...b,amount:terms.amount};
   rows=(rows || data.payments.filter(p=>p.bill_id===b.id && p.due_date===terms.nominal)).filter(p=>!p.voided_at);
   const paidUnits = rows.reduce((sum,p) => sum + minorUnits(p.amount,b.currency),0n);
+  const basis=b.installment_plan?.versions.filter(v=>v.starts<=terms.nominal).at(-1)?.due_basis||b.due_basis;
+  const released=!!b.archived_at && (b.archive_cancel || b.purchase || basis==='payment');
+  // A cancelled balance changes what is due, never what was paid.
+  const closedShort=released && paidUnits<minorUnits(b.amount,b.currency);
+  if(released)b={...b,amount:decimalAmount(paidUnits,b.currency)};
   const outstanding = minorUnits(b.amount,b.currency) - paidUnits;
   const leftUnits = outstanding > 0n ? outstanding : 0n;
   const days = (Date.parse(d) - asOf) / 86400000;
   const inactive = scheduleIsInactive(b);
-  const rule=b.installment_plan?.versions.filter(v=>v.starts<=terms.nominal).at(-1);
-  const renewal=(rule?.due_basis||b.due_basis)==='payment';
+  const renewal=basis==='payment';
   const past = !inactive && leftUnits > 0n && days < 0;
   const expired = past && renewal, overdue = past && !renewal;
   return {b,d,nominal:terms.nominal,estimated:terms.estimated,rows,paid:decimalAmount(paidUnits,b.currency),left:decimalAmount(leftUnits,b.currency),overdue,
-    renewal,expired,status:!leftUnits ? 'Paid' : expired ? 'Expired' : paidUnits ? 'Partial' : inactive ? 'Unpaid' : overdue ? 'Overdue' : days <= (b.reminder ?? 3) ? 'Due soon' : 'Upcoming'};
+    renewal,expired,closedShort,status:!leftUnits ? 'Paid' : expired ? 'Expired' : paidUnits ? 'Partial' : inactive ? 'Unpaid' : overdue ? 'Overdue' : days <= (b.reminder ?? 3) ? 'Due soon' : 'Upcoming'};
 }
 function occurrenceStatusLabel(item) {
+  if(item.closedShort){
+    if(!item.rows.length)return 'Reversed · Deleted';
+    return item.renewal?'Part paid · Renewal ended · Deleted':'Part paid · Balance cancelled · Deleted';
+  }
+  if(item.b.archived_at)return item.status+' · Deleted';
   if (scheduleIsInactive(item.b)) return item.status + (item.b.paused ? ' · Schedule removed' : ' · Paused by plan');
   if (item.expired) return item.rows.length ? 'Expired · Part paid' : 'Expired';
   const status=item.status === 'Partial' && item.overdue ? 'Partial · Overdue' : item.status;
@@ -367,7 +388,7 @@ function previousUnpaidOccurrences(lookup) {
 }
 
 function monthOverview(occurrences, totals) {
-  const count = occurrences.filter(item=>!item.expired).length;
+  const count = occurrences.filter(item=>!item.expired && !item.closedShort).length;
   const metrics = [
     ['Due this month', totals.due, 'due', 'plans'],
     ['Recorded', totals.paid, 'recorded', 'finance'],
@@ -375,7 +396,7 @@ function monthOverview(occurrences, totals) {
   ];
   const cards = metrics.map(([label, amount, tone, icon]) =>
     `<article class="month-metric month-metric-${tone}"><div class="muted">${staffIcon(icon)}${label}</div><div class="big">${money(amount,currency)}</div></article>`).join('');
-  const paidCount = occurrences.filter(item => item.status === 'Paid').length;
+  const paidCount = occurrences.filter(item => item.status === 'Paid' && !item.closedShort).length;
   const progress = count ? `<div class="month-progress"><span>Due dates paid in full</span>
     <progress aria-label="Due dates paid in full" value="${paidCount}" max="${count}"></progress><strong>${paidCount} of ${count}</strong></div>` : '';
   return `<section class="month-overview" aria-labelledby="month-overview-title">
@@ -964,10 +985,10 @@ if(t==='Payments') {
     if (!b) return '';
     const payer=w.kind==='Family' && p.payer_name?' · Paid by '+displayText(p.payer_name):'';
     return '<a class="entry payment-history-row" data-payment-history="'+safe(p.id)+'" href="'+safe(paymentHistoryUrl(b.id,p.id))+'">'+
-      '<span><strong>'+displayText(b.name)+'</strong><small>'+(p.voided_at?'Corrected · ':'')+'Paid '+safe(p.paid_date)+payer+'</small></span><b>'+money(p.amount,b.currency)+'</b></a>';
+      '<span><strong>'+displayText(b.name)+'</strong><small>'+(b.archived_at?'Deleted · ':'')+(p.voided_at?'Reversed · ':'')+'Paid '+safe(p.paid_date)+payer+'</small></span><b>'+money(p.amount,b.currency)+'</b></a>';
   }).join('');
   body='<section class="panel"><div class="row"><label>Month<input type="month" data-month value="'+safe(month)+'"></label>'+
-    '<label>Search bills<input data-search type="search" value="'+safe(search)+'" placeholder="Name, category or currency"></label></div>'+
+    paymentViewPicker()+'<label>Search bills<input data-search type="search" value="'+safe(search)+'" placeholder="Name, category or currency"></label></div>'+
     '<div id="bill-list">'+paymentList(lookup)+'</div></section><section class="section panel"><h2>Payment history</h2>'+
     (history||workspaceEmpty('Your recorded payments will appear here.'))+'</section>';
 }
@@ -983,14 +1004,26 @@ if(t==='Support') {
 }
 writeWorkspaceScreen(t,extraBody(t,body,lookup));
 }
+let paymentFilterSpace='',paymentFilter='Active';
+function paymentView() {
+  if(paymentFilterSpace!==data.w.id){paymentFilterSpace=data.w.id;paymentFilter='Active';}
+  return paymentFilter;
+}
+function paymentViewPicker() {
+  const view=paymentView();
+  return '<label>Payments<select data-payment-view>'+['Active','Deleted','All'].map(value=>
+    '<option'+(value===view?' selected':'')+'>'+value+'</option>').join('')+'</select></label>';
+}
 function paymentList(lookup = occurrenceLookup()) {
   const query=search.toLowerCase();
-  const bills=data.bills.filter(b=>[b.name,b.currency,b.category].join(' ').toLowerCase().includes(query));
+  const view=paymentView();
+  const bills=data.bills.filter(b=> (view==='All'||(view==='Deleted')===!!b.archived_at)
+    && [b.name,b.currency,b.category].join(' ').toLowerCase().includes(query));
   return bills.map(bill=>{
     const dates=scheduleIsInactive(bill) ? [] : monthDates(bill,month);
     const renewal=scheduleIsInactive(bill)?null:renewalDate(bill);
     if(renewal && renewal.slice(0,7)<month && renewal<today())dates.push(renewal);
-    const scheduleNote=renewal?'Next expiry '+safe(renewal):bill.paused?'Schedule removed':bill.plan_paused?'Paused by plan':'No installment due this month';
+    const scheduleNote=bill.archived_at?'Deleted · View history':renewal?'Next expiry '+safe(renewal):bill.paused?'Schedule removed':bill.plan_paused?'Paused by plan':'No installment due this month';
     if(!dates.length)return '<a class="entry payment-history-row" data-bill-history="'+safe(bill.id)+'" href="'+safe(paymentHistoryUrl(bill.id))+'">'+
       '<span><strong>'+displayText(bill.name)+'</strong><small>'+scheduleNote+'</small></span></a>';
     return dates.map(date=>billrow(lookup(bill,date))).join('');
@@ -998,6 +1031,11 @@ function paymentList(lookup = occurrenceLookup()) {
 }
 
 
+document.addEventListener('change',e=>{
+  if(!e.target.matches?.('[data-payment-view]'))return;
+  paymentFilter=e.target.value;
+  document.querySelector('#bill-list').innerHTML=paymentList();
+});
 const cats=['Housing','Utilities','School','Insurance','Loan','Subscription','Family contribution','Other'];
 // Confirm just this occurrence using the same revision guard as the installment editor.
 // Keep the payment and any proof upload as a separate, explicit action.
@@ -1056,7 +1094,7 @@ function showDetail(id,date) {
       select('Payment method','method',['EFT','Cash','Card','Bank deposit','Other'])+payerSelect()+
       '<label>Reference (optional)<input name="reference" maxlength="160"></label>','Record payment');
   }
-  const planner=!bill.purchase && !scheduleIsInactive(bill) ? installmentButton('Installment and target','installment',id,date) : '';
+  const planner=!bill.purchase && !bill.archived_at && !scheduleIsInactive(bill) ? installmentButton('Installment and target','installment',id,date) : '';
   modal(displayText(bill.name),
     `<p>${safe(date)} · ${safe(bill.category)} · ${occurrenceStatusLabel(item)}</p>`+
     `<p>Due <b>${money(item.b.amount,bill.currency)}</b> · Recorded <b>${money(item.paid,bill.currency)}</b></p>`+

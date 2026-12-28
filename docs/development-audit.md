@@ -405,3 +405,30 @@ Run the packaged renewal checks against the signed download and verify the
 upgrade over 1.3.34 on the Android release branch. The Development audit
 records the results and release commit. Retain earlier downloads and leave
 the existing update notice unchanged.
+
+## Payment deletion and reversal • 1.3.36
+
+Engineering owns the release against 750770bf. Controls 10–24, 29–32,
+36, 38–47, 51–52, 58–60, 65–73, 83–84, 90–92, 97, 113 and 119–123 cover
+access, financial totals, evidence, recovery and platform delivery.
+
+Deleting an active schedule preserves the original bill and all receipts.
+Keep outstanding balance is the default. Cancel requires a reason. Kept
+fixed installments include unpaid dates through the workspace day and
+deposits against later dates. Expired prepaid services accrue no debt.
+Restart creates a separate schedule with an explicit new date. Corrections
+use the payment reversal path with linked Cashbook and statement safeguards.
+
+The early isolated run caught an invalid intermediate calendar function.
+The complete date filter now installs in one operation. Public Chrome checks
+on e58a644 covered the new actions, access, reports and both phone and
+desktop widths. The old APK rejected the changed draft controls as expected.
+Rebuild and test the signed 1.3.36 package including unsaved drafts, the
+Android 15 in-place upgrade and an offline launch. The Development audit
+records the commit and results for every candidate and the main deployment.
+
+Run archive_schedules, reverse_payment and archive_notices on fictional
+accounts before shipping migrations 112–114 together. Recheck these and
+the recovery drill when changing a posting, a payment schedule, a reminder
+or a role. Check deployed files, release signatures and the download against
+the tested commit. Keep earlier downloads and the current notice unchanged.

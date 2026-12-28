@@ -1,7 +1,7 @@
 /* Payments list, monthly search and individual installment details. */
 .workspace-content[data-workspace-page=Payments] > .panel > .row:has([data-search]) {
   display: grid;
-  grid-template-columns: minmax(max-content, 14rem) minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 14rem) minmax(8rem, 11rem) minmax(0, 1fr);
   align-items: end;
   gap: 1rem;
   margin-bottom: .5rem;
@@ -10,7 +10,7 @@
 }
 .workspace-content[data-workspace-page=Payments] label { min-width: 0; }
 .workspace-content[data-workspace-page=Payments] [data-search]::placeholder { font-size: .875rem; }
-@container (max-width: 35rem) {
+@container (max-width: 44rem) {
   .workspace-content[data-workspace-page=Payments] > .panel > .row:has([data-search]) {
     grid-template-columns: minmax(0, 1fr);
     gap: .75rem;

@@ -1787,7 +1787,7 @@ const staffBell=(()=>{
 
 // Bump this only after installing and checking the corresponding website APK.
 // It prefills the first draft, never overrides saved values or publishes a notice.
-const androidDownloadVersion='1.3.35';
+const androidDownloadVersion='1.3.36';
 // The website reads the latest revision on demand so opening Settings needs
 // only the navigation request. Never cache a draft in navigation history.
 function staffAndroidPanel() {

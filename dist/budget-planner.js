@@ -91,7 +91,7 @@ const budgetPlanner=(()=>{
     const basis=period?.due_basis||b.due_basis||'scheduled';
     s.item={b,date,slot,item,target,entries,payments,saved,period,basis};const currency=b.currency;
     const held=entries.reduce((n,e)=>n+minor(e.amount,currency),0n),left=minor(item.left,currency);
-    const can=workspaceCanRecord(b),mayRelease=workspaceCanRecord(),manage=mayRelease && (s.scope.w.kind==='Personal'||['Owner','Reviewer'].includes(s.scope.role));
+    const can=!b.archived_at && workspaceCanRecord(b),mayRelease=workspaceCanRecord(),manage=mayRelease && (s.scope.w.kind==='Personal'||['Owner','Reviewer'].includes(s.scope.role));
     const rows=[['Due date',date],[slot.estimated?'Estimated amount':'Amount due',money(slot.amount,currency)],['Recorded',money(item.paid,currency)],['Remaining',money(item.left,currency)]];
     let body='<dl class="bp-facts">'+rows.map(([k,v])=>'<div><dt>'+safe(k)+'</dt><dd>'+safe(v)+'</dd></div>').join('')+'</dl>';
     if(can) {
@@ -123,7 +123,7 @@ const budgetPlanner=(()=>{
       }
       body+=block('Set-aside target',details);
     }else if(can&&manage&&left>0n)body+=block('Set-aside target',button('Set money aside for this bill','new-target'));
-    body+=block('Bill reminders',info('The reminder window starts '+(b.reminder??3)+' days before the due date. Verify your email in this workspace to receive daily reminders.')+button('Email reminder settings','reminders'));
+    if(!b.archived_at)body+=block('Bill reminders',info('The reminder window starts '+(b.reminder??3)+' days before the due date. Verify your email in this workspace to receive daily reminders.')+button('Email reminder settings','reminders'));
     show(s,b.name,body);
   }
   async function targets(s){
