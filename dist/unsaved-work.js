@@ -19,7 +19,7 @@ globalThis.unsavedWork = (() => {
   // dialog directly. Leave staff notices and announcements to their guards.
   const financialForms = new Set([
     'plan-features','grant','savings-goal','bill','record','purchase','proof','invoice','movement','edit-payment',
-    'cc-schedule','cc-record','cc-purchase','bp-edit','confirm-amount',
+    'archive-payment','reverse-payment','biz-delete-payment','cc-schedule','cc-record','cc-purchase','bp-edit','confirm-amount',
     'cash-payment','cash-movement','cash-edit','cash-reverse','cash-account',
     'biz-record','biz-command','biz-proof','biz-opening','biz-account','biz-budget','biz-revise-budget','biz-notices','biz-company-confirm'
   ]);

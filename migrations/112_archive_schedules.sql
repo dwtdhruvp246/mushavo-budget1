@@ -117,11 +117,14 @@ declare change record; definition text;
 begin
   for change in select * from (values
     ('mushavo_internal.slots(uuid,date,date)'::regprocedure,
-      $old$select c.due,c.due,c.amount,c.estimated from candidates c$old$,
-      $new$select t.* from (select c.due as nominal,c.due as effective,c.amount,c.estimated from candidates c$new$),
-    ('mushavo_internal.slots(uuid,date,date)'::regprocedure,
-      $old$and o.effective_due between p_from and p_until$old$,
-      $new$and o.effective_due between p_from and p_until) t
+      $old$select c.due,c.due,c.amount,c.estimated from candidates c where not exists(
+    select from public.bill_occurrences o where o.bill_id=p_bill and o.nominal_due=c.due)
+  union all select o.nominal_due,o.effective_due,o.amount,o.estimated from public.bill_occurrences o
+    where o.bill_id=p_bill and not o.skipped and o.effective_due between p_from and p_until$old$,
+      $new$select t.* from (select c.due as nominal,c.due as effective,c.amount,c.estimated from candidates c where not exists(
+    select from public.bill_occurrences o where o.bill_id=p_bill and o.nominal_due=c.due)
+  union all select o.nominal_due,o.effective_due,o.amount,o.estimated from public.bill_occurrences o
+    where o.bill_id=p_bill and not o.skipped and o.effective_due between p_from and p_until) t
       join public.bills b on b.id=p_bill where b.archived_at is null or mushavo_internal.keep_due(b,t.nominal,t.effective)$new$),
     ('public.installment_plan(public.bills)'::regprocedure,
       $old$to_jsonb(o)||jsonb_build_object('amount',o.amount::text)$old$,
