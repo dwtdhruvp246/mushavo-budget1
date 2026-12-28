@@ -153,6 +153,8 @@ function occurrence(b,d,rows,asOf = Date.parse(today())) {
   const paidUnits = rows.reduce((sum,p) => sum + minorUnits(p.amount,b.currency),0n);
   const basis=b.installment_plan?.versions.filter(v=>v.starts<=terms.nominal).at(-1)?.due_basis||b.due_basis;
   const released=!!b.archived_at && (b.archive_cancel || b.purchase || basis==='payment');
+  // A cancelled balance changes what is due, never what was paid.
+  const closedShort=released && paidUnits<minorUnits(b.amount,b.currency);
   if(released)b={...b,amount:decimalAmount(paidUnits,b.currency)};
   const outstanding = minorUnits(b.amount,b.currency) - paidUnits;
   const leftUnits = outstanding > 0n ? outstanding : 0n;
@@ -162,9 +164,13 @@ function occurrence(b,d,rows,asOf = Date.parse(today())) {
   const past = !inactive && leftUnits > 0n && days < 0;
   const expired = past && renewal, overdue = past && !renewal;
   return {b,d,nominal:terms.nominal,estimated:terms.estimated,rows,paid:decimalAmount(paidUnits,b.currency),left:decimalAmount(leftUnits,b.currency),overdue,
-    renewal,expired,status:!leftUnits ? 'Paid' : expired ? 'Expired' : paidUnits ? 'Partial' : inactive ? 'Unpaid' : overdue ? 'Overdue' : days <= (b.reminder ?? 3) ? 'Due soon' : 'Upcoming'};
+    renewal,expired,closedShort,status:!leftUnits ? 'Paid' : expired ? 'Expired' : paidUnits ? 'Partial' : inactive ? 'Unpaid' : overdue ? 'Overdue' : days <= (b.reminder ?? 3) ? 'Due soon' : 'Upcoming'};
 }
 function occurrenceStatusLabel(item) {
+  if(item.closedShort){
+    if(!item.rows.length)return 'Reversed · Deleted';
+    return item.renewal?'Part paid · Renewal ended · Deleted':'Part paid · Balance cancelled · Deleted';
+  }
   if(item.b.archived_at)return item.status+' · Deleted';
   if (scheduleIsInactive(item.b)) return item.status + (item.b.paused ? ' · Schedule removed' : ' · Paused by plan');
   if (item.expired) return item.rows.length ? 'Expired · Part paid' : 'Expired';
@@ -382,7 +388,7 @@ function previousUnpaidOccurrences(lookup) {
 }
 
 function monthOverview(occurrences, totals) {
-  const count = occurrences.filter(item=>!item.expired).length;
+  const count = occurrences.filter(item=>!item.expired && !item.closedShort).length;
   const metrics = [
     ['Due this month', totals.due, 'due', 'plans'],
     ['Recorded', totals.paid, 'recorded', 'finance'],
@@ -390,7 +396,7 @@ function monthOverview(occurrences, totals) {
   ];
   const cards = metrics.map(([label, amount, tone, icon]) =>
     `<article class="month-metric month-metric-${tone}"><div class="muted">${staffIcon(icon)}${label}</div><div class="big">${money(amount,currency)}</div></article>`).join('');
-  const paidCount = occurrences.filter(item => item.status === 'Paid').length;
+  const paidCount = occurrences.filter(item => item.status === 'Paid' && !item.closedShort).length;
   const progress = count ? `<div class="month-progress"><span>Due dates paid in full</span>
     <progress aria-label="Due dates paid in full" value="${paidCount}" max="${count}"></progress><strong>${paidCount} of ${count}</strong></div>` : '';
   return `<section class="month-overview" aria-labelledby="month-overview-title">

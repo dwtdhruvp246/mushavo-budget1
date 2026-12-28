@@ -41,7 +41,7 @@ begin
     or (w.kind='Business' and w.business_setup_complete is not true)
     then raise insufficient_privilege using message='Active owner or reviewer access required.'; end if;
   select * into b from public.bills x where x.id=p_bill and x.workspace_id=w.id and not x.paused
-    and (w.kind<>'Business' or (x.supplier is not null and not x.purchase and not exists(
+    and (w.kind<>'Business' or (x.supplier is not null and x.supplier_matched_at is null and not x.purchase and not exists(
       select from public.requests r where r.workspace_id=w.id and r.bill_id=x.id))) for update nowait;
   if not found then raise exception 'Choose an active bill in this workspace.'; end if;
   if b.archived_at is not null then

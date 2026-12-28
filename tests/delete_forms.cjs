@@ -100,9 +100,12 @@ async function exercise() {
     archived.archive_cancel=true;archived.archive_reason='Waived by landlord';
     render();
     check(!root.textContent.includes('Outstanding installments') && root.querySelector('[data-proof]') && +totals().paid===300 && +totals().remaining===0 && +totals().due===300,'Cancelled partial counted as debt');
+    const closed=monthOccurrences(day.slice(0,7),'USD');
+    check(closed[0].closedShort && occurrenceStatusLabel(closed[0]).includes('Balance cancelled') &&
+      !monthOverview(closed,totals()).includes('Due dates paid in full'),'Cancelled balance marked paid in full');
     payment.voided_at=new Date().toISOString();payment.void_reason='Duplicate payment';
     render();
-    check(!root.querySelector('[data-reverse-payment]')&&root.textContent.includes('Duplicate payment') && +totals().paid===0 && +totals().remaining===0,'Reversed payment net');
+    check(root.textContent.includes('Reversed · Deleted')&&!root.querySelector('[data-reverse-payment]')&&root.textContent.includes('Duplicate payment') && +totals().paid===0 && +totals().remaining===0,'Reversed payment net');
   }
 }
 
