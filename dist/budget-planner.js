@@ -87,12 +87,20 @@ const budgetPlanner=(()=>{
     const [saved]=await read('bill_occurrences','&bill_id=eq.'+id+'&nominal_due=eq.'+slot.nominal);
     const [target]=saved?await read('set_aside_targets','&occurrence_id=eq.'+saved.id):[];
     const entries=target?await listRows('set_aside_entries','&target_id=eq.'+target.id,'created_at','amount'):[];
-    s.item={b,date,slot,item,target,entries,payments,saved};const currency=b.currency;
+    const period=b.installment_plan?.versions.filter(v=>v.starts<=slot.nominal).at(-1);
+    const basis=period?.due_basis||b.due_basis||'scheduled';
+    s.item={b,date,slot,item,target,entries,payments,saved,period,basis};const currency=b.currency;
     const held=entries.reduce((n,e)=>n+minor(e.amount,currency),0n),left=minor(item.left,currency);
     const can=workspaceCanRecord(b),mayRelease=workspaceCanRecord(),manage=mayRelease && (s.scope.w.kind==='Personal'||['Owner','Reviewer'].includes(s.scope.role));
     const rows=[['Due date',date],[slot.estimated?'Estimated amount':'Amount due',money(slot.amount,currency)],['Recorded',money(item.paid,currency)],['Remaining',money(item.left,currency)]];
     let body='<dl class="bp-facts">'+rows.map(([k,v])=>'<div><dt>'+safe(k)+'</dt><dd>'+safe(v)+'</dd></div>').join('')+'</dl>';
-    if(can)body+=block('Recurring bill',button('Edit this installment','edit-one')+button('Change this and future installments','edit-future')+(left===minor(slot.amount,currency)?button('Skip this installment','skip'):''));
+    if(can) {
+      const renewal=basis==='payment',unpaid=left===minor(slot.amount,currency);
+      body+=block('Recurring bill',button('Edit this installment','edit-one')+
+        (renewal && !unpaid?'':button('Change this and future installments','edit-future'))+
+        (renewal?info('Each full payment starts the next period. If you do not renew, no further charges are added.'):
+          unpaid?button('Skip this installment','skip'):''));
+    }
     if(target){
       const need=left>held?left-held:0n,proposal=suggested(need,target.first_contribution,target.fund_by,target.every_days,today(),target.contribution_unit);
       const own=entries.filter(e=>e.contributor===s.user).reduce((n,e)=>n+minor(e.amount,currency),0n);
@@ -125,15 +133,23 @@ const budgetPlanner=(()=>{
     show(s,'Set-aside targets',items||info('Open a bill installment and choose “Set money aside for this bill” to create your first target.'));
   }
   function editForm(s,future) {
-    const {b,date,slot,item}=s.item;
-    const period=b.installment_plan?.versions.filter(v=>v.starts<=slot.nominal).at(-1);
-    const cadence=period?.cadence||b.recurrence;
+    const {b,date,slot,item,period,basis,payments}=s.item;
+    const cadence=period?.renewal_cadence||period?.cadence||b.recurrence;
     const fixed=minor(item.paid,b.currency)>0n;
+    const lockBasis=future && (date!==slot.nominal || fixed ||
+      payments.some(p=>p.bill_id===b.id && !p.voided_at && p.due_date>slot.nominal) ||
+      b.installment_plan?.slots.some(o=>o.nominal_due>slot.nominal));
     const cadences=['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'];
     let fields=input(future?'New first due date':'Due date','date','date',date,future?'min="'+slot.nominal+'"':fixed?'readonly':'')+
       amountInput('Amount due','amount',b.currency,{value:slot.amount})+check('estimated','Amount is an estimate',!!slot.estimated);
-    if(future)fields+=pick('Recurrence','cadence',cadences.map(x=>[x,x]),cadence)+input('Interval for custom schedules','interval','number',period?.interval_count||b.interval_count||1,'min="1" max="3650"')+
-      input('Monthly anchor day','day','number',period?.anchor_day||b.schedule_day||+date.slice(-2),'min="1" max="31"')+
+    if(future)fields+=pick('Recurrence','cadence',cadences.map(x=>[x,x]),cadence)+
+      dueBasisField(cadence,basis,lockBasis)+
+      (lockBasis?info('To change how due dates are calculated, choose an unpaid installment with its original date and no later payments or saved dates.'):'')+
+      '<div data-custom-interval'+(cadence.startsWith('Every N')?'':' hidden')+'>'+
+        input('Interval for custom schedules','interval','number',period?.interval_count||b.interval_count||1,
+          'min="1" max="'+(cadence==='Every N months'?120:3650)+'"'+(cadence.startsWith('Every N')?'':' disabled'))+'</div>'+
+      '<div data-anchor-day'+(basis==='payment'?' hidden':'')+'>'+
+        input('Monthly anchor day','day','number',period?.anchor_day||b.schedule_day||+date.slice(-2),'min="1" max="31"'+(basis==='payment'?' disabled':''))+'</div>'+
       info('Starts at the selected installment. Previously paid, individually edited and targeted installments keep their dates and amounts.');
     else if(fixed)fields+=input('Reason for the amount correction','reason','text','','maxlength="500"');
     show(s,future?'Change this and future installments':'Edit this installment',makeForm('edit',hidden('mode',future?'future':'edit')+fields+
@@ -146,8 +162,10 @@ const budgetPlanner=(()=>{
     preview.textContent=(v.mode==='future'?'Future schedule begins ':'Due date '+date+' → ')+v.date+' · '+b.currency+' '+slot.amount+' → '+v.amount+(v.mode==='future'?' · '+v.cadence:'');
   }
   document.addEventListener('input',event=>{if(event.target.closest?.('[data-form="bp-edit"]'))updatePreview();});
-  recordForm('edit',async(s,v)=>{const {b,slot}=s.item;await rpc('edit_installment',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,p_revision:b.plan_revision||0,p_action:v.mode,
-    p_values:{date:v.date,amount:v.amount,estimated:!!v.estimated,reason:v.reason||null,cadence:v.cadence,interval:v.interval,day:v.day}});await refresh();});
+  recordForm('edit',async(s,v)=>{const {b,slot,basis}=s.item;await rpc('edit_installment',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,p_revision:b.plan_revision||0,p_action:v.mode,
+    p_values:{date:v.date,amount:v.amount,estimated:!!v.estimated,reason:v.reason||null,cadence:v.cadence,interval:v.interval,
+      day:v.due_basis==='payment'?Number(v.date.slice(-2)):v.day,
+      ...(v.mode==='future'?{due_basis:v.cadence==='Once-off'?'scheduled':v.due_basis||basis}:{})}});await refresh();});
   recordForm('skip',async(s,v)=>{const {b,slot}=s.item;await rpc('edit_installment',{p_id:v.intent,p_bill:b.id,p_due:slot.nominal,p_revision:b.plan_revision||0,p_action:'skip',p_values:{}});await refresh();});
   async function targetForm(s){
     const {b,date}=s.item;

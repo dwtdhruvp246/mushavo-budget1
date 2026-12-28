@@ -102,7 +102,7 @@ const businessLedger = (() => {
     const label=submissionLabels(rows.requests);
     const requestIdentity=r=>r&&r.record_type!=='Employee claim'?{submission:r,submissionLabel:label(r)}:claimIdentity(r);
     const paymentGroups=new Map();
-    const activity=[],settlements=[],liabilities=[],income=[];
+    const activity=[],settlements=[],liabilities=[],expired=[],income=[];
     const links=new Map();
     const accountFields=a=>({account:a.name,account_id:a.id,department:a.department});
     if(rows.cashbook) {
@@ -156,9 +156,10 @@ const businessLedger = (() => {
       if(paid>=full)return null;
       const request=linked.get(bill.id);
       const original=convertedUnits(full,bill,reportCode,rates),settled=convertedUnits(paid,bill,reportCode,rates);
-      const overdue=date<asOf,dueSoon=!overdue&&date<=plusDays(asOf,reminderDays(bill));
+      const lapsed=bill.due_basis==='payment' && date<asOf;
+      const overdue=!lapsed&&date<asOf,dueSoon=date>=asOf&&date<=plusDays(asOf,reminderDays(bill));
       return {key:'due/'+bill.id+'/'+date,title:bill.name,type:request?.record_type || 'Supplier bill',date,overdue,
-        status:paid?'Partial':overdue?'Overdue':dueSoon?'Due soon':'Open',dueSoon,amount:decimalAmount(full-paid,bill.currency),
+        status:lapsed?'Expired':paid?'Partial':overdue?'Overdue':dueSoon?'Due soon':'Open',dueSoon,amount:decimalAmount(full-paid,bill.currency),
         currency:bill.currency,units:original===null?null:original-settled,category:bill.category,tag:bill.business_tag,
         source:'',party:bill.supplier,reference:bill.business_reference,notes:bill.notes,raw:bill,bill,requestReference:request?.reference,...requestIdentity(request)};
     }
@@ -173,6 +174,7 @@ const businessLedger = (() => {
         for(const date of occurrenceDates(bill,until)) {
           const row=unpaidBill(bill,date);
           if(!row)continue;
+          if(row.status==='Expired'){expired.push(row);flags.expired=true;continue;}
           if(row.overdue)flags.overdue=true;
           if(row.dueSoon&&bill.supplier)flags.dueSoon=true;
           if(row.status==='Partial')flags.partial=true;
@@ -181,7 +183,7 @@ const businessLedger = (() => {
         if(!request || bill.supplier) {
           const anchorPaid=paidByDate.get(bill.id+'/'+bill.due_date)||0n;
           const status=bill.paused?'Paused':bill.business_repeat_through?(bill.business_repeat_through<=asOf?'Schedule ended':'End scheduled'):
-            bill.recurrence!=='Once-off'?'Recurring':anchorPaid>=minorUnits(bill.amount,bill.currency)?'Paid':anchorPaid?'Partial':bill.due_date<asOf?'Overdue':'Open';
+            flags.expired?'Expired':bill.recurrence!=='Once-off'?'Recurring':anchorPaid>=minorUnits(bill.amount,bill.currency)?'Paid':anchorPaid?'Partial':bill.due_date<asOf?'Overdue':'Open';
           activity.push({key:'bill/'+bill.id,title:bill.name,type:'Supplier bill',date:companyDate(bill.supplier_matched_at||bill.created_at)||bill.due_date,
             stamp:bill.supplier_matched_at||bill.created_at,status,...flags,
             amount:bill.amount,currency:bill.currency,party:bill.supplier,source:'',
@@ -221,7 +223,7 @@ const businessLedger = (() => {
       for(const bill of rows.bills) {
         if(bill.currency!==cc || bill.purchase || bill.paused)continue;
         for(const month of months)for(const date of businessMonthDates(bill,month)) {
-          if(!inPeriod(date))continue;
+          if(!inPeriod(date) || (bill.due_basis==='payment' && date<asOf))continue;
           const remaining=minorUnits(bill.amount,cc)-(paidByDate.get(bill.id+'/'+date)||0n);
           if(remaining>0n)committed+=remaining;
         }
@@ -250,7 +252,7 @@ const businessLedger = (() => {
       expansion={start,to,rows:extended};
       return extended;
     };
-    return {activity,settlements,liabilities,income,budgets,due,through,reminders:due.filter(r=>r.overdue||r.dueSoon),asOf};
+    return {activity,settlements,liabilities,expired,income,budgets,due,through,reminders:due.filter(r=>r.overdue||r.dueSoon),asOf};
   }
   const viewCache=new WeakMap(), legacyRates=new WeakMap();
   function loadLegacyRates(b) {
@@ -524,6 +526,7 @@ const businessLedger = (() => {
     const scope='<p class="biz-meta">Outstanding includes all one-off bills and recurring amounts through '+safe(labelDate(plusDays(m.asOf,30)))+
       '. Supplier reminders also appear in Overview. Finance users can check the notification bell and choose email and Android alerts in Preferences.</p>';
     return summary+scope+group('Upcoming and overdue',onlyDue?'Bills due soon or overdue':'Outstanding bills',rowList(openBills,onlyDue?'No bills need attention.':'No outstanding bills.'),onlyDue?link('All bills','Bills & Recurring'):finance()?button('Add supplier bill','new','Supplier bill','biz-primary'):'')+
+      (!onlyDue && m.expired.length?group('Optional renewals','Expired services',rowList(m.expired)):'')+
       group('Company records','Supplier bills and recurring schedules',listScreen('Bills & Recurring',m.activity.filter(r=>r.type==='Supplier bill')));
   }
   // Screen, print and CSV share all matching rows, independent of pagination.
@@ -984,6 +987,7 @@ const businessLedger = (() => {
       const field=fields.namedItem(key);
       if(field){field.disabled=!!bill;field.closest('label').hidden=!!bill;}
     }
+    fields.namedItem('recurrence').dispatchEvent(new Event('change',{bubbles:true}));
     const info=f.querySelector('[data-match-info]');
     info.textContent=bill?'The existing bill will keep its approved amount, currency, category and tag.':'Select an approval if this purchase was already recorded.';
     f.querySelector('[type=submit]').textContent=bill?'Match invoice to request':'Save supplier bill';
@@ -1077,7 +1081,9 @@ const businessLedger = (() => {
       (cash?accountContext(true,cc,d.draft_date||operatingDay()):'')+
       (cash||claim?choices(claim?'Employee payment source':'Payment source','source',sources):'')+category+
       (tagOptions.length?choices('Organisation tag','tag',tagOptions,'','No tag'):'')+
-      (bill?choices('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly'])+
+      (bill?choices('Recurrence','recurrence',['Once-off','Monthly','Quarterly','Yearly','Every N months','Every N days'])+
+        '<div data-due-basis hidden></div>'+
+        '<div data-custom-interval hidden>'+fieldValue('Interval for custom schedules','interval','1','number','disabled min="1" max="3650"')+'</div>'+
         fieldValue('Reminder (days before due)','reminder','3','number','min="0" max="30"')+
         '<small>Choose 0 to flag the bill on its due date. The person handling bills can enable phone alerts under Notifications → Preferences.</small>':'')+
       fieldValue('Reference (optional)','reference','','text','maxlength="160"',false)+
@@ -1096,7 +1102,7 @@ const businessLedger = (() => {
     recordForm(commands.includes(d.draft_type)?d.draft_type:'Income received',d);
   }
   function findRecord(key,m=snapshot()) {
-    const row=m.activity.find(r=>r.key===key)||m.liabilities.find(r=>r.key===key);
+    const row=m.activity.find(r=>r.key===key)||m.liabilities.find(r=>r.key===key)||m.expired.find(r=>r.key===key);
     if(row||!key.startsWith('due/')||!finance())return row;
     return m.through(reportRange(m,filters('Reports'))).find(r=>r.key===key);
   }
@@ -1179,6 +1185,8 @@ const businessLedger = (() => {
     const supplierItem=bill?.supplier&&(key.startsWith('bill/')||key.startsWith('due/'));
     if(supplierItem) {
       const lead=reminderDays(bill);
+      if(bill.recurrence!=='Once-off')pairs.push(['Calculate next due date from',bill.due_basis==='payment'?'Actual payment date':'Scheduled due date']);
+      if(bill.due_basis==='payment' && renewalDate(bill))pairs.push(['Expiry date',labelDate(renewalDate(bill))]);
       pairs.push(['Recurrence',bill.recurrence],['First due date',labelDate(bill.due_date)],
         ['Reminder',lead?lead+(lead===1?' day':' days')+' before due':'On the due date']);
       if(bill.business_repeat_through)pairs.push(['Schedule end (inclusive)',labelDate(bill.business_repeat_through)],
@@ -1187,7 +1195,7 @@ const businessLedger = (() => {
         ['Reason for ending',bill.business_stop_reason]);
     }
     const details=detailList(pairs);
-    const open=billId?m.liabilities.filter(other=>other.bill?.id===billId):[];
+    const open=billId?[...m.liabilities,...m.expired].filter(other=>other.bill?.id===billId):[];
     const history=billId?m.activity.filter(other=>other.key.startsWith('payment/') && other.bill?.id===billId && (key.startsWith('due/')?other.raw.due_date===r.date:true)):[];
     let actions=supplierItem&&canEndSchedule(bill)?button('End recurring schedule','end-schedule',bill.id):'';
     if(canReview(r))
@@ -1206,10 +1214,10 @@ const businessLedger = (() => {
     const notice=canPost&&ownClaim(r)&&r.claim.status==='Approved'
       ?'<p>A different person with Owner or Reviewer access must record or reverse your reimbursement.</p>':'';
     const dueRows=key.startsWith('due/')?[r]:open;
-    const balances=dueRows.map(v=>`<div class="biz-attention"><span>${safe(labelDate(v.date))} · ${safe(statusText(v))}</span><div><b>${safe(money(v.amount,v.currency))}</b> ${canPost&&!ownClaim(v)?button(v.claim?'Record reimbursement':'Record payment','settle',v.key):''}</div></div>`).join('');
+    const balances=dueRows.map(v=>`<div class="biz-attention"><span>${safe(labelDate(v.date))} · ${safe(statusText(v))}</span><div><b>${safe(money(v.amount,v.currency))}</b> ${canPost&&!ownClaim(v)?button(v.claim?'Record reimbursement':v.status==='Expired'?'Renew':'Record payment','settle',v.key):''}</div></div>`).join('');
     const receipts=typeof businessReceipts==='undefined'?'':businessReceipts.controls(r,button);
     actions+=auditLink(key.startsWith('due/')?'bill/'+billId:key);
-    layoutDialog(r.type,r.title,details+notice+`<div class="biz-dialog-actions">${actions}</div>`+receipts+(balances?`<h3>Outstanding</h3>${balances}`:'')+
+    layoutDialog(r.type,r.title,details+notice+`<div class="biz-dialog-actions">${actions}</div>`+receipts+(balances?`<h3>${dueRows[0]?.status==='Expired'?'Renewal cost':'Outstanding'}</h3>${balances}`:'')+
       (history.length&&!key.startsWith('payment/')?`<h3>Payment history</h3>${rowList(history)}`:''));
   }
   function withdrawalForm(key) {

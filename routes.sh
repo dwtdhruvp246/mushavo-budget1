@@ -29,6 +29,8 @@ node tests/closure_mail.mjs
 node tests/closure_worker.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
 node tests/ui.cjs
+node tests/renewal_dates.cjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/renewal_forms.cjs; fi
 node tests/settings_order.cjs
 for suite in settings_recovery settings_alerts settings_company settings_editor settings_currencies settings_reminders; do
   node "tests/$suite.cjs"
@@ -81,3 +83,6 @@ case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in
   push/audit/business-phase-one-1319/github-hosted|push/audit/android-*/github-hosted)
     bash tests/android_upgrade.sh ;;
 esac
+if [ "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" = push/audit/prepare-1335-android/github-hosted ]; then
+  bash android-credentials/renewal-135/check.sh
+fi

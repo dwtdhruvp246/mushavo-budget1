@@ -56,14 +56,21 @@ function paymentHistoryDetail(billId, paymentId) {
   }
   const people=new Map((data.roster||[]).map(m=>[m.id,m.name]));
   const isFamily=data.w.kind==='Family';
-  const schedule=bill.recurrence==='Every N months'?'Every '+bill.interval_count+' months':
-    bill.recurrence==='Every N days'?'Every '+bill.interval_count+' days':bill.recurrence;
+  const rule=bill.installment_plan?.versions.at(-1);
+  const cadence=rule?.renewal_cadence||rule?.cadence||bill.recurrence, interval=rule?.interval_count||bill.interval_count;
+  const schedule=cadence==='Every N months'?'Every '+interval+' months':
+    cadence==='Every N days'?'Every '+interval+' days':cadence;
   const facts=[
     historyFact(bill.purchase?'Purchase amount':'Amount per due date',money(bill.amount,bill.currency)),
     historyFact('Category',displayText(bill.category)),
     historyFact(bill.purchase?'Purchase date':'First due date',historyDate(bill.due_date))
   ];
   if (!bill.purchase) facts.push(historyFact('Recurrence',displayText(schedule)));
+  if (!bill.purchase && cadence!=='Once-off') {
+    const renewal=renewalDate(bill);
+    facts.push(historyFact('Calculate next due date from',renewal?'Actual payment date':'Scheduled due date'));
+    if(renewal && !scheduleIsInactive(bill))facts.push(historyFact(renewal<today()?'Expired':'Next expiry',historyDate(renewal)));
+  }
   if (isFamily) facts.push(historyFact('Currently responsible',displayText(bill.responsible?(people.get(bill.responsible)||bill.responsible_name||'Name not recorded'):'Unassigned')));
   if (bill.notes) facts.push(historyFact('Bill notes',displayText(bill.notes)));
 
