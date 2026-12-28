@@ -23,6 +23,9 @@ start_stack() {
   (
     cd "$sandbox/$active"
     supabase init >/dev/null
+    # Avoid a collision with outbound connections on ephemeral port 54324.
+    # The isolated clients use the actual mailbox URL from supabase status.
+    sed -i -E 's/^port = 54324([[:space:]]*)$/port = 24324\1/' supabase/config.toml
     # Match hosted Auth: this version supports PKCE for both signup and confirmation resends.
     mkdir -p supabase/.temp
     printf '%s' 'v2.199.0' >supabase/.temp/gotrue-version

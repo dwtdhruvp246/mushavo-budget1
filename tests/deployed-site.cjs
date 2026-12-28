@@ -151,6 +151,10 @@ async function verify() {
       assert.equal(await get('/'+asset),fs.readFileSync('dist/'+asset,'utf8'),'Waiting for invitation changes in '+asset);
     }
     console.log('Verified the live invitation bell, Family page and verification return link.');
+    for (const asset of ['command-center.js','budget-planner.js','payment-history.js','business-ledger.js']) {
+      assert.ok(await get('/'+asset)===fs.readFileSync('dist/'+asset,'utf8'),'Waiting for the payment schedule in '+asset);
+    }
+    console.log('Verified the payment schedule, history and supplier screens on the live website.');
     assert.ok(signupScript.includes('By creating an account, you agree to our') &&
       signupScript.includes("signup_agreement:{action:'create_account',terms:'"+terms+"',privacy:'"+privacy+"'}"),
       'Waiting for the signup disclosure and matching agreement versions');
