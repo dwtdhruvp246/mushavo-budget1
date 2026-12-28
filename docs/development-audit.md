@@ -373,3 +373,35 @@ At baseline `6f920b73`, the payment review queue selected both Finance and Super
 
 - Engineering and QA cover controls 10–24, 41–49, 58–59, 65–73, 78–82, 96, 101–116 and 119–123. Run the payment notification, connected budget, inbox, staff alert and recovery fixtures before deployment. Test role changes between queueing and delivery. Confirm five Finance alerts and five owner messages with no Super Admin mail in the isolated inbox.
 - Verify the two internal recipient functions, existing execute permissions, pending queues and payment notification switch after deployment. Check the production site and isolated recovery runs against the release commit. Keep account identifiers, invitation links and credentials out of the repository.
+
+## Payment schedules and renewals
+
+The 1.3.34 baseline is 909f8b67. Engineering owns controls 10–24, 36, 38–47,
+51–52, 58–60, 65–73, 83–84, 90–92, 97, 113 and 119–123. Previously, paying
+a 30-day bundle three days late still left 27 days until the next bill. The
+new choice changes only the selected recurring bill. Existing schedules
+continue to use the scheduled date. Partial payments wait for the balance
+and full payment uses the latest actual payment date. An expired bundle
+remains available for renewal without adding missed charges.
+
+Run renewal_dates and renewal_forms on the website and packaged Android assets.
+The isolated renewal_dates and renewal_notices SQL fixtures exercise the
+old call format, Family assignment, payment and Cashbook retries, date
+corrections, supplier reversals, reminders, forecasts, budget totals and
+closure checks. Use the Development audit runs for the candidate SHA,
+observed results and recovery evidence. Apply 110 and 111 together before
+publishing the website. Check the hosted service worker and scripts after
+deployment. Keep 1.3.34 as the public download until the signed upgrade
+passes on Android. Retest when changing any payment writer or schedule.
+
+### Android 1.3.35 manual download
+
+The unsigned build passed the Android 15 clean-install check in GitHub
+job 161965864181. The isolated inbox initially collided with a runner port.
+The corrected test setup and both renewal suites passed on 932fb1b, including
+the 64-table recovery exercise. The release file has the 1.3.34 certificate,
+v2 and v3 signatures and the same 607 application files as the tested build.
+Run the packaged renewal checks against the signed download and verify the
+upgrade over 1.3.34 on the Android release branch. The Development audit
+records the results and release commit. Retain earlier downloads and leave
+the existing update notice unchanged.
