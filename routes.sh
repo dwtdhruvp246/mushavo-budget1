@@ -82,6 +82,7 @@ node tests/android_release.cjs
 node tests/android_sender.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   bash android-credentials/renewal-135/verify.sh dist/downloads/Mushavo-Budget-1.3.35.apk
+  bash android-credentials/archive-136/verify.sh dist/downloads/Mushavo-Budget-1.3.36.apk
 fi
 # Run a real in-place installation test once per Android release candidate.
 case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in
