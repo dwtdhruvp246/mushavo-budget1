@@ -78,11 +78,11 @@ node tests/service_worker.cjs
 node tests/release_update.cjs
 node tests/android_release.cjs
 node tests/android_sender.mjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  bash android-credentials/renewal-135/verify.sh dist/downloads/Mushavo-Budget-1.3.35.apk
+fi
 # Run a real in-place installation test once per Android release candidate.
 case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in
   push/audit/business-phase-one-1319/github-hosted|push/audit/android-*/github-hosted)
     bash tests/android_upgrade.sh ;;
 esac
-if [ "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" = push/audit/prepare-1335-android/github-hosted ]; then
-  bash android-credentials/renewal-135/check.sh
-fi

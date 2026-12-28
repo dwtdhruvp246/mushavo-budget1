@@ -393,3 +393,15 @@ observed results and recovery evidence. Apply 110 and 111 together before
 publishing the website. Check the hosted service worker and scripts after
 deployment. Keep 1.3.34 as the public download until the signed upgrade
 passes on Android. Retest when changing any payment writer or schedule.
+
+### Android 1.3.35 manual download
+
+The unsigned build passed the Android 15 clean-install check in GitHub
+job 161965864181. The isolated inbox initially collided with a runner port.
+The corrected test setup and both renewal suites passed on 932fb1b, including
+the 64-table recovery exercise. The release file has the 1.3.34 certificate,
+v2 and v3 signatures and the same 607 application files as the tested build.
+Run the packaged renewal checks against the signed download and verify the
+upgrade over 1.3.34 on the Android release branch. The Development audit
+records the results and release commit. Retain earlier downloads and leave
+the existing update notice unchanged.
