@@ -14,6 +14,7 @@ window.phonePolicy = (() => {
   function clear() {
     dismiss(state);
     state=null;
+    globalThis.reminderPrompt?.reset();
   }
   function eligible(owner) {
     const access=session?.appAccess;
@@ -213,6 +214,7 @@ window.phonePolicy = (() => {
         dismiss(s);
         notify('Agreement recorded.');
         globalThis.workspacePolicyAccepted?.(s.owner);
+        globalThis.reminderPrompt?.policyReady(s.owner);
       } catch(e) {
         if (!current(s)) return;
         if (e.code==='22023') {
@@ -236,7 +238,10 @@ window.phonePolicy = (() => {
       if (!current(s)) return;
       if (record?.user_id!==s.owner || !isPair(record)) throw Error();
       if (record.accepted_at===null) show(s,record);
-      else if (typeof record.accepted_at==='string' && Number.isFinite(Date.parse(record.accepted_at))) dismiss(s);
+      else if (typeof record.accepted_at==='string' && Number.isFinite(Date.parse(record.accepted_at))) {
+        dismiss(s);
+        globalThis.reminderPrompt?.policyReady(s.owner);
+      }
       else throw Error();
     } catch {
       if (!current(s)) return;

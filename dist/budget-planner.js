@@ -180,25 +180,45 @@ const budgetPlanner=(()=>{
       p_action:act||v.action,p_values:{account:v.account||null,first:v.first,by:v.by,days:v.days,unit:v.unit,amount:v.amount,payment:v.payment||null}});await installment(s,b.id,s.item.date,s.item.saved);});
   }
   const reminderRegions=new Set(['Africa','America','Antarctica','Arctic','Asia','Atlantic','Australia','Europe','Indian','Pacific']);
-  let reminderZones;
+  // The sender uses the database's time zone rules. Fetch a fresh snapshot
+  // whenever the dialog opens, including after a seasonal clock change.
   async function loadReminderZones(){
-    if(!reminderZones){
-      const zones=await rpc('reminder_time_zones',{});
-      if(!Array.isArray(zones)||!zones.includes('UTC'))throw Error('Time zones could not be loaded.');
-      reminderZones=zones;
+    const rows=await rpc('reminder_zone_offsets',{}).catch(()=>null);
+    if(Array.isArray(rows) && rows.every(r=>typeof r?.zone==='string' &&
+        Number.isInteger(r.minutes) && Math.abs(r.minutes)<=14*60)){
+      const offsets=new Map(rows.map(r=>[r.zone,r.minutes]));
+      if(offsets.get('UTC')===0)return offsets;
     }
-    return reminderZones;
+    // A previous server revision supplies only zone identifiers.
+    const names=await rpc('reminder_time_zones',{});
+    if(!Array.isArray(names)||!names.includes('UTC'))throw Error('Time zones could not be loaded.');
+    return new Map(names.map(zone=>[zone,zone==='UTC'?0:null]));
+  }
+  function deviceOffset(zone,instant){
+    try{
+      const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',
+        day:'2-digit',hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).formatToParts(instant);
+      const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+      return (Date.UTC(v.year,v.month-1,v.day,v.hour,v.minute)-instant)/60000;
+    }catch{return null;}
+  }
+  function gmtOffset(minutes){
+    if(!Number.isInteger(minutes))return 'offset unavailable';
+    const n=Math.abs(minutes),pad=v=>String(v).padStart(2,'0');
+    return 'GMT'+(minutes<0?'-':'+')+pad(Math.floor(n/60))+':'+pad(n%60);
   }
   function reminderZoneSelect(zones,saved){
     const preferred=saved||nativeZone();
     const fallback=saved?'':'UTC';
-    const selected=zones.includes(preferred)?preferred:fallback;
+    const selected=zones.has(preferred)?preferred:fallback;
+    const instant=Math.floor(Date.now()/60000)*60000;
+    const entry=(zone,label)=>option(zone,label+' ('+gmtOffset(zones.get(zone)??deviceOffset(zone,instant))+')',selected);
     const regions=new Map();
-    let options=option('','Choose a time zone',selected)+option('UTC','UTC',selected);
-    for(const zone of zones){
+    let options=option('','Choose a time zone',selected)+entry('UTC','UTC');
+    for(const zone of zones.keys()){
       const [region,...places]=zone.split('/');
       if(!places.length||!reminderRegions.has(region)){
-        if(zone===selected&&zone!=='UTC')options+=option(zone,zone,selected);
+        if(zone===selected&&zone!=='UTC')options+=entry(zone,zone);
         continue;
       }
       if(!regions.has(region))regions.set(region,[]);
@@ -208,9 +228,10 @@ const budgetPlanner=(()=>{
     }
     for(const [region,entries] of regions){
       entries.sort((a,b)=>a[1].localeCompare(b[1]));
-      options+='<optgroup label="'+safe(region)+'">'+entries.map(([zone,label])=>option(zone,label,selected)).join('')+'</optgroup>';
+      options+='<optgroup label="'+safe(region)+'">'+entries.map(([zone,label])=>entry(zone,label)).join('')+'</optgroup>';
     }
-    return '<label>Time zone<select name="zone" required>'+options+'</select></label>';
+    return '<label>Time zone<select name="zone" required>'+options+'</select></label>'+
+      '<small class="muted">GMT offsets are current. Delivery follows the local time you choose, including daylight saving changes.</small>';
   }
   function reminderCountdown(s){
     const submit=dlg.querySelector?.('[data-form="bp-reminder-request"] button[type=submit]');
@@ -271,14 +292,17 @@ const budgetPlanner=(()=>{
     }
     if(!visible())return;
     const enabled=p.status==='enabled',pending=p.status==='pending';
+    const admin=session.appAccess?.staff_role==='Super Admin';
     s.retryAt=Date.now()+1000*p.retry_seconds;
-    let body=info(!p.active?'Paused. Email reminders need an active workspace.':
+    let body=info(admin?'Automated bill emails are off for Super Admin accounts. You can still view upcoming bills here.':
+      !p.active?'Paused. Email reminders need an active workspace.':
       enabled?'Email reminders are enabled for this workspace.':
-      pending?'Awaiting email verification. Use the latest code from your email.':
-      p.status==='expired'?'The verification is no longer valid. Request a new code to enable reminders.':
+      pending?'Awaiting email verification. Enter the latest code from your email to turn reminders on.':
+      p.status==='expired'?'Email reminders are off. The verification is no longer valid. Request a new code and enter it here to turn reminders on.':
       'Email reminders are off. Verify your email to receive bill reminders for this workspace.');
     if(s.scope.w.kind==='Family')body+=info('You receive reminders only for Family bills assigned to you.');
-    if(enabled||pending)body+=reminderDelivery(p,ready);
+    if(!admin && p.active)body+=info('Your bill settings determine when emails start. For unpaid bills, reminders run daily through the due date. Paying the bill stops its reminders.');
+    if(!admin && (enabled||pending))body+=reminderDelivery(p,ready);
     if(p.active&&!ready)body+=info('Reminder email delivery is temporarily unavailable. You can still check upcoming bills in your workspace.');
     if(p.active&&pending){
       const code=input('6-digit code from your email','code','text','',

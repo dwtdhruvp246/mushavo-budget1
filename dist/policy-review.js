@@ -39,13 +39,14 @@ globalThis.policyReview = (() => {
     dialog.replaceChildren();
   }
   function changedAccount() {
+    globalThis.reminderPrompt?.reset();
     generation++;
     dismiss();
     if (onNotice) status('<p>Your sign-in changed. <a href="'+(loc()==='/privacy'?'/privacy':'/terms')+'">Reload to continue</a>.</p>');
   }
   function receipt(result) {
     dismiss();
-    if (!onNotice) return;
+    if (!onNotice) {globalThis.reminderPrompt?.policyReady(owner);return;}
     const date=new Date(result.accepted_at);
     const stamp=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'});
     status('<div data-policy-receipt role="status"><strong>Agreement recorded</strong><p>Terms '+safe(terms)+

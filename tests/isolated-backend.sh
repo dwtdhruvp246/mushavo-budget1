@@ -117,6 +117,7 @@ budget_tables=(
   mushavo_internal.savings_goals mushavo_internal.savings_goal_actions mushavo_internal.policy_acceptances
   mushavo_internal.pending_signup_agreements mushavo_internal.mailbox_changes
   public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
+  mushavo_internal.reminder_prompt_delays
   mushavo_internal.business_notice_routing mushavo_internal.business_notice_preferences mushavo_internal.business_invitation_settings
   public.accounts public.movements mushavo_internal.cashbook_edits mushavo_internal.cash_requests public.budgets mushavo_internal.business_budget_revisions public.requests
   public.bills public.bill_schedule_versions public.bill_occurrences public.bill_amount_adjustments public.payments
@@ -245,7 +246,7 @@ db -At <"$report" >/dev/null
 echo "Read-only retention review passed for completed closures, Support and invoice age checks."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
 sql_failures=()
-for suite in reports_access archive_schedules reverse_payment archive_notices renewal_dates renewal_notices payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record company_settings business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_feature_display plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_alert_edits business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do
+for suite in reminder_prompt reminder_zone_offsets reminder_minute reports_access archive_schedules reverse_payment archive_notices renewal_dates renewal_notices payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record company_settings business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_feature_display plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_alert_edits business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
   else
@@ -267,6 +268,17 @@ db -c "update auth.users set confirmation_sent_at=now()-interval '2 days'
 node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" expired
 recovery backup
 db <<'SQL'
+-- Preserve the three-day prompt delay independently of the disabled mail
+-- queue. The fingerprint comparison below checks the timestamp as well.
+do $$begin
+  insert into mushavo_internal.reminder_prompt_delays(workspace_id,recipient,remind_at)
+    select w.id,w.owner_id,statement_timestamp()+interval '72 hours'
+      from public.workspaces w join public.users u on u.user_id=w.owner_id
+      where w.kind='Personal' and not exists(
+        select from public.reminder_preferences r where r.workspace_id=w.id and r.recipient=w.owner_id)
+      order by w.id limit 1;
+  if not found then raise exception 'Missing reminder prompt recovery fixture'; end if;
+end$$;
 -- Seed a private display override on the disposable recovery source only.
 insert into mushavo_internal.plan_feature_display(plan,revision,display_features,changed_by)
 values ('Family',3,'[{"label":"Fixture only","scope":"","available":true,"visible":false}]',
