@@ -387,6 +387,113 @@ function previousUnpaidOccurrences(lookup) {
   return unpaid;
 }
 
+globalThis.reportsTrial = (() => {
+  // Only a server decision can open a Personal report. Workspace dates let
+  // other pages show a reminder without another request on every navigation.
+  const checks = new WeakMap(), pending = new WeakMap();
+  const day = 86400000;
+  const owner = scope => scope?.w.kind==='Personal' && !!scope.userId &&
+    scope.userId===scope.w.owner_id && scope.userId===session?.user?.id &&
+    !!session.access_token && session.appAccess?.customer===true && !session.appAccess.staff_mfa_required &&
+    (!scope.role || scope.role==='Owner');
+  const age = check => Math.max(0,Date.now()-check.at,(globalThis.performance?.now()??0)-check.elapsed);
+  const remaining = check => check.duration-age(check);
+  const allowed = scope => {
+    const check=checks.get(scope);
+    return owner(scope) && !scope.w.suspended && check?.id===scope.w.id &&
+      check.allowed===true && remaining(check)>0;
+  };
+  function locked(scope=data) {
+    const w=scope?.w;
+    if (w?.kind!=='Personal') return false;
+    const check=checks.get(scope);
+    if (check && !check.error) return !allowed(scope);
+    return !!w.suspended || !(Date.parse(w.plan==='Personal'?w.paid_through:w.reports_trial_ends_at)>Date.now());
+  }
+  async function refresh(scope, reuse=false) {
+    if (!owner(scope)) return false;
+    const cached=checks.get(scope);
+    if (reuse && allowed(scope) && age(cached)<workspaceFreshMs) return true;
+    if (reuse && pending.has(scope)) return pending.get(scope);
+    const id=scope.w.id, at=Date.now(), elapsed=globalThis.performance?.now()??0;
+    const request=Promise.resolve().then(async ()=>{
+      let check;
+      try {
+        const result=await rpc('reports_access',{p_workspace:id});
+        const duration=Date.parse(result.expires_at)-Date.parse(result.server_time);
+        if (result.allowed===true ? !['trial','personal'].includes(result.reason) || !Number.isFinite(duration)
+            : result.allowed!==false || !['expired','suspended'].includes(result.reason)) throw Error();
+        check={...result,duration,id,at,elapsed};
+      } catch { check={error:true,id}; }
+      if (pending.get(scope)!==request || !owner(scope) || scope.w.id!==id) return false;
+      checks.set(scope,check);
+      return allowed(scope);
+    });
+    pending.set(scope,request);
+    try { return await request; }
+    finally { if (pending.get(scope)===request) pending.delete(scope); }
+  }
+  async function authorize(scope) {
+    const visit=workspaceVisit, period=month, code=currency;
+    const current=()=>scope===data && owner(scope) && tab()==='Reports' &&
+      visit===workspaceVisit && month===period && currency===code;
+    if (!current()) return false;
+    const ok=await refresh(scope);
+    if (!current()) return false;
+    if (ok) watch(scope,'Reports');
+    else if (!allowed(scope)) drawWorkspace();
+    return ok && allowed(scope);
+  }
+  const upgrade=scope=>'<a class="primary" href="'+safe(workspaceUrl('Subscription',scope.w.id))+'">Upgrade now</a>';
+  function banner(scope) {
+    if (scope.w.kind!=='Personal' || scope.w.suspended) return '';
+    const check=checks.get(scope);
+    const end=check ? check.reason==='trial' && check.expires_at :
+      scope.w.plan==='Free' && scope.w.reports_trial_ends_at;
+    if (!end) return '';
+    const days=Math.ceil((check?remaining(check):Date.parse(end)-Date.now())/day);
+    if (!(days>0 && days<=7)) return '';
+    const when=new Date(end).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+    return '<aside class="panel between" data-reports-reminder><div><strong>Reports trial · '+
+      days+(days===1?' day':' days')+' left</strong><p>Access ends '+safe(when)+
+      '. Upgrade to Personal to keep your reports and exports. There’s no automatic charge.</p></div>'+upgrade(scope)+'</aside>';
+  }
+  function preview(scope) {
+    const check=checks.get(scope);
+    if (scope.w.suspended || check?.reason==='suspended')
+      return '<section class="panel" data-reports-locked><h2>Reports unavailable</h2><p>This workspace is suspended.</p></section>';
+    if (!check || check.error || !owner(scope))
+      return '<section class="panel" data-reports-error><p role="alert">We couldn’t check your Reports access. Check your connection and try again.</p><button data-retry>Retry</button></section>';
+    return '<section class="panel" data-reports-locked><h2>Unlock your financial reports</h2>'+
+      '<p>Upgrade to Personal to see spending trends and monthly breakdowns, export CSV files and save reports as PDFs.</p>'+
+      '<p>Your Dashboard, payments, history and receipts are still available.</p>'+upgrade(scope)+
+      '<h3>Example monthly breakdown</h3><p class="muted">Illustration only</p>'+
+      '<div class="entry"><span>Housing</span><strong>50%</strong></div>'+
+      '<div class="entry"><span>Groceries</span><strong>30%</strong></div>'+
+      '<div class="entry"><span>Transport</span><strong>20%</strong></div></section>';
+  }
+  let timer;
+  function watch(scope,section) {
+    if (!window.setTimeout || !window.clearTimeout) return;
+    window.clearTimeout(timer);
+    const check=checks.get(scope);
+    if (section!=='Reports' || !allowed(scope)) return;
+    // Replace an open report at expiry, including after a suspended tab resumes.
+    const visit=workspaceVisit;
+    const update=()=>{
+      if (scope!==data || visit!==workspaceVisit || tab()!=='Reports' || checks.get(scope)!==check) return;
+      if (!allowed(scope)) drawWorkspace();
+      else timer=window.setTimeout(update,Math.min(remaining(check)+1,2147483647));
+    };
+    update();
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && data?.w.kind==='Personal' && tab()==='Reports' &&
+        checks.has(data) && !allowed(data)) drawWorkspace();
+  });
+  return Object.freeze({allowed,refresh,locked,authorize,banner,preview,watch});
+})();
+
 function monthOverview(occurrences, totals) {
   const count = occurrences.filter(item=>!item.expired && !item.closedShort).length;
   const metrics = [
@@ -587,6 +694,7 @@ function beginWorkspaceRead(section) {
 }
 
 function prefetchSection(scope,section) {
+  if (section==='Reports' && scope?.w.kind==='Personal' && !globalThis.reportsTrial.allowed(scope)) return;
   if(section==='Audit History'||section==='Settings'&&scope?.w.kind==='Business')return; // Check membership before loading company data.
   if (!scope || !workspaceSections(scope.w.kind,scope.role,scope.w).includes(section)) return;
   ensureWorkspaceFeature(workspaceFeature(section,scope.w.kind)).catch(()=>{});
@@ -603,6 +711,8 @@ function workspaceCanRecord(bill) {
 
 function writeWorkspaceScreen(section, body, ready = true) {
   calendarVisit = ready ? workspaceVisit : null;
+  globalThis.reportsTrial.watch(data,ready?section:null);
+  if (ready && ['Dashboard','Reports','Subscription'].includes(section)) body=globalThis.reportsTrial.banner(data)+body;
   if (ready && ['Payments', 'Reports', 'Cashbook', 'Activity & Transactions', 'Bills & Recurring'].includes(section)) {
     body += '<div class="workspace-return"><a class="back-to-top" href="#workspace-content"><span>Back to top</span></a></div>';
   }
@@ -610,7 +720,7 @@ function writeWorkspaceScreen(section, body, ready = true) {
   const heading = fullHeader && ready ? '' : '<div class="workspace-heading workspace-page-head between"><h1>'+safe(section)+'</h1>'+
     (ready && section==='Payments' && !new URLSearchParams(location.search).has('bill') && workspaceCanRecord()?'<div class="row"><button data-purchase>Record a one-time purchase</button><button class="primary" data-add>Schedule a bill</button></div>':'')+'</div>';
   const main = document.getElementById('workspace-content');
-  const frameKey = [data.generation,data.w.id,data.role || ''].join('/');
+  const frameKey = [data.generation,data.w.id,data.role || '',globalThis.reportsTrial.locked(data)].join('/');
   if (main && renderedGeneration === frameKey) {
     main.dataset.workspacePage = section;
     main.innerHTML = heading + body;
@@ -753,6 +863,16 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       if (!role) { showUnavailableWorkspaceLink(section); return; }
       if (scope.role && role!==scope.role) {
         return showWorkspaceSection({refresh:true,navigation,scrollTop});
+      }
+    }
+    if (section==='Reports' && scope.w.kind==='Personal') {
+      if (!globalThis.reportsTrial.allowed(scope)) writeWorkspaceScreen(section,workspaceLoading(section),false);
+      const granted=await globalThis.reportsTrial.refresh(scope,true);
+      if (visit!==workspaceVisit || scope!==data || scope.generation!==loadGeneration) return;
+      if (!granted) {
+        writeWorkspaceScreen(section,globalThis.reportsTrial.preview(scope));
+        if (navigation) focusWorkspaceSection(scrollTop);
+        return;
       }
     }
     const feature=workspaceFeature(section,scope.w.kind);
@@ -966,6 +1086,8 @@ if(w.kind==='Business' && t!=='Team')return writeWorkspaceScreen(t,businessLedge
 if(t==='Dashboard')return writeWorkspaceScreen(t,commandCenter());
 if(t==='Family & Members')return writeWorkspaceScreen(t,familyHubScreen(data));
 if(t==='Cashbook')return writeWorkspaceScreen(t,cashbook());
+if(t==='Reports' && w.kind==='Personal' && !globalThis.reportsTrial.allowed(data))
+  return writeWorkspaceScreen(t,globalThis.reportsTrial.preview(data));
 const lookup = ['Reports','Payments'].includes(t) ? occurrenceLookup() : undefined;
 if(t==='Reports') {
   const os=monthOccurrences(month,currency,lookup);
@@ -1124,6 +1246,7 @@ if('movement'in a)modal('Cashbook movement',form('movement',field('Description',
 if ('export' in a) {
   const finish = globalThis.unsavedWork?.begin();
   try {
+    if (data.w.kind==='Personal' && !await globalThis.reportsTrial.authorize(data)) return;
     const rows = [['Name', 'Due date', 'Currency', 'Due', 'Recorded', 'Remaining']];
     const items=monthOccurrences(month,currency), revised=items.some(item=>item.b.installment_plan || item.nominal!==item.d);
     if(revised){rows[0][1]='Effective due date';rows[0].push('Original due date','Paid dates');}

@@ -21,9 +21,9 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
     expect(rows.length===allFeatures.length, plan.plan+' has incorrect feature visibility while loading or after refresh');
     for (const name of allFeatures) {
       const row = rows.find(el=>el.dataset.feature===name);
-      const monthlyOnly = plan.plan==='Free' && !plan.features.includes(name) && ['CSV export','Print and PDF reports'].includes(name);
+      const reportsTrial = plan.plan==='Free' && ['Advanced reports','CSV export','Print and PDF reports'].includes(name);
       const cashbook = name==='Personal Cashbook';
-      const included = cashbook ? plan.plan!=='Business' : plan.features.includes(name) || monthlyOnly;
+      const included = cashbook ? plan.plan!=='Business' : plan.features.includes(name) || reportsTrial;
       expect(row?.dataset.included===String(included), 'Wrong public availability for '+name+' on '+plan.plan);
       const label = row.querySelector('.plan-feature-label');
       expect(label?.textContent.trim()===name, 'Missing visible feature label for '+name);
@@ -31,8 +31,7 @@ function checkPublicPlans(page, plans, familySeats, measureLayout = false) {
       expect(status?.textContent.trim().replace(/^—\s*/,'')===(included?'Included':'Not included') &&
         !status.closest('[hidden],[aria-hidden=true]'), 'Missing accessible status for '+name);
       const scope = row.querySelector('.plan-scope');
-      const expectedScope = monthlyOnly ? 'Monthly bill breakdown only' :
-        cashbook && plan.plan==='Free' ? '30-day trial from signup' :
+      const expectedScope = reportsTrial || (cashbook && plan.plan==='Free') ? '30-day trial from signup' :
         cashbook && plan.plan==='Family' ? 'Private for each member' : '';
       expect(expectedScope ? scope?.textContent===expectedScope && !scope.closest('[hidden],[aria-hidden=true]') : !scope,
         'Wrong feature scope for '+name+' on '+plan.plan);

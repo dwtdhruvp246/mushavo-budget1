@@ -31,7 +31,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs
 node tests/ui.cjs
 node tests/renewal_dates.cjs
 node tests/business_delete.cjs
-if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/delete_forms.cjs; fi
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/delete_forms.cjs; node tests/reports_trial_browser.cjs; fi
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/renewal_forms.cjs; fi
 node tests/settings_order.cjs
 for suite in settings_recovery settings_alerts settings_company settings_editor settings_currencies settings_reminders; do
@@ -83,6 +83,7 @@ node tests/android_sender.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   bash android-credentials/renewal-135/verify.sh dist/downloads/Mushavo-Budget-1.3.35.apk
   bash android-credentials/archive-136/verify.sh dist/downloads/Mushavo-Budget-1.3.36.apk
+  bash android-credentials/reports-137/verify.sh dist/downloads/Mushavo-Budget-1.3.37.apk
 fi
 # Run a real in-place installation test once per Android release candidate.
 case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in

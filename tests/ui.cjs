@@ -55,6 +55,9 @@ for (const [search, expected] of [['', 'USD'], ['?currency=unknown', 'USD'], ['?
 }
 ctx.location.search = '';
 const signupForm = evaluate("authPage('signup')").match(/<form[\s\S]*?<\/form>/)[0];
+assert.match(signupForm,/Try Reports for 30 days from signup.*CSV and PDF exports.*upgrade to Personal.*payment history and receipts stay available/);
+assert.match(publicSite.render('/pricing'),/Try Reports and Personal Cashbook for 30 days from signup/);
+assert.match(publicSite.render('/pricing'),/Existing Free users get 30 days from the launch of the Reports trial.*export payment history to CSV.*paid plan expiring does not restart the trial/);
 assert.match(signupForm,/Personal Cashbook is free for 30 days from signup.*no automatic charge.*view balances and history/);
 assert.match(publicSite.render('/pricing'),/Existing Free users get 30 days.*run Cashbook reports.*active Family workspace/);
 assert.match(publicSite.render('/about'),/Family bill assigned to you.*someone else paid.*for reference/);

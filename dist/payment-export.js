@@ -13,8 +13,9 @@ globalThis.paymentExport = (() => {
 
   function allowed(scope,w=scope?.w,role=scope?.role) {
     if (!scope?.userId || !w?.id || scope.userId!==session?.user?.id || !session.access_token ||
-        !session.appAccess?.customer || session.appAccess.staff_mfa_required || w.suspended ||
-        w.plan!==w.kind || !(Date.parse(w.paid_through)>Date.now())) return false;
+        !session.appAccess?.customer || session.appAccess.staff_mfa_required || w.suspended) return false;
+    if (w.kind==='Personal' && w.plan==='Free') return w===scope.w && globalThis.reportsTrial?.allowed(scope)===true;
+    if (w.plan!==w.kind || !(Date.parse(w.paid_through)>Date.now())) return false;
     if (w.kind==='Personal') return w.owner_id===scope.userId && (!role || role==='Owner');
     return w.kind==='Family' && (w.owner_id===scope.userId ? role==='Owner' :
       ['Member','Reviewer','Viewer'].includes(role));
@@ -149,15 +150,19 @@ globalThis.paymentExport = (() => {
     try {
       const report=selectRows(view,f);
       if (!report.rows) return;
-      // Recheck membership and paid access on the server, including expiry at
-      // server time, before releasing a previously rendered workspace snapshot.
-      const [spaces,verifiedRole]=await Promise.all([
-        api(q('workspaces?id=eq.'+encodeURIComponent(id)+'&paid_through=gt.now&select=id,kind,owner_id,plan,paid_through,suspended')),
-        rpc('member_role',{w:id})
-      ]);
-      const fresh=spaces[0];
-      if (!active() || !fresh || fresh.id!==id || fresh.kind!==w.kind || fresh.owner_id!==w.owner_id ||
-          verifiedRole!==(w.kind==='Personal'?'Owner':role) || !allowed(scope,fresh,verifiedRole)) return notify(changed);
+      if (w.kind==='Personal' && w.plan==='Free') {
+        if (!await globalThis.reportsTrial.authorize(scope) || !active()) return;
+      } else {
+        // Recheck membership and paid access on the server, including expiry at
+        // server time, before releasing a previously rendered workspace snapshot.
+        const [spaces,verifiedRole]=await Promise.all([
+          api(q('workspaces?id=eq.'+encodeURIComponent(id)+'&paid_through=gt.now&select=id,kind,owner_id,plan,paid_through,suspended')),
+          rpc('member_role',{w:id})
+        ]);
+        const fresh=spaces[0];
+        if (!active() || !fresh || fresh.id!==id || fresh.kind!==w.kind || fresh.owner_id!==w.owner_id ||
+            verifiedRole!==(w.kind==='Personal'?'Owner':role) || !allowed(scope,fresh,verifiedRole)) return notify(changed);
+      }
       const text=csv(report.rows);
       if (mobile()) {
         if (typeof mobileTransport==='undefined' || !mobileTransport.sharePayments)

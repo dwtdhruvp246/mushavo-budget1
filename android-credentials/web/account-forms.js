@@ -27,7 +27,8 @@ window.phoneForms = (() => {
     return '<label>Full name<input name="name" autocomplete="name" maxlength="120" required></label>'+emailField(true)+
       passwordField('password','Password',signup)+passwordField('confirm','Confirm password',signup)+
       (signup?currencyPreferencesFields(defaultBudgetingCurrency,[])+
-        '<div class="pa-terms"><p>Personal Cashbook is free for 30 days. There’s no automatic charge. '+
+        '<div class="pa-terms"><p>Try Reports for 30 days from signup, including CSV and PDF exports. After that, upgrade to Personal to keep using Reports. Your Dashboard, payment history and receipts stay available on Free.</p>'+
+        '<p>Personal Cashbook is free for 30 days from signup. There’s no automatic charge. '+
         'After the trial, you can still view balances and history. Editing and reports require a paid Personal plan or active Family membership.</p>'+
         '<p>By creating an account, you agree to our <a href="/terms">Terms of use</a> and acknowledge our <a href="/privacy">Privacy policy</a>.</p></div>':'');
   }

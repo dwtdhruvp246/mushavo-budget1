@@ -23,7 +23,7 @@ const document = {
   createElement: () => ({ click() {} })
 };
 const ctx = vm.createContext({
-  URL: DownloadURL, URLSearchParams, Intl, Date, Blob, navigator: {}, location, document,
+  URL: DownloadURL, URLSearchParams, Intl, Date, Blob, performance, navigator: {}, location, document,
   crypto: { randomUUID: () => 'fixture-intent-' + (++nextId) },
   localStorage: storage, sessionStorage: storage, setTimeout: () => 0, clearTimeout() {},
   window: { MUSHAVO_CONFIG: {}, print() { printed = root.innerHTML; } }
@@ -32,7 +32,8 @@ const run = code => vm.runInContext(code, ctx);
 for (const file of ['currency-data.js','currency-core.js','currencies.js','public-content.js', 'runtime.js','auth.js','workspace-frame.js','app.js','command-center.js','business-ledger.js', 'public-ui.js', 'cashbook.js', 'exchange.js','payment-history.js','staff.js','shared.js','boot.js']) {
   run(fs.readFileSync('dist/' + file, 'utf8'));
 }
-const workspace = { id: 'fixture', kind: 'Personal', plan: 'Free', currency: 'USD', owner_id:'owner' };
+const workspace = { id: 'fixture', kind: 'Personal', plan: 'Free', currency: 'USD', owner_id:'owner',
+  reports_trial_ends_at:new Date(Date.now()+30*86400000).toISOString() };
 const bill = { id: 'interval', workspace_id:'fixture', name: 'Equipment', amount: 10, currency: 'USD', category: 'Other',
   due_date: '2026-06-05', recurrence: 'Every N days', interval_count: 10 };
 const fixture = {
@@ -40,7 +41,7 @@ const fixture = {
   budgets: [{ month: '2026-06-01', currency: 'USD', amount: 100 }], role: 'Owner'
 };
 ctx.fixture = fixture;
-run("data=fixture; session={user:{id:'owner'}}; currency='USD'; month='2026-06'");
+run("data=fixture; session={user:{id:'owner'},access_token:'fixture-customer',appAccess:{customer:true}}; currency='USD'; month='2026-06'");
 function page(tab) {
   location.search = '?tab=' + tab;
   run('drawWorkspace()');
@@ -187,6 +188,19 @@ async function checkRetiredReportHistory() {
 }
 
 async function test() {
+  ctx.window.MUSHAVO_CONFIG.url = 'https://fixture.invalid';
+  ctx.window.MUSHAVO_CONFIG.key = 'fixture';
+  let reportChecks=0;
+  ctx.fetch = async (url, opts) => {
+    assert.equal(url,'https://fixture.invalid/rest/v1/rpc/reports_access');
+    assert.equal(opts.headers.Authorization,'Bearer fixture-customer');
+    assert.deepEqual(JSON.parse(opts.body),{p_workspace:workspace.id});
+    reportChecks++;
+    return {ok:true,status:200,text:async()=>JSON.stringify({allowed:true,reason:'trial',days_left:30,
+      server_time:new Date().toISOString(),expires_at:workspace.reports_trial_ends_at})};
+  };
+  await run('globalThis.reportsTrial.refresh(data)');
+  assert.equal(reportChecks,1,'Free Reports checks the signed-in workspace before rendering');
   checkLedgerLookups();
   checkPreviousUnpaidDisclosure();
   await checkRetiredReportHistory();
@@ -201,9 +215,12 @@ async function test() {
   for(const value of [format(30,'USD'),format(37.50,'ZAR'),format(26.45,'USD')]) assert.ok(dashboard.includes(value));
   assert.match(dashboard,/Original currencies/);
   checkSummary('Reports','USD',[30,3.55,26.45]);
+  const checksBeforePrint=reportChecks;
   await click('print');
+  assert.equal(reportChecks,checksBeforePrint+1,'Print checks current Reports access');
   assert.equal(printed, root.innerHTML, 'Print uses the rendered report');
   await click('export');
+  assert.equal(reportChecks,checksBeforePrint+2,'CSV checks current Reports access');
   const rows = (await download.text()).split('\r\n');
   assert.deepEqual(rows.slice(1), [
     '"Equipment","2026-06-05","USD","10.00","0.00","10.00"',
@@ -243,6 +260,17 @@ async function test() {
   assert.ok(page('Reports').includes('999') && !page('Reports').includes('100 000 000 000 000'));
   await click('export');
   assert.ok((await download.text()).includes('"99999999999999.999","99999999999999.998","0.001"'));
+  // The server can end access while an apparently active trial is still open.
+  const expiry=workspace.reports_trial_ends_at;
+  ctx.fetch=async()=>new Response(JSON.stringify({allowed:false,reason:'expired',days_left:0,
+    expires_at:expiry,server_time:expiry}));
+  download=printed=undefined;
+  await click('export');
+  await click('print');
+  assert.equal(download,undefined,'Expiry blocks an export from an open report');
+  assert.equal(printed,undefined,'Expiry blocks a stale print action');
+  assert.match(root.innerHTML,/data-reports-locked/);
+  assert.doesNotMatch(root.innerHTML,/data-export|data-print|99999999999999/);
   assert.equal(run("accountBalance({currency:'KWD',balance_date:'2024-01-01',opening:'99999999999999.999',id:'x'},[{account_id:'x',amount:'-0.001',value_date:'2024-01-01'}])"),'99999999999999.998');
   fixture.w = {...workspace, kind:'Personal'};
   fixture.accounts = [{id:'wallet',name:'Wallet',currency:'USD'}];
@@ -251,8 +279,6 @@ async function test() {
   const readKey = () => /name="key" value="([^"]+)"/.exec(dialog.innerHTML)[1];
   const firstKey = readKey();
   const calls = [];
-  ctx.window.MUSHAVO_CONFIG.url = 'https://fixture.invalid';
-  ctx.window.MUSHAVO_CONFIG.key = 'fixture';
   ctx.fetch = async (url, opts) => {
     calls.push([url, JSON.parse(opts.body).p_request_id]);
     throw Error('Fixture interrupted acknowledgement');
