@@ -58,5 +58,14 @@ for(const name of plans) {
   assert.equal(ctx.plans.planFeatures(name,[],[]),'');
   assert.ok(ctx.plans.planFeatures(name,[],null).includes('Personal Cashbook'));
   assert.equal(ctx.plans.planFeatures(name,[],features.slice(-1)),'');
+  const rows=ctx.plans.featureRows(name,ctx.plans.plans[name].features);
+  for(const label of ['Advanced reports','CSV export','Print and PDF reports']) {
+    const row=rows.find(r=>r.label===label);
+    assert.ok(row.available,label+' missing from '+name);
+    assert.equal(row.scope,name==='Free'?'30-day trial from signup':'',name+' '+label);
+  }
+  assert.equal(rows.find(r=>r.label==='Finance analytics').scope,'','Dashboard stays available');
 }
+assert.equal(ctx.plans.featureRows('Personal',[]).find(r=>r.label==='CSV export').available,false,
+  'Free trial must not override paid plan feature flags');
 assert.ok(!ctx.plans.grid().includes('data-feature='),'Static or unavailable pricing must not flash hidden defaults.');

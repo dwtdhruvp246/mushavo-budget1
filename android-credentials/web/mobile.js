@@ -177,7 +177,7 @@ function phoneBar(section) {
     data.w.kind==='Personal'
       ? ['Cashbook','Cashbook','M20 8V6H4a2 2 0 0 1 2-2h11M4 6v12a2 2 0 0 0 2 2h14v-5M21 11h-5v4h5Z']
       : ['Family & Members','Family','M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm4-3q6 3 0 6m0 4q5 1 4 6'],
-    ['Reports','Reports','M4 20h16M6 16v-5m6 5V4m6 12V8']
+    ['Reports','Reports',globalThis.reportsTrial?.locked() ? workspacePaths.lock : 'M4 20h16M6 16v-5m6 5V4m6 12V8']
   ];
   return '<nav class="phone-bar" aria-label="Quick access">'+items.map(([name,label,d])=>
     '<a href="'+safe(workspaceUrl(name))+'" data-shortcut="'+safe(name)+'"'+(name===section?' aria-current="page"':'')+'>'+

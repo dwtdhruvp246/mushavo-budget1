@@ -67,10 +67,13 @@ function choice(label,name,items) {
   return '<label>'+safe(label)+'<select required name="'+safe(name)+'">'+
     items.map(([id,text])=>'<option value="'+safe(id)+'">'+safe(text)+'</option>').join('')+'</select></label>';
 }
-document.addEventListener('click',event=>{
+document.addEventListener('click',async event=>{
   if (!event.target.closest?.('button')?.hasAttribute('data-print')) return;
   const finish = globalThis.unsavedWork?.begin();
-  try { window.print(); } finally { finish?.(); }
+  try {
+    if (data.w.kind==='Personal' && !await globalThis.reportsTrial.authorize(data)) return;
+    window.print();
+  } finally { finish?.(); }
 });
 const payerSelect=()=>data.w.kind==='Family'?choice('Paid by','payer',[...data.roster].sort((a,b)=>Number(b.id===session.user.id)-Number(a.id===session.user.id)).map(m=>[m.id,m.name])):'';
 const selectedTab=()=>new URLSearchParams(location.search).get('tab');

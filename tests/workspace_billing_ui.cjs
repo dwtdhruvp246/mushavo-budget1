@@ -194,10 +194,13 @@ async function examples() {
     'The plan comparison must show the Cashbook trial separately from the Free payment limit.');
   check(select('.bl-catalog').textContent.includes('membership in an active Family workspace'),
     'The subscription page must explain Family access to a Personal Cashbook.');
-  for (const feature of ['CSV export','Print and PDF reports']) {
+  check(select('.bl-catalog').textContent.includes('30 days from the launch of the Reports trial') &&
+    select('.bl-catalog').textContent.includes('A paid plan expiring does not restart the trial.'),
+    'Existing Free users and expired subscribers need the Reports trial terms.');
+  for (const feature of ['Advanced reports','CSV export','Print and PDF reports']) {
     const row=freeRows.find(li=>li.textContent.includes(feature));
-    check(row?.querySelector('[aria-label=Included]') && row.querySelector('small')?.textContent==='Monthly bill breakdown only',
-      'Free must show the monthly scope directly in the '+feature+' row.');
+    check(row?.querySelector('[aria-label=Included]') && row.querySelector('small')?.textContent==='30-day trial from signup',
+      'Free must show the Reports trial directly in the '+feature+' row.');
   }
   const paidNote=document.getElementById(choose('Personal').getAttribute('aria-describedby'));
   check(paidNote && choose('Personal').closest('footer').contains(paidNote) && /payment reference.*approves the payment/.test(paidNote.textContent),

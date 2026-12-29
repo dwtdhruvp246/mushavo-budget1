@@ -188,8 +188,11 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       filename=this.download;
       csv=win.fetch(this.href).then(response=>response.text());
     };
-    try { q('[data-export]').click(); } finally { linkPrototype.click=click; }
-    const rows=(await csv || '').split('\r\n');
+    try {
+      q('[data-export]').click();
+      await until(()=>csv,'Report export did not download after checking access');
+    } finally { linkPrototype.click=click; }
+    const rows=(await csv).split('\r\n');
     return {filename,rows};
   }
 

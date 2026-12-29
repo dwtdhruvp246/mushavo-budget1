@@ -10,6 +10,7 @@ const workspaceIcons = {
 
 // Local outline symbols keep the workspace navigation available offline.
 const workspacePaths = {
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
   dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   finance:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 9h18M7 15h4',
   accounts:'M3 9h18L12 3 3 9ZM6 12v6m6-6v6m6-6v6M3 21h18',
@@ -225,8 +226,9 @@ function workspaceSidebar(w,current) {
 }
 
 function workspaceNavLink(name,current,label=name) {
-  return '<a data-section="'+safe(name)+'" href="'+workspaceUrl(name)+'"'+
-    (name===current?' aria-current="page"':'')+'>'+workspaceIcon(workspaceIcons[name])+'<span>'+safe(label)+'</span></a>';
+  const locked=name==='Reports' && globalThis.reportsTrial?.locked();
+  return '<a '+(locked?'aria-label="Reports, locked" ':'')+'data-section="'+safe(name)+'" href="'+workspaceUrl(name)+'"'+
+    (name===current?' aria-current="page"':'')+'>'+workspaceIcon(locked?'lock':workspaceIcons[name])+'<span>'+safe(label)+'</span></a>';
 }
 
 function workspaceBottomBar(section) {

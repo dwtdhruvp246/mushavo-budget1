@@ -432,3 +432,24 @@ accounts before shipping migrations 112–114 together. Recheck these and
 the recovery drill when changing a posting, a payment schedule, a reminder
 or a role. Check deployed files, release signatures and the download against
 the tested commit. Keep earlier downloads and the current notice unchanged.
+
+## Personal Reports trial • 1.3.37
+
+Engineering owns the release against d92ee4a3. Controls 10–24, 29–32,
+36, 38–40, 51–52, 58–60, 65–73, 83–84, 90–92, 97, 107–108, 113 and
+119–123 cover entitlement, privacy, totals, recovery and platform delivery.
+
+Migration 115 gives eligible existing Free Personal workspaces 720 hours
+from rollout and new accounts 720 hours from signup. A paid term consumes
+the trial. The final seven days show an in-app reminder. No renewal notice,
+charge or change to Cashbook dates, shared roles or payment history is due.
+Reports use the same underlying customer records as Payments. The server
+verifies access for the new clients, and older clients need a manual update.
+
+Local financial fixtures passed for monthly CSV, print and expiry. The
+signed package retained the release certificate, alignment and all 607
+application files. Run reports_access on isolated accounts and
+reports_trial_browser on the website and packaged assets, including
+failed access checks and direct links. The public Development audit records
+the exact candidate and results, including the Android 15 upgrade, recovery
+exercise and post-deployment comparison of website and download bytes.

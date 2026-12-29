@@ -17,6 +17,8 @@ const planComparison = (() => {
   // workspace feature flags. A Business seat alone does not grant it.
   const cashbook = 'Personal Cashbook';
   labels.push(cashbook);
+  const reportFeatures = new Set(['Advanced reports', 'CSV export', 'Print and PDF reports']);
+  const reportsTrial = 'Free includes 30 days of Reports from signup. Existing Free users get 30 days from the launch of the Reports trial. View spending trends, export payment history to CSV, print or save reports as PDFs. After the trial, upgrade to Personal to keep using Reports in your Personal workspace. Your Dashboard, payment history and receipts stay available. A paid plan expiring does not restart the trial.';
   const cashbookTrial = 'Free includes 30 days of Cashbook from signup. Existing Free users get 30 days from the launch of the trial. There’s no automatic charge. After the trial, you can still view balances and history. To make changes or run Cashbook reports, you need a paid Personal plan or membership in an active Family workspace.';
   function featureRows(plan, features, display) {
     if (Array.isArray(display)) return display.filter(row => row.visible !== false);
@@ -33,10 +35,10 @@ const planComparison = (() => {
         const scope = plan === 'Free' ? '30-day trial from signup' : plan === 'Family' ? 'Private for each member' : '';
         return {label, available:['Free','Personal','Family'].includes(plan), scope};
       }
-      const monthlyOnly = plan === 'Free' && !included.has(label) &&
-        (label === 'CSV export' || label === 'Print and PDF reports');
-      return {label, available: included.has(label) || monthlyOnly,
-        scope: monthlyOnly ? 'Monthly bill breakdown only' : ''};
+      if (plan === 'Free' && reportFeatures.has(label)) {
+        return {label, available:true, scope:'30-day trial from signup'};
+      }
+      return {label, available:included.has(label), scope:''};
     });
   }
   function paymentInstructionsUrl(plan, cycle, currency) {
@@ -94,7 +96,7 @@ const planComparison = (() => {
       </div>
       <noscript>Enable JavaScript to check current plans and prices, or <a href="/contact?topic=Sales">ask the team</a>.</noscript>
       <div class="plan-grid" id="plans">
-        ${planCard('Free', 'Track bills, record payments and keep receipts. Try Personal Cashbook for 30 days from signup.')}
+        ${planCard('Free', 'Track bills, record payments and keep receipts. Try Reports and Personal Cashbook for 30 days from signup.')}
         ${planCard('Personal', 'Track a longer list of bills, review spending in your Cashbook and prepare reports for your records.')}
         ${planCard('Family', 'Assign household bills to family members and record who paid. Each person keeps a separate Personal Cashbook.')}
         ${planCard('Business', 'Manage supplier bills, review team spending requests and follow each approval through to payment.')}
@@ -221,7 +223,7 @@ const planComparison = (() => {
   }
 
   return {labels, plans, featureRows, planFeatures, planLimit, grid, planOffer, renderPricing, hasPublishedPrice, priceText,
-    paidActivation, paymentInstructionsUrl, annualNotice, cashbookTrial};
+    paidActivation, paymentInstructionsUrl, annualNotice, cashbookTrial, reportsTrial};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = planComparison;

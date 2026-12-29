@@ -1155,7 +1155,8 @@ async function run() {
     mixed.customer_access_directory.sort((a,b)=>a.email.localeCompare(b.email));
   }
   let signupCurrencies;
-  const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD',additional_currencies:['EUR']};
+  const personal={id:'currency-personal',owner_id:'currency-owner',kind:'Personal',name:'Personal workspace',plan:'Free',currency:'USD',additional_currencies:['EUR'],
+    reports_trial_ends_at:new Date(Date.now()+30*86400000).toISOString()};
   const business={id:'design-business',owner_id:'currency-owner',kind:'Business',name:'Studio budget',business_setup_complete:true,paid_through:'2099-12-31T00:00:00Z',plan:'Business',currency:'USD',additional_currencies:[]};
   const family={id:'design-family',owner_id:'family-head',kind:'Family',name:'Mokoena household',plan:'Family',currency:'USD',paid_through:'2099-12-31T00:00:00Z'};
   const ownedFamily={...family,id:'owned-family',name:'Mokoena family',owner_id:personal.owner_id};
@@ -1369,6 +1370,7 @@ async function run() {
           const role=owner?'Owner':hideFamily && selected.id===family.id?null:familyHistory && selected.id===family.id?'Viewer':'Member';
           const replies={
             cashbook_access:{allowed:true,reason:'family',days_left:30,server_time:new Date().toISOString(),expires_at:null},
+            reports_access:{allowed:true,reason:'trial',days_left:30,server_time:new Date().toISOString(),expires_at:personal.reports_trial_ends_at},
             cashbook_payments:{paid:[{id:'rent-paid',bill_id:'rent',name:'Apartment rent',category:'Housing',currency:'USD',
               amount:'50.00',due_date:'2026-11-01',paid_date:'2026-11-01',method:'EFT',payer_name:'Owner',can_link:true,revision:0}],unpaid:[]},
             reminder_sender_available:true,reminder_time_zones:['UTC','Africa/Johannesburg'],

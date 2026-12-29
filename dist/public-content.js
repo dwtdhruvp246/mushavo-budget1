@@ -225,6 +225,7 @@ const publicSite = (() => {
     <section class="pub-section faq-layout" data-reveal><div><p class="section-label">Common questions</p><h2>Before you choose a plan</h2><a class="pub-link" href="/contact?topic=Sales">Ask a pricing question</a></div>
       <div class="question-list">
         <details open><summary>What counts as an active schedule?</summary><p>Monthly rent counts as one active schedule even though it comes due each month. A one-off bill counts while it is open. A purchase you enter as already paid goes into history and uses zero active schedule slots.</p></details>
+        <details><summary>Can I use Reports on Free?</summary><p>${comparisonData().reportsTrial}</p></details>
         <details><summary>What happens after my Cashbook trial?</summary><p>${comparisonData().cashbookTrial}</p></details>
         <details><summary>When does a paid plan start?</summary><p>In <strong>Subscription</strong>, open your quote to see the amount due. Follow the payment instructions or use the link on the quote to request them. Paid access starts when the team approves your payment. Your receipt appears in invoice history.</p></details>
         <details><summary>How many people can join my Family?</summary><p>The owner, active members and pending invitations each use a place. Include your household size in a <a href="/contact?topic=Sales&amp;plan=Family">Family pricing enquiry</a> so the team can confirm the places in your quote.</p></details>
