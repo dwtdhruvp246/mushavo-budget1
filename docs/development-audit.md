@@ -453,3 +453,55 @@ reports_trial_browser on the website and packaged assets, including
 failed access checks and direct links. The public Development audit records
 the exact candidate and results, including the Android 15 upgrade, recovery
 exercise and post-deployment comparison of website and download bytes.
+
+## Email reminder prompt • private review on 1.3.37
+
+Engineering owns this local candidate against 997b7575908279d1efd7f7ce393c0000bda03c1b.
+Controls 10–24, 29–32, 51, 58–59, 72–76, 79–80, 104, 107–108 and 119–121
+cover membership, verification, consent, recovery and access after a switch.
+Treat a cross-account reminder change or an unsolicited email as a release blocker.
+
+An eligible Personal or Family Dashboard checks its member's own status after
+policy review. Opening Settings requests no code. Only choosing Remind me later
+saves a 72-hour delay. An enabled preference overrides a delay. A pending code
+leads to the existing confirmation screen. The supplier workflow is unchanged.
+
+The first simulated display failed because the absence of a dialog was not a
+boolean. The initial Settings route also reopened verification on refresh.
+Both regressions passed after normalizing the dialog check and consuming the
+link once. Guarding the browser listener fixed the headless Business fixture.
+The offline route suite, seven prompt tests on each client, the staged Android
+checks and simulated Personal and Family navigation passed. These use
+fictional records and simulated time. No message was sent.
+
+Before release, run tests/reminder_prompt_browser.cjs with Chrome, repeat the
+Android overlay check with --browser and run tests/isolated-backend.sh for
+migration 116, its access cases and recovery of the new delay table. Recheck
+these paths after any membership, reminder, automatic refresh or policy change.
+No public candidate, deployment or Android release was requested for this review.
+
+## Email reminder release • 1.3.38
+
+Engineering owns the public candidate against 997b7575. Apply the prompt
+review controls above plus 36, 38–40, 41–49, 65–73, 78–82, 96, 106–116
+and 119–123. The release includes migrations 116–118, the website and
+the signed Android manual download. Retain all earlier downloads.
+
+The old scheduler checked only every fifth minute. A preference after 23:55
+could miss the local day entirely. The new minute job covers the gaps and
+wakes delivery only for new eligible messages. The five-minute sweep retains
+retry and recovery duties. The daily unique key, claim checks, Super Admin
+exclusion and explicit opt-in remain in force. Test the last minute of the
+day, repeated local times, payment, opt-out and duplicate calls on fixtures.
+
+Cross-check the reminder selector against database civil time, including
+fractional offsets, seasonal changes and saved aliases. All 489 regional
+identifiers plus UTC were compared for December 2026, January and July 2027.
+The server's Havana offset follows IANA 2026f, where older device data differs.
+The missing offset regression passed after refreshing the server list on
+every opening. The offline suite and both signed certificate checks passed.
+
+The Development audit records each commit, browser results, isolated inbox,
+recovery and Android 15 upgrade checks. Verify the deployed functions, both
+schedules, site versions and exact download after a passing candidate.
+Recheck after any sender, scheduling, time zone, role or policy changes.

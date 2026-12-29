@@ -61,6 +61,139 @@ function plannedMonthDates(bill,period) {
   for(const s of plan.slots)if(!s.skipped && s.effective_due.slice(0,7)===period)dates.add(s.effective_due);
   return [...dates].sort();
 }
+// Wait for the signed-in policy check and a completed Dashboard visit, in either order.
+// Only the server can decide whether a reminder is due for this member and workspace.
+globalThis.reminderPrompt = (() => {
+  const dismissed=new Set();
+  let owner, page, timer;
+  function current(s) {
+    return s && s===page && owner===s.user && s.scope===data && s.visit===workspaceVisit &&
+      calendarVisit===s.visit && data.generation===loadGeneration && s.id===data.w.id &&
+      data.userId===owner && owner===session?.user?.id && session.access_token &&
+      session.appAccess?.customer===true && !session.appAccess.staff_mfa_required &&
+      !data.w.suspended && isWorkspaceRoute() && tab()==='Dashboard' &&
+      new URLSearchParams(location.search).get('workspace')===s.id;
+  }
+  function visible(s) {
+    return current(s) && !document.hidden && !document.prerendering && !window.phoneLock?.blocked?.();
+  }
+  function open(s) {
+    return !!s?.panel?.isConnected && dlg.open && dlg.contains(s.panel);
+  }
+  function available(s) {
+    return visible(s) && !dlg.open && !document.querySelector('dialog[open], .drawer-open, [aria-busy="true"]') &&
+      !globalThis.unsavedWork?.hasPending() &&
+      !document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]');
+  }
+  function leave() {
+    if (open(page)) dlg.close();
+    page=null;
+    if (timer!==undefined) clearTimeout(timer);
+    timer=undefined;
+  }
+  function reset() {
+    leave();
+    owner=null;
+    dismissed.clear();
+  }
+  function status(s,later) {
+    return rpc('reminder_prompt',{p_workspace:s.id,p_later:later},{
+      signal:globalThis.AbortSignal?.timeout?.(12000),priority:later?'auto':'low'
+    });
+  }
+  function waitUntilDue(s,result) {
+    const delay=Date.parse(result?.remind_at)-Date.parse(result?.server_time);
+    if (!(delay>0 && delay<=72*3600000+1000)) return false;
+    clearTimeout(timer);
+    dismissed.delete(s.key);
+    timer=setTimeout(()=>{if(current(s))void check(s);},delay+50);
+    return true;
+  }
+  async function later(s) {
+    if (!visible(s) || !open(s) || s.saving) return;
+    s.saving=true;
+    const buttons=s.panel.querySelectorAll('button'), error=s.panel.querySelector('[role="alert"]');
+    for (const button of buttons) button.disabled=true;
+    s.panel.setAttribute('aria-busy','true');
+    error.hidden=true;
+    try {
+      const result=await status(s,true);
+      if (!current(s)) return;
+      const enabled=result?.status==='enabled';
+      if (result?.show!==false || (!enabled && !waitUntilDue(s,result))) throw Error();
+      if (open(s)) {
+        dlg.close();
+        notify(enabled?'Email reminders are already on.':'We’ll ask again in 3 days if email reminders are still off.');
+      }
+    } catch {
+      if (!open(s) || !current(s)) return;
+      error.textContent='Couldn’t save your choice. Check your connection and try again.';
+      error.hidden=false;
+    } finally {
+      s.saving=false;
+      s.panel.removeAttribute('aria-busy');
+      for (const button of buttons) button.disabled=false;
+    }
+  }
+  function present(s,state) {
+    const pending=state==='pending', family=s.scope.w.kind==='Family';
+    const title=pending?'Finish setting up email reminders':'Get bill reminders by email';
+    const text=family?'Get reminders for bills assigned to you in <strong dir="auto">'+safe(workspaceLabel(s.scope.w))+'</strong>.':
+      'Get an email when a bill in your Personal budget is coming due.';
+    const next=pending?'Enter the code we sent you to finish turning on reminders.':
+      'Choose a delivery time and verify your email in Settings.';
+    modal(title,'<section data-reminder-prompt><p>'+text+' '+next+'</p>'+
+      '<p class="error" role="alert" hidden></p><div class="row">'+
+      '<button type="button" class="primary" data-reminder-setup>'+(pending?'Finish verification':'Turn on email reminders')+'</button>'+
+      '<button type="button" data-reminder-later>Remind me later</button></div>'+
+      '<p class="muted">If you choose later, we’ll ask again in 3 days only if reminders are still off.</p></section>');
+    dismissed.add(s.key);
+    s.panel=dlg.querySelector('[data-reminder-prompt]');
+    s.panel.querySelector('[data-reminder-later]').addEventListener('click',()=>later(s));
+    const setup=s.panel.querySelector('[data-reminder-setup]');
+    setup.addEventListener('click',()=>{
+      if (!visible(s) || !open(s) || s.saving) return;
+      dlg.close();
+      history.pushState(null,'',reminderSettingsUrl(s.id));
+      void showWorkspaceSection({navigation:true,scrollTop:true});
+    });
+    setup.focus();
+  }
+  async function check(s) {
+    if (!visible(s) || s.reading || s.saving || globalThis.navigator?.onLine===false) return;
+    const reviewing=open(s);
+    if (!reviewing && (dismissed.has(s.key) || !available(s))) return;
+    s.reading=true;
+    try {
+      const result=await status(s,false);
+      if (!visible(s) || s.saving || reviewing!==!!open(s)) return;
+      if (result?.show===false) {
+        if (reviewing) dlg.close();
+        waitUntilDue(s,result);
+      } else if (result?.show===true && ['disabled','expired','pending'].includes(result.status) &&
+                 !result.remind_at && !reviewing && available(s)) present(s,result.status);
+    } catch { /* A failed check must never interrupt the Dashboard. */ }
+    finally { s.reading=false; }
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden && page)void check(page);});
+  globalThis.window?.addEventListener?.('online',()=>{if(page)void check(page);});
+  return Object.freeze({
+    visit(scope) {
+      const {w,userId}=scope;
+      if (!userId || !['Personal','Family'].includes(w.kind) ||
+          (w.kind==='Personal' && w.owner_id!==userId)) return;
+      page={scope,user:userId,id:w.id,key:userId+'/'+w.id,visit:workspaceVisit};
+      void check(page);
+    },
+    policyReady(user) {
+      if (!user || user!==session?.user?.id) return;
+      owner=user;
+      if (page) void check(page);
+    },
+    leave,reset
+  });
+})();
+
 function reminderSettingsUrl(workspaceId) {
   return workspaceUrl('Settings',workspaceId)+'&reminders=verify';
 }
@@ -781,6 +914,7 @@ function focusWorkspaceSection(scrollTop) {
 }
 
 async function showWorkspaceSection({refresh = false, navigation = false, scrollTop = false} = {}) {
+  globalThis.reminderPrompt?.leave();
   const visit = ++workspaceVisit;
   if (!session?.user) { location.replace(workspaceSignInPath()); return; }
   try {
@@ -935,9 +1069,14 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     }
     if (verifyReminders) {
       await ensureWorkspaceFeature('budget-planner');
-      if (visit===workspaceVisit && scope===data) await budgetPlanner.open('reminders');
+      if (visit===workspaceVisit && scope===data) {
+        // Consume the link once so a refresh cannot reopen a dismissed dialog.
+        history.replaceState(null,'',workspaceUrl('Settings',scope.w.id));
+        await budgetPlanner.open('reminders');
+      }
       return;
     }
+    if (section==='Dashboard') globalThis.reminderPrompt?.visit(scope);
     const selected = detail && document.querySelector('[data-history-installment][aria-current="true"]');
     if (selected) {
       selected.focus({preventScroll:true});

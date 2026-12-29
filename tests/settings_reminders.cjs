@@ -29,6 +29,7 @@ async function audit(kind,role){
     },
     rpc:async(name,args)=>{
       if(name==='reminder_sender_available')return sender;
+      if(name==='reminder_zone_offsets')return [{zone:'UTC',minutes:0},{zone:'Africa/Harare',minutes:120},{zone:'Africa/Johannesburg',minutes:120}];
       if(name==='reminder_time_zones')return ['UTC','Africa/Harare','Africa/Johannesburg'];
       assert.equal(args.p_workspace,w.id);
       if(name==='reminder_status'){
@@ -87,6 +88,10 @@ async function audit(kind,role){
   assert.match(html,/Saved delivery time · 08:15 \(Africa\/Harare\)/);
   assert.match(html,/Next daily window · 25 Dec 2026, 08:15/);
   assert.match(html,/eligible unpaid bills/);
+  assert.match(html,/reminders run daily/);
+  ctx.session.appAccess={staff_role:'Super Admin'};await open();
+  assert.match(html,/off for Super Admin/);noWindow();
+  delete ctx.session.appAccess;await open();
   assert.doesNotMatch(html,/window is open/);
   now=Date.parse('2026-12-25T06:15:00Z');await open();
   assert.match(html,/window is open.*Next daily window · 26 Dec 2026, 08:15/);

@@ -30,11 +30,15 @@ async function scenario(){
   }
   const click=async selector=>{const el=select(selector);if(!el)throw Error('Missing '+selector);el.click();await tick();};
   const timeZones=['UTC','Africa/Johannesburg','America/Argentina/Buenos_Aires','America/New_York','Asia/Kathmandu','US/Eastern','posix/Africa/Johannesburg'];
+  const winterMinutes=[0,120,-180,-300,345,-300,120];
   let preference=null, zonesAvailable=false, senderAvailable=true, pending=false;
   window.fetch=async(url,opts={})=>{
     const address=new URL(url,'https://fictional.invalid'),route=address.pathname.split('/').pop(),body=opts.body?JSON.parse(opts.body):null;
     calls.push({route,body});
     if(route==='reminder_sender_available')return Response.json(senderAvailable);
+    if(route==='reminder_zone_offsets')return zonesAvailable?
+      Response.json(timeZones.map((zone,i)=>({zone,minutes:winterMinutes[i]}))):
+      Response.json({message:'Temporary failure'},{status:503});
     if(route==='reminder_time_zones')return zonesAvailable?Response.json(timeZones):Response.json({message:'Temporary failure'},{status:503});
     if(route==='reminder_status')return Response.json({...preference,active:true,
       status:preference?.enabled?'enabled':pending?'pending':'disabled',retry_seconds:pending?120:0});
@@ -79,7 +83,10 @@ async function scenario(){
   const request=await waitFor('[data-form="bp-reminder-request"]'),zone=request.elements.zone;
   const device=Intl.DateTimeFormat().resolvedOptions().timeZone;
   if(!(zone instanceof HTMLSelectElement)||zone.labels[0]?.firstChild.textContent!=='Time zone'||zone.value!==(timeZones.includes(device)?device:'UTC'))throw Error('Missing accessible, preselected reminder time zone menu');
-  if(zone.querySelector('optgroup[label="America"] option[value="America/New_York"]')?.text!=='New York'||zone.querySelector('option[value="posix/Africa/Johannesburg"]'))throw Error('Invalid time zone grouping or label');
+  if(zone.querySelector('optgroup[label="America"] option[value="America/New_York"]')?.text!=='New York (GMT-05:00)'||
+     zone.querySelector('option[value="Africa/Johannesburg"]')?.text!=='Johannesburg (GMT+02:00)'||
+     zone.querySelector('option[value="Asia/Kathmandu"]')?.text!=='Kathmandu (GMT+05:45)'||
+     zone.querySelector('option[value="posix/Africa/Johannesburg"]'))throw Error('Invalid time zone grouping or label');
   zone.value='Mars/Olympus';request.requestSubmit();await tick();
   if(!zone.validity.valueMissing||calls.some(c=>c.route==='reminder_settings'))throw Error('Unlisted time zone submitted');
   zone.value='Africa/Johannesburg';request.elements.time.value='08:15';request.requestSubmit();
@@ -105,7 +112,8 @@ async function scenario(){
   requireText('enabled');dlg.close();
   preference.timezone='US/Eastern';await click('[data-planner="reminders"]');
   const existing=await waitFor('[data-form="bp-reminder-request"]',enabledForm);
-  if(existing.elements.zone.value!=='US/Eastern')throw Error('Saved time zone alias was lost');
+  if(existing.elements.zone.value!=='US/Eastern'||existing.elements.zone.selectedOptions[0]?.text!=='US/Eastern (GMT-05:00)')
+    throw Error('Saved time zone alias or offset was lost');
   existing.elements.time.value='10:30';existing.requestSubmit();
   await waitFor('[data-form="bp-reminder-request"]',existing);
   if(!preference.enabled||preference.timezone!=='US/Eastern'||preference.local_time!=='10:30')throw Error('Changing delivery time replaced the saved zone');
