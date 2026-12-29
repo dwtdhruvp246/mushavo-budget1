@@ -74,6 +74,8 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
 fi
 node tests/savings_goals.cjs
 node tests/spending_trends.cjs
+node tests/report_charts.cjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/report_charts_browser.cjs; fi
 node tests/payment_export.cjs
 node tests/theme.cjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/theme_browser.cjs; fi
@@ -88,6 +90,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   bash android-credentials/archive-136/verify.sh dist/downloads/Mushavo-Budget-1.3.36.apk
   bash android-credentials/reports-137/verify.sh dist/downloads/Mushavo-Budget-1.3.37.apk
   bash android-credentials/reminder-138/verify.sh dist/downloads/Mushavo-Budget-1.3.38.apk
+  bash android-credentials/charts-139/verify.sh dist/downloads/Mushavo-Budget-1.3.39.apk
 fi
 # Run a real in-place installation test once per Android release candidate.
 case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in

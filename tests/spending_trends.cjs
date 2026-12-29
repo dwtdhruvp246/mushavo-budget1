@@ -86,23 +86,25 @@ ctx.data={role:'Reviewer',w:{kind:'Business',id:'shop',owner_id:'owner',currency
         {id:'void',kind:'fee',account_id:'bank',amount:'-5.00',value_date:'2026-12-15',reversed_at:'2026-12-16'}]}}};
 async function business() {
   const view=()=>plain(ledger.render('Reports'));
+  assert.match(view(),/data-chart-total>USD 5.00/);
   const first=bars(view());
   assert.equal(first.length,12);
   assert.deepEqual(first.filter(([m])=>m==='2026-12'),[['2026-12','KWD 0.200'],['2026-12','USD 5.00']]);
   await forms.get('biz-filter')('',{screen:'Reports',category:'Office',from:'2026-12-10',to:'2026-12-10'});
   assert.deepEqual(bars(view()),[['2026-12','USD 4.50']]);
+  assert.match(view(),/data-chart-total>USD 4.50/);
   assert.match(view(),/Include the full previous month/);
   await forms.get('biz-filter')('',{screen:'Reports',currency:'USD',from:'2026-11-01',to:'2026-12-11'});
   assert.deepEqual(bars(view()),[['2026-11','USD 0.00'],['2026-12','USD 4.50']]);
   assert.match(view(),/1–11 Nov 2026/);
   for(const role of ['Member','Viewer']) {
     ctx.data.role=role;
-    assert.doesNotMatch(view(),/Spending trends|data-trend-month/);
+    assert.doesNotMatch(view(),/Spending trends|data-trend-month|data-report-charts/);
   }
   ctx.session.user.id='owner';
   assert.match(view(),/Spending trends/);
   ctx.data.w.suspended=true;
-  assert.doesNotMatch(view(),/Spending trends/);
+  assert.doesNotMatch(view(),/Spending trends|data-report-charts/);
   console.log('Paid-date spending trends, matched periods, corrections, currencies, filters and report visibility passed.');
 }
 business().catch(error=>{console.error(error);process.exitCode=1;});
