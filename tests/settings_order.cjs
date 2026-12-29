@@ -4,17 +4,22 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const dist=process.argv[2] || path.join(__dirname,'../dist');
 const read=name=>fs.readFileSync(path.join(dist,name+'.js'),'utf8');
 const app=read('app'),shared=read('shared'),frame=read('workspace-frame');
+// The last signed phone build before the menu change still has the shortcut.
+const priorPhone=fs.existsSync(path.join(dist,'mobile.js')) &&
+  fs.readFileSync(path.join(dist,'app.html'),'utf8').includes('name="application-version" content="1.3.38"');
 function between(code,a,b) {
   const start=code.indexOf(a),end=code.indexOf(b,start+1);
   assert.ok(start>=0&&end>start,a);
   return code.slice(start,end);
 }
-const controller=new vm.Script(between(frame,'const companyTabs','const workspaceIcons')+
+const controller=new vm.Script(between(app,'const sections=','const tab=')+
+  between(frame,'const companyTabs','const workspaceIcons')+
   between(frame,'function workspaceFeature(','const workspaceLogo')+
+  between(frame,'function companyMark(','function workspaceBottomBar(')+
   between(shared,'function workspaceSections(','function readWorkspaceResource(')+
   between(app,'function personalCurrencyWorkspace(','function billCurrencyPicker(')+
   between(app,'function settingsCard(','function exchangeContents(')+between(app,'function drawWorkspace(','function paymentList(')+
-  '({html:drawWorkspace(),resources:workspaceResources("Settings",data.w.kind),tabs:workspaceSections(),feature:workspaceFeature("Settings",data.w.kind)})');
+  '({html:drawWorkspace(),menu:workspaceSidebar(data.w,"Settings"),resources:workspaceResources("Settings",data.w.kind),tabs:workspaceSections(),feature:workspaceFeature("Settings",data.w.kind)})');
 const home={id:'self',kind:'Personal',currency:'USD',owner_id:'customer'};
 const family={id:'family',kind:'Family',currency:'ZAR',paid_through:'2099-01-01'};
 const business={id:'biz',kind:'Business',currency:'ZAR',paid_through:'2099-01-01',business_setup_complete:true};
@@ -22,7 +27,9 @@ function page(w,role,withHome=true,mobile=false,company=false,owner=role==='Owne
   const space={owner_id:owner?'customer':'other',...w};
   return controller.runInNewContext({
     data:{w:space,userId:'customer',role,spaces:withHome?[home,space]:w===home?[]:[space]},
-    session:{user:{id:'customer',email:'customer@example.invalid'}},sections:['Settings'],
+    session:{user:{id:'customer',email:'customer@example.invalid'}},
+    accountDisplayName:()=>'Customer',accountInitials:()=>'C',workspaceIcons:{},workspaceIcon:()=>'',
+    workspaceWordmark:()=>'',workspaceBell:()=>'',appVersionLabel:()=>'',
     URLSearchParams,location:{search:'?workspace='+w.id+'&tab=Settings'+(company?'&company=details':'')},
     tab:()=>'Settings',today:()=>'2026-01-01',workspaceDay:'2026-01-01',
     writeWorkspaceScreen:(_,body)=>body,businessLedger:{render:()=>'<section>Company editor</section>'},
@@ -34,8 +41,12 @@ function page(w,role,withHome=true,mobile=false,company=false,owner=role==='Owne
   });
 }
 function check(result,mobile,homePresent,columns=2) {
-  const {html,tabs}=result;
+  const {html,tabs,menu}=result;
   assert.ok(tabs.includes('Settings'));
+  assert.equal(menu.split('data-section="Settings"').length-1,1);
+  assert.match(menu,/data-signout/);
+  if(priorPhone)assert.match(menu,/data-closure="open"/);
+  else assert.doesNotMatch(menu,/data-closure|Account (?:&(?:amp;)?|and) data/i);
   assert.match(html,/<h2>My account<\/h2>/);
   for(const label of ['data-signout','Request password reset','data-theme-picker','data-closure="data"','data-closure="open"','Danger zone'])
     assert.equal(html.split(label).length-1,1,label);
@@ -95,6 +106,7 @@ for(const w of [{...business,suspended:true},{...business,paid_through:null}]){
 assert.doesNotMatch(page({...family,paid_through:'2001-01-01'},'Owner').html,/data-form="workspace-currency"/);
 assert.doesNotMatch(page(business,'Owner',true,false,true,false).html,/data-alert-settings="routing"|Company editor/);
 console.log('Settings Phase 2 passed for Personal, Family and Business, all roles, account separation, expiry, device controls and owner-only links.');
+if(!priorPhone)console.log('Every workspace menu retains Settings and sign out. Account and data actions remain in Settings without a duplicate menu item.');
 
 // Drive the same Settings button handler used by the browser and Android.
 async function invitationShortcut(){

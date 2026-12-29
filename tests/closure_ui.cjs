@@ -105,7 +105,7 @@ async function shortcuts(){
   assert.equal(close.disabled,false);
   assert.deepEqual(calls,['closure_centre','/auth/v1/token?grant_type=password','/auth/v1/logout?scope=local']);
   assert.match(read('app'),/data-closure="open"/);
-  assert.match(read('workspace-frame'),/data-closure="open"/);
+  assert.match(read('app'),/params\.get\('manage'\)==='deletion'[^}]+return accountClosure\.open\(\)/);
   assert.match(read('family-hub'),/accountClosure.open/);
   assert.match(read('family-hub'),/cancel for 15 days/);
   assert.match(src,/Schedule deletion in 15 days/);

@@ -83,3 +83,129 @@
   .spending-trends { break-inside:avoid; }
   .trend-series li span { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
 }
+
+/* Reports controls stay in place while the selected chart updates. */
+.workspace-content .spending-charts {
+  container-type:inline-size;
+  min-width:0;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.sc-heading,.sc-summary {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:.6rem 1rem;
+}
+.workspace-content .sc-heading h2 { margin:0; }
+.sc-toggle {
+  display:inline-flex;
+  padding:.2rem;
+  border-radius:.9rem;
+  border:1px solid var(--mb-line);
+  background:var(--mb-canvas);
+  max-width:100%;
+}
+.workspace-content .sc-toggle button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:.55rem .9rem;
+  gap:.4rem;
+  border:0;
+  background:none;
+  box-shadow:none;
+  border-radius:.7rem;
+  color:var(--mb-muted);
+}
+.sc-toggle svg { stroke:currentColor; stroke-width:1.8; fill:none; stroke-linejoin:round; stroke-linecap:round; }
+.workspace-content .sc-toggle button[aria-pressed=true] { background:var(--mb-brand); color:#fff; }
+.spending-charts p,.sc-summary {
+  margin:.55rem 0 0;
+  font-size:.875rem;
+  line-height:1.5;
+  color:var(--mb-muted);
+}
+.sc-controls {
+  margin-top:1rem;
+  display:flex;
+  gap:.75rem;
+  align-items:flex-end;
+  flex-wrap:wrap;
+}
+.sc-controls label { min-width:0; max-width:100%; display:grid; grid-template-columns:minmax(0,1fr); flex:1 1 9rem; }
+.sc-controls label:has([data-chart-field=period]) { flex-basis:13rem; }
+.workspace-content .sc-controls select { display:block; width:100%; min-width:0; text-overflow:ellipsis; }
+.workspace-content .sc-controls button {
+  background:none;
+  color:var(--mb-green);
+  padding-inline:.7rem;
+  border:1px solid var(--mb-border);
+  box-shadow:none;
+}
+.spending-charts :is(button,select):focus-visible { outline:3px solid var(--mb-focus); outline-offset:2px; }
+.spending-charts .sc-empty,.sc-summary {
+  background:var(--mb-mint);
+  color:var(--mb-dark);
+  border-radius:.85rem;
+  padding:.85rem 1rem;
+  margin-top:1rem;
+}
+.sc-summary strong { display:block; font-weight:720; font-size:1.35rem; line-height:1.35; letter-spacing:-.025em; }
+.sc-summary div:first-child span { font-size:.82rem; font-weight:600; }
+.sc-visual {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:center;
+  gap:1rem 2rem;
+  margin-top:1.25rem;
+}
+.sc-pie {
+  display:block;
+  width:min(100%,14rem);
+  height:auto;
+  aspect-ratio:1;
+  justify-self:center;
+}
+.sc-pie :is(path,circle) { stroke:var(--mb-canvas); stroke-width:1.5; stroke-linejoin:round; }
+.sc-pie text { fill:white; font-weight:700; font-size:11px; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+.sc-visual ol {
+  padding:0;
+  margin:0;
+  list-style:none;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  color:var(--mb-ink);
+}
+.sc-visual li {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:.35rem 1rem;
+  font-size:.9rem;
+  line-height:1.45;
+  padding:.7rem 0;
+}
+.sc-visual li+li { border-top:1px solid var(--mb-line); }
+.sc-key { display:flex; align-items:baseline; gap:.6rem; font-weight:550; }
+.sc-key i { display:block; flex:none; height:.7rem; width:.7rem; border-radius:.2rem; }
+.sc-value { display:flex; align-items:baseline; gap:.65rem; flex-wrap:wrap; margin-left:auto; justify-content:flex-end; }
+.sc-value span { text-align:right; min-width:3.9rem; font-size:.85rem; color:var(--mb-muted); }
+.sc-track { flex-basis:100%; background:var(--mb-line); border-radius:1rem; height:.65rem; }
+.sc-track i { display:block; height:100%; border-radius:inherit; }
+@container (max-width:23rem) {
+  .sc-controls label,.sc-controls button { flex-basis:100%; }
+  .sc-visual li { row-gap:.2rem; }
+  .sc-value { max-width:100%; }
+}
+@container (min-width:37rem) {
+  .sc-visual[data-chart-visual=pie] { grid-template-columns:minmax(0,1fr) minmax(0,1.7fr); }
+  .sc-pie { width:min(100%,17rem); }
+  .sc-summary div:last-child { text-align:right; }
+}
+@media print {
+  .spending-charts { break-inside:avoid; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+  .spending-charts :is(.sc-controls,.sc-toggle,p:not(.sc-empty)) { display:none; }
+}

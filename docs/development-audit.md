@@ -505,3 +505,13 @@ The Development audit records each commit, browser results, isolated inbox,
 recovery and Android 15 upgrade checks. Verify the deployed functions, both
 schedules, site versions and exact download after a passing candidate.
 Recheck after any sender, scheduling, time zone, role or policy changes.
+
+### 1.3.39 · Reports charts and Settings navigation
+
+Controls 5, 10–24, 31, 36, 38–40, 41–47, 51–52, 58–59, 61–63, 65–76, 79–80, 83–84, 90–92, 97, 99–105, 107–108, 112–113 and 119–123. The application maintainer owns the web and Android checks against the 1.3.38 baseline `30a4a429e6094a18fe97bb950ea0712ada73b5b3`. Use synthetic records only. A changed total or a disclosure blocks release.
+
+Local findings before correction (medium, user interface) — the navigation regression found the duplicate account shortcut in the baseline. During chart development, a USD 39.75 and USD 10.25 split placed both percentage labels at the same coordinates. Check the two midpoints separately, including on a narrow display. Also verify the Settings actions, direct deletion route and the previous Android client.
+
+Local recheck passed — `sh routes.sh` and `bash android-credentials/charts-139/verify.sh dist/downloads/Mushavo-Budget-1.3.39.apk --offline`. The duplicate entry is gone in all three workspaces and Settings retains its actions. The chart labels are on opposite sides of the pie. The chart tests reconcile paid dates, archived history, reversals, purchases, transfer fees, role and trial changes, original currencies and multiple payers with the same name. The signed APK verified against the preceding signing certificate, with 607 application files checked. SHA-256 `62f8a910bc228d167113120ee23c884a4238df88f48f0a7559ae568956997554`.
+
+The release owner must recheck the candidate SHA on `audit/android-1339-report-charts` and its pull request. Require passing Chrome fixtures at 320 and 1200 pixels, the Android 15 in-place upgrade, the isolated backend and the existing release and preview checks. Confirm the merged tree, live website assets and matching signed manual download after deployment. No database change or update notice is involved. Retain 1.3.38 for comparison.
