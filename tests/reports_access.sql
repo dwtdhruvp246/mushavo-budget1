@@ -4,6 +4,16 @@ begin;
 set constraints all immediate;
 set local plpgsql.check_asserts=on;
 set local timezone='Pacific/Auckland';
+-- Earlier migrations created the original wallet and other Free accounts.
+-- Verify their launch window before creating any new signup fixtures.
+do $$begin
+  assert exists(select from public.workspaces where kind='Personal' and plan='Free'
+    and reports_trial_ends_at between statement_timestamp()+interval '719 hours'
+                                and statement_timestamp()+interval '720 hours');
+  assert not exists(select from public.workspaces w where reports_trial_ends_at is not null
+    and (kind<>'Personal' or plan<>'Free' or paid_through is not null or term_started_at is not null
+         or exists(select from mushavo_internal.billing_history h where h.workspace_id=w.id and h.plan='Personal')));
+end$$;
 create function pg_temp.rpt(n int) returns uuid language sql immutable as $$
   select ('11500000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
 $$;

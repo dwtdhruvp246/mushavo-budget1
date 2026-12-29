@@ -219,7 +219,10 @@ async function checkPaymentEdits({frame,doc,q,open,change,resize,expect,until,vi
   const win=frame.contentWindow, original=win.print;
   let printed;
   win.print=()=>{ printed=q('.month-overview').textContent; };
-  try { q('[data-print]').click(); } finally { win.print=original; }
+  try {
+    q('[data-print]').click();
+    await until(()=>printed,'The report did not reach print after checking access');
+  } finally { win.print=original; }
   expect(q('.month-metric-recorded').textContent.includes('971.43') && q('.month-metric-remaining').textContent.includes('159.85') &&
     printed?.includes('971.43') && printed.includes('159.85'),'Saved corrections did not reconcile on the report and at print time');
   const {rows}=await exportedReport();
