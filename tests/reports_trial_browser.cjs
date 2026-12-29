@@ -25,12 +25,14 @@ async function exercise(android) {
   session={user:{id:'owner'},access_token:'fixture',appAccess:{customer:true}};
   recordWorkspaceVisit=checkWorkspaceBadge=()=>{};
   if(typeof checkPageInvitations==='function')checkPageInvitations=async()=>{};
+  if(android)ensureWorkspaceFeature=async()=>{};
   loadWorkspaceRates=()=>{data.ratesLoading=false;};
   let reason='expired',duration=0,checks=0,reads=0,duringCheck;
   const unexpected=[],delivered=[];
   window.fetch=async(url,opts={})=>{
     const route=new URL(url).pathname.split('/').pop();
     if(route==='app_access')return Response.json({customer:true});
+    if(route==='business_notice_count')return Response.json(0);
     if(route==='workspaces')return Response.json([home,family]);
     if(route==='member_role')return Response.json('Owner');
     if(route==='reports_access' && opts.method==='POST' && JSON.parse(opts.body).p_workspace===home.id){
@@ -84,6 +86,7 @@ async function exercise(android) {
   hidden('Expired');
   check(checks===1 && reads===0 && find('[data-section="Reports"][aria-label*="locked"]') &&
     find('[data-reports-locked] a[href*="workspace=home"][href*="tab=Subscription"]'),'Locked preview or upgrade');
+  if(android)check(find('[data-shortcut="Reports"] path')?.getAttribute('d')===workspacePaths.lock,'Phone Reports icon');
   reason='suspended';
   await workspace();
   hidden('Suspended');
@@ -123,6 +126,7 @@ async function exercise(android) {
   reason='trial';duration=250;
   await workspace();
   open('Before timeout');
+  await click('[data-print]',true);
   await new Promise(resolve=>setTimeout(resolve,350));
   hidden('Timeout');
   check(find('[data-reports-locked]'),'Open screen did not expire');
@@ -140,6 +144,10 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'reports-trial-'));
 try{
   const dist=path.join(__dirname,'../dist'),asset=name=>pathToFileURL(path.join(dist,name)).href;
   const android=fs.existsSync(path.join(dist,'transport.js'));
+  // Mount only the two navigation functions from the packaged phone shell.
+  const phone=android?fs.readFileSync(path.join(dist,'mobile.js'),'utf8'):'';
+  const bar=android?phone.slice(phone.indexOf('function phoneBar('),phone.indexOf("document.addEventListener('workspace-drawer-change'")):'';
+  if(android)assert.ok(bar.startsWith('function phoneBar(') && bar.includes('function updatePhoneBar('));
   const scripts=['currency-data','currency-core','currencies','runtime','workspace-frame','app','shared',
     'exchange','spending-trends','payment-export',...(android?['transport']:[])];
   const file=path.join(dir,'index.html');
@@ -150,7 +158,7 @@ try{
     '<div id="app"></div><dialog id="dialog"></dialog><p id="toast"></p><output id="result">pending</output>'+
     (android?'<script src="'+asset('config.js')+'"></script>':'<script>window.MUSHAVO_CONFIG={url:"https://fixture.invalid",key:"fixture"}</script>')+
     scripts.map(n=>'<script src="'+asset(n+'.js')+'"></script>').join('')+
-    '<script>const done=s=>document.getElementById("result").textContent=s;('+exercise.toString()+')('+android+').then(()=>done("passed"),e=>done(e.stack||String(e)))</script>');
+    '<script>'+bar+'</script><script>const done=s=>document.getElementById("result").textContent=s;('+exercise.toString()+')('+android+').then(()=>done("passed"),e=>done(e.stack||String(e)))</script>');
   for(const width of [360,1280]){
     const result=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
       '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(dir,'profile'+width),
