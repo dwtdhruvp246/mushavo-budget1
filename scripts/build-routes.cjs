@@ -17,12 +17,14 @@ const currencyCore = ['currency-data','currency-core'];
 const currencyInputs = [...currencyCore,'currencies'];
 
 function writePage(file, scripts, styles, {page, route, callback = false, appMenu = false} = {}) {
+  const checkout = file === 'checkout/index.html';
   const directory = path.dirname(path.join(dist, file));
   fs.mkdirSync(directory, {recursive:true});
   const review = appMenu || route === '/privacy' || route === '/terms';
   const metadata = page
     ? '<title>' + escapeAttribute(page.title) + '</title><meta name="description" content="' + escapeAttribute(page.description) + '">'
-    : '<title>Mushavo Budget</title>';
+    : checkout ? '<title>Subscription checkout | Mushavo Budget</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">'
+      : '<title>Mushavo Budget</title>';
   const html = shell
     .replace('{{metadata}}', () => (callback ? '<meta name="referrer" content="no-referrer">' : '') + metadata
       + (review ? '<meta name="policy-versions" content="'+versions.terms+' '+versions.privacy+'">' : '')
@@ -32,8 +34,8 @@ function writePage(file, scripts, styles, {page, route, callback = false, appMen
     .replace('{{styles}}', () => (page ? '' : '<script src="/theme.js"></script>') +
       ['style', ...styles, 'mushavo', ...(page ? [] : ['theme']), ...(review ? ['policy-review'] : []), ...(callback ? [] : ['section-headers'])].map(name => '<link rel="stylesheet" href="/' + name + '.css">').join(''))
     .replace('{{scripts}}', () => [
-      'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, ...(review ? ['policy-review'] : []), 'boot',
-      ...(callback ? [] : ['release-update','section-headers'])
+      'config', ...(callback ? [] : ['unsaved-work']), 'runtime', ...scripts, ...(review ? ['policy-review'] : []), checkout ? 'checkout' : 'boot',
+      ...(callback ? [] : [...(checkout ? [] : ['release-update']),'section-headers'])
     ].map(name => '<script src="/' + name + '.js"></script>').join(''))
     .replace('{{content}}', () => page ? site.render(route) : '');
   fs.writeFileSync(path.join(dist,file), html);
@@ -58,6 +60,10 @@ for (const route of ['workspace','v1']) {
   writePage(route + '/index.html', [...currencyInputs,'workspace-frame','app','exchange','shared','spending-trends','payment-export'],
     ['exchange','workspace-content','workspace-nav','spending-trends','payment-export'], {appMenu:true});
 }
+// The checkout validates a single owner-bound handoff instead of loading a
+// dashboard, selecting a default workspace or handling authentication links.
+writePage('checkout/index.html', [...currencyInputs,'auth','shared','plan-comparison','workspace-billing'],
+  ['workspace-content','workspace-billing','checkout'], {appMenu:true});
 writePage('admin/index.html', [...currencyInputs,'plan-comparison','android-release','staff','plan-editor','staff-finance','shared'], ['staff','staff-finance','plan-editor'], {appMenu:true});
 
 // Email actions remain separate from the active website session. Load no

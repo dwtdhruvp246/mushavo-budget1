@@ -13,7 +13,7 @@ async function get(path) {
   return response.text();
 }
 async function verifyStaticHeaders(site) {
-  const routes = ['/', '/admin/', '/workspace/', '/v1/', '/account-link/', '/confirm-email/'];
+  const routes = ['/', '/admin/', '/workspace/', '/v1/', '/account-link/', '/confirm-email/', '/checkout/'];
   await Promise.all(routes.map(async path => {
     const response = await fetch(site + path, {method:'HEAD', cache:'no-store', signal:AbortSignal.timeout(12000)});
     assert.ok(response.ok, 'Could not check headers for '+path);
@@ -26,10 +26,14 @@ async function verifyStaticHeaders(site) {
     }
     if (path !== '/') {
       assert.match(headers.get('x-robots-tag') || '', /\bnoindex\b/i, 'Search indexing on '+path);
-      assert.equal(headers.get('x-frame-options')?.toUpperCase(), 'SAMEORIGIN', 'Framing policy on '+path);
+      assert.equal(headers.get('x-frame-options')?.toUpperCase(), path==='/checkout/'?'DENY':'SAMEORIGIN', 'Framing policy on '+path);
     }
-    if (path === '/account-link/' || path === '/confirm-email/') {
-      assert.match(headers.get('cache-control') || '', /\bno-store\b/i, 'Account callback cache setting for '+path);
+    if (path === '/account-link/' || path === '/confirm-email/' || path === '/checkout/') {
+      assert.match(headers.get('cache-control') || '', /\bno-store\b/i, 'Private entry page cache setting for '+path);
+    }
+    if(path==='/checkout/') {
+      assert.match(csp,/frame-ancestors 'none'/);
+      assert.match(csp,/form-action 'none'/);
     }
   }));
 }
@@ -109,6 +113,10 @@ async function verify() {
     assert.ok(shell===fs.readFileSync('dist/'+route+'/index.html','utf8'),'Waiting for Android website handoff to '+route);
   }
   console.log('Verified the Android signup and website sign-in destinations.');
+  if(production){
+    assert.equal(await get('/checkout/'),fs.readFileSync('dist/checkout/index.html','utf8'),'Waiting for browser checkout');
+    console.log('Verified the browser checkout route, no-store headers, and restricted forms.');
+  }
   const pricing = await get('/pricing/');
   assert.equal(pricing, fs.readFileSync('dist/pricing/index.html', 'utf8'), 'Waiting for the current pricing comparison');
   if (production) {
@@ -196,14 +204,14 @@ async function verify() {
   for (const page of [plans,...workspaceShells,homepage,pricing,signIn]) {
     assert.ok(page.includes('/section-headers.js') && page.includes('/section-headers.css'), 'Waiting for sticky section headings');
   }
-  const features=['section-headers','plan-editor','theme','payment-export','savings-goals','spending-trends','staff'];
+  const features=['section-headers','plan-editor','theme','payment-export','savings-goals','spending-trends','staff','workspace-billing','checkout'];
   const assets=features.flatMap(feature=>[feature+'.js',feature+'.css'])
-    .concat(['app.js','workspace-frame.js','business-ledger.js','command-center.js','unsaved-work.js']);
+    .concat(['app.js','policy-review.js','workspace-frame.js','business-ledger.js','command-center.js','unsaved-work.js']);
   await Promise.all(assets.map(async file=>{
     const expected=fs.readFileSync('dist/'+file,'utf8');
     assert.ok(await get('/'+file)===expected,'Waiting for the current '+file);
   }));
-  console.log('Verified deployed appearance, savings, spending, export and staff assets against the tested build.');
+  console.log('Verified deployed checkout, subscription billing, appearance, savings, spending, export and staff assets against the tested build.');
   if (production) {
     const assetPath='/.well-known/assetlinks.json';
     const statement=await fetch(origin+assetPath,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});

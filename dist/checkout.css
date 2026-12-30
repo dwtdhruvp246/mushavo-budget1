@@ -1,0 +1,24 @@
+.checkout-header {
+  background:var(--mb-glass);
+  border-bottom:1px solid var(--mb-line);
+  padding:.8rem 0;
+}
+.checkout-header .wrap, .checkout-header strong, .checkout-actions {
+  display:flex;
+  align-items:center;
+  gap:.55rem;
+  flex-wrap:wrap;
+}
+.checkout-header .wrap { justify-content:space-between; }
+.checkout-header img { border-radius:.6rem; object-fit:contain; }
+.checkout-header strong { color:var(--mb-dark); letter-spacing:-.025em; }
+.checkout-header .wrap,.checkout-header + main.wrap { max-width:52rem; }
+.checkout-header + main.wrap { padding:clamp(1rem,4vw,2rem) 0 4rem; }
+.checkout-actions :is(button,a.btn) { min-height:var(--mb-target); font-size:.9rem; padding-inline:.9rem; }
+.checkout-message { max-width:38rem; margin-inline:auto; }
+.checkout-message h1 { font-size:1.4rem; margin-top:0; }
+.checkout-message p { color:var(--mb-muted); }
+@media(max-width:30rem) {
+  .checkout-actions { width:100%; }
+  .checkout-actions :is(button,a.btn) { flex:1 1 auto; }
+}
