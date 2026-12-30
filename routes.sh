@@ -5,7 +5,7 @@ node scripts/build-routes.cjs
 node scripts/build-worker.cjs
 # The production domain serves checked-in assets. Verify the update signal
 # against the same generated files used in the release tests.
-if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.js dist/workspace/index.html dist/v1/index.html dist/admin/index.html; then
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.js dist/checkout/index.html dist/workspace/index.html dist/v1/index.html dist/admin/index.html; then
   echo "The website pages or update file are stale. Run sh routes.sh locally and commit the generated changes."
   grep '^const cacheName =' dist/sw.js
   exit 1
@@ -25,6 +25,14 @@ node tests/business_budget_revisions.cjs
 node tests/business_audit.cjs
 node tests/business_setup_lists.cjs
 node tests/closure_ui.cjs
+node tests/checkout_billing.cjs
+node tests/checkout_route.cjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  checkout_status=0
+  node tests/checkout_billing_browser.cjs || checkout_status=1
+  node tests/checkout_route_browser.cjs || checkout_status=1
+  test "$checkout_status" = 0
+fi
 node tests/closure_mail.mjs
 node tests/closure_worker.mjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/budget_planning_browser.cjs; fi
@@ -91,6 +99,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   bash android-credentials/reports-137/verify.sh dist/downloads/Mushavo-Budget-1.3.37.apk
   bash android-credentials/reminder-138/verify.sh dist/downloads/Mushavo-Budget-1.3.38.apk
   bash android-credentials/charts-139/verify.sh dist/downloads/Mushavo-Budget-1.3.39.apk
+  bash android-credentials/checkout-140/verify.sh dist/downloads/Mushavo-Budget-1.3.40.apk
 fi
 # Run a real in-place installation test once per Android release candidate.
 case "${GITHUB_EVENT_NAME:-}/${GITHUB_REF_NAME:-}/${RUNNER_ENVIRONMENT:-}" in

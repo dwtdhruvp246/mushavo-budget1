@@ -14,7 +14,7 @@ globalThis.policyReview = (() => {
   dialog.setAttribute('data-policy-review','');
   dialog.setAttribute('aria-labelledby','policy-title');
   dialog.setAttribute('aria-describedby','policy-intro');
-  let onNotice=false,started=false,generation=0,saving=false,timer;
+  let onNotice=false,started=false,generation=0,saving=false,timer,afterReview;
   const signIn='<a href="/sign-in/?next=policies">Sign in to review your agreement</a>';
   const exit='<button type="button" data-signout>Sign out</button>';
   const close='<button type="button" data-policy-return>Back to document</button>';
@@ -46,7 +46,13 @@ globalThis.policyReview = (() => {
   }
   function receipt(result) {
     dismiss();
-    if (!onNotice) {globalThis.reminderPrompt?.policyReady(owner);return;}
+    if (!onNotice) {
+      globalThis.reminderPrompt?.policyReady(owner);
+      const ready=afterReview;
+      afterReview=undefined;
+      ready?.(owner);
+      return;
+    }
     const date=new Date(result.accepted_at);
     const stamp=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'});
     status('<div data-policy-receipt role="status"><strong>Agreement recorded</strong><p>Terms '+safe(terms)+
@@ -334,13 +340,13 @@ globalThis.policyReview = (() => {
     if (!document.hidden && dialog.open && !saving &&
         !dialog.querySelector('[data-policy-requests][aria-expanded="true"]')) void read();
   });
-  return {mount(host,notice=false) {
+  return {mount(host,notice=false,ready) {
     if (!host) return;
     // The server declines agreement reads and writes until staff MFA is
     // complete. Leave the verification route accessible, as on Android.
     if (!notice && session?.appAccess?.staff_mfa_required) return;
     onNotice=notice;
     if (onNotice && panel.parentNode!==host) host.prepend(panel);
-    if (!started) {started=true;void read();}
+    if (!started) {afterReview=ready;started=true;void read();}
   }};
 })();

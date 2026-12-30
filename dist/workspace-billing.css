@@ -165,3 +165,38 @@
 @media print {.bl-print main{margin:0;padding:0;border:0}.bl-print .bl-fact{break-inside:avoid}}
 
 .bl-features { overflow-wrap:anywhere; }
+
+/* A subscription choice stays separate from the manual payment form. */
+[data-start-checkout] .bl-checkout-workspace {
+  margin:0;
+  font-weight:650;
+  overflow-wrap:anywhere;
+}
+[data-start-checkout] .bl-checkout-info {
+  margin:0;
+  padding:.85rem 1rem;
+  color:var(--mb-dark);
+  background:var(--mb-mint);
+  border-radius:.85rem;
+  font-size:.9rem;
+  line-height:1.55;
+}
+.bl-checkout {max-width:48rem;margin:auto;gap:1rem}
+.bl-checkout header p {max-width:63ch}
+.bl-checkout .bl-card > .bl-rows,.bl-checkout .bl-card > .bl-actions {margin-top:.9rem}
+.bl-checkout .bl-quote {background:var(--mb-canvas);border-color:var(--bl-rule)}
+.bl-checkout .bl-quote > h3 {font-size:1.15rem}
+.bl-checkout .bl-quote .bl-rows {margin:.75rem 0}
+.bl-checkout .bl-country {margin-top:.8rem}
+.bl-checkout .bl-fields,.bl-checkout .bl-country,.bl-checkout .bl-quote,
+.bl-checkout [data-billing-details],.bl-checkout label {min-width:0}
+.bl-checkout :is(input,textarea,select) {max-width:100%;min-width:0;width:100%}
+.bl-checkout .bl-actions:has(>button:only-child[hidden]) {display:none}
+.bl-checkout [data-billing-error] {white-space:normal;overflow-wrap:anywhere}
+.bl-checkout [data-reference-fields]:not(:empty) {margin-top:1rem}
+.bl-checkout [data-billing-action=checkout-refresh] {color:var(--mb-dark);background:var(--mb-mint)}
+@container billing (max-width:33rem) {
+  .bl-checkout .bl-fields {grid-template-columns:minmax(0,1fr)}
+  .bl-checkout .bl-actions button {width:100%}
+  .bl-checkout .bl-quote {padding:.8rem}
+}
