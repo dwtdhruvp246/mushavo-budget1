@@ -28,8 +28,10 @@ node tests/closure_ui.cjs
 node tests/checkout_billing.cjs
 node tests/checkout_route.cjs
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  node tests/checkout_billing_browser.cjs
-  node tests/checkout_route_browser.cjs
+  checkout_status=0
+  node tests/checkout_billing_browser.cjs || checkout_status=1
+  node tests/checkout_route_browser.cjs || checkout_status=1
+  test "$checkout_status" = 0
 fi
 node tests/closure_mail.mjs
 node tests/closure_worker.mjs

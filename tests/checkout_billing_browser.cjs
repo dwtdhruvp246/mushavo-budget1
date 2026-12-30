@@ -26,7 +26,9 @@ async function exercise(phone) {
       cycle:plan==='Personal'?'Monthly':'Annual',currency:'USD',started_at:'2026-01-01',paid_through:'2099-12-31'};
     return data={w,billing:b,userId:'owner',spaces:[w],role:'Owner'};
   }
-  rpc=async(name,a)=>{
+  api=async(path,opts)=>{
+    check(path.startsWith('/rest/v1/rpc/'),'Unexpected data read');
+    const name=path.split('/').at(-1),a=opts.body;
     calls.push({name,a});
     if(name==='start_browser_checkout') {
       previous=a;
