@@ -129,8 +129,10 @@ async function run(){
   } finally {
     clearTimeout(timer);
     child.kill();await ended;
-    server.closeAllConnections();server.close();
-    fs.rmSync(profile,{force:true,recursive:true,maxRetries:5,retryDelay:100});
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+    // Chrome's profile writer can outlast the launcher process briefly.
+    await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12,retryDelay:150});
   }
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

@@ -527,3 +527,5 @@ Public release gate — run `tests/checkout_billing_browser.cjs`, `tests/checkou
 Public recheck for `da096abd` — the Chrome fixture attempted to overwrite a constant before exercising the first payment. Correct the fixture to stub the underlying API function in the same way as the existing billing suite. Re-run both the web and Android cases on the next candidate. Production held.
 
 The revised Chrome fixtures passed in the pull request. The isolated database check caught a separate problem in its new test. A nested call tried to read a new checkout in the SQL statement that created it. The stable read used the statement's earlier snapshot. Keep the production read stable and exercise creation and reading as separate statements, matching the two client requests. The new test must pass before migration.
+
+The login and checkout assertions passed on `9132ce5c` but temporary Chrome profile removal hit ENOTEMPTY as the browser wrote its last files. Wait for the local server to close and use bounded asynchronous removal retries as in the other browser suites. No application or financial data is involved in test cleanup.
