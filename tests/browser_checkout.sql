@@ -76,15 +76,21 @@ begin
     perform public.start_browser_checkout(home,company_price,'new',2,'   ');
     raise exception using errcode='XX000',message='Missing workspace name accepted';
   exception when raise_exception then null; end;
-  v:=public.read_browser_checkout(public.start_browser_checkout(home,company_price,'new',2,'Sample business'));
+  -- These are distinct HTTP requests. The stable read must see the
+  -- completed write, not the previously captured statement snapshot.
+  another:=public.start_browser_checkout(home,company_price,'new',2,'Sample business');
+  v:=public.read_browser_checkout(another);
   assert v->>'name'='Sample business' and v->>'currency'='KWD' and v->>'cycle'='Monthly';
-  v:=public.read_browser_checkout(public.start_browser_checkout(shop,company_price,'seats',2,null));
+  another:=public.start_browser_checkout(shop,company_price,'seats',2,null);
+  v:=public.read_browser_checkout(another);
   assert v->>'requested_seats'='2' and v->>'purchase_type'='seats';
   link:=public.start_browser_checkout(family,family_price,'seats',1,null);
   v:=public.read_browser_checkout(link);
   assert v->>'requested_seats'='1' and v->>'cycle'='Annual';
-  assert public.read_browser_checkout(public.start_browser_checkout(family,family_price,'renew',4,null))->>'requested_seats'='4';
-  assert public.read_browser_checkout(public.start_browser_checkout(shop,company_price,'renew',3,null))->>'plan'='Business';
+  another:=public.start_browser_checkout(family,family_price,'renew',4,null);
+  assert public.read_browser_checkout(another)->>'requested_seats'='4';
+  another:=public.start_browser_checkout(shop,company_price,'renew',3,null);
+  assert public.read_browser_checkout(another)->>'plan'='Business';
   assert not exists(select from public.invoices),'Opening a checkout created a financial record';
 
   perform checkout_fixture.actor(2);
