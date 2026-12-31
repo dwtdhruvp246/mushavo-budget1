@@ -1042,7 +1042,14 @@ function beginWorkspaceRead(section) {
     prefetchSection(provisional,section);
     const access = await accessRequest;
     if (generation !== loadGeneration || userId !== session?.user?.id) return;
-    if (!access.customer || access.staff_mfa_required) { data = null; location.replace('/admin'); return; }
+    // A shared sign-in must verify staff access before resolving its customer
+    // profiles. On the original single-login site the staff challenge belongs
+    // to the admin console and does not block an independent customer view.
+    const needsProfileCheck = verifyFirst || session.accountType==='staff' ||
+      globalThis.MUSHAVO_CONFIG?.dualAccounts===true;
+    if (!access.customer || (access.staff_mfa_required && needsProfileCheck)) {
+      data = null; location.replace('/admin'); return;
+    }
     const workspaceProfile = session.workspaceProfile || null;
     if (profile && profile !== workspaceProfile) return;
     const result = spaceRequest ? await spaceRequest : {rows:await readSpaces()};
