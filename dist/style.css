@@ -323,3 +323,218 @@ body:has(#release-update-notice)::after { content: ""; display: block; height: v
 #dialog .closure-view :is(input,select){min-width:0;max-width:100%}
 #dialog .closure-view label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0}
 @media(max-width:400px){.closure-actions button,.closure-entry button{width:100%}.closure-view article{padding:10px}}
+
+/* Account registration and pre-workspace Business pages */
+.account-start nav,.company-rows,.company-list {display:grid;gap:.75rem}
+.auth .account-path:not(.btn) {
+  display:flex;gap:.8rem;align-items:center;justify-content:space-between;padding:1rem 1.1rem;
+  text-decoration:none;background:var(--mb-white,#fff);border:1px solid var(--mb-border,#cbd5e1);
+  border-radius:14px;color:var(--mb-title,#0f172a)
+}
+.auth .account-path:not(.btn):hover {border-color:var(--mb-green,#075e56)}
+.account-path strong,.account-path small {display:block;overflow-wrap:anywhere}
+.account-path small,.entry-fine,.company-entry [role=status],.company-entry small {
+  color:var(--mb-muted,#475569);font-size:.9rem;font-weight:450;line-height:1.5
+}
+.account-path>span:last-child {flex:none;font-size:1.35rem;color:var(--mb-green,#075e56)}
+.auth [data-business-signup] .auth-pair {display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.account-hint {
+  padding:.85rem 1rem;border-inline-start:3px solid var(--mb-green,#075e56);
+  background:var(--mb-canvas,#f4f8f7);border-radius:0 10px 10px 0;font-size:.94rem
+}
+.company-entry {
+  width:min(42rem,calc(100% - 2rem));margin:1rem auto 3rem;overflow-wrap:anywhere;
+  padding-bottom:env(safe-area-inset-bottom);color:var(--mb-ink,#0f172a)
+}
+.company-entry :is(header,.company-row,.entry-footer) {
+  display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap
+}
+.company-entry header {margin-bottom:1.5rem}
+.company-entry header .workspace-logo {display:block;width:7rem;height:3rem;object-fit:contain}
+.company-entry header button {font-size:.9rem;min-height:44px}
+.company-entry h1 {font-size:clamp(1.55rem,3.4vw,2.2rem);margin:.1rem 0 .8rem;color:var(--mb-title,#0f172a)}
+.company-entry :is(.panel,input,select) {background:var(--mb-white,#fff);border-color:var(--mb-border,#cbd5e1)}
+.company-entry .panel {border-radius:18px}
+.company-entry .entry-link {color:var(--mb-green,#075e56);text-decoration:underline;text-underline-offset:3px;font-weight:620}
+.company-entry :is(input,select,.btn,button) {max-width:100%;min-height:46px}
+.company-entry :is(input,select) {font-size:1rem;font-weight:500}
+.company-entry .entry-footer {margin:.85rem .35rem}
+.company-entry .entry-footer a {display:flex;align-items:center;min-height:44px;font-size:.92rem}
+.company-entry .company-title span {font-weight:700;color:var(--mb-green,#075e56)}
+.company-entry .company-title div {font-size:.93rem}
+.company-entry .company-list {margin:1rem 0}
+.company-entry .company-list a {min-width:0}
+.company-entry .company-tabs {display:flex;gap:5px;flex-wrap:wrap;margin:1rem 0}
+.company-entry .company-tabs a {
+  display:flex;align-items:center;min-height:44px;padding:.55rem .9rem;
+  border-radius:10px;font-size:.9rem;font-weight:650
+}
+.company-entry .company-tabs a[aria-current] {background:#075e56;color:white}
+.company-entry .company-tabs a:hover {text-decoration:underline;text-underline-offset:3px}
+.company-entry .company-rows {padding:0;list-style:none}
+.company-entry .company-rows li {min-width:0;padding-top:1rem;border-top:1px solid var(--mb-line,#cbd5e1)}
+.company-entry .company-rows .entry-link {display:flex;width:fit-content;align-items:center;min-height:44px}
+.company-entry .company-rows small {display:block;margin-top:.3rem}
+.company-entry .company-rows .row {gap:.55rem;margin-top:.85rem}
+.company-entry .company-pair {display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.company-entry .fields p,.company-entry .company-rows p {margin:.25rem 0;font-size:.92rem}
+.company-entry .entry-fine {margin:1rem 0 0}
+@media (max-width:420px) {
+  .company-entry {width:calc(100% - 1.5rem)}
+  .company-entry .company-tabs a {padding:.45rem .45rem;font-size:.82rem}
+  .company-entry .company-rows button {flex:1 1 auto}
+  .company-entry .panel {padding:1rem}
+}
+
+/* Customer account controls are shared by login, setup and the workspace. */
+#dialog[open]:has(.identity-panel,.brand-editor) {width:min(30rem,calc(100% - 1.25rem))}
+#dialog:has(.identity-panel,.brand-editor) .dialog-heading {background:var(--mb-canvas)}
+#dialog:has(.identity-panel,.brand-editor) .dialog-heading h2 {color:var(--mb-title)}
+.identity-panel {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;text-align:left;color:var(--mb-ink)}
+.identity-panel [hidden],.identity-panel p:empty {display:none}
+.identity-panel .identity-caption {text-transform:uppercase;letter-spacing:.1em;font-size:.72rem;font-weight:750}
+.identity-panel p,.brand-editor p,.brand-editor small {margin:0;color:var(--mb-muted);font-size:.9rem;line-height:1.55}
+.identity-panel label,.brand-editor label {display:grid;gap:6px;min-width:0}
+.identity-panel .identity-result {font-weight:600;color:var(--mb-green)}
+.identity-panel .identity-row {
+  box-sizing:border-box;display:flex;align-items:center;justify-content:flex-start;gap:12px;min-width:0;width:100%;
+  min-height:74px;margin:0;padding:12px;border:1px solid var(--mb-border);border-radius:14px;
+  box-shadow:none;background:var(--mb-white);color:var(--mb-ink);text-align:left;font-weight:600
+}
+.identity-panel .identity-current {background:var(--mb-mint);border-color:color-mix(in srgb,var(--mb-green) 35%,var(--mb-mint))}
+.identity-panel button.identity-row:hover {background:var(--mb-canvas);border-color:var(--mb-green);color:var(--mb-ink);transform:none}
+.identity-label {display:grid;min-width:0;gap:2px;text-align:left;line-height:1.4}
+.identity-label strong,.identity-label small {font-size:.93rem;overflow-wrap:anywhere;color:var(--mb-ink)}
+.identity-label small {font-size:.82rem;font-weight:480;color:var(--mb-muted)}
+.identity-state,.identity-action {margin-inline-start:auto;color:var(--mb-green);font-size:.81rem;font-weight:700;flex:none}
+.identity-state::before {content:'✓';margin-right:4px}
+.identity-avatar,.identity-icon {display:grid;flex:none;width:38px;height:38px;place-items:center;background:var(--mb-soft);color:var(--mb-dark);border-radius:12px}
+.identity-avatar {border-radius:50%;font-size:.84rem;font-weight:750}
+.identity-icon[data-kind="business"] {background:#e1edff;color:#164c88}
+.identity-icon svg {width:21px;height:21px}
+.identity-panel [data-account-add] {gap:8px;min-height:50px;color:var(--mb-green);background:var(--mb-white);border:1px dashed var(--mb-border)}
+.identity-panel [data-account-add]:hover {background:var(--mb-mint)}
+.identity-footer {display:grid;gap:4px;border-top:1px solid var(--mb-line);padding-top:.7rem}
+.identity-panel .identity-footer button {min-height:44px;border:0;box-shadow:none;background:transparent;color:var(--mb-ink)}
+.identity-panel .identity-footer button:hover {background:var(--mb-canvas)}
+.identity-panel .identity-footer button[data-account-all] {color:var(--mb-danger)}
+.identity-panel[aria-busy] {cursor:progress}
+.identity-resume {margin:0 0 1rem}
+.identity-resume h2 {font-size:1.1rem;letter-spacing:-.02em;margin:0}
+.identity-resume .identity-other {text-align:center;font-size:.85rem;margin-top:.5rem;padding-top:1rem;border-top:1px solid var(--mb-line)}
+.workspace-screen .workspace-topbar button[data-account-menu],.company-entry button[data-account-menu] {
+  display:flex;flex:0 0 auto;align-items:center;justify-content:flex-start;gap:10px;min-width:44px;
+  max-width:36%;min-height:46px;padding:4px 9px 4px 6px;border:1px solid var(--mb-line);border-radius:28px;
+  background:var(--mb-white);box-shadow:none;color:var(--mb-muted);line-height:1.3;text-align:left
+}
+.company-entry button[data-account-menu] {max-width:56%}
+[data-account-menu] .identity-label strong,[data-account-menu] .identity-label small {
+  font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+[data-account-menu] .identity-label small {font-size:.75rem}
+.workspace-screen .workspace-sidebar button.rail-accounts {border-top:1px solid var(--mb-line);border-radius:0;margin-top:10px;padding-block:16px}
+@media(max-width:900px){
+  .workspace-screen .workspace-topbar button[data-account-menu],.company-entry button[data-account-menu] {
+    width:44px;min-height:44px;padding:2px;justify-content:center
+  }
+  [data-account-menu] .identity-label,[data-account-menu] svg {display:none}
+}
+@media(max-width:420px){
+  .identity-panel .identity-row {display:grid;grid-template-columns:34px minmax(0,1fr);gap:3px 9px;padding:10px}
+  .identity-panel .identity-icon {width:34px;height:34px;grid-row:span 2;align-self:start}
+  .identity-panel :is(.identity-action,.identity-state) {grid-column:2;margin:0}
+  .identity-panel .identity-action::after {content:' →'}
+}
+
+/* Fixed company palettes affect navigation and identification only.
+   Positive amounts, warnings and other financial states retain their colours. */
+:is([data-business-shell],[data-business-brand],.company-monogram,.company-swatches label)[data-accent=ocean] {--co-color:#194f90}
+:is([data-business-shell],[data-business-brand],.company-monogram,.company-swatches label)[data-accent=teal] {--co-color:#07685e}
+:is([data-business-shell],[data-business-brand],.company-monogram,.company-swatches label)[data-accent=plum] {--co-color:#773e87}
+:is([data-business-shell],[data-business-brand],.company-monogram,.company-swatches label)[data-accent=amber] {--co-color:#934708}
+:is([data-business-shell],[data-business-brand],.company-monogram,.company-swatches label)[data-accent=slate] {--co-color:#3d5066}
+.workspace-screen[data-business-shell] {
+  --co-ink:var(--co-color);
+  --co-surface:color-mix(in srgb,var(--co-color) 9%,var(--mb-white));
+  background:linear-gradient(160deg,color-mix(in srgb,var(--co-color) 7%,var(--mb-canvas)),var(--mb-canvas) 60%)
+}
+.workspace-screen[data-business-shell] .workspace-topbar {background:var(--mb-white);box-shadow:0 2px 16px rgb(15 23 42 / 4%);border-bottom:1px solid var(--mb-line)}
+.workspace-screen[data-business-shell] .workspace-sidebar {background:var(--mb-white);border-right:1px solid var(--mb-line)}
+.workspace-screen[data-business-shell] .workspace-sidebar .workspace-wordmark {margin-bottom:4px}
+.workspace-screen[data-business-shell] .workspace-sidebar nav a[aria-current=page] {
+  color:var(--co-ink);background:var(--co-surface);border-left-color:var(--co-ink)
+}
+.workspace-screen[data-business-shell] .workspace-sidebar .rail-eyebrow {color:var(--co-ink)}
+.workspace-screen[data-business-shell] .identity-avatar {background:var(--co-surface);color:var(--co-ink)}
+.workspace-screen [data-business-brand] {display:flex;align-items:center;gap:12px;flex:1;min-width:0}
+.company-monogram {
+  display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:13px;background:var(--co-color,#194f90);
+  color:#fff;font:750 .9rem/1 var(--mb-font);letter-spacing:-.025em;font-variant-numeric:tabular-nums;
+  box-shadow:inset 0 0 0 1px rgb(255 255 255 / 14%)
+}
+.company-ident {position:relative;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:2px}
+.company-ident small {font-size:.68rem;line-height:1.25;font-weight:760;text-transform:uppercase;letter-spacing:.1em;color:var(--co-ink)}
+.company-ident strong,.company-ident small,.workspace-topbar .company-choose select {
+  display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}
+.company-ident strong,.workspace-topbar .company-choose select {
+  font:720 1.08rem/1.35 var(--mb-font);color:var(--mb-title);letter-spacing:-.024em
+}
+.workspace-topbar .company-choose {display:block;min-width:0;max-width:100%;margin:0}
+.workspace-topbar .company-choose select {
+  box-sizing:border-box;appearance:none;width:100%;min-width:0;height:48px;min-height:44px;margin:-21px 0 0;
+  border:0;padding:20px 30px 0 0;cursor:pointer;background:transparent;border-radius:5px;box-shadow:none
+}
+.company-choose select option {background:var(--mb-white);color:var(--mb-ink)}
+.company-ident:has(.company-choose) small {pointer-events:none;z-index:1;padding-inline-end:26px}
+.company-choose svg {position:absolute;inset-inline-end:1px;top:calc(50% - 10px);width:20px;height:20px;pointer-events:none;color:var(--co-ink)}
+.company-choose select:hover {color:var(--co-ink)}
+.company-choose select:focus-visible {outline:2px solid var(--co-ink);outline-offset:3px}
+.company-role {background:var(--co-surface);color:var(--co-ink);font-size:.75rem;font-weight:670;padding:.25rem .65rem;border-radius:8px}
+.company-settings-brand {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:1rem}
+.company-settings-brand div {min-width:0;flex:1 1 8rem;display:grid;overflow-wrap:anywhere}
+.company-settings-brand small {display:block;color:var(--mb-muted);font-size:.815rem}
+.company-settings-brand button {max-width:100%}
+.brand-editor [data-brand-preview] {border-radius:14px;background:var(--mb-canvas);border:1px solid var(--mb-line);padding:1rem;margin:0}
+#dialog .brand-editor {display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+#dialog .brand-editor fieldset {min-width:0;padding:0;margin:0;border:0}
+.brand-editor legend {font-weight:650;padding:0 0 .55rem}
+.brand-editor [name=initials] {text-transform:uppercase}
+.company-swatches {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+#dialog .company-swatches label {display:grid;justify-items:center;gap:5px;font-size:.78rem;cursor:pointer}
+#dialog .company-swatches input[type=radio] {
+  appearance:none;box-sizing:border-box;width:36px;height:36px;min-height:0;margin:4px;padding:0;cursor:pointer;
+  border-radius:50%;background:var(--co-color);border:2px solid var(--mb-white);box-shadow:none
+}
+#dialog .company-swatches input:checked {outline:2px solid var(--co-color);outline-offset:1px}
+.company-swatches input:checked::before {content:'✓';display:grid;height:100%;place-items:center;color:#fff;font-size:1.05rem;font-weight:800}
+#dialog .company-swatches input:focus-visible {outline:3px solid var(--mb-ink);outline-offset:2px}
+.brand-actions {display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.brand-actions button {flex:1 1 auto;min-height:44px}
+html[data-theme=dark] .workspace-screen[data-business-shell] {
+  --co-ink:color-mix(in srgb,var(--co-color) 32%,white);
+  --co-surface:color-mix(in srgb,var(--co-color) 26%,var(--mb-white))
+}
+@media(max-width:760px){
+  .workspace-screen[data-business-shell] .workspace-topbar {gap:8px;padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right))}
+  .workspace-screen [data-business-brand] {gap:8px}
+  .company-monogram {width:38px;height:38px;font-size:.8rem;border-radius:11px}
+  .company-ident strong,.workspace-topbar .company-choose select {font-size:.95rem}
+  .company-ident small {font-size:.64rem;letter-spacing:.045em}
+  .company-role {display:none}
+  .workspace-screen[data-business-shell] .workspace-topbar button.workspace-menu {font-size:0;gap:0;padding:8px}
+}
+@media(max-width:480px){
+  .workspace-screen[data-business-shell] .workspace-topbar button.workspace-menu {display:none}
+  .company-choose svg {width:17px}
+  .company-ident:has(.company-choose) small {padding-inline-end:20px}
+  .workspace-topbar .company-choose select {padding-inline-end:21px}
+  .workspace-screen .workspace-topbar:has([data-account-menu]) .workspace-wordmark {width:36px}
+}
+@media(max-width:360px) {
+  .company-swatches {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(forced-colors:active){
+  #dialog .company-swatches input[type=radio]{appearance:auto}
+  .workspace-topbar .company-choose select{appearance:auto}
+}

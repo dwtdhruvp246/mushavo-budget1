@@ -7,10 +7,35 @@ const invitationReview = '/workspace?invitations=1';
 const invitationDomain = 'https://mushavobudget.com';
 const invitationCallbackHost = 'https://mushavo-budget1.pages.dev';
 
+const businessRegistration=()=>config?.dualAccounts===true && config?.businessOnboarding===true;
+const companyInbox=()=>businessRegistration() && session?.accountType==='business'
+  ? '/workspace/?business=join' : invitationReview;
+
+function chooseAccountPage() {
+  document.title='Create account | Mushavo Budget';
+  const choice=(href,title,detail)=>'<a class="account-path" href="'+href+'"><span><strong>'+title+
+    '</strong><small>'+detail+'</small></span><span aria-hidden="true">→</span></a>';
+  return '<section class="auth account-start">'+pagehead('Create an account','How will you use Mushavo Budget?')+
+    '<nav aria-label="Choose account type">'+
+    choice('/signup.html?plan=Free','Personal &amp; Family','Manage your own money and share household bills.')+
+    choice('/signup.html?business=create','Start a business workspace','Choose an annual plan and invite your team.')+
+    choice('/signup.html?business=join','Join a business','Use the email address your employer invited.')+
+    '</nav><div class="entry">Already have an account? <a href="/sign-in/">Sign in</a></div></section>';
+}
+
 // Both public sign-up routes, including old bookmarks, must use current
 // availability. Check again at submit so a stale tab cannot start a sale.
 async function signupSelection() {
   const params = new URLSearchParams(location.search);
+  const mode=businessRegistration()?params.get('business'):null;
+  if(mode!==null && (!['join','create'].includes(mode) || params.getAll('business').length!==1 ||
+      params.has('plan') && params.get('plan')!=='Business' || params.getAll('price').length>1))
+    throw Error('Choose how you want to use Business and try again.');
+  if(mode==='join') {
+    if(params.has('price') || params.has('cycle'))throw Error('Choose Join a business to use an invitation.');
+    // Employees can register even when sales of new companies are paused.
+    return {plan:'Business',business:'join'};
+  }
   let catalog;
   try {
     catalog = await api(q('rpc/public_plan_comparison'), {method:'POST',token:null,body:{}});
@@ -20,10 +45,19 @@ async function signupSelection() {
   }
   const id = params.get('price');
   const offer = id && catalog.prices.find(p=>p.id===id && p.active!==false && Number(p.decimal_value ?? p.amount)>0);
-  const plan = params.get('plan') || offer?.plan || 'Free';
+  const plan = mode==='create'?'Business':params.get('plan') || offer?.plan || 'Free';
   const allowed = catalog.plans.some(p=>p.plan===plan && p.available===true);
   if (allowed && (annualOnly(plan,params.get('cycle')) || annualOnly(plan,offer?.cycle))) {
     throw Error('Business is available with an annual subscription only. Choose Annual on the pricing page.');
+  }
+  if(businessRegistration() && plan==='Business') {
+    const eligible=p=>p?.plan==='Business' && p.cycle==='Annual' && p.active!==false &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(p.id) && Number(p.decimal_value??p.amount)>0;
+    if(!allowed || (params.has('price') ? !eligible(offer) : !catalog.prices.some(eligible)) ||
+        params.has('cycle') && params.get('cycle')!=='Annual' ||
+        offer && params.has('currency') && offer.currency!==params.get('currency'))
+      throw Error('This annual Business plan is unavailable. Check the latest prices or join a company by invitation.');
+    return {plan,price:offer?.id,business:'create',currency:offer?.currency};
   }
   if (!allowed || (plan==='Free' ? params.has('price') : !offer || offer.plan!==plan ||
       params.has('cycle') && offer.cycle!==params.get('cycle') ||
@@ -35,8 +69,18 @@ async function signupSelection() {
 
 async function signupPage() {
   try {
-    const {plan} = await signupSelection();
-    return authPage('signup',plan);
+    const params=new URLSearchParams(location.search);
+    if(businessRegistration() && !['business','plan','price'].some(key=>params.has(key)))return chooseAccountPage();
+    const {plan,business,price} = await signupSelection();
+    if(businessRegistration() && session?.user?.id) {
+      if(business && session.accountType==='business')return linkMessage('Business account',
+        'You are already signed in. Continue with this account.',btn('Continue','/workspace/?business='+business+
+          (price?'&amp;price='+encodeURIComponent(price):''),'primary'));
+      if(business || session.accountType==='business')return linkMessage('Use a separate sign-in',
+        'Personal &amp; Family and Business use different email addresses. Sign out before registering a new account.',
+        '<button type="button" data-signout>Sign out</button>'+btn('Back to my workspace','/workspace/'));
+    }
+    return authPage('signup',plan,business);
   } catch (error) {
     document.title='Choose a plan | Mushavo Budget';
     return '<section class="auth">'+pagehead('Choose a plan')+'<div class="panel"><p role="status">'+safe(error.message)+
@@ -44,15 +88,17 @@ async function signupPage() {
   }
 }
 
-function authPage(mode,signupPlan='Free') {
+function authPage(mode,signupPlan='Free',business=null) {
   const titles = {
     signup: 'Create account', login: 'Sign in', forgot: 'Reset your password',
     resend: 'Resend confirmation', reset: 'Choose a new password'
   };
-  const title = titles[mode];
+  const title = business ? (business==='join'?'Join a business':'Create a Business account') : titles[mode];
   const instructions = {
     login: 'Use your Mushavo Budget email and password.',
-    signup: 'Start with a free Personal workspace.',
+    signup: business==='join'?'Use the email your company invited. You can review the invitation after verification.':
+      business==='create'?'Start with your own sign-in. Choose your company name and team size after verification.':
+      'Start with a free Personal workspace.',
     forgot: 'Enter your account email to request a password reset link.',
     resend: 'Enter the email you used to create your account.',
     reset: 'Use at least eight characters for your new password.'
@@ -68,14 +114,16 @@ function authPage(mode,signupPlan='Free') {
   if (mode === 'signup') {
     const currency = new URLSearchParams(location.search).get('currency');
     const name = field('Full name', 'name', 'text', 'maxlength="120" autocomplete="name"');
-    const selection = signupPlan==='Free' ? '' : '<p>You chose <strong>'+safe(signupPlan)+
+    const selection = business ? '<p class="account-hint">'+(business==='join'?
+      'Your employer manages the plan. You won’t be asked to pay.':'Your company opens after your annual payment is approved.')+
+      ' Any email provider is welcome. Use a different address from your Personal &amp; Family account.</p>' : signupPlan==='Free' ? '' : '<p>You chose <strong>'+safe(signupPlan)+
       '</strong>. Your account starts with a Free Personal workspace. Complete your purchase under Subscription.</p>';
     fields = selection + `<div class="auth-pair">${name}${email}</div><div class="auth-pair">${newPassword}${confirm}</div>`
-      + currencyPreferencesFields(currency, [])
+      + (business?'':currencyPreferencesFields(currency, [])
       + '<p>Try Reports for 30 days from signup, including CSV and PDF exports. After that, upgrade to Personal to keep using Reports. Your Dashboard, payment history and receipts stay available on Free.</p>'
-      + '<p>Personal Cashbook is free for 30 days from signup. There’s no automatic charge. After the trial, you can still view balances and history. A paid Personal plan or active Family membership lets you keep editing and running Cashbook reports.</p>'
+      + '<p>Personal Cashbook is free for 30 days from signup. There’s no automatic charge. After the trial, you can still view balances and history. A paid Personal plan or active Family membership lets you keep editing and running Cashbook reports.</p>')
       + '<p class="signup-agreement">By creating an account, you agree to our <a class="pub-link" href="/terms" target="_blank" rel="noopener">Terms of use<span class="pub-sr-only"> (opens in a new tab)</span></a> and acknowledge our <a class="pub-link" href="/privacy" target="_blank" rel="noopener">Privacy policy<span class="pub-sr-only"> (opens in a new tab)</span></a>.</p>';
-    action = title;
+    action = business?'Create Business account':title;
   } else if (mode === 'login') {
     fields += field('Password', 'password', 'password', 'id="login-password" autocomplete="current-password"');
     action = title;
@@ -89,11 +137,14 @@ function authPage(mode,signupPlan='Free') {
     ? '<p role="status">' + accountUnavailable + '</p>' : '';
   const entry = mode === 'login'
     ? '<div class="auth-help"><a href="/forgot-password">Forgot password?</a><a href="/resend">Resend confirmation</a></div>'
-      + '<p>New here? <a href="/pricing">Choose a plan</a></p>'
-    : '<a href="/app.html">Back to sign in</a>';
+      + (businessRegistration()?'<p>New here? <a href="/signup.html">Create an account</a></p>':
+        '<p>New here? <a href="/pricing">Choose a plan</a></p>')
+    : businessRegistration() && mode==='signup'?'<a href="/signup.html">Change account type</a> · <a href="/sign-in/">Sign in</a>':
+      '<a href="/app.html">Back to sign in</a>';
   document.title = title + ' | Mushavo Budget';
   return `<section class="auth" data-auth-mode="${mode}">${pagehead(title,instructions[mode])}<div class="panel">${accessMessage}
-    <form class="fields" id="auth-${mode}" data-form="${mode}" method="post" autocomplete="on">
+    ${mode==='login' && typeof userAccounts!=='undefined' && userAccounts?userAccounts.resume():''}
+    <form class="fields" id="auth-${mode}" data-form="${mode}"${business?' data-business-signup="'+business+'"':''} method="post" autocomplete="on">
       ${fields}<p role="alert" class="error" hidden></p><button type="submit" class="dark">${action}</button>
     </form><div class="entry">${entry}</div></div></section>`;
 }
@@ -128,7 +179,7 @@ async function invitationEmailPage() {
     } finally { clearTimeout(timer); }
     if (session?.user?.id!==id || session.user.email!==email) return authPage('login');
     if (verified===true) {
-      location.replace(invitationReview);
+      location.replace(companyInbox());
       return '';
     }
     if (verified!==false) return linkMessage('Couldn’t check invitations',
@@ -182,8 +233,9 @@ async function completeInvitationEmail(code) {
     localStorage.removeItem(invitationVerifierKey);
     if (deletion) return linkMessage('Email verified','You can now review the affected workspaces. No deletion request was submitted by this link.',
       btn('Return to account deletion review','/privacy#requests','primary'));
-    return linkMessage('Email verified','Review and respond to invitations in this browser. You can also find them under the notification bell in your Personal workspace.',
-      btn('Review invitations',invitationReview,'primary')+btn('Open my workspace','/workspace'));
+    return linkMessage('Email verified',businessRegistration() && session?.accountType==='business'?
+      'Open your Business invitations to choose a company.':'Review and respond to invitations in this browser. You can also find them under the notification bell in your Personal workspace.',
+      btn('Review invitations',companyInbox(),'primary')+btn('Open my workspace','/workspace'));
   } catch { return unavailable(); }
 }
 
@@ -268,17 +320,23 @@ async function accountLinkPage(path,query,fragment) {
 
 async function saveAuthForm(type,v,f) {
 if (type === 'signup') {
-  const {price} = await signupSelection();
+  const {price,business,currency} = await signupSelection();
+  if(businessRegistration() && ((f.dataset?.businessSignup || undefined)!==business ||
+      (business && session?.user?.id)))throw Error('Your signup selection changed. Reload this page before continuing.');
+  const primary=business?(currency||defaultBudgetingCurrency):v.currency;
   const signup = await submitSignup({email:v.email,password:v.password,data:{
-    full_name:v.name,currency:v.currency,currencies:budgetingCurrencyCodes(v.currency,v.selected_currencies),
+    full_name:v.name,currency:primary,currencies:budgetingCurrencyCodes(primary,business?[]:v.selected_currencies),
+    ...(business ? {business_signup:business} : {}),
     signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-26.1'},
     ...(price ? {signup_price:price} : {})
   }});
-  if (price) sessionStorage.setItem('mb.intent', price);
+  if (price && !business) sessionStorage.setItem('mb.intent', price);
   else sessionStorage.removeItem('mb.intent');
   if (signup?.access_token) {
     const access = await checkAccess(signup);
-    return {redirectTo:landingPath(access)};
+    if(business && session?.accountType!=='business')
+      throw Error('This sign-in could not be opened as Business. Check the email address or contact Support.');
+    return {redirectTo:business?'/workspace/?business='+business:landingPath(access)};
   } else {
     f.innerHTML = '<p>Check your inbox and open the confirmation link to finish creating your account.</p>' + btn('Back to sign in','/app.html');
   }

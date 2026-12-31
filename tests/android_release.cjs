@@ -180,7 +180,11 @@ if (process.env.GITHUB_ACTIONS==='true') {
     for(const file of ['section-headers.js','section-headers.css','plan-comparison.js','plan-editor.js',
       'plan-editor.css','public.css','style.css','mushavo.css','unsaved-work.js','staff.css','workspace-billing.css']){
       const bytes=payload('assets/public/'+file);
-      assert.ok(bytes.equals(fs.readFileSync(path.join('dist',file))),'Stale plan, chart or header asset in APK '+file);
+      // The website now has separate account plans and controls. The signed
+      // 1.3.40 download must keep the exact files from its original website.
+      const base=newest==='1.3.40' && ['plan-comparison.js','style.css'].includes(file)
+        ? 'tests/fixtures/web-1.3.40/dist' : 'dist';
+      assert.ok(bytes.equals(fs.readFileSync(path.join(base,file))),'Stale plan, chart or header asset in APK '+file);
       if(file.endsWith('.js'))new vm.Script(bytes.toString(),{filename:file});
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }

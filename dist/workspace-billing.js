@@ -22,6 +22,7 @@ const workspaceBilling = (() => {
     if(!p.id || p.active===false || p.amount==null)return false;
     try {return minorUnits(p.amount,p.currency)>0n;} catch {return false;}
   }
+  const separateBusiness=()=>typeof config!=='undefined' && config?.dualAccounts===true && config?.businessOnboarding===true;
   const rowsFor = (b,plan,cycle,currency) => b.prices.filter(p=>(!plan || p.plan===plan) &&
     (b.plan==='Business' || !annualOnly(p.plan,p.cycle)) &&
     (!cycle || p.cycle===cycle) && (!currency || p.currency===currency) && published(p));
@@ -67,10 +68,15 @@ const workspaceBilling = (() => {
   const readReceipt=(d,id)=>linkedInvoice(d,id,true);
   const readReview=(d,id)=>linkedInvoice(d,id,false);
   async function load(id) {
-    const [summary,prices]=await Promise.all([
+    const [summary,allPrices]=await Promise.all([
       rpc('billing_summary',{p_workspace:id}),
       read('prices','&active=eq.true&order=plan,cycle,currency',',monthly_seat_price:monthly_seat_price::text,term_seat_price:term_seat_price::text',true)
     ]);
+    let prices=allPrices;
+    if(separateBusiness() && summary.plan!=='Business') {
+      prices=prices.filter(p=>p.plan!=='Business');
+      summary.catalog=(summary.catalog||[]).filter(p=>p.plan!=='Business');
+    }
     return {...summary,prices,invoices:null,invoiceTotal:0,invoicePage:0};
   }
   function remaining(end) {
@@ -288,13 +294,14 @@ const workspaceBilling = (() => {
       else notify(error.message);
     });
   }
-  const effectivePlan = (i,w) => i.mode==='seats'?'seats':w.kind===i.plan?'renew':'new';
+  const effectivePlan = (i,w) => i.checkout?.business_order===true?'new':i.mode==='seats'?'seats':w.kind===i.plan?'renew':'new';
   function draftArgs(i) {
     return {p_workspace:i.workspace.id,p_price:i.price?.id,p_purchase:effectivePlan(i,i.workspace),
       p_seats:Number(i.seats),p_name:i.name.trim() || null};
   }
   function titleFor(i) {
     if(i.mode==='seats') return i.plan==='Family'?'Buy more places':'Purchase more seats';
+    if(i.checkout?.business_order)return 'Start a Business plan';
     if(i.workspace.kind==='Business')return 'Renew subscription';
     if(firstPersonalUpgrade(i.workspace,i.plan))return 'Upgrade to Personal';
     return effectivePlan(i,i.workspace)==='new'?'Start a '+i.plan+' plan':'Submit payment for review';
@@ -385,6 +392,21 @@ const workspaceBilling = (() => {
     }
   }
 
+  // The first subscription has no source workspace. Match the same signed-in
+  // Business customer on both sides of the asynchronous handoff.
+  async function startCompany({price,seats,name,country=null}) {
+    const buyer=session?.user?.id;
+    const eligible=()=>separateBusiness() && buyer && session?.user?.id===buyer &&
+      session.accountType==='business' && session.appAccess?.customer===true && !session.appAccess.staff_mfa_required;
+    if(!eligible())throw Error('Sign in to your Business account to start checkout.');
+    const phone=onPhone();
+    if(phone&&!globalThis.phoneCheckout?.open)throw Error('Could not open the browser. Please reopen the app and try again.');
+    const id=await rpc('start_company_checkout',{p_price:price,p_seats:seats,p_name:name,p_country:country});
+    if(!eligible() || !ticketPattern.test(id))throw Error('Check your account and start a new checkout.');
+    if(phone)await globalThis.phoneCheckout.open(id);
+    else location.assign('/checkout/#handoff='+id);
+    return {opened:true};
+  }
   function checkoutStatus(d,h) {
     const approved=h.status==='Approved',pending=h.status==='In review';
     const title=approved?'Payment approved':pending?'Payment submitted for review':h.status==='Declined'?'Payment declined':'Payment status changed';
@@ -394,7 +416,7 @@ const workspaceBilling = (() => {
     return '<section class="bl-workspace bl-checkout"><div class="bl-card" role="status">'+eyebrow('Subscription checkout')+
       '<h1>'+title+'</h1><p>'+safe(d.w.name)+' · '+safe(h.plan)+' · '+safe(h.cycle)+'</p>'+
       '<p>'+note+'</p><div class="bl-actions">'+(pending?button('Refresh status','checkout-refresh'):'')+
-      button('Back to subscription','checkout-finish','',false,true)+'</div></div></section>';
+      button(h.business_order?'View Business orders':'Back to subscription','checkout-finish','',false,true)+'</div></div></section>';
   }
   async function checkout(d,h) {
     const host=document.getElementById('checkout-content');
@@ -433,7 +455,7 @@ const workspaceBilling = (() => {
         '<div class="bl-actions">'+button('Refresh quote','quote')+'</div>')+
       '<p class="error" role="alert" data-billing-error></p><footer class="bl-actions">'+
       '<button class="primary" type="submit"'+(existing?'':' hidden')+'>Submit for review</button>'+
-      button('Back to subscription','checkout-finish')+'</footer></form></div>';
+      button(h.business_order?'Back to Business':'Back to subscription','checkout-finish')+'</footer></form></div>';
     if(existing)return;
     const form=host.querySelector('[data-web-checkout]');
     form.querySelector('[data-billing-action=quote]').hidden=true;
@@ -448,7 +470,8 @@ const workspaceBilling = (() => {
     requireIntent(i,f);
     const h=await rpc('read_browser_checkout',{p_id:i.checkout.id});
     requireIntent(i,f);
-    if(h?.request_id!==i.requestId||h.workspace_id!==i.workspace.id)
+    if(h?.request_id!==i.requestId||h.workspace_id!==i.workspace.id ||
+        (i.checkout.business_order && (h.business_order!==true || h.buyer_id!==i.userId)))
       throw Error('Checkout has changed. Reopen your subscription.');
     if(h.status!==i.checkout.status) {
       await globalThis.browserCheckout.refresh();
@@ -584,11 +607,16 @@ const workspaceBilling = (() => {
       throw Error('This plan or price is unavailable. Refresh your subscription details.');
     const args=quoteArgs(i);
     try {
-      return await rpc('billing_quote',args);
+      const result=await rpc('billing_quote',args);
+      if(i.checkout?.business_order && (result?.business_order!==true || result.buyer_id!==i.userId ||
+        result.workspace_id!==null || result.purchase_type!=='new' || result.plan!=='Business' ||
+        result.cycle!=='Annual' || result.price_id!==args.p_price || result.name!==args.p_name ||
+        result.seats!==args.p_seats || result.currency!==i.currency))throw Error('Check the selected Business offer and reopen checkout.');
+      return result;
     } catch(error) {
       // An older installation can quote the price only. Never show its unscoped
       // instructions or receiving details, even after a country is selected.
-      if(error.code!=='PGRST202')throw error;
+      if(i.checkout?.business_order || error.code!=='PGRST202')throw error;
       const {p_country,...legacy}=args;
       return rpc('billing_quote',legacy);
     }
@@ -974,9 +1002,12 @@ const workspaceBilling = (() => {
       else notify(e.message);
     }
   });
-  return {load,render,open,checkout,readReceipt,readReview,showEmailLink};
+  return {load,render,open,checkout,startCompany,readReceipt,readReview,showEmailLink};
 })();
 
 function readWorkspaceBilling(workspaceId) { return workspaceBilling.load(workspaceId); }
 function renderWorkspaceBilling(scope) { return workspaceBilling.render(scope); }
 function openWorkspaceBilling(action,workspaceId,plan,priceId) { return workspaceBilling.open(action,workspaceId,plan,priceId); }
+
+// Onboarding also runs before a workspace exists.
+globalThis.workspaceBilling=workspaceBilling;

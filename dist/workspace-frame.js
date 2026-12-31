@@ -169,16 +169,134 @@ async function openWorkspaceNotifications(target,preference='') {
   }
 }
 
+// The company always comes from the active, authorised workspace snapshot.
+// Pick from fixed styles and render the display name as text.
+const companyIdentity=(()=>{
+  const shades={ocean:'Ocean',teal:'Teal',plum:'Plum',amber:'Amber',slate:'Slate'};
+  const active=w=>w?.kind==='Business' && typeof userAccounts!=='undefined' &&
+    userAccounts?.customer() && session.accountType==='business';
+  const own=w=>active(w) && w.owner_id===session.user.id && data?.role==='Owner';
+  const editable=w=>own(w) && w.business_setup_complete===true && workspaceAccessLabel(w)==='Active';
+  function theme(w,brand=w.business_preferences?.brand) {
+    const accent=Object.hasOwn(shades,brand?.accent)?brand.accent:'ocean';
+    const initials=/^[A-Z0-9]{1,3}$/.test(brand?.initials||'')?brand.initials:accountInitials(workspaceLabel(w))||'B';
+    return {accent,initials};
+  }
+  function mark(w,brand) {
+    const {accent,initials}=theme(w,brand);
+    return '<span class="company-monogram" data-accent="'+accent+'" aria-hidden="true">'+safe(initials)+'</span>';
+  }
+  function title(w) {
+    const list=own(w)?data.spaces.filter(s=>s.kind==='Business' && s.owner_id===session.user.id)
+      .sort((a,b)=>workspaceLabel(a).localeCompare(workspaceLabel(b))||a.id.localeCompare(b.id)):[];
+    const options=list.length>1?list.map(space=>{
+      const label=workspaceLabel(space);
+      const duplicate=list.some(row=>row!==space && workspaceLabel(row)===label);
+      const suffix=duplicate?' · '+space.id.slice(-6):'';
+      return '<option value="'+safe(space.id)+'"'+(space.id===w.id?' selected':'')+'>'+safe(label+suffix)+'</option>';
+    }).join(''):'';
+    return '<div data-business-brand data-accent="'+theme(w).accent+'">'+mark(w)+
+      '<div class="company-ident"><small>Mushavo Business</small>'+
+      (options?'<label class="company-choose"><select aria-label="Switch company" title="'+safe(workspaceLabel(w))+
+        '" data-company-picker>'+options+'</select>'+
+        '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></label>':
+        '<strong dir="auto" title="'+safe(workspaceLabel(w))+'">'+displayText(workspaceLabel(w))+'</strong>')+
+      '</div><span class="company-role">'+safe(data.role||'Member')+'</span></div>';
+  }
+  function settings(w) {
+    if(!active(w))return '';
+    return '<div class="company-settings-brand">'+mark(w)+'<div><strong>'+displayText(workspaceLabel(w))+
+      '</strong><small>'+shades[theme(w).accent]+' · Business</small></div>'+
+      (editable(w)?'<button type="button" data-brand-open>Company branding</button>':'')+'</div>';
+  }
+  function edit(scope){
+    const w=scope?.w;
+    if(!editable(w) || dlg.open || scope.userId!==session.user.id)return;
+    const expected=w.business_preferences?.brand??null;
+    const current=theme(w);
+    const valid=()=>scope===data && editable(w) && scope.userId===session?.user?.id && scope.generation===loadGeneration;
+    modal('Company branding','<form class="fields brand-editor" method="post" data-brand-form>'+
+      '<p>Everyone in this company sees the same badge. Other companies keep their own colours.</p>'+
+      '<div class="company-settings-brand" data-brand-preview>'+mark(w)+'<div><strong>'+displayText(workspaceLabel(w))+
+      '</strong><small>Mushavo Business</small></div></div>'+
+      '<label>Initials<input name="initials" value="'+safe(expected?.initials||'')+'" placeholder="'+
+      safe(accountInitials(workspaceLabel(w)))+'" maxlength="3" pattern="[A-Za-z0-9]{0,3}" autocomplete="off" autocapitalize="characters">'+
+      '<small>Use up to 3 letters or numbers. Leave blank for automatic initials.</small></label>'+
+      '<fieldset><legend>Company colour</legend><div class="company-swatches">'+
+      Object.entries(shades).map(([code,label])=>'<label data-accent="'+code+'"><input type="radio" name="accent" value="'+code+'"'+
+        (current.accent===code?' checked':'')+' required><span>'+label+'</span></label>').join('')+
+      '</div></fieldset><p role="alert" class="error" hidden></p><div class="brand-actions">'+
+      '<button type="button" data-brand-reset>Use defaults</button><button type="submit" class="dark">Save branding</button></div></form>');
+    const form=dlg.querySelector('[data-brand-form]'),fields=form.elements;
+    const preview=()=>({accent:fields.accent.value,initials:fields.initials.value.trim().toUpperCase()});
+    const paint=()=>{form.querySelector('.company-monogram').outerHTML=mark(w,preview());};
+    form.addEventListener('input',paint);
+    form.querySelector('[data-brand-reset]').addEventListener('click',()=>{
+      fields.initials.value='';fields.accent.value='ocean';
+      fields.initials.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(!valid() || !dlg.open || !form.isConnected || form.hasAttribute('aria-busy'))return;
+      const values=preview(),alert=form.querySelector('[role=alert]');
+      const changed=values.accent!=='ocean'||values.initials?values:null;
+      alert.hidden=true;
+      form.setAttribute('aria-busy','true');
+      const finish=globalThis.unsavedWork?.begin(form);
+      const buttons=[...form.querySelectorAll('button,input'),dlg.querySelector('[data-close]')];
+      buttons.forEach(b=>b.disabled=true);
+      const prevent=event=>event.preventDefault();
+      dlg.addEventListener('cancel',prevent);
+      try {
+        await rpc('save_company_brand',{p_workspace:w.id,p_expected:expected,p_brand:changed});
+        if(!valid()||!form.isConnected)return;
+        finish?.(true);
+        dlg.close();
+        await workspace();
+        if(data?.w?.id===w.id && data?.userId===scope.userId)notify('Company branding saved.');
+      } catch(error) {
+        if(!valid() || redirectSessionError(error) || !form.isConnected)return;
+        alert.textContent=error.code==='MB409'?'Branding changed in another session. Close this window and refresh before editing.':
+          error.code==='42501'?'Only the active company owner can change branding.':'Could not save the badge. Check your connection and refresh to confirm the current settings.';
+        alert.hidden=false;
+      } finally {
+        dlg.removeEventListener('cancel',prevent);
+        finish?.();
+        form.removeAttribute('aria-busy');
+        buttons.forEach(b=>b.disabled=false);
+      }
+    });
+  }
+  document.addEventListener('click',e=>{
+    if(e.target.closest?.('[data-brand-open]'))edit(data);
+  });
+  document.addEventListener('change',e=>{
+    const picker=e.target;
+    if(!picker.matches?.('[data-company-picker]') || !picker.isConnected || !own(data?.w))return;
+    const selected=picker.value,scope=data;
+    picker.value=scope.w.id;
+    if(selected===scope.w.id || !scope.spaces.some(w=>w.id===selected && w.kind==='Business' && w.owner_id===scope.userId))return;
+    if(dlg.open || globalThis.unsavedWork?.hasPending?.() || globalThis.phoneLock?.blocked?.()) {
+      notify('Finish your current work before switching companies.');
+      return;
+    }
+    picker.disabled=true;
+    void switchToWorkspaceScreen(selected,'Overview',{refresh:true,userNavigation:true});
+  });
+  return {active,title,settings,theme};
+})();
+
 function workspaceHeader(w) {
   if (!w) return '<div class="workspace-opening-brand">'+workspaceLogo+'</div>';
   const business = w.kind === 'Business';
   const userName = accountDisplayName(session.user);
+  const menu=typeof userAccounts!=='undefined'&&userAccounts?.button();
   return '<a class="pub-skip" href="#workspace-content">Skip to content</a><header class="workspace-topbar">'+
-    workspaceWordmark(w)+'<div class="workspace-top-name"><strong dir="auto" title="'+safe(workspaceLabel(w))+'">'+displayText(workspaceLabel(w))+
-    '</strong><small>'+(business?'Business workspace':'Payment workspace')+'</small></div>'+
+    (companyIdentity.active(w)?companyIdentity.title(w):workspaceWordmark(w)+'<div class="workspace-top-name"><strong dir="auto" title="'+safe(workspaceLabel(w))+'">'+displayText(workspaceLabel(w))+
+    '</strong><small>'+(business?'Business workspace':'Payment workspace')+'</small></div>')+
     workspaceBell(false)+
-    '<div class="workspace-account"><strong dir="auto">'+displayText(userName)+'</strong>'+
-    '<span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+'</span></div>'+
+    (menu||'<div class="workspace-account"><strong dir="auto">'+displayText(userName)+'</strong>'+
+    '<span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+'</span></div>')+
     workspaceMenuButton()+'</header>';
 }
 
@@ -202,22 +320,32 @@ function workspaceSidebar(w,current) {
   const links = names => names.filter(name=>tabs.includes(name)).map(name=>workspaceNavLink(name,current)).join('');
   const status = workspaceAccessLabel(w);
   const displayedRole = business && status==='Expired' ? data.businessBook?.read_role || data.businessReadRole || data.billing?.role || data.role : data.role;
+  const onboarding=business && globalThis.MUSHAVO_CONFIG?.dualAccounts===true &&
+    globalThis.MUSHAVO_CONFIG?.businessOnboarding===true && session.accountType==='business';
+  const owner=onboarding && w.owner_id===session.user.id;
+  const setupLinks=onboarding?((owner?
+    '<a class="rail-action" href="/workspace/?business=create">Add another company</a>'+
+    '<a class="rail-action" href="/workspace/?business=orders">Company orders</a>':'')+
+    '<a class="rail-action" href="/workspace/?business=join">Business invitations</a>'):'';
   const managementStart=companyTabs.indexOf('Team');
   const profile = '<div class="workspace-profile"><span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+
     '</span><div><strong dir="auto">'+displayText(userName)+'</strong><small><bdi>'+displayText(workspaceLabel(w))+'</bdi> · '+safe(w.plan||w.kind)+'</small></div></div>';
   const personalId = spaces.length && data.spaces.find(space=>space.kind==='Personal' && space.owner_id===session.user.id)?.id;
-  const branding = business ? '<div class="company-brand">'+companyMark(w)+'<div><strong dir="auto">'+displayText(workspaceLabel(w))+'</strong>'+
+  const branded=typeof companyIdentity!=='undefined' && companyIdentity.active(w);
+  const branding = branded?'':business ? '<div class="company-brand">'+companyMark(w)+'<div><strong dir="auto">'+displayText(workspaceLabel(w))+'</strong>'+
     '<small>Business workspace</small></div></div>' :
     '<span class="rail-eyebrow">Budget workspace</span><strong class="rail-title" dir="auto">'+displayText(workspaceLabel(w))+'</strong>';
   return '<button type="button" class="workspace-backdrop" aria-label="Close menu" tabindex="-1" data-workspace-dismiss></button>'+
     '<aside class="workspace-sidebar" id="workspace-navigation" aria-label="Workspace navigation">'+
     '<button type="button" class="drawer-close" data-workspace-dismiss>'+workspaceIcon('close')+'Close menu</button>'+workspaceWordmark(w)+branding+
-    '<label class="workspace-switcher">'+(business?'Selected business':'Switch workspace')+'<select data-space>'+options+'</select></label>'+
+    (branded || onboarding && (!owner || spaces.length<2)?'':'<label class="workspace-switcher">'+(business?'Selected business':'Switch workspace')+'<select data-space>'+options+'</select></label>')+
     '<div class="rail-pills">'+(business?'<span>'+safe(displayedRole||'Member')+'</span>':'')+'<span data-access="'+safe(status)+'">'+safe(business?status:(w.plan||'Free')+' - '+status)+'</span></div>'+
     (data.staff?.length || data.staffMfaRequired ? accountSwitchLink(true) : '')+
     '<nav aria-label="Workspace sections">'+(business?'<span class="rail-eyebrow">Workspace</span>'+links(companyTabs.slice(0,managementStart))+
     '<span class="rail-eyebrow">Management</span>'+links(companyTabs.slice(managementStart)):links(tabs))+'</nav>'+
-    profile+workspaceBell(true)+(business&&personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':'')+
+    setupLinks+(typeof userAccounts!=='undefined' && userAccounts?.customer()?
+      '<button type="button" data-manage-accounts aria-haspopup="dialog" class="rail-action rail-accounts">'+
+      workspaceIcon('users')+'Manage accounts</button>':profile)+workspaceBell(true)+(business&&personalId?'<a class="rail-action" href="'+workspaceUrl('Dashboard',personalId)+'">← Personal &amp; Family</a>':'')+
     (globalThis.mushavoTheme?.control()||'')+
     '<button type="button" class="rail-action" data-signout>'+workspaceIcon('signout')+'Sign out</button>'+
     '<footer>'+(business?(personalId?'<a href="'+workspaceUrl('Support',personalId)+'">Private support</a>':''):

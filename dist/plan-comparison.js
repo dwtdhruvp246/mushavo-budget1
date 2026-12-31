@@ -147,14 +147,16 @@ const planComparison = (() => {
         annual.find(row=>row.currency===selection.currency) || annual[0];
       return {...unavailable(price,term),annualPrice};
     }
+    const pilot=globalThis.MUSHAVO_CONFIG?.dualAccounts===true && globalThis.MUSHAVO_CONFIG?.businessOnboarding===true;
+    const separateBusiness=pilot && signedIn && typeof session!=='undefined' && session?.accountType==='business';
     const signupParams = new URLSearchParams({plan, cycle:selection.cycle});
     if (selection.available!==false && !selection.billingFallback) signupParams.set('currency',selection.currency);
     if (plan === 'Free') {
       return {
         price: priceText(0, selection.currency),
         term: 'No subscription payment',
-        label: signedIn ? 'Open my workspace' : 'Start tracking for free',
-        href: signedIn ? '/workspace' : '/signup.html?' + signupParams
+        label: separateBusiness?'Use a Personal account':signedIn ? 'Open my workspace' : 'Start tracking for free',
+        href: signedIn && !separateBusiness ? '/workspace' : '/signup.html?' + signupParams
       };
     }
     const listed = prices.find(row=>row.cycle===selection.cycle && row.currency===selection.currency);
@@ -162,12 +164,20 @@ const planComparison = (() => {
       return unavailable('Coming soon', prices.length ? 'Try a different billing period or currency.' : '');
     }
     signupParams.set('price', listed.id);
+    let label='Choose '+plan, href;
+    if(pilot && plan==='Business') {
+      signupParams.set('business','create');
+      label=separateBusiness?'Start a company':'Create Business account';
+      href=separateBusiness?'/workspace/?business=create&price='+encodeURIComponent(listed.id):'/signup.html?'+signupParams;
+    } else if(separateBusiness) {
+      label='Use a Personal account';
+      href='/signup.html?'+signupParams;
+    } else href=signedIn?'/workspace?tab=Subscription&price='+encodeURIComponent(listed.id):'/signup.html?'+signupParams;
     const term = selection.cycle === 'Annual' ? 'total for one year' : 'for one month';
     return {
       price: priceText(listed.amount, selection.currency),
       term: `${selection.currency} · ${term}`,
-      label: 'Choose ' + plan,
-      href: signedIn ? '/workspace?tab=Subscription&price=' + encodeURIComponent(listed.id) : '/signup.html?' + signupParams
+      label,href
     };
   }
 

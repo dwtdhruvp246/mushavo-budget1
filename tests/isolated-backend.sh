@@ -112,9 +112,10 @@ recovery() { node "$repo/tests/receipt_recovery.cjs" "$1" "$sandbox" "$sandbox/$
 # handoffs and verification codes.
 budget_tables=(
   auth.users auth.identities auth.mfa_factors public.users public.staff public.workspaces
+  mushavo_internal.account_policy mushavo_internal.identity_scope
   mushavo_internal.android_release_history mushavo_internal.staff_grant_reviews
   public.billing_catalog mushavo_internal.plan_feature_display mushavo_internal.payment_methods mushavo_internal.payment_method_changes
-  public.prices mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
+  public.prices mushavo_internal.business_registration mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
   mushavo_internal.savings_goals mushavo_internal.savings_goal_actions mushavo_internal.policy_acceptances
   mushavo_internal.pending_signup_agreements mushavo_internal.mailbox_changes
   public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
@@ -165,6 +166,9 @@ do $$begin
      or not exists(select from mushavo_internal.android_release_history where revision=0 and mode='off')
      or exists(select from mushavo_internal.payment_instruction_requests)
      or exists(select from mushavo_internal.browser_checkouts)
+     or exists(select from mushavo_internal.identity_scope)
+     or exists(select from mushavo_internal.business_registration)
+     or not exists(select from mushavo_internal.account_policy where singleton and not separated)
      or exists(select from mushavo_internal.plan_feature_display)
      or exists(select from mushavo_internal.payment_method_changes)
      or (select count(*) from mushavo_internal.payment_methods)<>5
@@ -181,6 +185,7 @@ do $$begin
 end$$;
 -- Replace plans, ZW payment method defaults and the disabled Android
 -- revision with their backed-up histories in the same transaction.
+delete from mushavo_internal.account_policy;
 delete from mushavo_internal.android_release_history;
 delete from public.billing_catalog;
 delete from mushavo_internal.payment_methods;

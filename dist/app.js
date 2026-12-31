@@ -443,7 +443,9 @@ function workspaceSettings() {
     '<button type="button" data-invitation-settings>Invitations</button>':'';
   const account=settingsCard('My account','users',
     '<p class="settings-identity"><span>Signed in as</span><strong>'+displayText(session.user?.email||'')+'</strong></p>'+
-    '<div class="settings-actions">'+btn('Request password reset','/forgot-password')+'<button type="button" data-signout>Sign out</button></div>'+
+    '<div class="settings-actions">'+(typeof userAccounts!=='undefined' && userAccounts?.customer()?
+      '<button type="button" data-manage-accounts aria-haspopup="dialog">Manage accounts</button>':'')+
+      btn('Request password reset','/forgot-password')+'<button type="button" data-signout>Sign out</button></div>'+
     (globalThis.mushavoTheme?.control()||'')+
     '<div class="settings-links"><a href="/privacy#requests">Privacy and account data requests</a><a href="/terms">Terms of use</a>'+
     (data.staff?.length?'<a href="/admin">Open platform console</a>':'')+'</div>');
@@ -474,8 +476,10 @@ function workspaceSettings() {
       !active?'<p>Company changes are unavailable while the workspace is inactive.</p>':
       owner?'<a href="'+safe(workspaceUrl('Overview',w.id))+'">Continue company setup</a>':
       '<p>The owner manages company details, team access and notification routing.</p>';
-    preferences+=settingsCard('Company settings','workspaces',
-      '<p class="settings-identity"><span>'+safe(w.name||'Business')+'</span><strong>Reporting currency · '+safe(w.currency)+'</strong></p>'+controls);
+    const branding=typeof companyIdentity==='undefined'?'':companyIdentity.settings(w);
+    preferences+=settingsCard('Company settings','workspaces',branding+
+      '<p class="settings-identity">'+(branding?'':'<span>'+safe(w.name||'Business')+'</span>')+
+      '<strong>Reporting currency · '+safe(w.currency)+'</strong></p>'+controls);
   }
   return '<div class="settings-layout"><div class="settings-column">'+personal+
     (preferences?'</div><div class="settings-column">'+preferences:'')+closureSettings()+'</div></div>';
@@ -783,6 +787,222 @@ function workspaceLoading(section) {
   return `<div class="panel" role="status">Loading ${safe(section.toLowerCase())}…</div>`;
 }
 
+// A Business account may have invitations or an order before any company
+// exists. Keep that page outside a workspace and its cached financial data.
+const businessEntry=(()=>{
+  const enabled=()=>globalThis.MUSHAVO_CONFIG?.dualAccounts===true &&
+    globalThis.MUSHAVO_CONFIG?.businessOnboarding===true;
+  const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  const route=name=>'/workspace/?business='+name;
+  let policyReady;
+  const openLink=w=>'<a class="entry-link" href="'+safe(workspaceUrl('Overview',w.id))+'">Open '+
+    displayText(workspaceLabel(w))+'</a>';
+  const tabs=(mode,create,orders)=>{
+    const link=(page,label)=>'<a href="'+route(page)+'"'+(mode===page?' aria-current="page"':'')+'>'+label+'</a>';
+    return '<nav class="company-tabs" aria-label="Business setup">'+(create?link('create','Create company'):'')+
+      link('join','Invitations')+(orders?link('orders','Orders'):'')+'</nav>';
+  };
+  const load=async()=>{
+    const result=await rpc('business_onboarding',{});
+    if(!result || !Array.isArray(result.invitations))throw Error('Could not check your Business account.');
+    return result;
+  };
+  async function prices() {
+    const catalog=await api(q('rpc/public_plan_comparison'),{method:'POST',token:null,body:{}});
+    const plan=catalog?.plans?.find(p=>p.plan==='Business' && p.available===true);
+    if(!plan || !Array.isArray(catalog.prices))return [];
+    return catalog.prices.map(p=>({...p,amount:p.decimal_value??p.amount,included:p.included_seats??plan.included_seats}))
+      .filter(p=>{
+        if(p.plan!=='Business'||p.cycle!=='Annual'||p.active===false||!uuid.test(p.id)||
+            !Number.isInteger(p.included)||p.included<1||p.included>100||!currencies.has(p.currency))return false;
+        try {return minorUnits(p.amount,p.currency)>0n;}catch{return false;}
+      });
+  }
+  function orderList(orders,spaces) {
+    if(!orders.length)return '<p>You have no company orders yet.</p>';
+    return '<ul class="company-rows">'+orders.map(row=>{
+      const w=row.status==='Approved' && spaces.find(space=>space.id===row.workspace_id);
+      const date=new Date(row.created_at);
+      const day=Number.isFinite(date.getTime())?date.toLocaleDateString(undefined,{dateStyle:'medium'}):'';
+      const note=row.status==='In review'?'We’ll open the company after your payment is approved. There’s no need to pay again.':
+        row.status==='Declined'?row.review_reason||'Check your payment details before trying again.':
+        row.status==='Awaiting payment'?'Payment has not been confirmed.':row.status==='Approved'&&!w?'Refresh this page to check access.':'';
+      return '<li><div class="company-row"><strong>'+displayText(row.workspace_name||'Company order')+
+        '</strong><span class="chip">'+safe(row.status)+'</span></div><small>'+safe(day)+' · '+
+        safe(money(row.amount,row.currency))+'</small>'+(note?'<p>'+displayText(note)+'</p>':'')+
+        (w?openLink(w):'')+'</li>';
+    }).join('')+'</ul>';
+  }
+  function invites(host,entry,valid) {
+    if(!entry.mailbox_verified) {
+      host.innerHTML='<p>Verify this email address before viewing invitations.</p>'+
+        btn('Verify email','/sign-in/?next=invitations','dark');
+      return;
+    }
+    const rows=entry.invitations.filter(i=>uuid.test(i.id)&&uuid.test(i.workspace_id));
+    if(!rows.length) {
+      host.innerHTML='<p>No pending invitations for this email. Ask the company owner to invite the address shown above.</p>';
+      return;
+    }
+    host.innerHTML='<p>Check the company and your role before you accept. An employee account can join one company.</p>'+
+      '<ul class="company-rows">'+rows.map((i,n)=>'<li><strong>'+displayText(i.workspace_name)+'</strong>'+
+        '<div>'+safe(i.role)+'</div>'+(i.can_accept===true?'':'<p>This invitation cannot be accepted right now. Check with the owner.</p>')+
+        '<div class="row">'+(i.can_accept===true?'<button type="button" class="dark" data-decision="accept" data-index="'+n+'">Accept invitation</button>':'')+
+        '<button type="button" data-decision="decline" data-index="'+n+'">Decline</button></div></li>').join('')+
+      '</ul><p class="error" role="alert" hidden></p>';
+    let pending=false;
+    host.addEventListener('click',async event=>{
+      const button=event.target.closest('button[data-decision]');
+      if(!button || pending || button.disabled || !valid())return;
+      const invite=rows[button.dataset.index],accept=button.dataset.decision==='accept';
+      if(!invite || (accept && !invite.can_accept))return;
+      if(!accept && !confirm('Decline the invitation from '+invite.workspace_name+'?'))return;
+      pending=true;
+      const finish=globalThis.unsavedWork?.begin();
+      const error=host.querySelector('[role=alert]');
+      error.hidden=true;
+      host.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try {
+        const [fresh,proof]=await Promise.all([load(),rpc('invitation_mailbox_verified',{})]);
+        const same=fresh.invitations.find(i=>i.id===invite.id && i.workspace_id===invite.workspace_id &&
+          i.workspace_name===invite.workspace_name && i.role===invite.role);
+        if(!valid())return;
+        if(!fresh.email_confirmed || !fresh.mailbox_verified || proof!==true ||
+           !same || (accept && same.can_accept!==true))throw Error();
+        if(accept)await rpc('accept_invite',{p_id:invite.id});
+        else await rpc('manage_invite',{p_id:invite.id,p_status:'Declined'});
+        if(!valid())return;
+        finish?.(true);
+        if(accept)location.replace(workspaceUrl('Overview',invite.workspace_id));
+        else location.replace(route('join'));
+      } catch(e) {
+        if(!valid() || redirectSessionError(e))return;
+        error.hidden=false;
+        error.textContent='Could not confirm this invitation. Refresh and check that your email and the invitation are still valid.';
+        host.querySelectorAll('button').forEach(b=>b.disabled=false);
+        pending=false;
+      } finally {finish?.();}
+    });
+  }
+  async function companyForm(host,entry,params,valid) {
+    if(entry.can_create!==true) {
+      host.innerHTML='<p>Company creation is unavailable for this account. If you’re joining a team, open Invitations.</p>';
+      return;
+    }
+    const rows=await prices();
+    if(!valid())return;
+    const chosen=params.get('price')||entry.price_id;
+    const selected=rows.find(p=>p.id===chosen);
+
+    if(!rows.length) {
+      host.innerHTML='<p>There are no annual Business plans available right now.</p>'+btn('Check plans','/pricing?cycle=Annual#business');
+      return;
+    }
+    const options=rows.map(p=>'<option value="'+safe(p.id)+'"'+(p===selected?' selected':'')+'>'+
+      safe(money(p.amount,p.currency))+' per year</option>').join('');
+    const choice=selected || (!chosen?rows[0]:null);
+    host.innerHTML=(chosen&&!selected?'<p role="status">Your previous plan is unavailable. Choose a current offer.</p>':'')+
+      '<p>Each company has its own annual subscription. Review the full price before you pay.</p>'+
+      '<form class="fields" data-form="company-start" method="post">'+
+        '<label>Company name<input name="companyName" maxlength="100" autocomplete="organization" required></label>'+
+        '<label>Annual Business plan<select name="offer" required>'+(choice?'':'<option value="">Choose an offer</option>')+options+'</select></label>'+
+        '<div class="company-pair"><label>Total people, including you<input type="number" name="seats" required min="1" max="100" step="1" aria-describedby="place-note"></label>'+
+        '<label>Paying from (optional)<select name="country" autocomplete="country">'+
+        '<option value="">Choose at checkout</option>'+paymentCountryOptions(null)+'</select></label></div>'+
+        '<p id="place-note" role="status"></p><p role="alert" class="error" hidden></p>'+
+        '<button class="dark" type="submit">Continue to checkout</button></form>'+
+        '<p class="entry-fine">Your company opens after payment approval. Creating a sign-in does not start a subscription.</p>';
+    const form=host.querySelector('form');
+    const {seats,offer}=form.elements;
+    const choices=()=>rows.find(p=>p.id===offer.value);
+    const update=()=>{
+      const active=choices();
+      seats.disabled=!active;
+      seats.min=active?.included||1;
+      seats.value=active?.included||'';
+      host.querySelector('#place-note').textContent=active?
+        'Includes '+active.included+' people. Extra places may cost more. You can choose up to 100 people.':'';
+    };
+    offer.addEventListener('change',update);
+    update();
+    let opened=false;
+    pageForms.set('company-start',async(type,values,source)=>{
+      if(opened || source!==form || !valid())throw Error('Reopen company setup to continue.');
+      const initial=choices(),name=values.companyName.trim(),count=Number(values.seats);
+      if(!name || name.length>100 || /[\u0000-\u001f\u007f-\u009f]/.test(values.companyName))
+        throw Error('Enter a company name of up to 100 characters.');
+      if(!initial || !Number.isInteger(count) || count<initial.included || count>100 ||
+         (values.country&&!paymentCountries.includes(values.country)))throw Error('Check your plan, team size and country.');
+      const [fresh,offers,latest]=await Promise.all([load(),prices(),rpc('business_orders',{}),ensureWorkspaceFeature('workspace-billing')]);
+      const match=offers.find(p=>p.id===initial.id);
+      if(latest.some(o=>['In review','Awaiting payment'].includes(o.status)))
+        throw Error('You already have an open order. Check Orders before paying.');
+      if(!valid() || !fresh.email_confirmed || !fresh.can_create || !match || match.included!==initial.included ||
+         match.currency!==initial.currency || match.amount!==initial.amount || choices()!==initial ||
+         form.elements.companyName.value!==values.companyName || seats.value!==values.seats ||
+         form.elements.country.value!==values.country)throw Error('Your selection or price changed. Refresh and review the current offer.');
+      const result=await globalThis.workspaceBilling.startCompany({price:initial.id,seats:count,name,country:values.country||null});
+      if(!valid())return;
+      if(!result?.opened)throw Error('Checkout could not open. Please try again.');
+      opened=true;
+      host.innerHTML='<p role="status">Checkout opened. Return here after payment to check the review.</p>'+btn('Check orders',route('orders'),'dark');
+    });
+  }
+  async function show(scope,params,visit) {
+    const existing=data;
+    data=openingWorkspace=renderedGeneration=calendarVisit=null;
+    if(dlg.open)dlg.close();
+    // A previous workspace may already have mounted the policy review. An
+    // account that just lost its last membership needs a clean document.
+    if(existing && !policyReady){location.reload();return;}
+    const subject=scope.userId;
+    root.innerHTML='<main id="workspace-content" class="company-entry" tabindex="-1">'+
+      '<header><a href="/" aria-label="Mushavo Budget home">'+workspaceLogo+'</a>'+
+      (userAccounts?.button()||'<button type="button" data-signout>Sign out</button>')+'</header><div data-entry-body><p role="status">Checking access…</p></div></main>';
+    const main=document.getElementById('workspace-content'),body=main.querySelector('[data-entry-body]');
+    const valid=()=>main.isConnected && visit===workspaceVisit && session?.user?.id===subject &&
+      session.accountType==='business' && globalThis.mushavoAccounts?.isCurrent(subject);
+    const showError=e=>{
+      if(!valid() || redirectSessionError(e))return;
+      body.innerHTML='<p role="alert">Unable to load company setup. Check your connection and retry.</p>'+btn('Try again',safe(location.pathname+location.search));
+    };
+    try {
+      if(!globalThis.policyReview)throw Error();
+      policyReady??=new Promise(resolve=>globalThis.policyReview.mount(main,false,resolve));
+      if(await policyReady!==subject || !valid())return;
+      const entry=await load();
+      if(!valid())return;
+      const orders=entry.email_confirmed===true?await rpc('business_orders',{}):[];
+      if(!valid())return;
+      const pending=orders.some(o=>['In review','Awaiting payment'].includes(o.status));
+      const requested=params.get('invitations')==='1'?'join':params.get('business');
+      const mode=(pending && requested!=='join')?'orders':['join','create','orders'].includes(requested)?requested:
+        (entry.mode==='join'?'join':'create');
+      const orderPage=mode==='orders',create=mode==='create';
+      const title=orderPage?'Company orders':create?(scope.spaces.length?'Add another company':'Create your company'):'Business invitations';
+      document.title=title+' | Mushavo Budget';
+      const remaining=scope.spaces.filter(space=>!orderPage || !orders.some(row=>row.status==='Approved' && row.workspace_id===space.id));
+      const companies=remaining.length?'<div class="company-list">'+remaining.map(openLink).join('')+'</div>':'';
+      body.innerHTML='<div class="company-title"><span>Business account</span><div><bdi>'+displayText(session.user.email)+'</bdi></div></div>'+
+        companies+tabs(mode,entry.can_create && !pending,entry.can_create || orders.length || orderPage)+
+        (pending && !orderPage?'<p class="account-hint">You have an open company order. <a class="entry-link" href="'+
+          route('orders')+'">Check its status</a> before accepting an invitation.</p>':'')+
+        '<section class="panel"><h1>'+title+'</h1><div data-entry-panel><p role="status">Loading…</p></div></section>'+
+        '<div class="entry-footer"><a class="entry-link" href="'+route(mode)+'">Refresh</a>'+
+        '<a class="entry-link" href="/contact?topic=Setup+help">Get help</a></div>';
+      const host=body.querySelector('[data-entry-panel]');
+      if(entry.email_confirmed!==true) {
+        host.innerHTML='<p>Confirm your email address, then refresh to continue.</p>'+btn('Resend confirmation','/resend','dark');
+        return;
+      }
+      if(!orderPage && !create)return invites(host,entry,valid);
+      if(orderPage)host.innerHTML=orderList(orders,scope.spaces);
+      else await companyForm(host,entry,params,valid);
+    }catch(e){showError(e);}
+  }
+  return {enabled,show};
+})();
+
 function beginWorkspaceRead(section) {
   const generation = loadGeneration;
   const userId = session.user.id;
@@ -796,7 +1016,12 @@ function beginWorkspaceRead(section) {
   // For a previously authorized workspace, overlap the fresh rows with both live access checks.
   // Keep the new snapshot separate from the displayed one until its membership is confirmed.
   const existing = data?.userId === userId ? data.spaces?.find(space=>space.id===(selected || data.w.id)) : null;
-  const provisional = existing ? {w:existing,spaces:data.spaces,userId,pending:new Map()} : null;
+  // A previous snapshot cannot authorise reading the selected company's
+  // records. Wait for current account and membership rows on every switch.
+  const businessPilot=globalThis.MUSHAVO_CONFIG?.dualAccounts===true &&
+    globalThis.MUSHAVO_CONFIG.businessOnboarding===true && session.accountType==='business';
+  const switchingCompany=businessPilot && existing && selected!==data.w.id;
+  const provisional = existing && !businessPilot ? {w:existing,spaces:data.spaces,userId,pending:new Map()} : null;
   const readSpaces = () => api(q('workspaces?select=*&order=kind.desc'));
   const stage = {userId,generation,selected,startedAt:Date.now(),provisional};
   openingWorkspace = stage;
@@ -811,9 +1036,30 @@ function beginWorkspaceRead(section) {
     const result = spaceRequest ? await spaceRequest : {rows:await readSpaces()};
     if (result.error) throw result.error;
     if (generation !== loadGeneration || userId !== session?.user?.id) return;
-    const spaces = result.rows;
-    const w = spaces.find(space => space.id === selected) ||
-      spaces.find(space => space.kind === 'Personal' && space.owner_id === userId);
+    const accountType=globalThis.mushavoAccounts && session.accountType;
+    const spaces = accountType==='business'?result.rows.filter(space=>space.kind==='Business'):
+      accountType==='personal'?result.rows.filter(space=>['Personal','Family'].includes(space.kind)):result.rows;
+    const query=new URLSearchParams(location.search);
+    if(globalThis.MUSHAVO_CONFIG?.businessOnboarding===true && globalThis.MUSHAVO_CONFIG?.dualAccounts===true) {
+      if(accountType==='business') {
+        const owned=spaces.filter(w=>w.owner_id===userId);
+        if(switchingCompany && !owned.some(w=>w.id===selected))
+          throw Error('This company is no longer available to you as owner.');
+        if(owned.length!==spaces.length && spaces.length>1)
+          throw Error('Company access has changed. Please contact support to review your membership.');
+        if(query.has('workspace') && !spaces.some(w=>w.id===selected))
+          throw Error('This workspace is unavailable to the current account.');
+      }
+      if(accountType==='business' && (!spaces.length || query.has('business') || query.get('invitations')==='1'))
+        return {businessEntry:true,userId,spaces};
+      if(query.has('business') && accountType!=='business')return {requiresBusiness:true};
+    }
+    const selectedSpace=spaces.find(space=>space.id===selected);
+    if(accountType && !selectedSpace && new URLSearchParams(location.search).has('workspace'))
+      throw Error('This workspace is unavailable to the current account.');
+    const w = selectedSpace || (accountType==='business'?spaces[0]:
+      spaces.find(space => space.kind === 'Personal' && space.owner_id === userId));
+    if(!w && accountType==='business')throw Error('No company is currently available to this Business account.');
     if (!w) throw Error('Your Personal workspace could not be loaded.');
     const verified = provisional && w.id === existing.id && w.kind === existing.kind
       ? provisional : {userId,pending:new Map()};
@@ -867,7 +1113,8 @@ function writeWorkspaceScreen(section, body, ready = true) {
   setWorkspaceDrawer(false);
   renderedGeneration = frameKey;
   const business = data.w.kind === 'Business';
-  root.innerHTML = '<div class="workspace-screen'+(business?' business-frame':'')+'">'+workspaceHeader(data.w)+
+  const identity=business && typeof companyIdentity!=='undefined' && companyIdentity.active(data.w)?' data-business-shell data-accent="'+companyIdentity.theme(data.w).accent+'"':'';
+  root.innerHTML = '<div class="workspace-screen'+(business?' business-frame':'')+'"'+identity+'>'+workspaceHeader(data.w)+
     '<div class="shell workspace-shell">'+workspaceSidebar(data.w,section)+
     '<main class="workspace-content" id="workspace-content" data-workspace-page="'+safe(section)+'" tabindex="-1">'+heading+body+
     '</main></div>'+(business?workspaceBottomBar(section):'')+'</div>';
@@ -943,6 +1190,14 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       const generation = loadGeneration;
       const verified = await beginWorkspaceRead(tab());
       if (!verified || visit !== workspaceVisit || generation !== loadGeneration) return;
+      if(verified.requiresBusiness) {
+        data=openingWorkspace=renderedGeneration=calendarVisit=null;
+        root.innerHTML=workspaceHeader()+'<main class="company-entry panel" id="workspace-content"><h1>Business sign-in required</h1>'+
+          '<p>Use the separate Business account for this company.</p><div class="row">'+
+          btn('Back to my workspace','/workspace/','dark')+(userAccounts?.button()||'<button type="button" data-signout>Sign out</button>')+'</div></main>';
+        return;
+      }
+      if(verified.businessEntry)return businessEntry.show(verified,params,visit);
       data = verified;
       data.generation = ++loadGeneration;
       openingWorkspace = null;
@@ -967,6 +1222,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       if (scope.w.owner_id===session.user.id) scope.role='Owner';
       else await loadWorkspaceResource('role',scope);
       if (visit!==workspaceVisit || scope!==data || scope.generation!==loadGeneration) return;
+      if(companyIdentity.active(scope.w) && !scope.role)throw Error('This company is no longer available to this account.');
     }
     let section = subscriptionLink ? (scope.w.kind==='Business'?'Subscription & Billing':'Subscription') : tab();
     const detail=section==='Payments' && params.has('bill');
@@ -1084,8 +1340,11 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
     } else if (navigation && (!missing.length || detail)) focusWorkspaceSection(scrollTop);
   } catch (error) {
     if (visit !== workspaceVisit || redirectSessionError(error)) return;
-    const message = `<div class="panel"><p role="alert">${safe(error.message)}</p><button data-retry>Retry</button></div>`;
-    if (data?.generation === loadGeneration) writeWorkspaceScreen(tab(),message,false);
+    const alternative=typeof userAccounts!=='undefined' && userAccounts?.customer()?
+      '<div class="row"><a href="/workspace/" data-reopen-account>My workspaces</a>'+userAccounts.button()+'</div>':'';
+    const message = `<div class="panel"><p role="alert">${safe(error.message)}</p><button data-retry>Retry</button>${alternative}</div>`;
+    if (data?.generation === loadGeneration && !(data?.w?.kind==='Business' && companyIdentity.active(data.w)))
+      writeWorkspaceScreen(tab(),message,false);
     else {
       data = null;
       root.innerHTML = workspaceHeader() + `<main id="workspace-content" class="wrap section">${message}</main>`;
@@ -1128,6 +1387,7 @@ function workspaceLink(event) {
   if (!link?.href || link.target && link.target !== '_self' || link.hasAttribute('download')) return;
   const url = new URL(link.href);
   if (url.origin !== location.origin || !isWorkspaceRoute(url.pathname) || url.hash) return;
+  if (businessEntry.enabled() && url.searchParams.has('business')) return;
   return url;
 }
 
@@ -1168,7 +1428,7 @@ window.addEventListener?.('pageshow', event => {
   if (event.persisted && isWorkspaceRoute()) void workspace();
 });
 window.addEventListener?.('storage', event => {
-  if (!isWorkspaceRoute() || !session) return;
+  if (globalThis.mushavoAccounts || !isWorkspaceRoute() || !session) return;
   if (event.key === 'mb.session' || event.key === null) {
     const next = JSON.parse(localStorage.getItem('mb.session') || 'null');
     if (!next || next.user?.id !== session.user?.id) {

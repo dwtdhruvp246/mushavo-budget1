@@ -2,10 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const site = require('../dist/public-content.js');
 const {versions} = require('../dist/policy-content.js');
 const { buildConfig } = require('./pages-config.cjs');
 const backend = buildConfig(require('../config/production.json'), process.env);
+globalThis.MUSHAVO_CONFIG = backend;
+const site = require('../dist/public-content.js');
 
 const dist = path.resolve(__dirname, '../dist');
 const shell = fs.readFileSync(path.join(__dirname, 'page-shell.html'), 'utf8');

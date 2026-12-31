@@ -63,7 +63,446 @@ const names = ['Personal', 'Family', 'Business'];
 // Shared by public pricing, signup and new workspace offers. Existing invoices
 // and Business workspace billing retain the terms on their own records.
 const annualOnly = (plan,cycle) => plan==='Business' && cycle==='Monthly';
-let session = JSON.parse(localStorage.getItem('mb.session') || 'null'), data, adminData, loadGeneration = 0;
+// The opt-in pilot keeps each identity separate. A tab selects an ID, never a
+// copy of another tab's access token. Only server responses classify accounts.
+// The packaged app restores one session through its own lock, push and
+// logout handlers. Never replace those handlers with browser storage.
+const dualAccounts = config?.dualAccounts === true && !window.Capacitor?.isNativePlatform?.();
+const accountSessions = dualAccounts ? createAccountSessions() : null;
+let session = accountSessions ? accountSessions.initial() : JSON.parse(localStorage.getItem('mb.session') || 'null'),
+    data, adminData, loadGeneration = 0;
+if (accountSessions) globalThis.mushavoAccounts = accountSessions.controls;
+const userAccounts=accountSessions?.menu;
+
+function createAccountSessions() {
+  const prefix='mb.account.v2.', selected='mb.active.v2', original='mb.session';
+  const checked=new WeakSet();
+  const deadline=()=>globalThis.AbortSignal?.timeout?.(15000);
+  const changed=()=>sessionError('The signed-in account changed.','session_changed');
+  const loginAgain=()=>sessionError('Please sign in again.','session_expired');
+  const uid=value=>value?.user?.id;
+  const pairable=value=>['personal','business'].includes(value?.accountType) &&
+    value.appAccess?.customer===true && !value.appAccess.staff_role && !value.appAccess.staff_mfa_required;
+  const busy=()=>pendingAccountWrites>0 || globalThis.unsavedWork?.hasPending?.() || globalThis.phoneLock?.blocked?.();
+  const checkIdle=()=>{if(busy())throw Error('Finish your current work and unlock the app before switching accounts.');};
+  const exclusive=fn=>{
+    // Serialise slot admission, logout and refresh-token rotation across tabs.
+    if (!globalThis.navigator?.locks?.request) throw Error('This browser cannot switch accounts safely.');
+    return navigator.locks.request('mb.account-changes.v2',fn);
+  };
+  function readKey(key) {
+    try {
+      const saved=JSON.parse(localStorage.getItem(key));
+      return typeof uid(saved)==='string' && uid(saved) && saved.access_token &&
+        (key===original || key===prefix+uid(saved)) ? saved : null;
+    } catch {return null;}
+  }
+  function entries() {
+    const rows=[];
+    for(let i=0;i<localStorage.length;i++) {
+      const key=localStorage.key(i);
+      if(!key?.startsWith(prefix))continue;
+      const saved=readKey(key);
+      if(saved)rows.push(saved);
+    }
+    // A pre-pilot login is recognised until its first successful access check.
+    return rows.length?rows:[readKey(original)].filter(Boolean);
+  }
+  const lookup=id=>entries().find(row=>uid(row)===id);
+  function initial() {
+    const id=sessionStorage.getItem(selected), rows=entries();
+    const current=id===null && rows.length===1?rows[0]:rows.find(row=>uid(row)===id);
+    sessionStorage.setItem(selected,uid(current)||'');
+    return current||null;
+  }
+  function isCurrent(id) {
+    return !!id && sessionStorage.getItem(selected)===id && uid(session)===id && !!lookup(id);
+  }
+  function handles(key) {
+    return key===null || key===original || key===prefix+uid(session);
+  }
+  function assertCurrent(id) {
+    if(!isCurrent(id))throw changed();
+  }
+  function remove(id) {
+    localStorage.removeItem(prefix+id);
+    if(uid(readKey(original))===id)localStorage.removeItem(original);
+  }
+  function save(value) {
+    if(!uid(value) || !value.access_token)throw loginAgain();
+    const others=entries().filter(row=>uid(row)!==uid(value));
+    if(others.length>1)throw Error('Sign out of an account before adding another.');
+    if(others.length)validatePair(value,others[0]);
+    localStorage.setItem(prefix+uid(value),JSON.stringify(value));
+    if(uid(readKey(original))===uid(value))localStorage.removeItem(original);
+  }
+  function set(next) {
+    if(!next) {
+      if(uid(session))remove(uid(session));
+      sessionStorage.removeItem('mb.intent');
+      sessionStorage.setItem(selected,'');
+      return;
+    }
+    // Login and link callbacks pass through verify. Only the existing admin
+    // console may replace a current same-user record after an MFA challenge.
+    if(!checked.has(next) && (!session || loc()!=='/admin'))throw changed();
+    if(session && uid(next)!==uid(session))throw changed();
+    if(session)assertCurrent(uid(session));
+    save(next);
+    sessionStorage.setItem(selected,uid(next));
+  }
+  function validatePair(a,b) {
+    if(!pairable(a)||!pairable(b)||uid(a)===uid(b) ||
+        (a.accountType==='personal' && b.accountType==='personal'))
+      throw Error('Use two different customer accounts, including at least one Business account.');
+  }
+  async function verify(value) {
+    const id=uid(value);
+    if(!id || !value.access_token)throw loginAgain();
+    const call=name=>api('/rest/v1/rpc/'+name,{method:'POST',body:{},token:value.access_token,signal:deadline()},false);
+    const access=await call('app_access');
+    const staff=access?.staff_mfa_required===true || ['Super Admin','Finance','Support'].includes(access?.staff_role);
+    if(!staff && access?.customer!==true)throw sessionError(accountUnavailable,'account_unavailable');
+    // Both calls use the same token. Migration 120 permits the context check during staff MFA.
+    const context=await call('account_context');
+    if(context?.user_id!==id || !['personal','business','legacy','staff'].includes(context.account_type) ||
+        (context.account_type==='staff')!==staff)throw sessionError(accountUnavailable,'account_unavailable');
+    const next={...value,appAccess:access,accountType:context.account_type};
+    checked.add(next);
+    return next;
+  }
+  async function renew(value) {
+    if(!value?.refresh_token)throw loginAgain();
+    try {
+      const fresh=await api('/auth/v1/token?grant_type=refresh_token',
+        {method:'POST',token:null,body:{refresh_token:value.refresh_token},signal:deadline()},false);
+      if(uid(fresh)!==uid(value) || !fresh.access_token || !fresh.refresh_token)throw loginAgain();
+      return {...fresh,appAccess:value.appAccess,accountType:value.accountType};
+    } catch(error) {
+      if([400,401,403].includes(error.status)&&error.code!=='account_unavailable')throw loginAgain();
+      throw error;
+    }
+  }
+  const expired=value=>value.expires_at && Date.now()>=value.expires_at*1000;
+  async function stored(id,force=false) {
+    let value=lookup(id);
+    if(!value)throw changed();
+    if(force||expired(value)) {
+      value=await renew(value);
+      if(!lookup(id))throw changed();
+      save(value);
+    }
+    return value;
+  }
+  async function verifiedStored(id) {
+    const value=await stored(id);
+    try {return await verify(value);}
+    catch(error) {
+      if(error.status!==401)throw error;
+      try {return await verify(await stored(id,true));}
+      catch(retry) {if(retry.status===401)throw loginAgain();throw retry;}
+    }
+  }
+  function refresh() {
+    const id=uid(session), previous=session?.refresh_token;
+    return exclusive(async()=>{
+      assertCurrent(id);
+      const updated=await verify(await stored(id,lookup(id).refresh_token===previous));
+      assertCurrent(id);
+      if((session.accountType && updated.accountType!==session.accountType) ||
+          (entries().length>1 && !pairable(updated))) {
+        setSession(null);
+        clearView();
+        throw sessionError(accountUnavailable,'account_unavailable');
+      }
+      setSession(updated);
+    });
+  }
+  function access(candidate) {
+    const id=uid(session);
+    return exclusive(async()=>{
+      if(id)assertCurrent(id);
+      if(candidate && id && uid(candidate)!==id)throw changed();
+      const next=candidate?await verify(candidate):await verifiedStored(id);
+      if(uid(session)!==id)throw changed();
+      if(id && entries().length>1 && !pairable(next))throw sessionError(accountUnavailable,'account_unavailable');
+      setSession(next);
+      return next.appAccess;
+    });
+  }
+  async function revoke(value) {
+    try {await api('/auth/v1/logout?scope=local',{method:'POST',token:value.access_token,body:{},signal:deadline()},false);}
+    catch {return false;}
+    return true;
+  }
+  const summary=value=>({id:uid(value),accountType:value.accountType,active:isCurrent(uid(value))});
+  function add({email,password}) {
+    const id=uid(session);
+    return exclusive(async()=>{
+      assertCurrent(id);
+      checkIdle();
+      if(entries().length!==1)throw Error('Sign out of an account before adding another.');
+      const current=await verifiedStored(id);
+      if(!pairable(current))throw Error('This account must stay signed in separately.');
+      const candidate=await api('/auth/v1/token?grant_type=password',{method:'POST',token:null,body:{email,password},signal:deadline()},false);
+      try {
+        const other=await verify(candidate);
+        validatePair(current,other);
+        checkIdle();
+        assertCurrent(id);
+        setSession(current);
+        save(other);
+        return summary(other);
+      } catch(error) {
+        if(candidate?.access_token && candidate.access_token!==current.access_token)await revoke(candidate);
+        throw error;
+      }
+    });
+  }
+  // Render labels inside the session boundary. The public session list never
+  // exposes usernames, email addresses, refresh keys or bearer tokens.
+  function createMenu() {
+    const customer=()=>pairable(session) && isCurrent(uid(session));
+    const kind=row=>row.accountType==='business'?'Business':'Personal & Family';
+    const glyph=row=>row.accountType==='business'?
+      '<path d="M3 7h18v13H3zM9 7V4h6v3M3 12q9 4 18 0M12 12v4"/>':
+      '<path d="M3 11 12 3l9 8M5 9v11h14V9M10 20v-6h4v6"/>';
+    function icon(row) {
+      return '<span class="identity-icon" data-kind="'+safe(row.accountType)+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+glyph(row)+'</svg></span>';
+    }
+    function rowInfo(row,full=false) {
+      const email=String(row.user.email||''),at=email.lastIndexOf('@');
+      const mask=at>0?email.slice(0,Math.min(at,2))+'•••'+(at>3?email[at-1]:'')+email.slice(at):'Saved sign-in';
+      return icon(row)+'<span class="identity-label"><strong>'+safe(kind(row))+'</strong><small><bdi>'+
+        safe(full&&email?email:mask)+'</bdi></small></span>';
+    }
+    const notice='<p class="error" role="alert" hidden></p>';
+    function button() {
+      if(!customer())return '';
+      const name=accountDisplayName(session.user);
+      return '<button type="button" data-account-menu aria-haspopup="dialog" aria-label="Manage accounts, '+safe(kind(session))+'">'+
+        '<span class="identity-avatar" aria-hidden="true">'+safe(accountInitials(name))+'</span>'+
+        '<span class="identity-label"><strong dir="auto">'+safe(name)+'</strong><small>'+safe(kind(session))+'</small></span>'+
+        '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>';
+    }
+    function resume() {
+      // Invitation, recovery and checkout pages have their own verification
+      // destinations. Only offer a clean workspace here on ordinary sign-in.
+      if(session || !['/sign-in','/app.html'].includes(loc()))return '';
+      const params=new URLSearchParams(location.search);
+      const warning=params.get('signout')==='local'?
+        '<p role="status">Signed out on this device. Server sign-out could not be confirmed.</p>':'';
+      if(params.has('next') && params.get('next')!=='reminder')return warning;
+      const rows=entries().filter(pairable);
+      if(!rows.length)return warning;
+      return warning+'<section class="identity-panel identity-resume" aria-label="Saved sign-ins">'+
+        '<h2>Continue with a saved account</h2>'+rows.map(row=>
+          '<button type="button" class="identity-row" data-account-resume="'+safe(uid(row))+'">'+rowInfo(row)+
+          '<span class="identity-action">Open</span></button>').join('')+notice+
+        '<p class="identity-other">Or sign in with your email</p></section>';
+    }
+    function show(message='') {
+      if(!customer())return;
+      const other=entries().find(r=>uid(r)!==uid(session));
+      const select=other?'<button type="button" class="identity-row" data-account-switch="'+safe(uid(other))+'">'+
+        rowInfo(other)+'<span class="identity-action">Switch</span></button>':
+        '<button type="button" data-account-add><span aria-hidden="true">＋</span> Add another account</button>';
+      modal('Accounts','<div class="identity-panel"><p class="identity-caption">On this device</p>'+
+        '<div class="identity-row identity-current">'+rowInfo(session,true)+'<span class="identity-state">Current</span></div>'+
+        select+'<p class="identity-help">'+(other?'Both accounts stay signed in when you switch.':
+          'Keep up to two accounts signed in. Use a separate email for Business.')+'</p>'+
+        '<p role="status" class="identity-result">'+safe(message)+'</p>'+notice+
+        '<div class="identity-footer"><button type="button" data-account-out>Sign out of this account</button>'+
+        (other?'<button type="button" data-account-all>Sign out of both accounts</button>':'')+'</div></div>');
+    }
+    function addForm() {
+      // Credential fields are never financial drafts. The account API checks
+      // unrelated unsaved forms and writes before and after authentication.
+      modal('Add another account','<form class="identity-panel fields" method="post" data-account-form data-filter-form>'+
+        '<p>Sign in to your other '+(session.accountType==='personal'?'Business ':'')+'account. You’ll stay in your current account until you switch.</p>'+
+        '<label>Email<input type="email" name="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>'+
+        '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>'+
+        notice+'<button type="submit" class="dark">Add account</button>'+
+        '<button type="button" data-account-back>Back to accounts</button></form>');
+      dlg.querySelector('input[name=email]').focus();
+    }
+    function problem(error) {
+      if(error.code==='session_expired' || error.code==='account_unavailable' || error.code==='session_changed')
+        return 'This saved sign-in is no longer available. Sign in again to continue.';
+      if(error.status===429)return 'Too many attempts. Please try again later.';
+      if(error.status===400||error.status===401||error.status===403)return 'Check the email and password and confirm your email before signing in.';
+      if(error.status || error instanceof TypeError)return 'Unable to reach Mushavo Budget. Check your connection and try again.';
+      return error.message||'Please try again.';
+    }
+    function report(panel,message) {
+      const line=panel.querySelector('[role=alert]');
+      line.hidden=false;
+      line.textContent=message;
+    }
+    async function perform(panel,operation) {
+      if(!panel?.isConnected || panel.hasAttribute('aria-busy'))return;
+      const owner=uid(session);
+      const controls=[...panel.querySelectorAll('button,input'),dlg.querySelector('[data-close]')].filter(Boolean);
+      panel.setAttribute('aria-busy','true');
+      controls.forEach(b=>b.disabled=true);
+      try {await operation();}
+      catch(error) {
+        if(uid(session)!==owner || !panel.isConnected)return;
+        if(panel.matches('[data-account-form]'))panel.elements.password.value='';
+        if(panel.querySelector('[data-account-switch]') && entries().length<2) {
+          show();
+          panel=dlg.querySelector('.identity-panel');
+        } else if(!owner) {
+          for(const b of panel.querySelectorAll('[data-account-resume]'))if(!lookup(b.dataset.accountResume))b.remove();
+        }
+        if(panel)report(panel,problem(error));
+      } finally {
+        panel?.removeAttribute('aria-busy');
+        controls.forEach(b=>b.disabled=false);
+      }
+    }
+    document.addEventListener('cancel',event=>{
+      if(event.target===dlg && dlg.querySelector('.identity-panel[aria-busy]'))event.preventDefault();
+    },true);
+    document.addEventListener('close',event=>{
+      // Drop closed forms and previews so an old company or sign-in cannot
+      // remain attached to the shared dialog after navigation.
+      if(event.target===dlg && !dlg.open && dlg.querySelector('.identity-panel,[data-brand-form]'))dlg.replaceChildren();
+    },true);
+    document.addEventListener('submit',event=>{
+      const f=event.target;
+      if(!f.matches?.('[data-account-form]'))return;
+      event.preventDefault();
+      if(!customer() || !dlg.open || !dlg.contains(f))return;
+      const email=f.elements.email.value.trim().toLowerCase();
+      const password=f.elements.password.value;
+      if(email===session.user.email?.trim().toLowerCase()) {
+        f.elements.password.value='';
+        return report(f,'This account is already signed in. Use a different email address.');
+      }
+      void perform(f,async()=>{
+        const added=await add({email,password});
+        f.elements.password.value='';
+        if(dlg.open && f.isConnected)show(kind(added)+' account added. Select Switch to open it.');
+      });
+    },true);
+    document.addEventListener('click',event=>{
+      const b=event.target.closest?.('button');
+      if(!b||b.disabled)return;
+      const a=b.dataset,panel=b.closest('.identity-panel');
+      if(a.accountResume && !session && panel?.matches('.identity-resume'))
+        return void perform(panel,()=>switchTo(a.accountResume));
+      if(!customer())return;
+      if('accountMenu' in a || 'manageAccounts' in a) {
+        if(dlg.open || globalThis.phoneLock?.blocked?.())return;
+        if(typeof setWorkspaceDrawer==='function')setWorkspaceDrawer(false);
+        show();
+        return;
+      }
+      if(!panel || !dlg.open || !dlg.contains(panel))return;
+      if('accountBack' in a)return show();
+      if('accountAdd' in a) {
+        if(busy())return report(panel,'Finish your current work before adding another account.');
+        return addForm();
+      }
+      if(a.accountSwitch)return void perform(panel,()=>switchTo(a.accountSwitch));
+      if('accountOut' in a)return void perform(panel,()=>signOut());
+      if('accountAll' in a && confirm('Sign out of both accounts on this device?'))
+        void perform(panel,()=>signOut({all:true}));
+    });
+    window.addEventListener('storage',event=>{
+      if(event.key && !event.key.startsWith(prefix))return;
+      if(!session && document.querySelector('.identity-resume') && !busy())location.reload();
+      else if(customer() && dlg.open && dlg.querySelector('.identity-panel:not([aria-busy])')) {
+        // A routine refresh in another tab must not discard a partly entered email.
+        if(dlg.querySelector('[data-account-form]') && entries().length===1)return;
+        show();
+      }
+    });
+    return {button,resume,customer};
+  }
+  function clearView() {
+    ++loadGeneration;
+    session=null;
+    data=adminData=null;
+    if(dlg?.open)dlg.close();
+    dlg?.replaceChildren?.();
+    root?.replaceChildren?.();
+    sessionStorage.removeItem('mb.intent');
+  }
+  function switchTo(target,{checkout=false}={}) {
+    const id=uid(session);
+    return exclusive(async()=>{
+      checkIdle();
+      if(id)assertCurrent(id);
+      if(target===id || !lookup(target))throw changed();
+      let next;
+      try {
+        next=await verifiedStored(target);
+      } catch(error) {
+        if(['session_expired','account_unavailable'].includes(error.code))remove(target);
+        throw error;
+      }
+      if(!pairable(next)) {
+        remove(target);
+        throw Error('This account now requires a separate sign-in.');
+      }
+      if(id)validatePair(await verifiedStored(id),next);
+      checkIdle();
+      if(id)assertCurrent(id);
+      if(uid(session)!==id || !lookup(target))throw changed();
+      save(next);
+      // Drop every component of the previous document before opening a new one.
+      // No caller-supplied URL, workspace or company ID survives the switch.
+      clearView();
+      sessionStorage.setItem(selected,target);
+      if(checkout && loc()==='/checkout')location.reload();
+      else location.replace('/workspace/');
+    });
+  }
+  function checkoutSwitch() {
+    if(loc()!=='/checkout')throw changed();
+    const other=entries().find(row=>uid(row)!==uid(session));
+    if(other)return switchTo(uid(other),{checkout:true});
+    checkIdle();
+    assertCurrent(uid(session));
+    clearView();
+    sessionStorage.setItem(selected,'');
+    location.reload();
+  }
+  function signOut({all=false}={}) {
+    const id=uid(session);
+    return exclusive(async()=>{
+      if(id)assertCurrent(id);
+      checkIdle();
+      const rows=entries().filter(row=>all===true || uid(row)===id);
+      for(const row of rows)remove(uid(row));
+      sessionStorage.setItem(selected,'');
+      clearView();
+      const results=await Promise.all(rows.map(revoke));
+      const revoked=results.every(Boolean);
+      location.replace(config?.businessOnboarding===true && (!revoked||entries().length)?
+        '/app.html'+(revoked?'':'?signout=local'):'/');
+      return {removed:rows.length,revoked};
+    });
+  }
+  function sync(event) {
+    if(!session || (event.type==='storage' && !handles(event.key)))return;
+    const id=uid(session), value=lookup(id), access=session.appAccess;
+    if(!isCurrent(id) || value?.accountType!==session.accountType ||
+        value?.appAccess?.customer!==access?.customer || value?.appAccess?.staff_role!==access?.staff_role ||
+        value?.appAccess?.staff_mfa_required!==access?.staff_mfa_required) {
+      clearView();
+      location.reload();
+    } else session=value;
+  }
+  window.addEventListener('storage',sync);
+  window.addEventListener('pageshow',event=>{if(event.persisted)sync(event);});
+  return {initial,set,refresh,access,assertCurrent,checkoutSwitch,
+    menu:config?.businessOnboarding===true?createMenu():null,
+    controls:Object.freeze({list:()=>entries().map(summary),add,switchTo,signOut,isCurrent,handles})};
+}
+
 const field=(label,name,type='text',extra='')=>`<label>${label}<input type="${type}" name="${name}" required ${extra}></label>`;
 const select=(label,name,opts,val='')=>`<label>${label}<select name="${name}">${opts.map(o=>`<option ${o===val?'selected':''}>${safe(o)}</option>`).join('')}</select></label>`;
 const area=(label,name,min=1)=>`<label>${label}<textarea name="${name}" required minlength="${min}" maxlength="5000"></textarea></label>`;
@@ -73,12 +512,14 @@ const pagehead=(title,sub='')=>`<div class="pagehead"><h1>${title}</h1>${sub?`<p
 function notify(msg){let t=document.querySelector('#toast');t.textContent=msg;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.textContent='',4000)}
 function modal(title,body){dlg.innerHTML=`<div class="dialog-heading"><h2 id="dialog-title">${title}</h2><button aria-label="Close" data-close>×</button></div>${body}`;dlg.showModal()}
 function setSession(next) {
+  if(accountSessions)accountSessions.set(next);
   if (!next || next.user?.id !== session?.user?.id) {
     loadGeneration++;
     data = null;
     adminData = null;
   }
   session = next;
+  if(accountSessions)return;
   if (next) localStorage.setItem('mb.session', JSON.stringify(next));
   else localStorage.removeItem('mb.session');
 }
@@ -109,6 +550,13 @@ function sessionError(message, code) {
 function reminderReturnParams() {
   const source=new URLSearchParams(location.search);
   const workspace=source.get('workspace'), tab=source.get('tab');
+  if (dualAccounts && config?.businessOnboarding===true && source.has('business')) {
+    const business=source.get('business'),price=source.get('price');
+    if (!['create','join','orders'].includes(business) ||
+        [...source.keys()].some(k=>!['next','business','price'].includes(k)||source.getAll(k).length!==1) ||
+        (price!==null && (business!=='create'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(price))))return null;
+    return new URLSearchParams(price?{business,price}:{business});
+  }
   if (source.has('notices')) {
     return tab==='Overview' && source.get('notices')==='1' &&
       /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(workspace||'') &&
@@ -185,6 +633,7 @@ function backendUrl(path) {
 }
 let refreshRequest;
 async function refreshSession() {
+  if(accountSessions)return accountSessions.refresh();
   if (refreshRequest) return refreshRequest;
   const previous = session;
   refreshRequest = (async () => {
@@ -221,9 +670,18 @@ function paymentDateHeaders(path, opts) {
   } catch { /* Older WebViews use the server's UTC fallback. */ }
   return {};
 }
+let pendingAccountWrites=0;
 async function api(path, opts = {}, retry = true) {
+  if(!accountSessions || !session || Object.hasOwn(opts,'token') || !opts.method || opts.method==='GET')
+    return requestApi(path,opts,retry);
+  pendingAccountWrites++;
+  try {return await requestApi(path,opts,retry);}
+  finally {pendingAccountWrites--;}
+}
+async function requestApi(path, opts, retry) {
   const usesSession = !Object.hasOwn(opts, 'token');
   const subject = usesSession ? session?.user?.id : null;
+  if(accountSessions && subject)accountSessions.assertCurrent(subject);
   // On return from an idle tab, share one renewal before sending any REST
   // requests. Keep the existing 401 fallback for unknown or early expiry.
   if (usesSession && retry && path.startsWith('/rest/v1/') && session?.refresh_token &&
@@ -242,6 +700,7 @@ async function api(path, opts = {}, retry = true) {
     ...(opts.body && {body:JSON.stringify(opts.body)})
   });
   const raw = await res.text();
+  if(accountSessions && subject)accountSessions.assertCurrent(subject);
   let value;
   try { value = JSON.parse(raw); } catch { value = raw; }
   if (usesSession && session?.user?.id !== subject) throw sessionError('The signed-in account changed.', 'session_changed');
@@ -267,6 +726,7 @@ async function api(path, opts = {}, retry = true) {
   return value;
 }
 async function checkAccess(candidate) {
+  if(accountSessions)return accountSessions.access(candidate);
   const current = candidate || session;
   if (!current?.access_token) throw sessionError('Please sign in again.', 'session_expired');
   const opts = {method:'POST', body:{}};
@@ -359,6 +819,11 @@ document.addEventListener('click', async event => {
   if (!button) return;
   if ('close' in button.dataset && globalThis.unsavedWork?.canDismiss?.(dlg)!==false) dlg.close();
   if ('signout' in button.dataset) {
+    if(accountSessions) {
+      try {await accountSessions.controls.signOut();}
+      catch(error){notify(error.message);}
+      return;
+    }
     try { await post('/auth/v1/logout', {}); } catch {}
     setSession(null);
     location.assign('/');

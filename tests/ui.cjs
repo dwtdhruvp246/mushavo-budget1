@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+globalThis.MUSHAVO_CONFIG = require('../scripts/pages-config.cjs').buildConfig(require('../config/production.json'), process.env);
 const publicSite = require('../dist/public-content.js');
 
 for (const [route, page] of Object.entries(publicSite.pages)) {

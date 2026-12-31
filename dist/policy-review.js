@@ -21,6 +21,7 @@ globalThis.policyReview = (() => {
 
   function current() {
     if (!owner || owner!==session?.user?.id) return false;
+    if(globalThis.mushavoAccounts)return globalThis.mushavoAccounts.isCurrent(owner);
     try {return JSON.parse(localStorage.getItem('mb.session'))?.user?.id===owner;}
     catch {return false;}
   }
@@ -330,7 +331,7 @@ globalThis.policyReview = (() => {
   panel.addEventListener('click',handle);
   dialog.addEventListener('click',handle);
   window.addEventListener('storage',event=>{
-    if (owner && (event.key===null || event.key==='mb.session') && !current()) changedAccount();
+    if (owner && (event.key===null || event.key==='mb.session' || globalThis.mushavoAccounts?.handles(event.key)) && !current()) changedAccount();
   });
   window.addEventListener('pageshow',event=>{
     if (event.persisted && started && !saving) {dismiss();void read();}

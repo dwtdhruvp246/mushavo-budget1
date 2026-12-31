@@ -15,6 +15,11 @@ function buildConfig(production, env) {
   if (production.url !== productionUrl) throw Error('Unexpected production project.');
   const target = checkBackend(production.url, production.key);
   if (env.CF_PAGES !== '1' || env.CF_PAGES_BRANCH === 'main') {
+    // Account switching and separate registration go live together on the web.
+    if (production.dualAccounts === true && production.businessOnboarding === true) {
+      target.dualAccounts = true;
+      target.businessOnboarding = true;
+    }
     return production.siteOrigin ? {...target, siteOrigin:production.siteOrigin} : target;
   }
   const url = env.MUSHAVO_PREVIEW_SUPABASE_URL;

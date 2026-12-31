@@ -91,6 +91,9 @@ async function verify() {
   const config = JSON.parse(match[1]);
   if (production) {
     assert.equal(config.url, productionUrl);
+    const expected = require('../config/production.json');
+    assert.equal(config.dualAccounts, expected.dualAccounts);
+    assert.equal(config.businessOnboarding, expected.businessOnboarding);
     assert.equal(config.siteOrigin, require('../config/production.json').siteOrigin,
       'The published email return origin must match this release');
   } else assert.notEqual(config.url, productionUrl);

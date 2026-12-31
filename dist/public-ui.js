@@ -44,7 +44,8 @@ function updateHomePrices(rows) {
 function renderPublicOffers() {
   const header = document.querySelector('[data-create-account]');
   if (header) {
-    const free = publicPlanOpen('Free');
+    const free = publicPlanOpen('Free') || (globalThis.MUSHAVO_CONFIG?.dualAccounts===true &&
+      globalThis.MUSHAVO_CONFIG?.businessOnboarding===true);
     header.href = free ? '/signup.html' : loc()==='/pricing' ? '#plans' : '/pricing';
     header.textContent = free ? 'Create account' : 'Choose a plan';
   }

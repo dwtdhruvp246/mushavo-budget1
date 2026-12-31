@@ -12,7 +12,8 @@ globalThis.browserCheckout=(()=>{
   let version=0,approvedFor=null;
   const owner=session?.user?.id;
   const signedIn=()=>owner && session?.user?.id===owner &&
-    JSON.parse(localStorage.getItem('mb.session')||'null')?.user?.id===owner;
+    (globalThis.mushavoAccounts?.isCurrent(owner) ??
+      (JSON.parse(localStorage.getItem('mb.session')||'null')?.user?.id===owner));
 
   function content(markup,{switchUser=false}={}) {
     const actions=switchUser?'<button type="button" data-checkout-switch>Switch account</button>':'';
@@ -32,6 +33,7 @@ globalThis.browserCheckout=(()=>{
   }
   function finish() {
     const w=data?.w;
+    if(data?.businessOrder && signedIn())return location.replace('/workspace/?business=orders');
     // Replace the history entry only on successful navigation so cancelling
     // the browser's unsaved-work prompt leaves the current form intact.
     location.replace(w&&signedIn()?'/workspace/?'+new URLSearchParams({workspace:w.id,
@@ -90,11 +92,28 @@ globalThis.browserCheckout=(()=>{
     try {
       const handoff=await rpc('read_browser_checkout',{p_id:id});
       if(!active())return;
+      if(handoff?.business_order===true) {
+        if(config?.dualAccounts!==true || config?.businessOnboarding!==true ||
+           session.accountType!=='business' || handoff.buyer_id!==owner || handoff.workspace_id!==null ||
+           handoff.plan!=='Business' || handoff.cycle!=='Annual' || handoff.purchase_type!=='new' ||
+           !handoff.name || handoff.status==='Awaiting payment')return unavailable();
+        // Display context for the shared billing form. No workspace is read,
+        // provisioned, selected or stored until Finance approves the order.
+        const w={id:null,owner_id:owner,kind:'Business',name:handoff.name};
+        const billing={plan:'Business',role:'Owner',payment_country_required:true,
+          prices:handoff.prices || [],catalog:[{plan:'Business',available:true}]};
+        data={w,spaces:[],billing,userId:owner,role:'Owner',businessOrder:true};
+        content('<p role="status">Loading your selection…</p>',{switchUser:true});
+        await workspaceBilling.checkout(data,{...handoff,id});
+        return;
+      }
       if(!handoff || !uuid.test(handoff.workspace_id))return unavailable();
       const spaces=await api(q('workspaces?select=*&id=eq.'+handoff.workspace_id));
       if(!active())return;
       const w=spaces.find(row=>row.id===handoff.workspace_id && row.owner_id===owner && !row.suspended);
-      if(!w)return unavailable();
+      if(!w || (globalThis.mushavoAccounts && (
+          (session.accountType==='business' && w.kind!=='Business') ||
+          (session.accountType==='personal' && !['Personal','Family'].includes(w.kind)))))return unavailable();
       const billing=await workspaceBilling.load(w.id);
       if(!active())return;
       if(billing.role!=='Owner'||billing.status==='Suspended')return unavailable();
@@ -109,6 +128,12 @@ globalThis.browserCheckout=(()=>{
     if(!button)return;
     if(button.hasAttribute('data-checkout-retry'))return location.reload();
     if(!button.hasAttribute('data-checkout-switch')||button.disabled)return;
+    if(globalThis.mushavoAccounts) {
+      button.disabled=true;
+      try {await accountSessions.checkoutSwitch();}
+      catch(error){button.disabled=false;notify(error.message);}
+      return;
+    }
     if(globalThis.unsavedWork?.hasPending()&&!confirm('Discard the current checkout form and switch accounts?'))return;
     button.disabled=true;
     version++;
@@ -127,7 +152,7 @@ globalThis.browserCheckout=(()=>{
     message('Your sign-in changed','Reload checkout to continue with the current account.',retry);
   }
   window.addEventListener('storage',event=>{
-    if((event.key==='mb.session'||event.key===null)&&owner&&!signedIn())revoke();
+    if((event.key==='mb.session'||event.key===null||globalThis.mushavoAccounts?.handles(event.key))&&owner&&!signedIn())revoke();
   });
   window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   window.addEventListener('pagehide',event=>{if(event.persisted)revoke();});

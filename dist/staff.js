@@ -1007,6 +1007,10 @@ function clearStaffView() {
 
 function syncStaffSession(restored = false) {
   if (loc() !== '/admin') return;
+  if (globalThis.mushavoAccounts) {
+    if (restored && globalThis.mushavoAccounts.isCurrent(session?.user?.id)) return adminPage();
+    return;
+  }
   let next;
   try { next = JSON.parse(localStorage.getItem('mb.session') || 'null'); } catch { next = null; }
   const previous = session;

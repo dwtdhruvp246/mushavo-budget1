@@ -190,7 +190,10 @@ function extraBody(section,body) {
   const people=data.roster.map(member=>line(companyMemberLabel(member),member.role,member.id!==w.owner_id?
     action('Change role','company-role',member.id)+action('Remove','company-remove',member.id):'')).join('');
   return box(heading('Company team')+'<p>'+active+' active · '+pending+' invited · '+Math.max(0,places)+' available places</p>')+
-    box(heading('Invite a member')+(places>0?'<p>The recipient can accept the invitation from Notifications in their Personal workspace.</p>'+companyRoleHelp+invitation:
+    box(heading('Invite a member')+(places>0?
+      (globalThis.MUSHAVO_CONFIG?.dualAccounts===true && globalThis.MUSHAVO_CONFIG?.businessOnboarding===true &&
+        session.accountType==='business'?'<p>Use the person’s Business email address. They can accept under Business invitations or choose Join a business when signing up.</p>':
+        '<p>The recipient can accept the invitation from Notifications in their Personal workspace.</p>')+companyRoleHelp+invitation:
       workspaceEmpty('All available places are in use.')))+
     box(heading('Company invitations')+(invites.map(row=>line(row.email,row.role+' · '+row.status,
       row.status==='Pending'?action('Cancel','cancel-invite',row.id):'')).join('')||workspaceEmpty('No company invitations.')))+
@@ -434,6 +437,7 @@ const accountClosure = (() => {
     s.intent=null;s.source=null;
     const {account,workspaces,requests,notices}=s.snapshot;
     const shared=workspaces.filter(w=>w.kind!=='Personal');
+    const company=session?.accountType==='business';
     const open=requests.filter(r=>!['Completed','Cancelled','Expired'].includes(r.status));
     const past=requests.filter(r=>!open.includes(r));
     const inbox=(notices||[]).map(n=>'<li>'+safe(n.message)+' <small>'+safe(stamp(n.at))+'</small></li>').join('');
@@ -442,9 +446,10 @@ const accountClosure = (() => {
       (open.length?open.map(r=>requestCard(r,false)).join(''):'<p>No open requests.</p>')+
       (past.length?'<details><summary>Previous requests ('+past.length+')</summary>'+past.map(r=>requestCard(r,false)).join('')+'</details>':'')+
       (inbox?'<details><summary>Updates ('+notices.length+')</summary><ul>'+inbox+'</ul></details>':'')+
-      (shared.length?'<h3>Family and Business</h3><p>Manage a single workspace here. You keep your account and your other workspaces.</p>'+
+      (shared.length?'<h3>'+(company?'Business workspaces':'Family and Business')+'</h3><p>Manage a single workspace here. You keep your account and your other workspaces.</p>'+
         shared.map(workspaceCard).join(''):'')+
-      '<h3>Delete my account</h3><p>This includes your Personal workspace and any Family or Business workspaces you still own. You can cancel during the 15-day waiting period.</p>'+
+      '<h3>Delete my account</h3><p>'+(company?'This closes your Business sign-in and any companies you still own. Your separate Personal account stays active.':
+        'This includes your Personal workspace and any Family or Business workspaces you still own.')+' You can cancel during the 15-day waiting period.</p>'+
       block(account.blockers)+(account.blockers?.length?'':row(command('account','Review account deletion','','closure-risk'))),message);
   }
   async function load(s,message) {
@@ -506,7 +511,9 @@ const accountClosure = (() => {
     s.intent={p_action:action,p_signature:target.signature,...(w?{p_workspace:w.id}:{}),...(offer?{p_id:offer.id}:{})};
     const closing=['account','workspace'].includes(action);
     const impact={
-      account:'Your sign-in and Personal workspace will be removed. Every workspace you own will close for all members. You will leave all other workspaces.',
+      account:session?.accountType==='business'?
+        'Your Business sign-in will be removed. Every company you own will close for all members. You will leave any company you joined.':
+        'Your sign-in and Personal workspace will be removed. Every workspace you own will close for all members. You will leave all other workspaces.',
       workspace:'This workspace will close for everyone. Your other workspaces and your sign-in stay active.',
       leave:'You will lose access as soon as you verify the code. Other members will keep their shared history.',
       transfer:'The selected member has seven days to accept. You remain the owner until they confirm. You then become a member and can leave separately. Ownership includes control of workspace finances, settings and membership.',

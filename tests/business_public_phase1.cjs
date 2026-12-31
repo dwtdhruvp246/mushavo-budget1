@@ -13,7 +13,7 @@ const run=s=>vm.runInContext(s,ctx);
 for(const s of ['plan-comparison','public-content','currency-data','currency-core'])run(read(s));
 run('const money=formattedAmount;');
 const part=(name,start,end)=>{const src=read(name);const a=src.indexOf(start),b=src.indexOf(end,a);assert(a>=0&&b>a);run(src.slice(a,b));};
-part('runtime','const annualOnly','let session');
+part('runtime','const annualOnly','const dualAccounts');
 part('public-ui','const publicPlans','// A restored');
 part('staff','function staffFact(','function staffPerson(');
 run(read('workspace-billing'));
