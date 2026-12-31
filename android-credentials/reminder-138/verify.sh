@@ -26,7 +26,8 @@ from build_candidate import REMOVE, update_manifest
 from prepare_assets import prepare
 
 prior = Path('dist/downloads/Mushavo-Budget-1.3.37.apk')
-changes = prepare(prior, Path('.'))
+# Reproduce the signed reminder release using the pre-separation web inputs.
+changes = prepare(prior, Path('tests/fixtures/web-1.3.40'))
 with ZipFile(prior) as src, ZipFile(argv[1]) as candidate:
     changes['AndroidManifest.xml'] = update_manifest(src.read('AndroidManifest.xml'))
     names = set(candidate.namelist())
