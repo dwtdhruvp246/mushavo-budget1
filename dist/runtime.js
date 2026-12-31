@@ -322,6 +322,24 @@ function createAccountSessions() {
     const profile=workspaceProfiles.other(session.workspaceProfile);
     return session.savedProfiles?.includes(profile)?{...session,workspaceProfile:profile}:null;
   }
+  function checkSharedAccess(current) {
+    if(!mixed(session)||mixed(current))return;
+    assertCurrent(uid(current));
+    checkIdle();
+    const unchanged=current.workspaceProfile===session.workspaceProfile &&
+      current.accountType===session.accountType && current.appAccess?.staff_role===session.appAccess?.staff_role;
+    setSession(current);
+    if(!unchanged){
+      clearView();
+      location.replace('/workspace/');
+      throw changed();
+    }
+    // Access to the current view is still valid. Remove the revoked shortcut
+    // and explain the change without redirecting or exposing another view.
+    root.querySelectorAll('[data-account-menu],[data-manage-accounts]').forEach(b=>b.remove());
+    throw sessionError('The other workspace is no longer available. You’re still signed in to '+
+      workspaceProfiles.label(current.workspaceProfile)+'.','profile_removed');
+  }
   function add({email,password,profile=''}) {
     const id=uid(session);
     return exclusive(async()=>{
@@ -329,6 +347,7 @@ function createAccountSessions() {
       checkIdle();
       if(entries().length!==1)throw Error('Sign out of an account before adding another.');
       const current=await verifiedStored(id);
+      checkSharedAccess(current);
       const shared=mixed(current)&&mixed(session);
       if(shared){
         if(profile!==workspaceProfiles.other(current.workspaceProfile) || current.savedProfiles?.includes(profile))
@@ -349,6 +368,7 @@ function createAccountSessions() {
           }
           const refreshed=await verifiedStored(id);
           checkIdle();assertCurrent(id);
+          checkSharedAccess(refreshed);
           if(!mixed(refreshed) || current.workspaceProfile!==refreshed.workspaceProfile ||
              !refreshed.workspaceProfiles.includes(profile) || refreshed.accountType!==current.accountType)throw changed();
           const enabled={...refreshed,savedProfiles:[refreshed.workspaceProfile,profile]};
@@ -464,6 +484,11 @@ function createAccountSessions() {
       catch(error) {
         if(uid(session)!==owner || !panel.isConnected)return;
         if(panel.matches('[data-account-form]'))panel.elements.password.value='';
+        if(error.code==='profile_removed'){
+          modal('Accounts','<div class="identity-panel"><p role="alert">'+safe(error.message)+
+            '</p><button type="button" class="dark" data-close>Continue</button></div>');
+          return;
+        }
         if(panel.querySelector('[data-account-switch]') && entries().length<2) {
           show();
           panel=dlg.querySelector('.identity-panel');
@@ -554,15 +579,8 @@ function createAccountSessions() {
         if(!id || !mixed(session) || alternate()?.workspaceProfile!==target)throw changed();
         const current=await verifiedStored(id);
         checkIdle();assertCurrent(id);
-        if(!mixed(current)){
-          // A confirmed membership change invalidates the second choice.
-          // Refresh the current view without showing the removed workspace.
-          setSession(current);
-          clearView();
-          location.replace('/workspace/');
-          return;
-        }
-        if(current.accountType!==session.accountType || current.workspaceProfile!==session.workspaceProfile ||
+        checkSharedAccess(current);
+        if(!mixed(current) || current.accountType!==session.accountType || current.workspaceProfile!==session.workspaceProfile ||
            !current.savedProfiles?.includes(target) || !current.workspaceProfiles.includes(target))throw changed();
         const next={...current,workspaceProfile:target};
         checked.add(next);

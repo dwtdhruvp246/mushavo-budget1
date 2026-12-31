@@ -11,6 +11,7 @@ function part(script,from,to){
 }
 const app=source('app.js');
 const setup=part(app,'let workspaceVisit = 0;', 'function wantedWorkspaceId(')+
+  (app.includes('function workspaceSelectionKey(') ? part(app,'function workspaceSelectionKey(', 'function freshWorkspace(') : '')+
   part(app,'async function showWorkspaceSection(', '// Called on first entry and after writes;');
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 function scenario(kind='Personal'){

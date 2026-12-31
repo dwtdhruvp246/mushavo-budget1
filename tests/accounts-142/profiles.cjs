@@ -393,7 +393,11 @@ for(const native of [false,true]){
     const {page,env,calls,login,add}=f;
     await login(mixed,ps);await add(mixed,bs);
     env.missing.add(bs);await page.locator(switches(bs)).click();
-    await alert(page.locator('.identity-panel')).waitFor();
+    const notice=alert(page.locator('.identity-panel'));
+    await notice.waitFor();
+    assert.match(await notice.textContent(),/no longer available/);
+    assert.equal(await page.locator(switches(bs)).count(),0);
+    assert.deepEqual(await page.evaluate(()=>session.savedProfiles),[ps]);
     assert.equal(calls.filter(r=>r.rpc==='business_book').length,0);
     assert.equal(await page.evaluate(()=>session?.workspaceProfile),ps);
   });
