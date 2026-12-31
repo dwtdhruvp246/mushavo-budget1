@@ -36,3 +36,5 @@
 #mb-biometric p:is([role=alert],.mb-lock-warning) { color:#92400e; }
 #mb-biometric footer { justify-content:flex-end; margin-top:1.1rem; }
 #mb-biometric button { min-height:2.8rem; }
+
+html.mb-private body,html.mb-private dialog{visibility:hidden!important}

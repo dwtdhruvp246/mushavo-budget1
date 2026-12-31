@@ -21,7 +21,9 @@ window.phonePolicy = (() => {
     if (!owner || owner!==session?.user?.id || !access || access.staff_mfa_required) return false;
     if (typeof adminPage==='function') return owner===adminData?.userId &&
       !!access.staff_role && access.staff_role===adminData.role;
-    return owner===data?.userId && access.customer===true;
+    return access.customer===true && (owner===data?.userId ||
+      (session.accountType==='business' && !!document.querySelector('[data-entry-body]') &&
+        globalThis.mushavoAccounts?.isCurrent(owner)));
   }
   function current(s) {
     return state===s && eligible(s.owner);
@@ -215,6 +217,8 @@ window.phonePolicy = (() => {
         notify('Agreement recorded.');
         globalThis.workspacePolicyAccepted?.(s.owner);
         globalThis.reminderPrompt?.policyReady(s.owner);
+        s.accepted=true;
+        for(const callback of s.callbacks.splice(0))callback(s.owner);
       } catch(e) {
         if (!current(s)) return;
         if (e.code==='22023') {
@@ -241,6 +245,8 @@ window.phonePolicy = (() => {
       else if (typeof record.accepted_at==='string' && Number.isFinite(Date.parse(record.accepted_at))) {
         dismiss(s);
         globalThis.reminderPrompt?.policyReady(s.owner);
+        s.accepted=true;
+        for(const callback of s.callbacks.splice(0))callback(s.owner);
       }
       else throw Error();
     } catch {
@@ -248,13 +254,19 @@ window.phonePolicy = (() => {
       show(s,null);
     }
   }
-  function mount(host) {
+  function mount(host,_staff,callback) {
     if(!host || !eligible(session?.user?.id)) return;
     if(state?.owner!==session.user.id){
       clear();
-      state={owner:session.user.id};
+      state={owner:session.user.id,callbacks:[],accepted:false};
       void read(state);
+    }
+    if(typeof callback==='function'){
+      if(state.accepted)callback(state.owner);
+      else state.callbacks.push(callback);
     }
   }
   return Object.freeze({mount,clear});
 })();
+
+globalThis.policyReview=window.phonePolicy;

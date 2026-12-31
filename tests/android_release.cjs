@@ -36,10 +36,10 @@ function verifyPlanBack(script) {
   const events=[];
   let preview=true, dirty=true, locked=false, policy=false;
   const context=vm.createContext({
-    leaving:false, nativeApp:{minimizeApp(){events.push('minimise');}},
+    leaving:false, savedSession:{operating:false}, nativeApp:{minimizeApp(){events.push('minimise');}},
     document:{querySelector:()=>policy},window:{phoneLock:{blocked:()=>locked,back:()=>false}},
     planEditor:{back(){if (!preview) return false;preview=false;events.push('return to draft');return true;}},
-    dlg:{open:true,close(){events.push('close');}},
+    dlg:{open:true,querySelector:()=>null,close(){events.push('close');}},
     unsavedWork:{canDismiss(dlg,phone){assert.equal(phone,true);events.push('guard');return !dirty;}}
   });
   const back=vm.runInContext(handler+'\nphoneBack',context);
@@ -177,6 +177,14 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }
     verifyPlanBack(payload('assets/public/mobile.js').toString());
+    if(newest==='1.3.41'){
+      // Match every source used in the account release to the actual signed package.
+      for(const file of fs.readdirSync('android-credentials/web')){
+        const packaged=payload('assets/public/'+file);
+        assert.ok(packaged.equals(fs.readFileSync(path.join('android-credentials/web',file))), 'Mismatched phone asset '+file);
+        if(file.endsWith('.js'))new vm.Script(packaged.toString(),{filename:file});
+      }
+    }
     for(const file of ['section-headers.js','section-headers.css','plan-comparison.js','plan-editor.js',
       'plan-editor.css','public.css','style.css','mushavo.css','unsaved-work.js','staff.css','workspace-billing.css']){
       const bytes=payload('assets/public/'+file);

@@ -4,8 +4,12 @@
 // must never replace the app's saved account, skip staff checks or log in.
 window.phoneForms = (() => {
   let current;
+  const separated=()=>window.MUSHAVO_CONFIG?.dualAccounts===true &&
+    window.MUSHAVO_CONFIG?.businessOnboarding===true;
   const options = {
     signup:['Create account','Start with a free Personal workspace.','Create account','Creating account…'],
+    create:['Create a Business account','Choose your company name and team size after you verify your email.','Create Business account','Creating account…'],
+    join:['Join a business','Use the email your employer invited. You can review the invitation after verification.','Create Business account','Creating account…'],
     forgot:['Forgot password?','Enter your account email to request a password reset link.','Send reset link','Sending…'],
     resend:['Resend confirmation','Enter the email address you used to create your account.','Resend confirmation email','Sending…'],
   };
@@ -21,16 +25,16 @@ window.phoneForms = (() => {
       (signup && name==='password'?'placeholder="At least 8 characters" ':'')+'minlength="8" required>'+
       '<button type="button" data-pa-reveal aria-controls="pa-'+name+'" aria-label="Show '+label.toLowerCase()+'">Show</button></div></div>';
   }
-  function fields(mode) {
-    const signup=mode==='signup';
-    if (!signup) return emailField(false);
+  function fields(mode,business) {
+    if (mode!=='signup') return emailField(false);
     return '<label>Full name<input name="name" autocomplete="name" maxlength="120" required></label>'+emailField(true)+
-      passwordField('password','Password',signup)+passwordField('confirm','Confirm password',signup)+
-      (signup?currencyPreferencesFields(defaultBudgetingCurrency,[])+
+      passwordField('password','Password',true)+passwordField('confirm','Confirm password',true)+
+      (business?'<div class="pa-terms"><p>'+(business==='join'?'Your employer manages the plan. You won’t be asked to pay.':
+        'Your company opens after your annual payment is approved.')+'</p>':currencyPreferencesFields(defaultBudgetingCurrency,[])+
         '<div class="pa-terms"><p>Try Reports for 30 days from signup, including CSV and PDF exports. After that, upgrade to Personal to keep using Reports. Your Dashboard, payment history and receipts stay available on Free.</p>'+
         '<p>Personal Cashbook is free for 30 days from signup. There’s no automatic charge. '+
-        'After the trial, you can still view balances and history. Editing and reports require a paid Personal plan or active Family membership.</p>'+
-        '<p>By creating an account, you agree to our <a href="/terms">Terms of use</a> and acknowledge our <a href="/privacy">Privacy policy</a>.</p></div>':'');
+        'After the trial, you can still view balances and history. Editing and reports require a paid Personal plan or active Family membership.</p>')+
+      '<p>By creating an account, you agree to our <a href="/terms">Terms of use</a> and acknowledge our <a href="/privacy">Privacy policy</a>.</p></div>';
   }
   function clear() {
     const previous=current;
@@ -41,7 +45,8 @@ window.phoneForms = (() => {
     if (previous.screen.isConnected) previous.screen.remove();
   }
   const active=()=>!!current?.screen.isConnected;
-  const valid=view=>view===current && active() && !session?.user;
+  const valid=view=>view===current && active() && !session?.user && !(typeof leaving!=='undefined' && leaving);
+  const locked=()=>document.hidden || window.phoneLock?.blocked() || window.phoneEmail?.active?.();
   function signIn(status) {
     clear();
     if (session?.user) return;
@@ -62,17 +67,21 @@ window.phoneForms = (() => {
   }
   function back() {
     if (!active()) return false;
-    if (!current.busy) signIn();
+    if (!current.busy && !locked()) {
+      if(current.mode==='signup' && separated())choose();
+      else signIn();
+    }
     return true;
   }
   function render(mode,title,body,contents) {
     clear();
+    const change=mode==='signup' && separated();
     document.body.dataset.surface='auth';
     root.innerHTML='<main class="mobile-login mobile-account" data-phone-screen="'+mode+'">'+
       '<section aria-labelledby="phone-form-title"><div class="pa-top">'+
-      (mode!=='message'?'<button type="button" data-phone-back aria-label="Back to sign in">'+
+      (mode!=='message'?'<button type="button" data-phone-back aria-label="'+(change?'Change account type':'Back to sign in')+'">'+
         '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" '+
-        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h15"/></svg>Sign in</button>':'')+
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h15"/></svg>'+(change?'Account type':'Sign in')+'</button>':'')+
       '<img src="/assets/mushavo-budget-wb2.png" width="56" height="56" alt="Mushavo Budget"></div>'+
       '<h1 id="phone-form-title" tabindex="-1">'+safe(title)+'</h1><p role="status">'+safe(body)+'</p>'+
       contents+'</section><footer>'+(window.mushavoTheme?.control()||'')+
@@ -102,10 +111,29 @@ window.phoneForms = (() => {
     render('message',title,body,'<button type="button" class="primary" data-phone-back>Back to sign in</button>'+
       (alternate?'<button type="button" class="phone-create" data-phone-alternate="'+action+'">'+alternate+'</button>':''));
   }
-  function entry(mode) {
-    const [title,body,action]=options[mode];
-    return render(mode,title,body,'<form data-form="phone-'+mode+'" method="post">'+fields(mode)+
+  function choose() {
+    const choice=(kind,label,hint,path)=>
+      '<button type="button" data-pa-kind="'+kind+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '+
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>'+
+      '<span><strong>'+label+'</strong><small>'+hint+'</small></span><span aria-hidden="true">›</span></button>';
+    const view=render('choose','Create account','How will you use Mushavo Budget?',
+      '<div class="pa-choices">'+
+      choice('personal','Personal &amp; Family','Manage your money and share household bills.','M3 10 12 3l9 7v11h-6v-7H9v7H3Z')+
+      choice('create','Start a business workspace','Choose an annual plan and invite your team.','M4 21V3h11v18M2 21h20M15 9h5v12M8 7h3M8 11h3M8 15h3')+
+      choice('join','Join a business','Use the email your employer invited.','M14 21a6 6 0 0 0-12 0M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M15 11h7M18.5 7.5v7')+
+      '</div><p class="pa-note">Any email provider is welcome. Use a separate address for Business.</p>');
+    for(const button of view.screen.querySelectorAll('[data-pa-kind]')) {
+      const kind=button.dataset.paKind;
+      button.onclick=()=>{if(valid(view) && separated())void open('signup',kind);};
+    }
+  }
+  function entry(mode,business) {
+    const [title,body,action]=options[business||mode];
+    const view=render(mode,title,body,'<form data-form="phone-'+mode+'" data-filter-form method="post"'+
+      (business?' data-business-signup="'+business+'"':'')+'>'+
+      (business?'<p class="pa-note">Use a different email from your Personal &amp; Family account.</p>':'')+fields(mode,business)+
       '<p class="error" role="alert" hidden></p><button type="submit" class="primary">'+action+'</button></form>');
+    view.business=business;
   }
   // Anonymous requests use the app's configured service and a fixed web fallback.
   // Backing out of a screen invalidates its pending responses.
@@ -116,25 +144,41 @@ window.phoneForms = (() => {
     try { return await api(path,{method:'POST',token:null,body,signal:controller.signal},false); }
     finally { clearTimeout(timer); }
   }
-  async function checkFree(view) {
+  async function checkPlan(view,business) {
     if (!navigator.onLine) throw Error(offline);
+    if (business && !separated()) throw Error('Choose an account type again.');
+    // Joining an existing company never requires an active sales offer.
+    if (business==='join') return;
     const catalog=await request(view,q('rpc/public_plan_comparison'),{}).catch(()=>null);
     if (!Array.isArray(catalog?.plans) || !Array.isArray(catalog?.prices)) throw Error(unavailable);
-    if (!catalog.plans.some(p=>p.plan==='Free' && p.available===true)) throw Error(freeUnavailable);
+    if (business==='create') {
+      const available=catalog.plans.some(p=>p?.plan==='Business' && p.available===true);
+      if (!available || !catalog.prices.some(p=>p?.plan==='Business' && p.cycle==='Annual' &&
+          p.active!==false && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(p.id) &&
+          Number(p.decimal_value??p.amount)>0))
+        throw Error('Annual Business plans are unavailable right now. You can still join a company by invitation.');
+    } else if (!catalog.plans.some(p=>p?.plan==='Free' && p.available===true)) throw Error(freeUnavailable);
   }
-  async function open(mode) {
-    if (session?.user || !['signup','forgot','resend'].includes(mode)) return;
+  async function open(mode,kind) {
+    if (locked() || current?.busy || session?.user || !['signup','forgot','resend'].includes(mode)) return;
+    let business;
     if (mode==='signup') {
-      const view=render(mode,'Create account','Checking plan availability…','');
-      try { await checkFree(view); }
+      if (separated() && !kind) return choose();
+      if (kind && (!separated() || !['personal','create','join'].includes(kind))) return;
+      business=kind && kind!=='personal'?kind:undefined;
+      const title=options[business||mode][0];
+      const view=render(mode,title,'Checking availability…','');
+      try { await checkPlan(view,business); }
       catch (error) {
-        if (valid(view)) render(mode,'Create account',error.message,
-          '<button type="button" class="primary" data-phone-alternate="signup">Try again</button>');
+        if (valid(view)) {
+          const failed=render(mode,title,error.message,'<button type="button" class="primary" data-pa-retry>Try again</button>');
+          failed.screen.querySelector('[data-pa-retry]').onclick=()=>{if(valid(failed))void open(mode,kind);};
+        }
         return;
       }
       if (!valid(view)) return;
     }
-    entry(mode);
+    entry(mode,business);
   }
   async function send(view,values) {
     const {mode}=view;
@@ -143,12 +187,17 @@ window.phoneForms = (() => {
     if (mode==='signup') {
       const name=values.name.trim();
       if (!name || name.length>120) throw Error('Enter your full name.');
-      if (!currencies.has(values.currency)) throw Error('Choose a default currency from the list.');
+      const {business}=view;
+      const primary=business?defaultBudgetingCurrency:values.currency;
+      if (!currencies.has(primary)) throw Error('Choose a default currency from the list.');
       // Recheck availability in case it changed while the form was open.
-      await checkFree(view);
+      await checkPlan(view,business);
       if (!valid(view)) return;
+      if (locked() || (business && !separated()) || view.form.dataset.businessSignup!==business)
+        throw Error('Check your account type and try again.');
       payload.password=values.password;
-      payload.data={full_name:name,currency:values.currency,currencies:budgetingCurrencyCodes(values.currency,values.selected_currencies),
+      payload.data={full_name:name,currency:primary,currencies:budgetingCurrencyCodes(primary,business?[]:values.selected_currencies),
+        ...(business?{business_signup:business}:{}),
         signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-26.1'}};
     } else if (mode==='resend') payload.type='signup';
     const recovery=mode==='forgot';
@@ -185,7 +234,7 @@ window.phoneForms = (() => {
   }
   async function submit(type,values,form) {
     const view=current;
-    if (!valid(view) || view.form!==form || view.busy || type!=='phone-'+view.mode) return;
+    if (!valid(view) || locked() || view.form!==form || view.busy || type!=='phone-'+view.mode) return;
     if (!navigator.onLine) throw Error(offline);
     if (view.mode==='signup') {
       if (!values.password || values.password.length<8) throw Error('Use at least 8 characters for your password.');
@@ -193,7 +242,7 @@ window.phoneForms = (() => {
     }
     view.busy=true;
     const submit=form.querySelector('[type=submit]'),backButton=view.screen.querySelector('[data-phone-back]');
-    const optionsForMode=options[view.mode];
+    const optionsForMode=options[view.business||view.mode];
     backButton.disabled=true;
     form.setAttribute('aria-busy','true');
     submit.textContent=optionsForMode[3];
@@ -206,6 +255,6 @@ window.phoneForms = (() => {
       submit.textContent=optionsForMode[2];
     }
   }
-  for (const mode of Object.keys(options)) pageForms.set('phone-'+mode,submit);
+  for (const mode of ['signup','forgot','resend']) pageForms.set('phone-'+mode,submit);
   return Object.freeze({open,active,back,message,clear});
 })();

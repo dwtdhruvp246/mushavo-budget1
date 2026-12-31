@@ -56,7 +56,7 @@ window.phoneLock = (() => {
     background=false;
     if (pending) return pending;
     waiting=true;
-    pending=native.access({signedIn:!!session?.user}).then(()=>{
+    pending=native.access({signedIn:true}).then(()=>{
       pending=null;
       if (background || leaving) return false;
       waiting=false;
@@ -68,6 +68,7 @@ window.phoneLock = (() => {
     },()=>{
       pending=null;
       if (leaving) return false;
+      document.documentElement.classList.remove('mb-private');
       window.phonePolicy?.clear();
       // Never try the vault if the native gate cannot confirm access.
       root.innerHTML='<main class="mobile-wait"><section><p role="alert">Could not check the app lock.</p>'+
@@ -84,7 +85,7 @@ window.phoneLock = (() => {
   function password() {
     const retry=document.getElementById('retry-signout');
     if (retry) retry.click();
-    else if (!leaving) void mobileSignOut();
+    else if (!leaving) void savedSession.lockedExit();
   }
   function link(place) {
     const icon='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>';
@@ -109,7 +110,7 @@ window.phoneLock = (() => {
     panel.innerHTML='<header><h2 id="mb-lock-title">Biometric unlock</h2><span>'+(on?'On':'Off')+'</span></header>'+
       '<p>Use your fingerprint or a supported face scan when you open Mushavo Budget or return from another app.</p>'+
       '<p>Android checks your identity. Mushavo never receives your biometric data. Anyone with a supported fingerprint or face registered on this phone can unlock the app.</p>'+
-      '<p>Signing out turns the lock off. Your usual sign-in and verification checks still apply.</p>'+
+      '<p>Signing out of the last account turns the lock off. Your usual sign-in and verification checks still apply.</p>'+
       (available?'':'<p class="mb-lock-warning">Biometrics are unavailable. Check your phone’s security settings for a compatible fingerprint or face unlock method.</p>')+
       '<p role="alert"></p><footer><button type="button" data-close-lock>Close</button>'+
       (available?'<button type="button" data-change-lock class="primary">'+(on?'Turn off':'Turn on')+'</button>':'')+'</footer>';

@@ -50,7 +50,19 @@ function fixture(){
     Capacitor:{isNativePlatform:()=>true,Plugins:{App:{addListener(name,fn){listeners[name]=fn;}},MushavoPasswords:plugin}},
     mobileTransport:{async requireNativeBuild(){test.guards++;if(test.mode==='guard')throw Error('Build unavailable');}},
     root:query('#app'),dlg:query('#dialog'),session:null,safe:String,appVersion:()=>'fixture',pageForms:new Map(),
-    savedSession:{start(){},stop(){},async leave(){}},loc:()=>'/app.html',isWorkspaceRoute:()=>false,
+    // The native session controller opens the signed-in workspace in place.
+    // Keep the fixture on its local file and observe which identity enters it.
+    userAccounts:{resume:()=>''},
+    savedSession:{
+      isCurrent:id=>!!id && id===session?.user?.id,
+      async signOut(){
+        test.signouts++;
+        setSession(null);
+        root.replaceChildren();
+      }
+    },
+    loc:()=>session?.user?'/workspace':'/app.html',isWorkspaceRoute:()=>!!session?.user,
+    workspace(){test.opened.push(session?.user?.id);},
     setSession(value){window.session=value;},landingPath:()=>'/workspace',
     async checkAccess(candidate){
       if(test.mode==='blocked')throw Error('Denied');
@@ -90,7 +102,7 @@ function fixture(){
       setSession(null);
       phoneForms.clear();
       phoneEmail.clear();
-      Object.assign(test,{choice,mode,choices:0,guards:0,saves:[],logins:[]});
+      Object.assign(test,{choice,mode,choices:0,guards:0,saves:[],logins:[],opened:[],signouts:0});
       showPhoneLogin();
     },
     filled(pair){
@@ -113,7 +125,9 @@ function fixture(){
         if(!rejected || !['Denied','Check your email address and password.'].includes(e.message))throw e;
       }
       return test.logins.length===1 && same(test.logins[0],pair) && !f.hasAttribute('aria-busy') &&
-        (rejected?!result && !session:result?.redirectTo==='/workspace' && session?.user && !fields().password.value) &&
+        (rejected?!result && !session && !test.opened.length:
+          !!result && !result.redirectTo && session?.user && !f.elements.password.value &&
+          document.body.dataset.surface==='workspace' && test.opened.length===1 && test.opened[0]===session.user.id) &&
         (save?test.saves.length===1 && same(test.saves[0],pair):!test.saves.length);
     },
     async signup(verified){
@@ -290,7 +304,7 @@ async function run(){
       await mobileSignOut();
       t.resolve(t.second);
       await t.tick();
-      return !old.isConnected && !old.elements.password.value && !session && !t.saves.length && !t.logins.length;
+      return t.signouts===1 && !old.isConnected && !old.elements.password.value && !session && !t.saves.length && !t.logins.length;
     });
     console.log('Chrome verified Android password interactions with a simulated password provider.');
   }finally{

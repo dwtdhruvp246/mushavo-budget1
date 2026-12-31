@@ -5,7 +5,8 @@
 window.phoneEmail = (() => {
   let ready=false, queued=null, current=null;
   const ttl=10*60*1000;
-  const blocked=()=>window.phoneLock?.blocked() || document.querySelector('#android-update[open]');
+  const blocked=()=>document.hidden || window.phoneLock?.blocked() ||
+    document.querySelector('#android-update[open],dialog[open] .identity-panel');
   function close() {
     const view=current;
     if (!view) return;
@@ -26,7 +27,8 @@ window.phoneEmail = (() => {
   function receive({url}={}) {
     if (typeof url!=='string' || url.length>240) return;
     const match=/^https:\/\/mushavobudget\.com\/email\/(confirm|reset)\/#token_hash=([a-zA-Z0-9_-]{32,160})$/.exec(url);
-    if (!match || match[0]!==url || current?.busy || current?.token || current?.hash===match[2]) return;
+    if (!match || match[0]!==url || current?.busy || current?.token ||
+        current?.hash===match[2] || queued?.hash===match[2]) return;
     queued={recovery:match[1]==='reset',hash:match[2],at:Date.now()};
     resume();
   }
@@ -38,9 +40,11 @@ window.phoneEmail = (() => {
     const dialog=document.createElement('dialog');
     dialog.id='mb-email';
     dialog.setAttribute('aria-labelledby','mb-email-title');
-    const view=current={...link,dialog,busy:false,deadline:link.at+ttl};
+    // The link has its own one-use credential. Never change the selected
+    // account or apply a late response to a different signed-in view.
+    const view=current={...link,dialog,busy:false,deadline:link.at+ttl,owner:session?.user?.id};
     const recovery=view.recovery;
-    const live=()=>current===view && !leaving;
+    const live=()=>current===view && !leaving && view.owner===session?.user?.id;
     const find=s=>dialog.querySelector(s);
     const paint=(title,description,body='')=>{
       dialog.innerHTML='<img width="60" height="60" src="/assets/mushavo-budget-wb2.png" alt="Mushavo Budget">'+
@@ -76,10 +80,12 @@ window.phoneEmail = (() => {
     }
     async function submit(event){
       event.preventDefault();
-      if (!live() || view.busy || blocked()) return;
+      if (!live()) {if (current===view)close();return;}
+      if (view.busy || blocked() || event.currentTarget!==find('form')) return;
       if (Date.now()>=view.deadline) return expired();
       if (!navigator.onLine) return warn('You’re offline. Reconnect and try again.');
       const form=event.currentTarget, save=!!view.token;
+      if (save && form.elements.password.value.length<8) return warn('Use at least 8 characters for your password.');
       if (save && form.elements.password.value!==form.elements.confirm.value) return warn('The passwords must match.');
       const controls=dialog.querySelectorAll('button,input');
       view.busy=true;
@@ -92,29 +98,31 @@ window.phoneEmail = (() => {
           token:save?view.token:null,method:save?'PUT':'POST',signal:view.controller.signal,
           body:save?{password:form.elements.password.value}:{token_hash:view.hash,type:recovery?'recovery':'signup'}
         },false);
-        if (!live() || Date.now()>=view.deadline) return expired();
+        if (!live()) {if (current===view)close();return;}
+        if (Date.now()>=view.deadline) return expired();
         view.hash='';
         if (save){
-          if (result?.id!==view.account) return expired();
+          if (result?.id!==view.account || typeof result.email!=='string' ||
+              result.email.trim().toLowerCase()!==view.email) return expired();
           // A verified link can target an account other than the one signed
           // in on this phone. Never take the email from the current session.
-          if (typeof phonePasswords!=='undefined') {
+          if (!blocked() && typeof phonePasswords!=='undefined') {
             clearTimeout(view.timer);
             view.token='';
             await phonePasswords.offer(result,view.email,form.elements.password.value,()=>
-              live() && dialog.open && !document.querySelector('dialog[open]:not(#mb-email)'));
+              live() && !blocked() && dialog.open && !document.querySelector('dialog[open]:not(#mb-email)'));
             if (!live()) return;
           }
           return complete('Password updated','Use your new password the next time you sign in.');
         }
-        if (!result?.user?.id || !result.user.email_confirmed_at || !result.user.email ||
+        if (!result?.user?.id || !result.user.email_confirmed_at || typeof result.user.email!=='string' || !result.user.email.trim() ||
             typeof result.access_token!=='string' || !result.access_token) return expired();
         if (!recovery) return complete('Email confirmed','Your account is ready. Sign in to open your budget.');
         view.account=result.user.id;
         view.email=result.user.email.trim().toLowerCase();
         view.token=result.access_token;
         paint('Choose a new password','Reset the password for '+result.user.email+'. Use at least 8 characters.',
-          '<form method="post"><input id="mb-reset-email" name="email" type="email" autocomplete="username" value="'+safe(result.user.email)+'" readonly hidden>'+
+          '<form method="post" data-filter-form><input id="mb-reset-email" name="email" type="email" autocomplete="username" value="'+safe(result.user.email)+'" readonly hidden>'+
           '<label>New password<input id="mb-reset-password" type="password" autocomplete="new-password" name="password" minlength="8" required></label>'+
           '<label>Confirm password<input id="mb-reset-confirm" type="password" autocomplete="new-password" name="confirm" minlength="8" required></label>'+
           '<button type="submit" class="primary">Save password</button></form>');
@@ -129,6 +137,7 @@ window.phoneEmail = (() => {
         if(save)form.reset();
         view.busy=false;
         for(const el of controls)el.disabled=false;
+        if(current===view && !live())close();
       }
     }
     paint(recovery?'Reset your password':'Confirm your email',recovery?
@@ -137,7 +146,7 @@ window.phoneEmail = (() => {
       '<form method="post"><button type="submit" class="primary">'+(recovery?'Continue to reset':'Confirm email')+'</button></form>');
     find('form').onsubmit=submit;
     dialog.addEventListener('cancel',event=>{event.preventDefault();back();});
-    dialog.addEventListener('close',()=>{if(live())close();},{once:true});
+    dialog.addEventListener('close',()=>{if(current===view)close();},{once:true});
     document.body.append(dialog);
     window.phoneLock?.protect?.();
     dialog.showModal();
@@ -147,7 +156,9 @@ window.phoneEmail = (() => {
     if (!app) return;
     void app.addListener('appUrlOpen',receive);
     window.addEventListener('pagehide',clear);
-    document.addEventListener('close',event=>{if(event.target.id==='android-update')resume();},true);
+    document.addEventListener('close',event=>{if(event.target.id==='android-update' || event.target.id==='dialog')resume();},true);
+    document.addEventListener('phone-access-ready',resume);
+    document.addEventListener('visibilitychange',resume);
   }
-  return Object.freeze({start,ready(){ready=true;resume();},back,clear,resume});
+  return Object.freeze({start,ready(){ready=true;resume();},back,clear,resume,active:()=>!!current});
 })();

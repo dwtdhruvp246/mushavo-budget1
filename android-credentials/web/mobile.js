@@ -3,7 +3,7 @@
 const nativeApp = window.Capacitor?.Plugins?.App;
 const staffDocument = typeof adminPage === 'function';
 const onCustomerPage = () => !staffDocument && isWorkspaceRoute();
-const mobileLinks = new Set(['/privacy','/privacy#requests','/terms','/forgot-password','/contact?topic=Support','/sign-in/?next=invitations']);
+const mobileLinks = new Set(['/privacy','/pricing?cycle=Annual#business','/resend','/contact?topic=Setup+help','/','/privacy#requests','/terms','/forgot-password','/contact?topic=Support','/sign-in/?next=invitations']);
 let leaving = false;
 
 // Only the signed Android build exposes the system credential sheet. Keep
@@ -87,24 +87,9 @@ const phonePasswords = (() => {
 })();
 
 async function mobileSignOut() {
-  if (leaving) return;
-  leaving = true;
-  window.phoneEmail?.clear();
-  window.phoneForms?.clear();
-  savedSession.stop();
-  const token = session?.access_token;
-  setSession(null);
-  sessionStorage.clear();
-  if (dlg.open) dlg.close();
-  root.innerHTML = '<main class="mobile-wait" role="status">Signing out…</main>';
-  await window.androidPush?.settled();
-  try {
-    if (token) await fetch(backendUrl('/auth/v1/logout?scope=local'), {
-      method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+token},
-      credentials:'omit',redirect:'error',signal:AbortSignal.timeout(3500)
-    });
-  } catch { /* Clear the local session even when disconnected. */ }
-  await savedSession.leave('/app.html');
+  if(leaving)return;
+  try{if(window.phoneLock?.blocked?.())await savedSession.lockedExit();else await savedSession.signOut();}
+  catch{notify('Unable to sign out. Reopen the app to confirm your saved accounts.');}
 }
 
 function showPhoneLogin() {
@@ -115,7 +100,8 @@ function showPhoneLogin() {
     '<div class="mobile-brand"><img src="/assets/mushavo-budget-wb2.png" width="112" height="112" alt="Mushavo Budget"></div>'+
     '<h1 id="welcome">Welcome back</h1>'+
     '<p>Sign in with your customer, staff or admin account.</p>'+
-    '<form id="mobile-login" data-form="login" method="post">'+
+    userAccounts.resume()+
+    '<form id="mobile-login" data-filter-form data-form="login" method="post">'+
     '<label for="email">Email address</label><input id="email" type="email" inputmode="email" enterkeyhint="next" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="you@example.com">'+
     '<label for="password">Password</label><div class="phone-password">'+
     '<input type="password" name="password" id="password" enterkeyhint="go" autocomplete="current-password" required placeholder="Enter your password">'+
@@ -158,9 +144,11 @@ pageForms.set('login',async (_type,values,form) => {
         form.isConnected && phonePasswords.noDialog() && session?.user?.id===signedIn.user.id &&
         session.access_token===signedIn.access_token && !session.appAccess?.staff_mfa_required);
     }
-    return {redirectTo:destination==='/admin' ? '/admin.html' : destination};
+    if(destination==='/admin')return {redirectTo:'/admin.html'};
+    if(savedSession.isCurrent(signedIn.user.id))openPhone();
+    return {};
   } catch(error) {
-    setSession(null);
+    form.elements.password.value='';
     if (error instanceof TypeError) throw Error('Could not reach Mushavo. Check your connection and try again.');
     if (error.status===400 && error.code==='invalid_credentials') throw Error('Check your email address and password.');
     throw error;
@@ -229,6 +217,7 @@ document.addEventListener('click',async event=>{
 function phoneBack({canGoBack}) {
   if (leaving) return;
   if (window.phoneLock?.blocked()) { void nativeApp?.minimizeApp(); return; }
+  if (savedSession.operating || dlg.open && dlg.querySelector('.identity-panel[aria-busy],[data-brand-form][aria-busy]'))return;
   if (window.androidUpdates?.back()) return;
   if (document.querySelector('dialog[data-policy-review][open]')) return;
   if (window.phoneEmail?.back()) return;
@@ -263,13 +252,16 @@ if (nativeApp) {
   void nativeApp.addListener('backButton',phoneBack);
   let backgroundAt;
   void nativeApp.addListener('appStateChange',async ({isActive})=>{
-    if (!isActive) { backgroundAt=Date.now(); window.phoneLock?.pause(); window.liveWorkspace?.pause(); return; }
+    if (!isActive) { document.documentElement.classList.add('mb-private'); savedSession.pause(); window.androidPush?.pause?.();backgroundAt=Date.now(); window.phoneLock?.pause(); window.liveWorkspace?.pause(); return; }
     if (window.phoneLock && !await window.phoneLock.enter()) return;
+    const available=await savedSession.resume();
+    if(!window.phoneLock?.blocked() && !document.hidden)document.documentElement.classList.remove('mb-private');
+    if(!available)return;
     window.androidUpdates?.resume();
     window.phoneEmail?.resume();
     document.dispatchEvent(new Event('phone-access-ready'));
     window.androidPush?.resume();
-    savedSession.resume();
+
     window.liveWorkspace?.resume();
     if (backgroundAt && session && !dlg.open && !unsavedWork.hasPending()) {
       if (staffDocument && adminData && !document.querySelector('#mb-inbox[open]')) {
@@ -280,14 +272,10 @@ if (nativeApp) {
     backgroundAt=null;
   });
 }
-// Do not restore an old document from Android's back stack after logout.
+// A restored WebView must pass through the native gate and fresh server checks.
 window.addEventListener('pageshow',event=>{
-  if (event.persisted && !staffDocument) {
-    const active = JSON.parse(sessionStorage.getItem('mb.session') || 'null');
-    if (!onCustomerPage() || !active?.user?.id || active.user.id !== session?.user?.id ||
-        active.refresh_token !== session.refresh_token) location.reload();
-  }
-});
+  if(event.persisted){document.documentElement.classList.add('mb-private');location.replace('/app.html');}
+},true);
 // The web console expects /admin in history. Capacitor serves its own local
 // HTML entry for that page so staff and workspace handlers never run together.
 function openPhone() {
@@ -306,9 +294,12 @@ function openPhone() {
     location.replace('/admin.html');
   } else {
     document.body.dataset.surface='workspace';
-    if(!onCustomerPage()) history.replaceState(null,'','/workspace');
+    const query=new URLSearchParams(location.search);
+    if(!onCustomerPage())history.replaceState(null,'','/workspace'+(query.has('business')?location.search:''));
+    if(query.has('alerts'))notify('Check this phone’s notification settings.');
+
     void workspace();
   }
 }
 if (window.phoneLock) void window.phoneLock.enter();
-else savedSession.start();
+else root.innerHTML='<main class="mobile-wait" role="alert">Please reopen the installed Mushavo Budget app to unlock your account.</main>';
