@@ -12,6 +12,7 @@ function portion(start,end) {
   return source.slice(i,j);
 }
 const code=portion('let workspaceVisit = 0;', 'function wantedWorkspaceId(')+
+  (source.includes('function workspaceSelectionKey(') ? portion('function workspaceSelectionKey(', 'function freshWorkspace(') : '')+
   portion('async function showWorkspaceSection(', '// Called on first entry and after writes;')+
   portion('function refreshWorkspaceDay()', 'function drawWorkspace()');
 const settle=()=>new Promise(resolve=>setImmediate(resolve));

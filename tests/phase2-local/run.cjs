@@ -87,14 +87,17 @@ async function main(){
   await use(db,async c=>{
    if(db==='upgraded')await batch(c,read('tests/phase2-local/legacy.sql'),'legacy');
    const before=await snapshot(c);
-   for(const file of ['120_account_separation.sql','121_business_registration.sql','122_business_checkout.sql','123_company_brand.sql'])
+   for(const file of ['120_account_separation.sql','121_business_registration.sql','122_business_checkout.sql','123_company_brand.sql','124_workspace_profiles.sql'])
      await batch(c,read('migrations/'+file),db+' '+file);
    assert.deepEqual(await snapshot(c),before);
-   console.log('PASS migrations 120–123',db,'unchanged across',snapshots.length,'source tables');
+   console.log('PASS migrations 120–124',db,'unchanged across',snapshots.length,'source tables');
    if(db==='upgraded'){
      await batch(c,read('tests/phase2_upgrade.sql'),'upgrade');
      await c.query('select mushavo_internal.activate_account_separation()');
      assert.deepEqual(await snapshot(c),before);
+     await batch(c,read('tests/workspace_profiles.sql'),'124 shared profiles');
+     assert.deepEqual(await snapshot(c),before);
+     console.log('PASS shared profiles, member revocation, staff MFA and self-only context');
      console.log('PASS mixed-account upgrade, activation holds, unchanged history');
    }
    if(db==='fresh')await c.query('select mushavo_internal.activate_account_separation()');

@@ -779,10 +779,16 @@ function wantedWorkspaceId() {
       (params.get('tab')==='Subscription' && params.has('price')))) {
     return data?.userId===session.user.id && data.spaces?.find(w=>w.kind==='Personal' && w.owner_id===session.user.id)?.id || null;
   }
-  return params.get('workspace') || sessionStorage.getItem('mb.workspace.'+session.user.id);
+  return params.get('workspace') || sessionStorage.getItem(workspaceSelectionKey());
+}
+function workspaceSelectionKey() {
+  return 'mb.workspace.'+session.user.id+(session.workspaceProfile ? '.'+session.workspaceProfile : '');
+}
+function sameWorkspaceProfile(scope) {
+  return (scope?.workspaceProfile||null)===(session?.workspaceProfile||null);
 }
 function freshWorkspace() {
-  return data && (!wantedWorkspaceId() || wantedWorkspaceId() === data.w.id) && data.userId === session?.user?.id && data.generation === loadGeneration &&
+  return data && sameWorkspaceProfile(data) && (!wantedWorkspaceId() || wantedWorkspaceId() === data.w.id) && data.userId === session?.user?.id && data.generation === loadGeneration &&
     !window.liveWorkspace?.stale?.(data) &&
     Date.now() - data.checkedAt < workspaceFreshMs &&
     (!session.expires_at || Date.now() < session.expires_at * 1000);
@@ -1027,37 +1033,44 @@ const businessEntry=(()=>{
 function beginWorkspaceRead(section) {
   const generation = loadGeneration;
   const userId = session.user.id;
+  const profile = session.workspaceProfile || null;
+  // A pre-update session may acquire its first profile during checkAccess.
+  const verifyFirst = !!profile || ['legacy','staff'].includes(session.accountType);
   const selected = wantedWorkspaceId();
   if (openingWorkspace?.generation === generation && openingWorkspace.userId === userId &&
-      openingWorkspace.selected === selected && Date.now() - openingWorkspace.startedAt < workspaceFreshMs) {
+      openingWorkspace.profile === profile && openingWorkspace.selected === selected && Date.now() - openingWorkspace.startedAt < workspaceFreshMs) {
     prefetchSection(openingWorkspace.provisional,section);
     return openingWorkspace.request;
   }
 
   // For a previously authorized workspace, overlap the fresh rows with both live access checks.
   // Keep the new snapshot separate from the displayed one until its membership is confirmed.
-  const existing = data?.userId === userId ? data.spaces?.find(space=>space.id===(selected || data.w.id)) : null;
+  const existing = data?.userId === userId && sameWorkspaceProfile(data) ? data.spaces?.find(space=>space.id===(selected || data.w.id)) : null;
   // A previous snapshot cannot authorise reading the selected company's
   // records. Wait for current account and membership rows on every switch.
   const businessPilot=globalThis.MUSHAVO_CONFIG?.dualAccounts===true &&
-    globalThis.MUSHAVO_CONFIG.businessOnboarding===true && session.accountType==='business';
+    globalThis.MUSHAVO_CONFIG.businessOnboarding===true && (profile||session.accountType)==='business';
   const switchingCompany=businessPilot && existing && selected!==data.w.id;
-  const provisional = existing && !businessPilot ? {w:existing,spaces:data.spaces,userId,pending:new Map()} : null;
-  const readSpaces = () => api(q('workspaces?select=*&order=kind.desc'));
-  const stage = {userId,generation,selected,startedAt:Date.now(),provisional};
+  const provisional = existing && !verifyFirst && !businessPilot ? {w:existing,spaces:data.spaces,userId,pending:new Map()} : null;
+  const readSpaces = () => api(q('workspaces?select=*&order=kind.desc'+
+    (session.workspaceProfile==='business'?'&kind=eq.Business':session.workspaceProfile==='personal'?'&kind=in.(Personal,Family)':'')));
+  const stage = {userId,generation,selected,profile,startedAt:Date.now(),provisional};
   openingWorkspace = stage;
   stage.request = (async () => {
     const accessRequest = checkAccess();
     const knownCustomer = session.appAccess?.customer === true;
-    const spaceRequest = provisional || knownCustomer ? readSpaces().then(rows => ({rows}),error => ({error})) : null;
+    const spaceRequest = !verifyFirst && (provisional || knownCustomer) ? readSpaces().then(rows => ({rows}),error => ({error})) : null;
     prefetchSection(provisional,section);
     const access = await accessRequest;
     if (generation !== loadGeneration || userId !== session?.user?.id) return;
     if (!access.customer || access.staff_mfa_required) { data = null; location.replace('/admin.html'); return; }
+    const workspaceProfile = session.workspaceProfile || null;
+    if (profile && profile !== workspaceProfile) return;
     const result = spaceRequest ? await spaceRequest : {rows:await readSpaces()};
     if (result.error) throw result.error;
     if (generation !== loadGeneration || userId !== session?.user?.id) return;
-    const accountType=globalThis.mushavoAccounts && session.accountType;
+    if (workspaceProfile !== (session.workspaceProfile||null)) return;
+    const accountType=workspaceProfile || (globalThis.mushavoAccounts && session.accountType);
     const spaces = accountType==='business'?result.rows.filter(space=>space.kind==='Business'):
       accountType==='personal'?result.rows.filter(space=>['Personal','Family'].includes(space.kind)):result.rows;
     const query=new URLSearchParams(location.search);
@@ -1071,20 +1084,22 @@ function beginWorkspaceRead(section) {
         if(query.has('workspace') && !spaces.some(w=>w.id===selected))
           throw Error('This workspace is unavailable to the current account.');
       }
-      if(accountType==='business' && (!spaces.length || query.has('business') || query.get('invitations')==='1'))
+      if(accountType==='business' && session.accountType==='business' && (!spaces.length || query.has('business') || query.get('invitations')==='1'))
         return {businessEntry:true,userId,spaces};
-      if(query.has('business') && accountType!=='business')return {requiresBusiness:true};
+      if(query.has('business') && session.accountType!=='business')return {requiresBusiness:true};
     }
-    const selectedSpace=spaces.find(space=>space.id===selected);
+    const preferred=workspaceProfile!==profile?wantedWorkspaceId():selected;
+    const selectedSpace=spaces.find(space=>space.id===preferred);
     if(accountType && !selectedSpace && new URLSearchParams(location.search).has('workspace'))
       throw Error('This workspace is unavailable to the current account.');
     const w = selectedSpace || (accountType==='business'?spaces[0]:
-      spaces.find(space => space.kind === 'Personal' && space.owner_id === userId));
+      spaces.find(space => space.kind === 'Personal' && space.owner_id === userId) ||
+      (workspaceProfile==='personal' && spaces.find(space=>space.kind==='Family')));
     if(!w && accountType==='business')throw Error('No company is currently available to this Business account.');
     if (!w) throw Error('Your Personal workspace could not be loaded.');
     const verified = provisional && w.id === existing.id && w.kind === existing.kind
       ? provisional : {userId,pending:new Map()};
-    return Object.assign(verified,{w,spaces,checkedAt:Date.now(),staff:access.staff_role ? [access.staff_role] : [],
+    return Object.assign(verified,{w,spaces,workspaceProfile,checkedAt:Date.now(),staff:access.staff_role ? [access.staff_role] : [],
       staffMfaRequired:access.staff_mfa_required===true});
   })().catch(error => {
     if (openingWorkspace === stage) openingWorkspace = null;
@@ -1191,7 +1206,7 @@ async function showWorkspaceSection({passiveRefresh = false, refresh = false, na
     const planVisit=navigation && ['Subscription','Subscription & Billing'].includes(tab());
     const warm = !refresh && freshWorkspace() && (!planVisit || Date.now()-data.checkedAt<3000);
     if (!warm) {
-      if (data && (!wantedWorkspaceId() || wantedWorkspaceId()===data.w.id) && document.getElementById('workspace-navigation')) {
+      if (data && sameWorkspaceProfile(data) && (!wantedWorkspaceId() || wantedWorkspaceId()===data.w.id) && document.getElementById('workspace-navigation')) {
         writeWorkspaceScreen(tab(),workspaceLoading(tab()),false);
         if (navigation) focusWorkspaceSection(scrollTop);
       } else {
@@ -1205,7 +1220,8 @@ async function showWorkspaceSection({passiveRefresh = false, refresh = false, na
       if(verified.requiresBusiness) {
         data=openingWorkspace=renderedGeneration=calendarVisit=null;
         root.innerHTML=workspaceHeader()+'<main class="company-entry panel" id="workspace-content"><h1>Business sign-in required</h1>'+
-          '<p>Use the separate Business account for this company.</p><div class="row">'+
+          (session.workspaceProfile?'<p>Company setup is available only with a separate Business account. For existing companies, choose Business in Manage accounts.</p>':
+            '<p>Use the separate Business account for this company.</p>')+'<div class="row">'+
           btn('Back to my workspace','/workspace/','dark')+(userAccounts?.button()||'<button type="button" data-signout>Sign out</button>')+'</div></main>';
         return;
       }
@@ -1242,7 +1258,7 @@ async function showWorkspaceSection({passiveRefresh = false, refresh = false, na
       params.set('tab',section);
       history.replaceState(null,'','/workspace?'+params);
     }
-    sessionStorage.setItem('mb.workspace.'+session.user.id,scope.w.id);
+    sessionStorage.setItem(workspaceSelectionKey(),scope.w.id);
     const auditVisit=section==='Audit History'&&scope.w.kind==='Business';
     if ((detail || section==='Settings'&&scope.w.kind!=='Personal' || auditVisit) && warm) {
       // Recheck membership before opening a link using previously loaded workspace data.
@@ -1326,7 +1342,7 @@ async function showWorkspaceSection({passiveRefresh = false, refresh = false, na
     const alternative=typeof userAccounts!=='undefined' && userAccounts?.customer()?
       '<div class="row"><a href="/workspace/" data-reopen-account>My workspaces</a>'+userAccounts.button()+'</div>':'';
     const message = `<div class="panel"><p role="alert">${safe(error.message)}</p><button data-retry>Retry</button>${alternative}</div>`;
-    if (data?.generation === loadGeneration && !(data?.w?.kind==='Business' && typeof companyIdentity!=='undefined' && companyIdentity.active(data.w)))
+    if (data?.generation === loadGeneration && sameWorkspaceProfile(data) && !(data?.w?.kind==='Business' && typeof companyIdentity!=='undefined' && companyIdentity.active(data.w)))
       writeWorkspaceScreen(tab(),message,false);
     else {
       data = null;

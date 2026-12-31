@@ -1,5 +1,65 @@
 'use strict';
 const root=document.querySelector('#app'),dlg=document.querySelector('#dialog'),config=window.MUSHAVO_CONFIG;
+// A profile selects a view within an already authenticated customer identity.
+// Roles, membership, billing and staff MFA still come from the server.
+const workspaceProfiles=(()=>{
+  const valid=v=>v==='personal'||v==='business';
+  const label=v=>v==='business'?'Business':'Personal & Family';
+  const other=v=>v==='business'?'personal':'business';
+  const mixed=s=>!!s && ['staff','legacy'].includes(s.accountType) &&
+    s.appAccess?.customer===true && !s.appAccess.staff_mfa_required &&
+    Array.isArray(s.workspaceProfiles) && s.workspaceProfiles.includes('personal') &&
+    s.workspaceProfiles.includes('business') && valid(s.workspaceProfile);
+  const toggle=(selected='personal')=>{
+    if(!valid(selected))selected='personal';
+    const icons={
+      personal:'<path d="M3 10 12 3l9 7v10H3zM9 20v-7h6v7"/>',
+      business:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12q9 4 18 0M12 12v3"/>'
+    };
+    return '<fieldset class="workspace-toggle"><legend>Workspace</legend><div>'+
+      ['personal','business'].map(type=>'<label><input type="radio" name="workspace_profile" value="'+type+'"'+
+        (type===selected?' checked':'')+'><span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8">'+
+        icons[type]+'</svg>'+label(type).replace('&','&amp;')+'</span></label>').join('')+'</div></fieldset>';
+  };
+  function apply(next,context,previous=null,requested=''){
+    if(requested && !valid(requested))throw Error('Choose a workspace.');
+    const result={...next};
+    for(const key of ['workspaceProfile','workspaceProfiles','pendingProfile','savedProfiles'])delete result[key];
+    const prior=previous?.user?.id===next.user?.id?previous:null;
+    const selected=requested||prior?.pendingProfile||prior?.workspaceProfile;
+    if(next.appAccess?.staff_mfa_required){
+      if(valid(selected)&&next.appAccess.customer)result.pendingProfile=selected;
+      return result;
+    }
+    if(!next.appAccess?.customer)return result;
+    // Existing single-purpose registrations keep their original type. A
+    // selector cannot provision a company or turn an employee into an owner.
+    if(valid(next.accountType)){
+      if(requested && requested!==next.accountType)
+        throw Error('This sign-in uses '+label(next.accountType)+'. Choose that workspace and sign in again.');
+      return result;
+    }
+    const available=context?.workspace_profiles;
+    if(!Array.isArray(available)){
+      if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
+      return result;
+    }
+    const profiles=[...new Set(available.filter(valid))];
+    if(!profiles.length){
+      if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
+      return result;
+    }
+    if(selected&&!profiles.includes(selected)){
+      if(requested)throw Error('This sign-in has no '+label(selected)+' workspace. Choose '+label(profiles[0])+' to continue.');
+      if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
+    }
+    const view=profiles.includes(selected)?selected:profiles[0];
+    const saved=Array.isArray(prior?.savedProfiles)?prior.savedProfiles.filter(p=>profiles.includes(p)):[];
+    return {...result,workspaceProfile:view,workspaceProfiles:profiles,savedProfiles:[...new Set([view,...saved])]};
+  }
+  return Object.freeze({apply,mixed,label,other,toggle});
+})();
+
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // ISO 3166-1 alpha-2 codes. Keep the selector and migration 041 in sync.
 // The payment country is a choice for this quote, independent of currency.
@@ -108,12 +168,22 @@ function createAccountSessions() {
     // A pre-pilot login is recognised until its first successful access check.
     return rows.length?rows:[readKey(original)].filter(Boolean);
   }
-  const lookup=id=>entries().find(row=>uid(row)===id);
+  // Share one refresh credential across tabs. Each tab keeps its own view.
+  const viewKey=id=>'mb.profile.v1.'+id;
+  function localView(row){
+    if(!workspaceProfiles.mixed(row))return row;
+    const view=sessionStorage.getItem(viewKey(uid(row)));
+    return row.savedProfiles?.includes(view) && row.workspaceProfiles.includes(view)?
+      {...row,workspaceProfile:view}:row;
+  }
+  const lookup=id=>localView(entries().find(row=>uid(row)===id));
   function initial() {
     const id=sessionStorage.getItem(selected), rows=entries();
     const current=id===null && rows.length===1?rows[0]:rows.find(row=>uid(row)===id);
     sessionStorage.setItem(selected,uid(current)||'');
-    return current||null;
+    const view=localView(current);
+    if(view?.workspaceProfile)sessionStorage.setItem(viewKey(uid(view)),view.workspaceProfile);
+    return view||null;
   }
   function isCurrent(id) {
     return !!id && sessionStorage.getItem(selected)===id && uid(session)===id && !!lookup(id);
@@ -125,6 +195,7 @@ function createAccountSessions() {
     if(!isCurrent(id))throw changed();
   }
   function remove(id) {
+    sessionStorage.removeItem(viewKey(id));
     localStorage.removeItem(prefix+id);
     if(uid(readKey(original))===id)localStorage.removeItem(original);
   }
@@ -150,13 +221,15 @@ function createAccountSessions() {
     if(session)assertCurrent(uid(session));
     save(next);
     sessionStorage.setItem(selected,uid(next));
+    if(next.workspaceProfile)sessionStorage.setItem(viewKey(uid(next)),next.workspaceProfile);
+    else sessionStorage.removeItem(viewKey(uid(next)));
   }
   function validatePair(a,b) {
     if(!pairable(a)||!pairable(b)||uid(a)===uid(b) ||
         (a.accountType==='personal' && b.accountType==='personal'))
       throw Error('Use two different customer accounts, including at least one Business account.');
   }
-  async function verify(value) {
+  async function verify(value,previous=value,requested='') {
     const id=uid(value);
     if(!id || !value.access_token)throw loginAgain();
     const call=name=>api('/rest/v1/rpc/'+name,{method:'POST',body:{},token:value.access_token,signal:deadline()},false);
@@ -167,7 +240,7 @@ function createAccountSessions() {
     const context=await call('account_context');
     if(context?.user_id!==id || !['personal','business','legacy','staff'].includes(context.account_type) ||
         (context.account_type==='staff')!==staff)throw sessionError(accountUnavailable,'account_unavailable');
-    const next={...value,appAccess:access,accountType:context.account_type};
+    const next=workspaceProfiles.apply({...value,appAccess:access,accountType:context.account_type},context,previous,requested);
     checked.add(next);
     return next;
   }
@@ -177,7 +250,7 @@ function createAccountSessions() {
       const fresh=await api('/auth/v1/token?grant_type=refresh_token',
         {method:'POST',token:null,body:{refresh_token:value.refresh_token},signal:deadline()},false);
       if(uid(fresh)!==uid(value) || !fresh.access_token || !fresh.refresh_token)throw loginAgain();
-      return {...fresh,appAccess:value.appAccess,accountType:value.accountType};
+      return {...value,...fresh,appAccess:value.appAccess,accountType:value.accountType};
     } catch(error) {
       if([400,401,403].includes(error.status)&&error.code!=='account_unavailable')throw loginAgain();
       throw error;
@@ -218,12 +291,18 @@ function createAccountSessions() {
       setSession(updated);
     });
   }
-  function access(candidate) {
+  function access(candidate,requested='') {
     const id=uid(session);
     return exclusive(async()=>{
       if(id)assertCurrent(id);
       if(candidate && id && uid(candidate)!==id)throw changed();
-      const next=candidate?await verify(candidate):await verifiedStored(id);
+      let next;
+      try{
+        next=candidate?await verify(candidate,id?session:null,requested):await verifiedStored(id);
+      }catch(e){
+        if(requested && candidate?.access_token && candidate.access_token!==session?.access_token)await revoke(candidate);
+        throw e;
+      }
       if(uid(session)!==id)throw changed();
       if(id && entries().length>1 && !pairable(next))throw sessionError(accountUnavailable,'account_unavailable');
       setSession(next);
@@ -236,17 +315,47 @@ function createAccountSessions() {
     return true;
   }
   const summary=value=>({id:uid(value),accountType:value.accountType,active:isCurrent(uid(value))});
-  function add({email,password}) {
+  const mixed=workspaceProfiles.mixed;
+  const view=row=>mixed(row)?row.workspaceProfile:row.accountType;
+  function alternate(){
+    if(!mixed(session))return null;
+    const profile=workspaceProfiles.other(session.workspaceProfile);
+    return session.savedProfiles?.includes(profile)?{...session,workspaceProfile:profile}:null;
+  }
+  function add({email,password,profile=''}) {
     const id=uid(session);
     return exclusive(async()=>{
       assertCurrent(id);
       checkIdle();
       if(entries().length!==1)throw Error('Sign out of an account before adding another.');
       const current=await verifiedStored(id);
-      if(!pairable(current))throw Error('This account must stay signed in separately.');
-      const candidate=await api('/auth/v1/token?grant_type=password',{method:'POST',token:null,body:{email,password},signal:deadline()},false);
+      const shared=mixed(current)&&mixed(session);
+      if(shared){
+        if(profile!==workspaceProfiles.other(current.workspaceProfile) || current.savedProfiles?.includes(profile))
+          throw Error('That workspace is already signed in. Choose the other workspace.');
+        if(email.trim().toLowerCase()!==current.user.email?.trim().toLowerCase())
+          throw Error('Use the email for this shared login.');
+      } else if(!pairable(current))throw Error('This account must stay signed in separately.');
+      let candidate=await api('/auth/v1/token?grant_type=password',{method:'POST',token:null,body:{email,password},signal:deadline()},false);
       try {
-        const other=await verify(candidate);
+        const other=await verify(candidate,null,profile);
+        if(shared){
+          if(uid(other)!==id)throw changed();
+          // A password grant only proves identity. Never replace an existing
+          // staff session (including its second factor) with a new grant.
+          if(candidate.access_token!==current.access_token){
+            const ok=await revoke(candidate);candidate=null;
+            if(!ok)throw Error('Could not finish verifying the second workspace. Please retry.');
+          }
+          const refreshed=await verifiedStored(id);
+          checkIdle();assertCurrent(id);
+          if(!mixed(refreshed) || current.workspaceProfile!==refreshed.workspaceProfile ||
+             !refreshed.workspaceProfiles.includes(profile) || refreshed.accountType!==current.accountType)throw changed();
+          const enabled={...refreshed,savedProfiles:[refreshed.workspaceProfile,profile]};
+          checked.add(enabled);
+          setSession(enabled);
+          return {id:profile,accountType:profile,active:false};
+        }
         validatePair(current,other);
         checkIdle();
         assertCurrent(id);
@@ -262,13 +371,13 @@ function createAccountSessions() {
   // Render labels inside the session boundary. The public session list never
   // exposes usernames, email addresses, refresh keys or bearer tokens.
   function createMenu() {
-    const customer=()=>pairable(session) && isCurrent(uid(session));
-    const kind=row=>row.accountType==='business'?'Business':'Personal & Family';
-    const glyph=row=>row.accountType==='business'?
+    const customer=()=>(pairable(session)||mixed(session)) && isCurrent(uid(session));
+    const kind=row=>workspaceProfiles.label(view(row));
+    const glyph=row=>view(row)==='business'?
       '<path d="M3 7h18v13H3zM9 7V4h6v3M3 12q9 4 18 0M12 12v4"/>':
       '<path d="M3 11 12 3l9 8M5 9v11h14V9M10 20v-6h4v6"/>';
     function icon(row) {
-      return '<span class="identity-icon" data-kind="'+safe(row.accountType)+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+glyph(row)+'</svg></span>';
+      return '<span class="identity-icon" data-kind="'+safe(view(row))+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+glyph(row)+'</svg></span>';
     }
     function rowInfo(row,full=false) {
       const email=String(row.user.email||''),at=email.lastIndexOf('@');
@@ -303,28 +412,34 @@ function createAccountSessions() {
     }
     function show(message='') {
       if(!customer())return;
-      const other=entries().find(r=>uid(r)!==uid(session));
-      const select=other?'<button type="button" class="identity-row" data-account-switch="'+safe(uid(other))+'">'+
+      const shared=mixed(session);
+      const other=alternate()||entries().find(r=>uid(r)!==uid(session));
+      const select=other?'<button type="button" class="identity-row" data-account-switch="'+safe(shared?other.workspaceProfile:uid(other))+'">'+
         rowInfo(other)+'<span class="identity-action">Switch</span></button>':
         '<button type="button" data-account-add><span aria-hidden="true">＋</span> Add another account</button>';
       modal('Accounts','<div class="identity-panel"><p class="identity-caption">On this device</p>'+
         '<div class="identity-row identity-current">'+rowInfo(session,true)+'<span class="identity-state">Current</span></div>'+
-        select+'<p class="identity-help">'+(other?'Both accounts stay signed in when you switch.':
+        select+'<p class="identity-help">'+(shared?
+          (other?'One login covers both workspaces. Signing out closes both.':'Use the same email and password to add your other workspace.'):
+          other?'Both accounts stay signed in when you switch.':
           'Keep up to two accounts signed in. Use a separate email for Business.')+'</p>'+
         '<p role="status" class="identity-result">'+safe(message)+'</p>'+notice+
-        '<div class="identity-footer"><button type="button" data-account-out>Sign out of this account</button>'+
-        (other?'<button type="button" data-account-all>Sign out of both accounts</button>':'')+'</div></div>');
+        '<div class="identity-footer"><button type="button" data-account-out>'+ (shared&&other?'Sign out of both workspaces':'Sign out of this account')+'</button>'+
+        (other&&!shared?'<button type="button" data-account-all>Sign out of both accounts</button>':'')+'</div></div>');
     }
     function addForm() {
       // Credential fields are never financial drafts. The account API checks
       // unrelated unsaved forms and writes before and after authentication.
       modal('Add another account','<form class="identity-panel fields" method="post" data-account-form data-filter-form>'+
-        '<p>Sign in to your other '+(session.accountType==='personal'?'Business ':'')+'account. You’ll stay in your current account until you switch.</p>'+
-        '<label>Email<input type="email" name="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>'+
+        (mixed(session)?'<p>Use your usual password to add the other workspace for this email.</p>':
+          '<p>Sign in to your other account. You’ll stay here until you switch.</p>')+
+        workspaceProfiles.toggle(workspaceProfiles.other(view(session)))+
+        '<label>Email<input type="email" name="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required'+
+        (mixed(session)?' value="'+safe(session.user.email)+'" readonly':'')+'></label>'+
         '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>'+
         notice+'<button type="submit" class="dark">Add account</button>'+
         '<button type="button" data-account-back>Back to accounts</button></form>');
-      dlg.querySelector('input[name=email]').focus();
+      dlg.querySelector(mixed(session)?'input[name=password]':'input[name=email]').focus();
     }
     function problem(error) {
       if(error.code==='session_expired' || error.code==='account_unavailable' || error.code==='session_changed')
@@ -376,14 +491,14 @@ function createAccountSessions() {
       if(!customer() || !dlg.open || !dlg.contains(f))return;
       const email=f.elements.email.value.trim().toLowerCase();
       const password=f.elements.password.value;
-      if(email===session.user.email?.trim().toLowerCase()) {
+      if(!mixed(session) && email===session.user.email?.trim().toLowerCase()) {
         f.elements.password.value='';
         return report(f,'This account is already signed in. Use a different email address.');
       }
       void perform(f,async()=>{
-        const added=await add({email,password});
+        const added=await add({email,password,profile:f.elements.workspace_profile?.value});
         f.elements.password.value='';
-        if(dlg.open && f.isConnected)show(kind(added)+' account added. Select Switch to open it.');
+        if(dlg.open && f.isConnected)show(kind(added)+(mixed(session)?' workspace added.':' account added.')+' Select Switch to open it.');
       });
     },true);
     document.addEventListener('click',event=>{
@@ -435,6 +550,28 @@ function createAccountSessions() {
     return exclusive(async()=>{
       checkIdle();
       if(id)assertCurrent(id);
+      if(target==='personal'||target==='business'){
+        if(!id || !mixed(session) || alternate()?.workspaceProfile!==target)throw changed();
+        const current=await verifiedStored(id);
+        checkIdle();assertCurrent(id);
+        if(!mixed(current)){
+          // A confirmed membership change invalidates the second choice.
+          // Refresh the current view without showing the removed workspace.
+          setSession(current);
+          clearView();
+          location.replace('/workspace/');
+          return;
+        }
+        if(current.accountType!==session.accountType || current.workspaceProfile!==session.workspaceProfile ||
+           !current.savedProfiles?.includes(target) || !current.workspaceProfiles.includes(target))throw changed();
+        const next={...current,workspaceProfile:target};
+        checked.add(next);
+        setSession(next);
+        clearView();
+        if(checkout && loc()==='/checkout')location.reload();
+        else location.replace('/workspace/');
+        return;
+      }
       if(target===id || !lookup(target))throw changed();
       let next;
       try {
@@ -462,6 +599,8 @@ function createAccountSessions() {
   }
   function checkoutSwitch() {
     if(loc()!=='/checkout')throw changed();
+    const savedView=alternate();
+    if(savedView)return switchTo(savedView.workspaceProfile,{checkout:true});
     const other=entries().find(row=>uid(row)!==uid(session));
     if(other)return switchTo(uid(other),{checkout:true});
     checkIdle();
@@ -489,7 +628,7 @@ function createAccountSessions() {
   function sync(event) {
     if(!session || (event.type==='storage' && !handles(event.key)))return;
     const id=uid(session), value=lookup(id), access=session.appAccess;
-    if(!isCurrent(id) || value?.accountType!==session.accountType ||
+    if(!isCurrent(id) || value?.accountType!==session.accountType || value?.workspaceProfile!==session.workspaceProfile ||
         value?.appAccess?.customer!==access?.customer || value?.appAccess?.staff_role!==access?.staff_role ||
         value?.appAccess?.staff_mfa_required!==access?.staff_mfa_required) {
       clearView();
@@ -500,7 +639,7 @@ function createAccountSessions() {
   window.addEventListener('pageshow',event=>{if(event.persisted)sync(event);});
   return {initial,set,refresh,access,assertCurrent,checkoutSwitch,
     menu:config?.businessOnboarding===true?createMenu():null,
-    controls:Object.freeze({list:()=>entries().map(summary),add,switchTo,signOut,isCurrent,handles})};
+    controls:Object.freeze({list:()=>mixed(session)?session.savedProfiles.map(v=>({id:v,accountType:v,active:v===session.workspaceProfile})):entries().map(summary),add,switchTo,signOut,isCurrent,handles})};
 }
 
 const field=(label,name,type='text',extra='')=>`<label>${label}<input type="${type}" name="${name}" required ${extra}></label>`;
@@ -725,8 +864,8 @@ async function requestApi(path, opts, retry) {
   }
   return value;
 }
-async function checkAccess(candidate) {
-  if(accountSessions)return accountSessions.access(candidate);
+async function checkAccess(candidate,requested='') {
+  if(accountSessions)return accountSessions.access(candidate,requested);
   const current = candidate || session;
   if (!current?.access_token) throw sessionError('Please sign in again.', 'session_expired');
   const opts = {method:'POST', body:{}};
@@ -740,6 +879,7 @@ async function checkAccess(candidate) {
   return access;
 }
 function landingPath(access, next) {
+  if(workspaceProfiles.mixed(session) && !access.staff_mfa_required && !['methods','finance','policies','reminder'].includes(next))return '/workspace/';
   if (next==='policies' && !access.staff_mfa_required) return '/terms#policy-review';
   if (access.staff_role || access.staff_mfa_required) {
     if (next==='methods' && (access.staff_mfa_required || access.staff_role==='Super Admin')) return '/admin?tab=Payment+Methods';

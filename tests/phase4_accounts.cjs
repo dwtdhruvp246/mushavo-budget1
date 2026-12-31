@@ -107,6 +107,7 @@ async function fixture(browser,t,{width=1366,pilot=true,logoutFailure=false}={})
   return {page,ctx,login,revoked,expired,assignedStaff,requests:name=>calls.filter(c=>c.action===name).map(c=>c.id)};
 }
 async function credentials(form,who) {
+  if(who.type==='business')await form.locator('[name=workspace_profile][value=business]').check();
   await form.locator('[name=email]').fill(who.email);
   await form.locator('[name=password]').fill(secret);
   await form.locator('[type=submit]').click();

@@ -130,6 +130,7 @@ function checkWorkspaceBadge() {
       document.hidden || navigator.onLine===false || data.noticeRequest ||
       Date.now()-data.noticeChecked<30000 || !document.querySelector('[data-workspace-bell]'))return;
   const scope=data;
+  if(session.workspaceProfile==='personal')return;
   const request=rpc('business_notice_count',{p_workspace:scope.w.kind==='Business'?scope.w.id:null},{priority:'low'});
   scope.noticeRequest=request;
   request.then(count=>{
@@ -174,9 +175,9 @@ async function openWorkspaceNotifications(target,preference='') {
 const companyIdentity=(()=>{
   const shades={ocean:'Ocean',teal:'Teal',plum:'Plum',amber:'Amber',slate:'Slate'};
   const active=w=>w?.kind==='Business' && typeof userAccounts!=='undefined' &&
-    userAccounts?.customer() && session.accountType==='business';
+    userAccounts?.customer() && (session.workspaceProfile||session.accountType)==='business';
   const own=w=>active(w) && w.owner_id===session.user.id && data?.role==='Owner';
-  const editable=w=>own(w) && w.business_setup_complete===true && workspaceAccessLabel(w)==='Active';
+  const editable=w=>own(w) && session.accountType==='business' && w.business_setup_complete===true && workspaceAccessLabel(w)==='Active';
   function theme(w,brand=w.business_preferences?.brand) {
     const accent=Object.hasOwn(shades,brand?.accent)?brand.accent:'ocean';
     const initials=/^[A-Z0-9]{1,3}$/.test(brand?.initials||'')?brand.initials:accountInitials(workspaceLabel(w))||'B';
@@ -311,7 +312,8 @@ function companyMark(w) {
 
 function workspaceSidebar(w,current) {
   const business = w.kind === 'Business', userName = accountDisplayName(session.user);
-  const spaces = [...data.spaces].filter(space => !business || space.kind==='Business');
+  const spaces = data.spaces.filter(space => business ? space.kind==='Business' :
+    !session.workspaceProfile || ['Personal','Family'].includes(space.kind));
   const ranks = {Personal:0,Family:1,Business:2};
   spaces.sort((a,b) => ranks[a.kind]-ranks[b.kind] || workspaceLabel(a).localeCompare(workspaceLabel(b)));
   const options = spaces.map(space => '<option value="'+safe(space.id)+'"'+(space.id===w.id?' selected':'')+'>'+
@@ -330,7 +332,7 @@ function workspaceSidebar(w,current) {
   const managementStart=companyTabs.indexOf('Team');
   const profile = '<div class="workspace-profile"><span class="workspace-avatar" aria-hidden="true">'+safe(accountInitials(userName))+
     '</span><div><strong dir="auto">'+displayText(userName)+'</strong><small><bdi>'+displayText(workspaceLabel(w))+'</bdi> · '+safe(w.plan||w.kind)+'</small></div></div>';
-  const personalId = spaces.length && data.spaces.find(space=>space.kind==='Personal' && space.owner_id===session.user.id)?.id;
+  const personalId = !session.workspaceProfile && spaces.length && data.spaces.find(space=>space.kind==='Personal' && space.owner_id===session.user.id)?.id;
   const branded=typeof companyIdentity!=='undefined' && companyIdentity.active(w);
   const branding = branded?'':business ? '<div class="company-brand">'+companyMark(w)+'<div><strong dir="auto">'+displayText(workspaceLabel(w))+'</strong>'+
     '<small>Business workspace</small></div></div>' :

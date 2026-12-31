@@ -362,7 +362,7 @@ window.androidPush = (() => {
     const state=await phone.status({userId:id});
     if(!active() || !state?.enabled || !uuid(state.device) || state.permission!=='granted' ||
         raw.device!==state.device)return;
-    const device=state.device,type=session.accountType;
+    const device=state.device,type=session.accountType,profile=session.workspaceProfile;
     if(!['personal','business','legacy','staff'].includes(type))return;
     const call=(name,body={})=>rpc(name,body,{signal:AbortSignal.timeout(12000)});
     await mobileTransport.requireNativeBuild();
@@ -381,19 +381,21 @@ window.androidPush = (() => {
     const unscoped=['updates','admin','announcements'].includes(kind);
     let space;
     if(!unscoped && kind==='invitations' && ref==='') {
-      if(type==='personal')return;
+      if(type==='personal' || profile)return;
     } else if(!unscoped) {
       if(!uuid(ref) || route==='business_access')return;
-      const rows=await api(q('workspaces?select=id,kind,owner_id,suspended&order=id'),{signal:AbortSignal.timeout(12000)});
-      if(!active() || !Array.isArray(rows))return;
+      const all=await api(q('workspaces?select=id,kind,owner_id,suspended&order=id'),{signal:AbortSignal.timeout(12000)});
+      if(!active() || !Array.isArray(all))return;
+      const rows=profile==='business'?all.filter(w=>w.kind==='Business'):
+        profile==='personal'?all.filter(w=>['Personal','Family'].includes(w.kind)):all;
       const matches=rows.filter(w=>w.id===ref);
       if(matches.length!==1)return;
       space=matches[0];
       if(space.suspended!==false || !uuid(space.owner_id) || !['Personal','Family','Business'].includes(space.kind))return;
       const owns=space.owner_id===id, business=space.kind==='Business';
-      if(type==='business' && (!business || rows.some(w=>w.kind!=='Business') ||
+      if((profile||type)==='business' && (!business || rows.some(w=>w.kind!=='Business') ||
           rows.length>1 && rows.some(w=>w.owner_id!==id)))return;
-      if(type==='personal' && business || space.kind==='Personal' && !owns ||
+      if((profile||type)==='personal' && business || space.kind==='Personal' && !owns ||
           route==='business_notice' && !business || route==='bill_due' && business ||
           route==='invitation' && (space.kind!=='Family' || !owns))return;
       const billing=kind==='subscription' || kind==='payments' && route!=='business_notice';
@@ -474,8 +476,8 @@ window.androidPush = (() => {
   }
   async function tap(id) {
     if (!current(id) || tapBusy || !unlocked()) return;
-    const snapshot=epoch,turn=generation;
-    const active=()=>snapshot===epoch && turn===generation && current(id) && unlocked();
+    const snapshot=epoch,turn=generation,profile=session.workspaceProfile;
+    const active=()=>snapshot===epoch && turn===generation && current(id) && profile===session.workspaceProfile && unlocked();
     tapBusy=true;
     try {
       if (!pendingTap) {

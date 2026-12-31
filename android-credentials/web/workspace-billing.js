@@ -41,12 +41,18 @@ const workspaceBilling = (() => {
     }
     return prefs.get(key);
   }
+  function profileInvoices(params) {
+    const profile=session.workspaceProfile;
+    if (profile) params.set('plan',profile==='business'?'eq.Business':'in.(Free,Personal,Family)');
+    return row=>!profile || (profile==='business'?row.plan==='Business':['Free','Personal','Family'].includes(row.plan));
+  }
   async function invoicePage(id,page) {
     const params=new URLSearchParams({select:'*,amount:amount::text',user_id:'eq.'+session.user.id,
       or:'(workspace_id.eq.'+id+',and(source_workspace_id.eq.'+id+',workspace_id.is.null,status.neq.Approved))',
       order:'created_at.desc,id.desc',offset:String(page*invoicePageSize),limit:String(invoicePageSize)});
+    const matches=profileInvoices(params);
     const result=await api(q('invoices?'+params),{headers:{Prefer:'count=exact'},withTotal:true});
-    return {invoices:result.rows,invoiceTotal:result.total,invoicePage:page};
+    return {invoices:result.rows.filter(matches),invoiceTotal:result.total,invoicePage:page};
   }
   // A link identifies a record but never grants access. Look up the exact invoice even
   // if it has dropped off the first page. An unapproved new workspace has no target ID.
@@ -60,8 +66,9 @@ const workspaceBilling = (() => {
       ...(approved?{workspace_id:'eq.'+workspace,receipt:'eq.'+id}:
         {id:'eq.'+id,or:'(workspace_id.eq.'+workspace+',and(workspace_id.is.null,purchase_type.eq.new,source_workspace_id.eq.'+workspace+'))'})
     });
+    const matches=profileInvoices(params);
     const [row]=await api(q('invoices?'+params));
-    if (!row || row.user_id!==owner || row.status!==status || (approved?row.receipt:row.id)!==id) return null;
+    if (!row || !matches(row) || row.user_id!==owner || row.status!==status || (approved?row.receipt:row.id)!==id) return null;
     const newRequest=!approved && row.workspace_id===null && row.purchase_type==='new' && row.source_workspace_id===workspace;
     return row.workspace_id===workspace || newRequest ? row : null;
   }
@@ -73,9 +80,14 @@ const workspaceBilling = (() => {
       read('prices','&active=eq.true&order=plan,cycle,currency',',monthly_seat_price:monthly_seat_price::text,term_seat_price:term_seat_price::text',true)
     ]);
     let prices=allPrices;
-    if(separateBusiness() && summary.plan!=='Business') {
+    if(session.workspaceProfile==='business') {
+      prices=prices.filter(p=>p.plan==='Business');
+      summary.catalog=(summary.catalog||[]).filter(p=>p.plan==='Business');
+      summary.pending_new_family=false;
+    } else if((separateBusiness() || session.workspaceProfile==='personal') && summary.plan!=='Business') {
       prices=prices.filter(p=>p.plan!=='Business');
       summary.catalog=(summary.catalog||[]).filter(p=>p.plan!=='Business');
+      if(session.workspaceProfile==='personal')summary.pending_plans=(summary.pending_plans||[]).filter(p=>p!=='Business');
     }
     return {...summary,id,prices,invoices:null,invoiceTotal:0,invoicePage:0};
   }
@@ -346,6 +358,7 @@ const workspaceBilling = (() => {
   const ticketPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   function ownerCurrent(d,user) {
     return d===data && !!user && session?.user?.id===user && d.userId===user && owned(d.w) &&
+      (d.workspaceProfile||null)===(session.workspaceProfile||null) &&
       !d.w.suspended && d.billing?.role==='Owner' && d.billing.status!=='Suspended' &&
       session.appAccess?.customer===true && !session.appAccess.staff_mfa_required;
   }

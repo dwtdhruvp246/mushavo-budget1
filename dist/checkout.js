@@ -11,7 +11,8 @@ globalThis.browserCheckout=(()=>{
   history.replaceState(id?{checkoutId:id}:null,'','/checkout/');
   let version=0,approvedFor=null;
   const owner=session?.user?.id;
-  const signedIn=()=>owner && session?.user?.id===owner &&
+  let profile=session?.workspaceProfile||null;
+  const signedIn=()=>owner && session?.user?.id===owner && (!profile || profile===session.workspaceProfile) &&
     (globalThis.mushavoAccounts?.isCurrent(owner) ??
       (JSON.parse(localStorage.getItem('mb.session')||'null')?.user?.id===owner));
 
@@ -60,6 +61,7 @@ globalThis.browserCheckout=(()=>{
     message('Subscription checkout','Checking your access…');
     try {
       const access=await checkAccess();
+      if(!profile)profile=session?.workspaceProfile||null;
       if(!active())return;
       if(!access.customer||access.staff_mfa_required) {
         return message('Customer sign-in required',access.staff_mfa_required?
@@ -111,13 +113,19 @@ globalThis.browserCheckout=(()=>{
       const spaces=await api(q('workspaces?select=*&id=eq.'+handoff.workspace_id));
       if(!active())return;
       const w=spaces.find(row=>row.id===handoff.workspace_id && row.owner_id===owner && !row.suspended);
-      if(!w || (globalThis.mushavoAccounts && (
-          (session.accountType==='business' && w.kind!=='Business') ||
-          (session.accountType==='personal' && !['Personal','Family'].includes(w.kind)))))return unavailable();
+      if(!w)return unavailable();
+      const domain=profile || (globalThis.mushavoAccounts && session.accountType);
+      if(domain==='business' && w.kind!=='Business' || domain==='personal' && !['Personal','Family'].includes(w.kind)) {
+        if(!profile)return unavailable();
+        return message('Switch workspace type','Choose '+(w.kind==='Business'?'Business':'Personal &amp; Family')+
+          ' for the same sign-in to continue this checkout.',leave,{switchUser:true});
+      }
+      if(profile && (profile==='business' ? handoff.plan!=='Business' || handoff.purchase_type==='new' :
+          handoff.plan==='Business'))return unavailable();
       const billing=await workspaceBilling.load(w.id);
       if(!active())return;
       if(billing.role!=='Owner'||billing.status==='Suspended')return unavailable();
-      data={w,spaces:[w],billing,userId:owner,role:'Owner'};
+      data={w,spaces:[w],billing,userId:owner,workspaceProfile:profile,role:'Owner'};
       content('<p role="status">Loading your selection…</p>',{switchUser:true});
       await workspaceBilling.checkout(data,{...handoff,id});
     } catch(error) {failed(error,request);}

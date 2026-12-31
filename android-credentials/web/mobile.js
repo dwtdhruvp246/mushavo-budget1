@@ -102,6 +102,7 @@ function showPhoneLogin() {
     '<p>Sign in with your customer, staff or admin account.</p>'+
     userAccounts.resume()+
     '<form id="mobile-login" data-filter-form data-form="login" method="post">'+
+    (typeof workspaceProfiles!=='undefined'?workspaceProfiles.toggle('personal'):'')+
     '<label for="email">Email address</label><input id="email" type="email" inputmode="email" enterkeyhint="next" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="you@example.com">'+
     '<label for="password">Password</label><div class="phone-password">'+
     '<input type="password" name="password" id="password" enterkeyhint="go" autocomplete="current-password" required placeholder="Enter your password">'+
@@ -136,7 +137,7 @@ pageForms.set('login',async (_type,values,form) => {
     const signedIn = await api('/auth/v1/token?grant_type=password',{
       method:'POST',token:null,body:{email,password:values.password}
     });
-    const access=await checkAccess(signedIn);
+    const access=await checkAccess(signedIn,values.workspace_profile);
     const destination=landingPath(access);
     form.elements.password.value='';
     if (!selected && !access.staff_mfa_required) {
@@ -144,7 +145,7 @@ pageForms.set('login',async (_type,values,form) => {
         form.isConnected && phonePasswords.noDialog() && session?.user?.id===signedIn.user.id &&
         session.access_token===signedIn.access_token && !session.appAccess?.staff_mfa_required);
     }
-    if(destination==='/admin')return {redirectTo:'/admin.html'};
+    if(destination==='/admin' && !profileLanding())return {redirectTo:'/admin.html'};
     if(savedSession.isCurrent(signedIn.user.id))openPhone();
     return {};
   } catch(error) {
@@ -278,6 +279,11 @@ window.addEventListener('pageshow',event=>{
 },true);
 // The web console expects /admin in history. Capacitor serves its own local
 // HTML entry for that page so staff and workspace handlers never run together.
+function profileLanding(){
+  return typeof workspaceProfiles!=='undefined' && workspaceProfiles.mixed(session) &&
+    session?.appAccess?.customer===true && !session.appAccess.staff_mfa_required &&
+    ['personal','business'].includes(session.workspaceProfile);
+}
 function openPhone() {
   window.phoneEmail?.ready();
   if (staffDocument) {
@@ -290,7 +296,7 @@ function openPhone() {
     showPhoneLogin();
   } else if (loc()==='/admin') {
     location.replace('/admin.html'+location.search+location.hash);
-  } else if (!onCustomerPage() && landingPath(session.appAccess || {})==='/admin') {
+  } else if (!onCustomerPage() && !profileLanding() && landingPath(session.appAccess || {})==='/admin') {
     location.replace('/admin.html');
   } else {
     document.body.dataset.surface='workspace';

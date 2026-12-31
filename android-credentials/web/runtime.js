@@ -1,5 +1,65 @@
 'use strict';
 const root=document.querySelector('#app'),dlg=document.querySelector('#dialog'),config=window.MUSHAVO_CONFIG;
+// A profile selects a view within an already authenticated customer identity.
+// Roles, membership, billing and staff MFA still come from the server.
+const workspaceProfiles=(()=>{
+  const valid=v=>v==='personal'||v==='business';
+  const label=v=>v==='business'?'Business':'Personal & Family';
+  const other=v=>v==='business'?'personal':'business';
+  const mixed=s=>!!s && ['staff','legacy'].includes(s.accountType) &&
+    s.appAccess?.customer===true && !s.appAccess.staff_mfa_required &&
+    Array.isArray(s.workspaceProfiles) && s.workspaceProfiles.includes('personal') &&
+    s.workspaceProfiles.includes('business') && valid(s.workspaceProfile);
+  const toggle=(selected='personal')=>{
+    if(!valid(selected))selected='personal';
+    const icons={
+      personal:'<path d="M3 10 12 3l9 7v10H3zM9 20v-7h6v7"/>',
+      business:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12q9 4 18 0M12 12v3"/>'
+    };
+    return '<fieldset class="workspace-toggle"><legend>Workspace</legend><div>'+
+      ['personal','business'].map(type=>'<label><input type="radio" name="workspace_profile" value="'+type+'"'+
+        (type===selected?' checked':'')+'><span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8">'+
+        icons[type]+'</svg>'+label(type).replace('&','&amp;')+'</span></label>').join('')+'</div></fieldset>';
+  };
+  function apply(next,context,previous=null,requested=''){
+    if(requested && !valid(requested))throw Error('Choose a workspace.');
+    const result={...next};
+    for(const key of ['workspaceProfile','workspaceProfiles','pendingProfile','savedProfiles'])delete result[key];
+    const prior=previous?.user?.id===next.user?.id?previous:null;
+    const selected=requested||prior?.pendingProfile||prior?.workspaceProfile;
+    if(next.appAccess?.staff_mfa_required){
+      if(valid(selected)&&next.appAccess.customer)result.pendingProfile=selected;
+      return result;
+    }
+    if(!next.appAccess?.customer)return result;
+    // Existing single-purpose registrations keep their original type. A
+    // selector cannot provision a company or turn an employee into an owner.
+    if(valid(next.accountType)){
+      if(requested && requested!==next.accountType)
+        throw Error('This sign-in uses '+label(next.accountType)+'. Choose that workspace and sign in again.');
+      return result;
+    }
+    const available=context?.workspace_profiles;
+    if(!Array.isArray(available)){
+      if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
+      return result;
+    }
+    const profiles=[...new Set(available.filter(valid))];
+    if(!profiles.length){
+      if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
+      return result;
+    }
+    if(selected&&!profiles.includes(selected)){
+      if(requested)throw Error('This sign-in has no '+label(selected)+' workspace. Choose '+label(profiles[0])+' to continue.');
+      if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
+    }
+    const view=profiles.includes(selected)?selected:profiles[0];
+    const saved=Array.isArray(prior?.savedProfiles)?prior.savedProfiles.filter(p=>profiles.includes(p)):[];
+    return {...result,workspaceProfile:view,workspaceProfiles:profiles,savedProfiles:[...new Set([view,...saved])]};
+  }
+  return Object.freeze({apply,mixed,label,other,toggle});
+})();
+
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // ISO 3166-1 alpha-2 codes. Keep the selector and migration 041 in sync.
 // The payment country is a choice for this quote, independent of currency.
@@ -190,7 +250,7 @@ async function refreshSession() {
         refreshed.user.id !== previous.user.id) {
       throw sessionError('Please sign in again.', 'session_expired');
     }
-    setSession({...refreshed, accountType:previous.accountType, appAccess:previous.appAccess});
+    setSession({...previous,...refreshed, accountType:previous.accountType, appAccess:previous.appAccess});
     await savedSession.flush();
   })();
   try { return await refreshRequest; } finally { refreshRequest = null; }
@@ -261,8 +321,8 @@ async function requestApi(path, opts, retry) {
   }
   return value;
 }
-async function checkAccess(candidate) {
-  if(candidate)return savedSession.login(candidate);
+async function checkAccess(candidate,requested='') {
+  if(candidate)return savedSession.login(candidate,requested);
   const id=session?.user?.id;
   if(!id)throw sessionError('Please sign in again.','session_expired');
   savedSession.assertCurrent(id);
@@ -272,7 +332,12 @@ async function checkAccess(candidate) {
   const staff=access?.staff_mfa_required===true||['Super Admin','Finance','Support'].includes(access?.staff_role);
   if(!staff&&access?.customer!==true || context?.user_id!==id || session.accountType!==context.account_type ||
      (context.account_type==='staff')!==staff)throw sessionError(accountUnavailable,'account_unavailable');
-  setSession({...session,appAccess:access});
+  const next=workspaceProfiles.apply({...session,appAccess:access},context,session);
+  const save=next.workspaceProfile!==session.workspaceProfile || next.pendingProfile!==session.pendingProfile ||
+    JSON.stringify(next.savedProfiles)!==JSON.stringify(session.savedProfiles);
+  if(save)await savedSession.persist(next);
+  savedSession.assertCurrent(id);
+  setSession(next,true);
   return access;
 }
 function landingPath(access, next) {

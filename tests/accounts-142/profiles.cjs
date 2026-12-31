@@ -1,0 +1,437 @@
+'use strict';
+// Real sign-in, account menu, Android session controller, navigation, staff
+// challenge and policy screens. Host APIs and data are strictly fictional.
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const path=require('node:path'),fs=require('node:fs'),{randomUUID}=require('node:crypto');
+const origin='https://localhost';
+const id=n=>'eb600000-1111-4222-8333-'+String(n).padStart(12,'0');
+const people=['personal','business','legacy','staff','staff','business','personal'].map((type,n)=>({
+  id:id(n+1),type,email:['private','company','mixed','mixed.owner','console','employee','private.two'][n]+'@example.invalid'
+}));
+const [home,owner,mixed,admin,staff,employee,other]=people;
+const pass='Example-password-76';
+const ps='personal',bs='business';
+const primary={id:id(110),name:'Cedar Works',kind:'Business',plan:'Business',currency:'USD',paid_through:'2099-01-01',
+  business_setup_complete:true,business_preferences:{brand:{initials:'CW',accent:'plum'}},suspended:false,seats:4,additional_currencies:[]};
+const second={...primary,id:id(111),name:'Orchid Company',business_preferences:{brand:{initials:'OC',accent:'teal'}}};
+const personal={id:id(210),name:'Household private',kind:'Personal',plan:'Personal',currency:'USD',paid_through:'2099-01-01',
+  suspended:false,additional_currencies:[]};
+const family={...personal,id:id(211),kind:'Family',plan:'Family',name:'Sage Family'};
+const mime={'.js':'application/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
+const switches=v=>'[data-account-switch="'+v+'"]';
+const credentials='input[name="workspace_profile"]';
+const alert=f=>f.locator('[role=alert]:visible').first();
+async function fixture(browser,t,native,options={}){
+  const dir=path.resolve(native?process.env.ANDROID_ASSETS:process.env.WEB_ASSETS);
+  const read=name=>fs.readFileSync(path.join(dir,name));
+  const domain=new URL(read('config.js').toString().match(/"url"\s*:\s*"([^"]+)"/)[1]).origin;
+  const loginId=native?'#mobile-login':'#auth-login';
+  const events=[],errors=[],calls=[],tickets=new Map(),rotated=new Set(),revoked=new Set();
+  const env={events,calls,missing:new Set(),failCommit:false,...options};
+  const pair=who=>who===mixed||who===admin;
+  function profiles(who){
+    if(pair(who))return [ps,bs].filter(p=>!env.missing.has(p));
+    if(who===staff)return [];
+    return [who.type];
+  }
+  function workspaces(who){
+    const list=[];
+    if(profiles(who).includes(ps))list.push({...personal,owner_id:who.id},{...family,owner_id:who.id});
+    if(profiles(who).includes(bs)){
+      list.push({...primary,owner_id:who===employee?owner.id:who.id});
+      if(who!==employee)list.push({...second,owner_id:who.id});
+    }
+    return list;
+  }
+  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:env.width||(native?390:1300),height:832},
+    reducedMotion:'reduce',isMobile:native,hasTouch:native||env.width<600});
+  ctx.setDefaultTimeout(Number(process.env.PROFILE_TIMEOUT||9500));
+  await ctx.routeWebSocket('**/*',ws=>{errors.push('Unexpected web socket');ws.close();});
+  ctx.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+  function issue(who,verified=false){
+    const token='local-'+randomUUID();
+    tickets.set(token,{who,verified});
+    return {access_token:token,refresh_token:'rotate-'+token,expires_at:Math.floor(Date.now()/1000)+3600,
+      user:{id:who.id,email:who.email,email_confirmed_at:'2026-12-01T00:00:00Z'}};
+  }
+  let disk={};
+  if(native){
+    if(env.previous)disk={userId:mixed.id,refreshToken:'mb2:'+JSON.stringify({v:2,id:mixed.id,rows:[
+      {user:{id:mixed.id,email:mixed.email},accountType:mixed.type,refresh_token:issue(mixed).refresh_token}]})};
+    await ctx.exposeBinding('offlineHost',async(_,action,body)=>{
+      events.push(action);
+      if(action==='gate')return {};
+      if(action==='read')return {...disk};
+      if(action==='save'){
+        if(!body?.userId || !body?.refreshToken || body.refreshToken.length>8192 || body.refreshToken.includes(pass)){
+          errors.push('Unexpected native store content');throw Error('Invalid native record');
+        }
+        if(env.failCommit)throw Error('Fixture storage unavailable');
+        disk={userId:body.userId,refreshToken:body.refreshToken};return {};
+      }
+      if(action==='clear'){disk={};return {};}
+      if(action==='disable')return {};
+      throw Error('Unexpected bridge method');
+    });
+    await ctx.addInitScript(()=>{
+      const listeners={};
+      const listen=(event,fn)=>{(listeners[event]??=[]).push(fn);return Promise.resolve({remove(){
+        listeners[event]=listeners[event].filter(f=>f!==fn);
+      }});};
+      window.fire=async(event,payload)=>{for(const fn of listeners[event]||[])await fn(payload);};
+      window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>'android',isPluginAvailable:k=>!!Capacitor.Plugins[k],Plugins:{
+        App:{addListener:listen,minimizeApp(){},async getInfo(){return {version:'1.3.42',build:'42',id:'com.mushavobudget.app'};}},
+        MushavoPush:{addListener:listen,status:async()=>({asked:true,enabled:false,bound:false,permission:'denied'}),
+          disable:()=>offlineHost('disable'),takeTap:async()=>({})},
+        MushavoBiometric:{access:o=>offlineHost('gate',o),screenshots:async()=>({enabled:true}),status:async()=>({enabled:false,available:true})},
+        MushavoSession:{read:()=>offlineHost('read'),save:o=>offlineHost('save',o),clear:o=>offlineHost('clear',o)}
+      }};
+    });
+  }else if(env.previous){
+    await ctx.addInitScript(s=>{
+      if(location.origin==='https://localhost' && window===window.top && !sessionStorage.getItem('prior')){
+        localStorage.setItem('mb.account.v2.'+s.user.id,JSON.stringify(s));
+        sessionStorage.setItem('mb.active.v2',s.user.id);
+        sessionStorage.setItem('prior','yes');
+      }
+    },{...issue(mixed),appAccess:{customer:true},accountType:'legacy'});
+  }
+  await ctx.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),p=url.pathname;
+    const deny=()=>{errors.push(req.method()+' '+p);return route.abort();};
+    if(url.origin===origin){
+      if(req.resourceType()==='document'){
+        if(!native&&p==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><a href="/sign-in/">Sign in</a>'});
+        const adminPath=['/admin/','/admin','/admin.html'].includes(p);
+        if(!adminPath&&!['/app.html','/','/index.html','/workspace/','/workspace','/sign-in','/sign-in/'].includes(p))return deny();
+        const html=native?(adminPath?'admin.html':'app.html'):(adminPath?'admin/index.html':p.startsWith('/workspace')?'workspace/index.html':'app.html');
+        const body=read(html).toString().replace(/<link rel="preconnect"[^>]*>/g,'').replace(/<script[^>]*src="\/(?:release-update|pwa-install)\.js"><\/script>/g,'');
+        return route.fulfill({contentType:'text/html;charset=utf-8',body});
+      }
+      if(/^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2|png|svg|ico)$/.test(p) && fs.existsSync(path.join(dir,p)))
+        return route.fulfill({contentType:mime[path.extname(p)],body:read(p)});
+      if(p==='/favicon.ico'||p.startsWith('/assets/'))return route.fulfill({status:204});
+      return deny();
+    }
+    if(url.origin!==domain)return deny();
+    const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-expose-headers':'Content-Range'};
+    if(req.method()==='OPTIONS')return route.fulfill({headers:{...headers,'access-control-allow-headers':req.headers()['access-control-request-headers']||'*'},status:204});
+    const send=(json,status=200)=>route.fulfill({json,status,headers});
+    if(p==='/rest/v1/rpc/android_release_notice')return route.fulfill({status:204,headers});
+    const body=req.postDataJSON()||{},token=req.headers().authorization?.replace('Bearer ','');
+    if(p==='/auth/v1/token'){
+      const grant=url.searchParams.get('grant_type');
+      if(grant==='password'){
+        const who=people.find(person=>person.email===body.email.toLowerCase());
+        calls.push({rpc:'password',uid:who?.id});
+        if(!who||body.password!==pass)return send({error_code:'invalid_credentials',msg:'Invalid credentials.'},400);
+        return send(issue(who));
+      }
+      if(grant==='refresh_token'){
+        const old=body.refresh_token.replace(/^rotate-/,'');
+        if(rotated.has(old)||revoked.has(old))return deny();
+        const ticket=tickets.get(old);if(!ticket)return deny();
+        rotated.add(old);calls.push({rpc:'refresh',uid:ticket.who.id});
+        return send(issue(ticket.who,ticket.verified));
+      }
+      return deny();
+    }
+    if(p==='/rest/v1/rpc/public_plan_comparison')return send({plans:[],prices:[]});
+    const ticket=tickets.get(token);
+    if(!ticket||revoked.has(token))return deny();
+    const {who,verified}=ticket;
+    const challenge=who===admin&&!verified;
+    const rpc=p.replace('/rest/v1/rpc/','');
+    const request={rpc,uid:who.id,verified,role:who.type,scope:body.w||body.p_workspace,where:url.search};
+    calls.push(request);
+    if(p==='/auth/v1/logout' && url.search==='?scope=local'){revoked.add(token);return send({});}
+    if(p==='/auth/v1/user')return send({id:who.id,email:who.email,factors:[{id:id(901),factor_type:'totp',status:'verified'}]});
+    if(p==='/auth/v1/factors/'+id(901)+'/challenge')return send({id:id(902)});
+    if(p==='/auth/v1/factors/'+id(901)+'/verify'){
+      if(body.code!=='216730'||body.challenge_id!==id(902))return send({message:'Invalid code'},400);
+      return send(issue(who,true));
+    }
+    if(rpc==='app_access')return send({customer:who!==staff,staff_role:challenge?null:who===staff?'Support':who===admin?'Super Admin':null,
+      ...(challenge?{staff_mfa_required:true}:{})});
+    if(rpc==='account_context'){
+      if(env.offline)return send({message:'Unable to verify workspace.'},503);
+      return send({user_id:who.id,account_type:who.type,workspace_profiles:challenge?[]:profiles(who)});
+    }
+    if(challenge)return send({message:'Verify your staff sign-in.',details:'staff_mfa_required'},403);
+    if(rpc==='policy_acceptance_status')return send({user_id:who.id,terms_version:'2026-12-24.1',privacy_version:'2026-12-26.1',accepted_at:'2026-12-29T00:00:00Z'});
+    if(p==='/rest/v1/workspaces')return send(workspaces(who));
+    if(rpc==='member_role'){
+      const selected=workspaces(who).find(w=>w.id===body.w);
+      return send(!selected?null:selected.owner_id===who.id?'Owner':'Member');
+    }
+    if(rpc==='business_book'){
+      if(!workspaces(who).some(w=>w.kind==='Business'&&w.id===body.p_workspace))return deny();
+      return send({bills:[],payments:[],requests:[],income:[],budgets:[],setup:{draft:{draft_title:'Example company'}}});
+    }
+    if(rpc==='android_push_device')return send({registered:false});
+    if(['/rest/v1/bills','/rest/v1/payments','/rest/v1/tickets'].includes(p) && who.type!==bs)
+      return route.fulfill({json:[],headers:{...headers,'content-range':'*/0'}});
+    if(rpc==='reports_access')return send({allowed:true,reason:'personal',server_time:new Date().toISOString(),expires_at:'2099-01-01T00:00:00Z'});
+    if(rpc==='record_workspace_visit')return send(true);
+    if(rpc==='business_notice_count')return send(0);
+    if(rpc==='reminder_prompt')return send({show:false});
+    if(rpc==='family_notifications'||rpc==='family_cleanup_paths')return send([]);
+    if(rpc==='business_onboarding'||rpc==='business_orders')return deny();
+    return deny();
+  });
+  const page=await ctx.newPage();
+  t.after(async()=>{
+    if(!t.passed||errors.length) {
+      console.error('fixture',t.name,env.events.slice(-12),calls.slice(-16).map(r=>r.rpc),errors.slice(0,7));
+      console.error(await page.locator('body').innerText({timeout:600}).then(s=>s.slice(0,420)).catch(()=>'(navigation)'));
+    }
+    await ctx.close();assert.deepEqual(errors,[]);
+  });
+  const start=(suffix='')=>page.goto(origin+(native?'/app.html':env.previous?'/workspace/':'/sign-in/')+suffix);
+  const loginForm=page.locator(loginId);
+  const fit=async()=>{
+    const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.workspace-toggle label')]
+      .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.nodeName,el.clientWidth,el.scrollWidth]));
+    assert.deepEqual(overflow,[]);
+  };
+  const shot=async name=>{
+    if(!process.env.SHOTS_DIR)return;
+    const filename=(native?'Android':'Web')+'-'+page.viewportSize().width+'-'+name+'.png';
+    await page.screenshot({path:path.join(process.env.SHOTS_DIR,filename),animations:'disabled'});
+  };
+  const clean=async()=>{
+    const dump=await page.evaluate(()=>[JSON.stringify(localStorage),JSON.stringify(sessionStorage)].join(' '));
+    assert.ok(!dump.includes(pass),'no saved password');
+    if(native)assert.ok(!/local-[0-9a-f]{8}-|rotate-|mb\.account\.v2|mb\.session|@example\.invalid/.test(dump),'native credentials only in vault');
+  };
+  const menu=async()=>{
+    const button=page.locator('[data-account-menu]:visible');
+    if(await button.count())await button.first().click();
+    else {await page.locator('[data-workspace-menu]').click();await page.locator('[data-manage-accounts]').click();}
+    await page.locator('.identity-panel').waitFor();
+  };
+  async function ready(who,mode=who.type){
+    await page.locator(mode===bs?'[data-business-brand]':'#command-center').first().waitFor();
+    await page.waitForFunction(()=>!document.body.inert && !pendingAccountWrites);
+    const actual=await page.evaluate(()=>({uid:session.user.id,raw:session.accountType,active:session.workspaceProfile||session.accountType,
+      saved:session.savedProfiles,kinds:data.spaces.map(r=>r.kind),kind:data.w.kind}));
+    assert.equal(actual.uid,who.id);
+    assert.equal(actual.raw,who.type);
+    assert.equal(actual.active,mode);
+    if(pair(who))assert.ok(actual.saved.includes(mode));
+    assert.ok(actual.kinds.length && actual.kinds.every(k=>(k==='Business')===(mode===bs)),'only selected workspace type is present');
+    assert.equal(actual.kind==='Business',mode===bs);
+    if(mode===bs){
+      assert.equal(await page.locator('#command-center').count(),0);
+      assert.equal(actual.kinds.length,who===employee?1:2);
+    }else assert.equal(await page.locator('[data-business-brand]').count(),0);
+    await clean();await fit();
+  }
+  async function select(form,mode){
+    await form.waitFor();
+    assert.deepEqual(await form.locator(credentials).evaluateAll(list=>list.map(el=>el.value)),[ps,bs]);
+    const option=form.locator(credentials+'[value="'+mode+'"]');
+    await option.locator('..').click();
+    assert.ok(await option.isChecked());
+    await fit();
+  }
+  async function submit(form,who,mode,password=pass){
+    await select(form,mode);
+    const email=form.locator('[name=email]');
+    if(await email.isEditable())await email.fill(who.email);
+    else assert.equal(await email.inputValue(),who.email);
+    await form.locator('[name=password]').fill(password);
+    await form.locator('[type=submit]').click();
+  }
+  const login=async(who,mode=who.type)=>{await submit(loginForm,who,mode);await ready(who,mode);};
+  const openForm=async()=>{
+    await menu();await page.locator('[data-account-add]').click();
+    const form=page.locator('[data-account-form]');await form.waitFor();return form;
+  };
+  const add=async(who,mode=who.type)=>{
+    const form=await openForm();
+    await submit(form,who,mode);
+    await page.locator(switches(pair(who)?mode:who.id)).waitFor();
+    await fit();await clean();
+  };
+  const change=async(who,mode=who.type)=>{
+    await page.locator(switches(pair(who)?mode:who.id)).click();await ready(who,mode);
+  };
+  const signedOut=async()=>{
+    if(!native)await page.waitForURL(url=>!url.pathname.startsWith('/workspace'));
+    await start();await loginForm.waitFor();
+    assert.equal(await page.locator('[data-account-resume],#command-center,[data-business-brand]').count(),0);
+    if(native)assert.ok(!disk.refreshToken);
+    await clean();
+  };
+  await start(env.initial);
+  return {page,ctx,env,calls,loginForm,login,openForm,add,change,menu,submit,start,signedOut,ready,select,shot,fit,clean,hasVault:()=>!!disk.refreshToken};
+}
+for(const native of [false,true]){
+ const build=native?'Android':'Web';
+ if(process.env.BUILD && build!==process.env.BUILD)continue;
+ test(build+' simulated sign-in and account switching',async t=>{
+  const browser=await require('playwright').chromium.launch({executablePath:process.env.CHROME_BIN,headless:true,
+    args:['--disable-background-networking','--disable-component-update','--host-resolver-rules=MAP * ~NOTFOUND']});
+  t.after(()=>browser.close());
+  const run=async(label,options,fn)=>{
+    if(process.env.CASE&&!new RegExp(process.env.CASE,'i').test(label))return;
+    await t.test(label,async sub=>fn(await fixture(browser,sub,native,options)));
+  };
+  await run('shared flow at 320px, add Business, restore, switch back, sign out',{width:320},async f=>{
+    const {page,calls,select,loginForm,shot,login,openForm,submit,change,ready,menu,signedOut}=f;
+    await select(loginForm,ps);await shot('sign-in');await login(mixed,ps);
+    assert.equal(calls.filter(r=>r.rpc==='business_book').length,0);
+    const form=await openForm();
+    assert.equal(await form.locator(credentials+':checked').inputValue(),bs);await shot('add');
+    await submit(form,mixed,bs);
+    await page.locator(switches(bs)).waitFor();
+    assert.equal(await page.locator('[data-account-add]').count(),0);
+    assert.equal(await page.evaluate(()=>session.workspaceProfile),ps);
+    await change(mixed,bs);
+    await page.locator('[data-company-picker]').selectOption(second.id);
+    await page.locator('[data-business-brand][data-accent=teal]').waitFor();
+    await page.reload();await ready(mixed,bs);
+    assert.equal(await page.locator('[data-company-picker]').inputValue(),second.id);
+    await menu();await change(mixed,ps);
+    assert.deepEqual(calls.filter(r=>r.rpc==='password').map(r=>r.uid),[mixed.id,mixed.id]);
+    await menu();await page.locator('[data-account-out]').click();await signedOut();
+  });
+  await run('Business first, duplicate selection and failed password keep session intact',{},async f=>{
+    const {page,calls,login,openForm,submit,change,menu,shot,select,loginForm,clean}=f;
+    await select(loginForm,bs);await shot('sign-in');await login(mixed,bs);
+    assert.equal(calls.filter(r=>r.rpc==='/rest/v1/bills').length,0);
+    const form=await openForm();
+    assert.equal(await form.locator(credentials+':checked').inputValue(),ps);
+    await shot('add');
+    await submit(form,mixed,bs);
+    await alert(form).waitFor();assert.match(await alert(form).innerText(),/other|already/i);
+    assert.equal(calls.filter(r=>r.rpc==='password').length,1,'already active type is not a second login');
+    await submit(form,mixed,ps,'incorrect-password');
+    await alert(form).filter({hasText:/password|incorrect|invalid/i}).waitFor();
+    assert.equal(await form.locator('[name=password]').inputValue(),'');
+    assert.deepEqual(await page.evaluate(()=>session.savedProfiles),[bs]);await clean();
+    await submit(form,mixed,ps);await page.locator(switches(ps)).waitFor();
+    await change(mixed,ps);await menu();await change(mixed,bs);
+    assert.equal(calls.filter(r=>r.rpc==='password').length,3);
+  });
+  await run('single-purpose login rejects wrong type and allows correction',{width:390},async f=>{
+    const {calls,loginForm,login,submit}=f;
+    await submit(loginForm,owner,ps);await alert(loginForm).waitFor();
+    assert.match(await alert(loginForm).innerText(),/Business/i);
+    assert.ok(!calls.some(c=>c.rpc==='/rest/v1/workspaces'));
+    assert.equal(calls.filter(r=>r.rpc==='/auth/v1/logout').length,1);
+    await login(owner,bs);
+  });
+  await run('separate emails still add, switch, reload, return and sign out independently',{},async f=>{
+    const {page,calls,login,add,ready,menu,change,signedOut}=f;
+    await login(home);await add(owner);
+    assert.equal(await page.evaluate(()=>session.user.id),home.id);
+    await change(owner);await page.reload();await ready(owner);
+    await menu();await change(home);
+    await menu();await page.locator('[data-account-out]').click();
+    await page.locator('[data-account-resume="'+owner.id+'"]').click();await ready(owner);
+    assert.deepEqual(calls.filter(r=>r.rpc==='password').map(r=>r.uid),[home.id,owner.id]);
+    await menu();await page.locator('[data-account-out]').click();await signedOut();
+  });
+  await run('unrelated staff, mixed, duplicate and second Personal cannot join ordinary login',{},async f=>{
+    const {page,login,openForm,submit}=f;
+    await login(home);
+    const form=await openForm();
+    for(const who of [staff,mixed,home,other]) {
+      await submit(form,who,ps);await alert(form).waitFor();
+      await page.waitForFunction(()=>!document.querySelector('[data-account-form][aria-busy]'));
+      assert.equal(await page.evaluate(()=>session.user.id),home.id);
+      assert.equal(await form.locator('[name=password]').inputValue(),'');
+      assert.equal(await page.locator('[data-account-switch]').count(),0);
+    }
+    await submit(form,owner,ps);await alert(form).filter({hasText:/Business/i}).waitFor();
+    await submit(form,owner,bs);await page.locator(switches(owner.id)).waitFor();
+  });
+  await run('employee can only open assigned Business',{},async f=>{
+    const {page,login,submit,loginForm}=f;
+    await submit(loginForm,employee,ps);await alert(loginForm).waitFor();
+    await login(employee,bs);
+    assert.equal(await page.locator('[data-company-picker]').count(),0);
+    assert.deepEqual(await page.evaluate(()=>data.spaces.map(w=>w.id)),[primary.id]);
+  });
+  await run('pre-update saved login obtains scoped Personal view and can add Business',{previous:true},async f=>{
+    const {calls,ready,add,change}=f;
+    await ready(mixed,ps);
+    assert.equal(calls.filter(r=>r.rpc==='password').length,0);
+    await add(mixed,bs);await change(mixed,bs);
+  });
+  await run('confirmed staff customer must complete TOTP before opening Business',{},async f=>{
+    const {page,submit,loginForm,ready,calls,add,change}=f;
+    await submit(loginForm,admin,bs);
+    const challenge=page.locator('[data-staff-code]');
+    await challenge.waitFor();
+    async function code(value) {
+      await challenge.locator('[name=code]').fill(value);
+      await challenge.locator('[type=submit]').click();
+    }
+    await code('000000');await alert(challenge).waitFor();
+    assert.equal(calls.filter(c=>c.rpc==='/rest/v1/workspaces').length,0);
+    await code('216730');await ready(admin,bs);
+    assert.equal(await page.evaluate(()=>session.appAccess.staff_role),'Super Admin');
+    await add(admin,ps);await change(admin,ps);
+    assert.equal(await page.evaluate(()=>session.appAccess.staff_role),'Super Admin');
+    assert.ok(calls.filter(c=>['/rest/v1/workspaces','business_book','/rest/v1/bills'].includes(c.rpc)).every(c=>c.verified));
+  });
+  await run('verification failure and recovery at Add, switch and reload',{},async f=>{
+    const {env,page,submit,login,ready,openForm,change,calls}=f;
+    await login(mixed,ps);const form=await openForm();env.offline=true;
+    await submit(form,mixed,bs);await alert(form).waitFor();
+    assert.deepEqual(await page.evaluate(()=>session.savedProfiles),[ps]);env.offline=false;
+    await submit(form,mixed,bs);await page.locator(switches(bs)).waitFor();
+    env.offline=true;await page.locator(switches(bs)).click();await alert(page.locator('.identity-panel')).waitFor();
+    assert.equal(await page.evaluate(()=>session.workspaceProfile),ps);
+    assert.equal(calls.filter(r=>r.rpc==='business_book').length,0);
+    env.offline=false;await change(mixed,bs);await page.reload();await ready(mixed,bs);
+  });
+  await run('revoked Business membership cannot be reopened by switching',{},async f=>{
+    const {page,env,calls,login,add}=f;
+    await login(mixed,ps);await add(mixed,bs);
+    env.missing.add(bs);await page.locator(switches(bs)).click();
+    await alert(page.locator('.identity-panel')).waitFor();
+    assert.equal(calls.filter(r=>r.rpc==='business_book').length,0);
+    assert.equal(await page.evaluate(()=>session?.workspaceProfile),ps);
+  });
+  await run('offline restore blocks customer data, reconnect resumes last profile',{},async f=>{
+    const {env,page,login,add,change,ready,calls,menu}=f;
+    await login(mixed,ps);await add(mixed,bs);await change(mixed,bs);
+    env.offline=true;
+    const count=calls.filter(r=>r.rpc==='/rest/v1/workspaces').length;
+    await page.reload();
+    const retry=page.locator(native?'#retry-session':'[data-retry]');
+    await retry.waitFor();
+    assert.equal(calls.filter(r=>r.rpc==='/rest/v1/workspaces').length,count);
+    assert.equal(await page.locator('[data-business-brand],#command-center').count(),0);
+    env.offline=false;await retry.click();await ready(mixed,bs);
+    await menu();await change(mixed,ps);
+    assert.equal(calls.filter(r=>r.rpc==='password').length,2);
+  });
+  if(!native)await run('web tabs keep separate views but share one credential and sign-out',{},async f=>{
+    const {page,ctx,login,add,change,ready,menu,calls}=f;
+    await login(mixed,ps);await add(mixed,bs);
+    const peer=await ctx.newPage();await peer.goto(origin+'/workspace/');await peer.locator('#command-center').waitFor();
+    await change(mixed,bs);await peer.reload();await peer.locator('#command-center').waitFor();
+    assert.equal(await peer.evaluate(()=>session.workspaceProfile),ps);
+    await page.reload();await ready(mixed,bs);
+    assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mb.account.v2.')).length),1);
+    await menu();await page.locator('[data-account-out]').click();
+    await peer.locator('#auth-login').waitFor();
+    assert.equal(await peer.locator('#command-center,[data-business-brand]').count(),0);
+    assert.equal(calls.filter(r=>r.rpc==='password').length,2);
+    assert.equal(calls.filter(r=>r.rpc==='/auth/v1/logout').length,2);
+  });
+  if(!native)await run('cross-profile deep link cannot read opposite workspace records',{},async f=>{
+    const {page,calls,login}=f;await login(mixed,bs);
+    await page.goto(origin+'/workspace/?workspace='+personal.id);
+    await page.getByText(/workspace is unavailable/i).first().waitFor();
+    assert.equal(calls.filter(r=>r.rpc==='/rest/v1/bills'||r.rpc==='/rest/v1/payments').length,0);
+    assert.ok(calls.filter(r=>r.rpc==='/rest/v1/workspaces').every(r=>new URLSearchParams(r.where).get('kind')==='eq.Business'));
+    assert.equal(await page.evaluate(()=>session.workspaceProfile),bs);
+  });
+ });
+}

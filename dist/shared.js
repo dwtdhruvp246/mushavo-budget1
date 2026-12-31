@@ -113,7 +113,9 @@ function readWorkspaceResource(name, scope) {
   switch (name) {
     case 'cashAccess': return rpc('cashbook_access',{p_workspace:id}).then(access=>({...access,checkedAt:Date.now()}));
     case 'commandPersonal': return ensureWorkspaceFeature('command-center').then(()=>readCommandPersonal(scope));
-    case 'familyHub': return rpc('family_hub',{p_workspace:id});
+    case 'familyHub': return rpc('family_hub',{p_workspace:id}).then(hub=>
+      scope.workspaceProfile==='personal' && Array.isArray(hub?.invitations)?
+        {...hub,invitations:hub.invitations.filter(invite=>invite.kind!=='Business')}:hub);
     case 'businessAudit': return rpc('business_audit',{p_workspace:id,p_record:null});
     case 'businessBook': return ensureWorkspaceFeature('business-ledger').then(()=>businessLedger.read(name,scope));
     case 'billing': return ensureWorkspaceFeature('workspace-billing').then(()=>readWorkspaceBilling(id));
@@ -145,7 +147,8 @@ function readWorkspaceResource(name, scope) {
     case 'movements': return read(name,scoped+'&order=value_date.desc','',true);
     case 'accounts': return read(name,scoped+'&order=name','',true);
     case 'tickets': return read(name,scoped+'&order=created_at.desc');
-    case 'invoices': return read(name,'&user_id=eq.'+scope.userId);
+    case 'invoices': return read(name,'&user_id=eq.'+scope.userId+
+      (scope.workspaceProfile==='business'?'&plan=eq.Business':scope.workspaceProfile==='personal'?'&plan=in.(Free,Personal,Family)':''));
     case 'invites': return read(name,scoped+'&order=created_at.desc.nullslast','',true);
     case 'prices': return read(name);
     case 'requests':
@@ -363,7 +366,7 @@ const accountClosure = (() => {
   const retention='<p>Shared payments and proof can remain available to authorised members. Restricted financial, audit and support records may be retained. Backups may contain earlier data.</p>';
   let current=null;
   function active(s) {
-    return s&&current===s&&s.host.isConnected&&dlg.open&&s.id===session?.user?.id&&
+    return s&&current===s&&s.host.isConnected&&dlg.open&&s.id===session?.user?.id&&s.profile===session.workspaceProfile&&
       (!s.source||s.source.scope===data&&s.source.visit===workspaceVisit&&data?.userId===s.id&&
         data.w?.id===s.source.key&&data.w.kind===s.source.kind)&&
       (!s.staff||s.role===adminData?.role&&s.id===adminData.userId);
@@ -411,7 +414,8 @@ const accountClosure = (() => {
   }
   function privateCopy(s) {
     s.intent=null;
-    paint(s,'<h3 tabindex="-1">Save a private copy</h3><p>The JSON file includes account details and authorised financial history. It excludes attached files. Save it somewhere private and only share with people you trust.</p>'+
+    paint(s,'<h3 tabindex="-1">Save a private copy</h3><p>The JSON file includes account details and authorised financial history.'+
+      (s.profile?' This includes all workspaces on this sign-in across both Personal &amp; Family and Business.':'')+' It excludes attached files. Save it somewhere private and only share with people you trust.</p>'+
       row(command('export',typeof mobileTransport==='undefined'?'Download JSON':'Save or share JSON','','dark')+back()));
   }
   function membership(s) {
@@ -437,7 +441,7 @@ const accountClosure = (() => {
     s.intent=null;s.source=null;
     const {account,workspaces,requests,notices}=s.snapshot;
     const shared=workspaces.filter(w=>w.kind!=='Personal');
-    const company=session?.accountType==='business';
+    const company=(s.profile||session?.accountType)==='business';
     const open=requests.filter(r=>!['Completed','Cancelled','Expired'].includes(r.status));
     const past=requests.filter(r=>!open.includes(r));
     const inbox=(notices||[]).map(n=>'<li>'+safe(n.message)+' <small>'+safe(stamp(n.at))+'</small></li>').join('');
@@ -446,9 +450,10 @@ const accountClosure = (() => {
       (open.length?open.map(r=>requestCard(r,false)).join(''):'<p>No open requests.</p>')+
       (past.length?'<details><summary>Previous requests ('+past.length+')</summary>'+past.map(r=>requestCard(r,false)).join('')+'</details>':'')+
       (inbox?'<details><summary>Updates ('+notices.length+')</summary><ul>'+inbox+'</ul></details>':'')+
-      (shared.length?'<h3>'+(company?'Business workspaces':'Family and Business')+'</h3><p>Manage a single workspace here. You keep your account and your other workspaces.</p>'+
+      (shared.length?'<h3>'+(company?'Business workspaces':s.profile?'Family workspaces':'Family and Business')+'</h3><p>Manage a single workspace here. You keep your account and your other workspaces.</p>'+
         shared.map(workspaceCard).join(''):'')+
-      '<h3>Delete my account</h3><p>'+(company?'This closes your Business sign-in and any companies you still own. Your separate Personal account stays active.':
+      '<h3>Delete my account</h3><p>'+(s.profile?
+        'Deleting this sign-in removes both Personal &amp; Family and Business access. All workspaces you own will close.':company?'This closes your Business sign-in and any companies you still own. Your separate Personal account stays active.':
         'This includes your Personal workspace and any Family or Business workspaces you still own.')+' You can cancel during the 15-day waiting period.</p>'+
       block(account.blockers)+(account.blockers?.length?'':row(command('account','Review account deletion','','closure-risk'))),message);
   }
@@ -464,7 +469,14 @@ const accountClosure = (() => {
         staffView(s);
       } else {
         if(!result?.account||!Array.isArray(result.workspaces)||!Array.isArray(result.requests))throw Error('Refresh to check your account.');
+        // A single-workspace action is scoped to this view. Account deletion
+        // and export still cover the entire sign-in, including the other view.
         s.snapshot=result;
+        if(s.profile) {
+          const workspaces=result.workspaces.filter(w=>s.profile==='business'?w.kind==='Business':['Family','Personal'].includes(w.kind));
+          const requests=result.requests.filter(r=>r.kind==='account'||workspaces.some(w=>w.id===r.workspace_id));
+          s.snapshot={...result,workspaces,requests,allAffected:result.workspaces};
+        }
         if(s.source?.action==='data')privateCopy(s);
         else if(s.source?.action==='membership')membership(s);
         else home(s,message);
@@ -487,7 +499,7 @@ const accountClosure = (() => {
     }
     if(!staff&&typeof setWorkspaceDrawer==='function')setWorkspaceDrawer(false);
     modal(staff?'Account requests':'Account and workspaces','<section class="closure-view"></section>');
-    const s=current={host:dlg.querySelector('.closure-view'),id,staff,source,role:staff?adminData.role:null,filter:''};
+    const s=current={host:dlg.querySelector('.closure-view'),id,staff,source,profile:session.workspaceProfile,role:staff?adminData.role:null,filter:''};
     const cleanup=()=>{
       // A previous dialog may deliver its queued close after this one opens.
       if(current===s&&dlg.open&&s.host.isConnected)return;
@@ -511,7 +523,9 @@ const accountClosure = (() => {
     s.intent={p_action:action,p_signature:target.signature,...(w?{p_workspace:w.id}:{}),...(offer?{p_id:offer.id}:{})};
     const closing=['account','workspace'].includes(action);
     const impact={
-      account:session?.accountType==='business'?
+      account:s.profile?
+        'You will lose both Personal &amp; Family and Business access. Every workspace you own will close for all members. You will leave all other workspaces.':
+        session?.accountType==='business'?
         'Your Business sign-in will be removed. Every company you own will close for all members. You will leave any company you joined.':
         'Your sign-in and Personal workspace will be removed. Every workspace you own will close for all members. You will leave all other workspaces.',
       workspace:'This workspace will close for everyone. Your other workspaces and your sign-in stay active.',
@@ -521,7 +535,7 @@ const accountClosure = (() => {
     }[action];
     const people=action==='transfer'?'<label>New owner<select name="target" required><option value="">Choose a member</option>'+
       w.members.map(m=>'<option value="'+safe(m.id)+'">'+safe(m.name)+' · '+safe(String(m.id).slice(-8))+'</option>').join('')+'</select></label>':'';
-    const scope=w?'<p><strong>'+itemName(w)+'</strong></p>':'<ul>'+workspaces.map(item=>'<li>'+itemName(item)+(item.owned?' · closes':' · you leave')+'</li>').join('')+'</ul>';
+    const scope=w?'<p><strong>'+itemName(w)+'</strong></p>':'<ul>'+(s.snapshot.allAffected||workspaces).map(item=>'<li>'+itemName(item)+(item.owned?' · closes':' · you leave')+'</li>').join('')+'</ul>';
     paint(s,'<h3 tabindex="-1">'+labels[action]+'</h3>'+scope+
       '<p>'+impact+'</p>'+(closing?'<p>Deletion is permanent after 15 days. Cancel before the scheduled time. Affected members will be notified.</p>':'')+
       (closing||action==='leave'?retention+row(command('download','Download my data')):'')+

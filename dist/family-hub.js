@@ -199,6 +199,7 @@ async function refreshFamilyNotifications(force=false,retry=true) {
   const promise=rpc('family_notifications',{}).then(rows=>{
     if (user!==session?.user?.id || version!==familyNoticeVersion) return [];
     if (token!==session?.access_token) return retry?refreshFamilyNotifications(false,false):[];
+    if(session.workspaceProfile==='personal')rows=rows.filter(row=>row.kind!=='Business');
     familyNoticeCache={user,token,rows,checked:Date.now()};
     applyFamilyCount(rows.length);
     syncFamilyInvitations(rows);
@@ -250,6 +251,11 @@ async function openFamilyNotifications(retry=true) {
       '<div data-inbox-empty role="status" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">'+
       '<path d="M4 17h16c-2-2-2-4-2-7a6 6 0 0 0-12 0c0 3 0 5-2 7Zm6 3a2 2 0 0 0 4 0"/></svg>No notifications</div>');
     const panel=dlg.querySelector?.('[data-inbox-history]');
+    if (scope?.workspaceProfile==='personal' && panel) {
+      panel.replaceChildren();
+      updatePrivateInboxEmpty();
+      return;
+    }
     if (scope?.w && panel) {
       const current=()=>scope===data && user===session?.user?.id && panel.isConnected && dlg.open;
       async function loadHistory(){

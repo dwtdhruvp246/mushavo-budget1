@@ -125,6 +125,10 @@ function authPage(mode,signupPlan='Free',business=null) {
       + '<p class="signup-agreement">By creating an account, you agree to our <a class="pub-link" href="/terms" target="_blank" rel="noopener">Terms of use<span class="pub-sr-only"> (opens in a new tab)</span></a> and acknowledge our <a class="pub-link" href="/privacy" target="_blank" rel="noopener">Privacy policy<span class="pub-sr-only"> (opens in a new tab)</span></a>.</p>';
     action = business?'Create Business account':title;
   } else if (mode === 'login') {
+    if(typeof workspaceProfiles!=='undefined' && typeof userAccounts!=='undefined' && userAccounts){
+      const query=new URLSearchParams(location.search);
+      fields=workspaceProfiles.toggle(query.has('business')?'business':'personal')+fields;
+    }
     fields += field('Password', 'password', 'password', 'id="login-password" autocomplete="current-password"');
     action = title;
   } else if (mode === 'reset') {
@@ -344,9 +348,9 @@ if (type === 'signup') {
 }
 if (type === 'login') {
   const signedIn = await api('/auth/v1/token?grant_type=password', {method:'POST', token:null, body:{email:v.email,password:v.password}});
-  const access = await checkAccess(signedIn);
+  const access = await checkAccess(signedIn,v.workspace_profile);
   const next=new URLSearchParams(location.search).get('next');
-  if (access.customer && next==='invitations') return {redirectTo:deletionProofRequested()?deletionProofEntry:invitationEntry};
+  if (access.customer && !access.staff_mfa_required && next==='invitations') return {redirectTo:deletionProofRequested()?deletionProofEntry:invitationEntry};
   return {redirectTo:landingPath(access,next)};
 }
 if (type==='invitation-verification') {
