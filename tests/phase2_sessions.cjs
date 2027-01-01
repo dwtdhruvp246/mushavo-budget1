@@ -324,7 +324,7 @@ if(process.env.CHROME_BIN)test('Chromium keeps tab selections separate and revok
       if(['/runtime.js','/policy-review.js','/checkout.js'].includes(p))return route.fulfill({
         contentType:'application/javascript',body:read(p.slice(1,-3))});
       const json=(body,status=200)=>route.fulfill({status,json:body});
-      if(p==='/auth/v1/token')return json({access_token:'access-b',refresh_token:'refresh-b',user:{id:'b'}});
+      if(p==='/auth/v1/token')return json({access_token:'access-b',refresh_token:'refresh-b',user:{id:'b',email:'b@example.invalid'}});
       if(p==='/favicon.ico')return route.fulfill({status:204});
       requests.push([p,id]);
       if(p==='/auth/v1/logout')return json({});

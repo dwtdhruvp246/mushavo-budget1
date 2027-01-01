@@ -85,7 +85,7 @@ async function fixture(browser,t,native,options={}){
       }});};
       window.fire=async(event,payload)=>{for(const fn of listeners[event]||[])await fn(payload);};
       window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>'android',isPluginAvailable:k=>!!Capacitor.Plugins[k],Plugins:{
-        App:{addListener:listen,minimizeApp(){},async getInfo(){return {version:'1.3.43',build:'43',id:'com.mushavobudget.app'};}},
+        App:{addListener:listen,minimizeApp(){},async getInfo(){return {version:'1.3.44',build:'44',id:'com.mushavobudget.app'};}},
         MushavoPush:{addListener:listen,status:async()=>({asked:true,enabled:false,bound:false,permission:'denied'}),
           disable:()=>offlineHost('disable'),takeTap:async()=>({})},
         MushavoBiometric:{access:o=>offlineHost('gate',o),screenshots:async()=>({enabled:true}),status:async()=>({enabled:false,available:true})},
@@ -145,14 +145,20 @@ async function fixture(browser,t,native,options={}){
     const ticket=tickets.get(token);
     if(!ticket||revoked.has(token))return deny();
     const {who,verified}=ticket;
-    const challenge=who===admin&&!verified;
+    const challenge=who===admin&&!verified&&!env.noMfa;
     const rpc=p.replace('/rest/v1/rpc/','');
     const request={rpc,uid:who.id,verified,role:who.type,scope:body.w||body.p_workspace,where:url.search};
     calls.push(request);
     if(p==='/auth/v1/logout' && url.search==='?scope=local'){revoked.add(token);return send({});}
-    if(p==='/auth/v1/user')return send({id:who.id,email:who.email,factors:[{id:id(901),factor_type:'totp',status:'verified'}]});
-    if(p==='/auth/v1/factors/'+id(901)+'/challenge')return send({id:id(902)});
-    if(p==='/auth/v1/factors/'+id(901)+'/verify'){
+    if(p==='/auth/v1/user'){
+      const factors=[{id:id(901),factor_type:'totp',status:'verified'}];
+      if(env.multi)factors.push({id:id(903),factor_type:'totp',status:'verified',friendly_name:'Other authenticator'},
+        {id:id(904),factor_type:'totp',status:'unverified'});
+      return send({id:who.id,email:who.email,factors});
+    }
+    const factorPath='/auth/v1/factors/'+id(env.multi?903:901);
+    if(p===factorPath+'/challenge')return send({id:id(902)});
+    if(p===factorPath+'/verify'){
       if(body.code!=='216730'||body.challenge_id!==id(902))return send({message:'Invalid code'},400);
       return send(issue(who,true));
     }
@@ -160,7 +166,8 @@ async function fixture(browser,t,native,options={}){
       ...(challenge?{staff_mfa_required:true}:{})});
     if(rpc==='account_context'){
       if(env.offline)return send({message:'Unable to verify workspace.'},503);
-      return send({user_id:who.id,account_type:who.type,workspace_profiles:challenge?[]:profiles(who)});
+      const scoped=who===admin&&env.noScope?undefined:challenge?[]:profiles(who);
+      return send({user_id:who.id,account_type:who.type,workspace_profiles:scoped});
     }
     if(challenge)return send({message:'Verify your staff sign-in.',details:'staff_mfa_required'},403);
     if(rpc==='policy_acceptance_status')return send({user_id:who.id,terms_version:'2026-12-24.1',privacy_version:'2026-12-26.1',accepted_at:'2026-12-29T00:00:00Z'});
@@ -209,6 +216,20 @@ async function fixture(browser,t,native,options={}){
     assert.ok(!dump.includes(pass),'no saved password');
     if(native)assert.ok(!/local-[0-9a-f]{8}-|rotate-|mb\.account\.v2|mb\.session|@example\.invalid/.test(dump),'native credentials only in vault');
   };
+  async function saved(...expected){
+    const rows=native?(disk.refreshToken?JSON.parse(disk.refreshToken.slice(4)).rows:[]):
+      await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mb.account.v2.')).map(k=>JSON.parse(localStorage[k])));
+    assert.deepEqual(rows.map(r=>r.user.id).sort(),expected.map(w=>w.id).sort());
+    for(const row of rows){
+      assert.ok(!row.pendingProfile,'no pending MFA saved as a second login');
+      if(native)assert.ok(!row.appAccess&&!row.access_token,'no role or bearer token in the phone vault');
+      if(row.user.id===admin.id){
+        if(!env.noMfa)assert.equal(tickets.get(row.refresh_token.replace(/^rotate-/,''))?.verified,true);
+        assert.deepEqual(row.savedProfiles,[bs]);
+      }
+    }
+    await clean();
+  }
   const menu=async()=>{
     const button=page.locator('[data-account-menu]:visible');
     if(await button.count())await button.first().click();
@@ -262,15 +283,31 @@ async function fixture(browser,t,native,options={}){
   const change=async(who,mode=who.type)=>{
     await page.locator(switches(pair(who)?mode:who.id)).click();await ready(who,mode);
   };
+  async function switchLogin(who,mode=who.type){
+    const target=page.locator(switches(who.id));
+    await target.waitFor();
+    assert.ok((await target.innerText()).includes(profileName(mode)));
+    assert.equal(await page.locator('[data-account-add]').count(),0,'both slots occupied');
+    const slots=await page.evaluate(()=>mushavoAccounts.list());
+    assert.equal(slots.length,2);
+    assert.equal(slots.filter(r=>r.active).length,1);
+    assert.ok(slots.some(r=>r.id===who.id&&!r.active&&r.accountType===mode));
+    await target.click();await ready(who,mode);
+    assert.equal(await page.evaluate(()=>session.appAccess.staff_role||null),who===admin?'Super Admin':null);
+    if(pair(who))assert.deepEqual(await page.evaluate(()=>session.savedProfiles),[mode]);
+  }
   const signedOut=async()=>{
-    if(!native)await page.waitForURL(url=>!url.pathname.startsWith('/workspace'));
+    // Do not tear down a WebView that is still signing out. Confirm the app
+    // has returned to sign-in before simulating the next cold start.
+    if(native)await loginForm.waitFor();
+    else await page.waitForURL(url=>!url.pathname.startsWith('/workspace'));
     await start();await loginForm.waitFor();
     assert.equal(await page.locator('[data-account-resume],#command-center,[data-business-brand]').count(),0);
     if(native)assert.ok(!disk.refreshToken);
     await clean();
   };
   await start(env.initial);
-  return {page,ctx,env,calls,loginForm,login,openForm,add,change,menu,submit,start,signedOut,ready,select,shot,fit,clean,hasVault:()=>!!disk.refreshToken};
+  return {page,ctx,env,calls,loginForm,login,openForm,add,change,switchLogin,saved,menu,submit,start,signedOut,ready,select,shot,fit,clean,hasVault:()=>!!disk.refreshToken};
 }
 for(const native of [false,true]){
  const build=native?'Android':'Web';
@@ -289,6 +326,8 @@ for(const native of [false,true]){
     assert.equal(calls.filter(r=>r.rpc==='business_book').length,0);
     const form=await openForm();
     assert.equal(await form.locator(credentials+':checked').inputValue(),bs);await shot('add');
+    assert.equal(await form.locator('[name=email]').inputValue(),mixed.email);
+    assert.ok(await form.locator('[name=email]').isEditable());
     await submit(form,mixed,bs);
     await page.locator(switches(bs)).waitFor();
     assert.equal(await page.locator('[data-account-add]').count(),0);
@@ -381,16 +420,175 @@ for(const native of [false,true]){
     assert.deepEqual(calls.filter(r=>r.rpc==='password').map(r=>r.uid),[home.id,owner.id]);
     await menu();await page.locator('[data-account-out]').click();await signedOut();
   });
-  await run('unrelated staff, mixed, duplicate and second Personal cannot join ordinary login',{},async f=>{
+  await run('different email adds admin Business only after MFA, switches and signs out independently',{width:320},async f=>{
+    const {page,login,openForm,submit,switchLogin,saved,menu,calls,ready,signedOut,shot,fit}=f;
+    await login(home);
+    const form=await openForm();
+    const password=form.locator('[name=password]'),code=form.locator('[name=code]');
+    const settled=()=>page.waitForFunction(()=>!document.querySelector('[data-account-form][aria-busy]'));
+    async function verify(value){
+      await code.fill(value);await form.locator('[type=submit]').click();
+      await settled();
+    }
+    async function pending(){
+      await settled();await saved(home);
+      assert.equal(await page.evaluate(()=>session.user.id),home.id);
+      assert.equal(await password.inputValue(),'');
+      assert.ok(await password.isHidden());
+      assert.equal(await password.evaluate(el=>el.required),false);
+      assert.equal(await page.locator('[data-account-switch]').count(),0);
+      assert.deepEqual(await page.evaluate(()=>mushavoAccounts.list().map(r=>r.id)),[home.id]);
+      assert.ok(!calls.some(r=>r.uid===admin.id && r.rpc==='/rest/v1/workspaces'));
+      assert.ok(!calls.some(r=>r.rpc==='/auth/v1/logout'));
+      assert.ok(await code.isVisible(),await form.innerText());
+      assert.equal(await code.inputValue(),'');
+    }
+    await submit(form,admin,bs);
+    await pending();await fit();await shot('add-business-verification');
+    assert.equal(await page.evaluate(async id=>{
+      try{await mushavoAccounts.switchTo(id);return true;}catch{return false;}
+    },admin.id),false,'a pending login cannot be opened');
+    await verify('000000');
+    await pending();await alert(form).waitFor();
+    assert.doesNotMatch(await alert(form).innerText(),/password/i);
+    assert.ok(calls.some(r=>r.uid===admin.id && r.rpc.endsWith('/verify')));
+    await verify('216730');
+    await page.locator(switches(admin.id)).waitFor();
+    assert.deepEqual(calls.filter(r=>r.rpc==='password').map(r=>r.uid),[home.id,admin.id]);
+    assert.ok(calls.filter(r=>r.rpc.endsWith('/challenge')||r.rpc.endsWith('/verify')).every(r=>r.uid===admin.id));
+    assert.equal(await page.evaluate(()=>session.user.id),home.id);
+    assert.equal(await page.evaluate(()=>session.appAccess.staff_role||null),null);
+    await saved(home,admin);
+    await switchLogin(admin,bs);await page.reload();await ready(admin,bs);
+    await menu();await switchLogin(home);
+    await menu();await page.locator('[data-account-out]').click();
+    await page.locator('[data-account-resume="'+admin.id+'"]').click();await ready(admin,bs);await saved(admin);
+    const dataCalls=calls.filter(r=>r.uid===admin.id && ['/rest/v1/workspaces','business_book','/rest/v1/bills'].includes(r.rpc));
+    assert.ok(dataCalls.some(r=>r.rpc==='business_book'));
+    assert.ok(dataCalls.every(r=>r.verified && r.rpc!=='/rest/v1/bills'));
+    await menu();await page.locator('[data-account-out]').click();await signedOut();
+  });
+  await run('different email cancels pending MFA on Back to accounts and revokes only the candidate',{},async f=>{
+    const {page,login,openForm,submit,saved,calls,ready}=f;
+    await login(home);
+    const form=await openForm();
+    await submit(form,admin,bs);await form.locator('[name=code]').waitFor();
+    assert.ok(!calls.some(r=>r.rpc==='/auth/v1/logout'));
+    await Promise.all([
+      page.waitForResponse(r=>new URL(r.url()).pathname==='/auth/v1/logout' && r.request().method()==='POST'),
+      form.locator('[data-account-back]').click()
+    ]);
+    await page.locator('[data-account-add]').waitFor();
+    assert.deepEqual(calls.filter(r=>r.rpc==='/auth/v1/logout').map(r=>r.uid),[admin.id]);
+    assert.equal(await page.locator('[data-account-switch],[data-account-form]').count(),0);
+    await saved(home);await ready(home);
+  });
+  await run('unverified admin sign-in times out without losing Personal',{},async f=>{
+    const {page,login,openForm,submit,saved,calls}=f;
+    await login(home);
+    const form=await openForm();
+    await page.clock.install();
+    await submit(form,admin,bs);
+    await form.locator('[name=code]').waitFor();
+    await Promise.all([
+      page.waitForResponse(r=>new URL(r.url()).pathname==='/auth/v1/logout' && r.request().method()==='POST'),
+      page.clock.fastForward(121000)
+    ]);
+    await alert(form).filter({hasText:/expired/i}).waitFor();
+    assert.ok(await form.locator('[name=code]').isHidden());
+    assert.ok(await form.locator('[name=password]').isVisible());
+    assert.equal(await page.evaluate(()=>session.user.id),home.id);
+    assert.deepEqual(calls.filter(r=>r.rpc==='/auth/v1/logout').map(r=>r.uid),[admin.id]);
+    await saved(home);
+  });
+  await run('different email resets pending MFA only when the address changes and allows ordinary retry',{},async f=>{
+    const {page,login,openForm,submit,switchLogin,saved,calls}=f;
+    await login(home);
+    const form=await openForm(),email=form.locator('[name=email]'),code=form.locator('[name=code]');
+    await submit(form,admin,bs);await code.waitFor();await code.fill('216730');
+    await email.fill(admin.email);
+    assert.equal(await code.inputValue(),'216730');
+    assert.ok(!calls.some(r=>r.rpc==='/auth/v1/logout'));
+    await Promise.all([
+      page.waitForResponse(r=>new URL(r.url()).pathname==='/auth/v1/logout' && r.request().method()==='POST'),
+      email.fill(owner.email)
+    ]);
+    assert.ok(await code.isHidden());
+    const password=form.locator('[name=password]');
+    assert.ok(await password.isVisible());assert.equal(await password.inputValue(),'');
+    assert.ok(await password.evaluate(el=>el.required));
+    await saved(home);await submit(form,owner,bs);await switchLogin(owner);await saved(home,owner);
+    assert.ok(!calls.some(r=>r.rpc.endsWith('/verify')));
+    assert.deepEqual(calls.filter(r=>r.rpc==='/auth/v1/logout').map(r=>r.uid),[admin.id]);
+  });
+  for(const noMfa of [false,true]){
+    await run('different email with Business-only admin and '+(noMfa?'no enrolled factor':'an enrolled factor'),
+      {noMfa,multi:!noMfa,missing:new Set([ps])},async f=>{
+        const {page,calls,login,openForm,submit,switchLogin,saved,menu}=f;
+        await login(home);
+        const form=await openForm();
+        await submit(form,admin,bs);
+        if(!noMfa){
+          await form.locator('[name=code]').waitFor();await saved(home);
+          const choices=form.locator('select[name=factor]');
+          assert.equal(await choices.locator('option').count(),2,'only verified factors');
+          await choices.selectOption(id(903));
+          await form.locator('[name=code]').fill('216730');
+          await form.locator('[type=submit]').click();
+        }
+        await switchLogin(admin,bs);await saved(home,admin);
+        assert.equal(calls.filter(r=>r.rpc==='password'&&r.uid===admin.id).length,1);
+        assert.equal(calls.filter(r=>r.rpc.endsWith('/verify')).length,noMfa?0:1);
+        await menu();await switchLogin(home);
+      });
+  }
+  await run('different email requires positive workspace confirmation even for admin',{noMfa:true,noScope:true},async f=>{
+    const {page,calls,login,openForm,submit,saved}=f;
+    await login(home);
+    const form=await openForm();
+    await submit(form,admin,bs);await alert(form).waitFor();await saved(home);
+    assert.equal(await page.evaluate(()=>session.user.id),home.id);
+    assert.equal(await page.locator('[data-account-switch]').count(),0);
+    assert.ok(!calls.some(r=>r.uid===admin.id && r.rpc==='/rest/v1/workspaces'));
+  });
+  await run('different email opens mixed Business first and adds Personal',{},async f=>{
+    const {page,login,openForm,submit,switchLogin,menu,saved,calls,signedOut}=f;
+    await login(mixed,bs);
+    const form=await openForm();
+    assert.equal(await form.locator('[name=email]').inputValue(),mixed.email);
+    await submit(form,home,ps);
+    await switchLogin(home);await saved(mixed,home);
+    await menu();await switchLogin(mixed,bs);
+    await menu();
+    page.once('dialog',dlg=>dlg.accept());
+    await page.locator('[data-account-all]').click();await signedOut();
+    assert.deepEqual(calls.filter(r=>r.rpc==='/auth/v1/logout').map(r=>r.uid).sort(),[home.id,mixed.id].sort());
+  });
+  await run('different email adds mixed Business, rechecks membership and keeps Personal on revocation',{},async f=>{
+    const {page,env,calls,login,openForm,submit,switchLogin,menu,saved}=f;
+    await login(home);
+    await submit(await openForm(),mixed,bs);
+    await switchLogin(mixed,bs);await menu();await switchLogin(home);
+    await menu();await saved(home,mixed);env.missing.add(bs);
+    const count=calls.filter(r=>r.uid===mixed.id && r.rpc==='/rest/v1/workspaces').length;
+    await page.locator(switches(mixed.id)).click();
+    await alert(page.locator('.identity-panel')).waitFor();
+    assert.equal(await page.evaluate(()=>session.user.id),home.id);
+    assert.equal(calls.filter(r=>r.uid===mixed.id && r.rpc==='/rest/v1/workspaces').length,count);
+    assert.equal(await page.locator(switches(mixed.id)).count(),0);
+    await saved(home);
+  });
+  await run('staff-only logins, duplicate and second Personal views still rejected',{},async f=>{
     const {page,login,openForm,submit}=f;
     await login(home);
     const form=await openForm();
     for(const who of [staff,mixed,home,other]) {
-      await submit(form,who,ps);await alert(form).waitFor();
+      await submit(form,who,who===staff?bs:ps);await alert(form).waitFor();
       await page.waitForFunction(()=>!document.querySelector('[data-account-form][aria-busy]'));
       assert.equal(await page.evaluate(()=>session.user.id),home.id);
       assert.equal(await form.locator('[name=password]').inputValue(),'');
       assert.equal(await page.locator('[data-account-switch]').count(),0);
+      await f.saved(home);
     }
     await submit(form,owner,ps);await alert(form).filter({hasText:/Business/i}).waitFor();
     await submit(form,owner,bs);await page.locator(switches(owner.id)).waitFor();
@@ -447,6 +645,12 @@ for(const native of [false,true]){
     assert.deepEqual(await page.evaluate(()=>session.savedProfiles),[ps]);
     assert.equal(calls.filter(r=>r.rpc==='business_book').length,0);
     assert.equal(await page.evaluate(()=>session?.workspaceProfile),ps);
+    await page.getByRole('button',{name:'Continue'}).click();
+    await f.menu();
+    assert.equal(await page.locator(switches(bs)).count(),0);
+    await page.locator('[data-account-add]').click();
+    await f.submit(page.locator('[data-account-form]'),owner,bs);
+    await f.switchLogin(owner);
   });
   await run('offline restore blocks customer data, reconnect resumes last profile',{},async f=>{
     const {env,page,login,add,change,ready,calls,menu}=f;

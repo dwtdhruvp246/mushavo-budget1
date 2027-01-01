@@ -6,17 +6,144 @@ const workspaceProfiles=(()=>{
   const valid=v=>v==='personal'||v==='business';
   const label=v=>v==='business'?'Business':'Personal & Family';
   const other=v=>v==='business'?'personal':'business';
-  const mixed=s=>!!s && ['staff','legacy'].includes(s.accountType) &&
-    s.appAccess?.customer===true && !s.appAccess.staff_mfa_required &&
-    Array.isArray(s.workspaceProfiles) && s.workspaceProfiles.includes('personal') &&
-    s.workspaceProfiles.includes('business') && valid(s.workspaceProfile);
+  const sameEmail=(s,email)=>!!email && email.trim().toLowerCase()===s?.user?.email?.trim().toLowerCase();
+  const view=s=>valid(s?.workspaceProfile)?s.workspaceProfile:s?.accountType;
+  const scoped=s=>['staff','legacy'].includes(s?.accountType) && s.appAccess?.customer===true &&
+    !s.appAccess.staff_mfa_required && !s.pendingProfile && valid(s.workspaceProfile) &&
+    Array.isArray(s.workspaceProfiles) && s.workspaceProfiles.includes(s.workspaceProfile) &&
+    Array.isArray(s.savedProfiles) && s.savedProfiles.includes(s.workspaceProfile);
+  const mixed=s=>scoped(s) && s.workspaceProfiles.includes('personal') && s.workspaceProfiles.includes('business');
+  // A saved Android row is only a hint for restoring a sign-in. Before it can
+  // be opened, verify the identity, customer access and selected profile again.
+  const canStore=s=>!!s?.user?.id && !s.pendingProfile && (valid(s.accountType)?
+    !s.workspaceProfile && !s.savedProfiles :
+    ['staff','legacy'].includes(s.accountType) && valid(s.workspaceProfile) &&
+    Array.isArray(s.savedProfiles) && s.savedProfiles.length===1 && s.savedProfiles[0]===s.workspaceProfile);
+  const pairable=s=>canStore(s) && s.appAccess?.customer===true && !s.appAccess.staff_mfa_required &&
+    (valid(s.accountType)? !s.appAccess.staff_role : scoped(s) &&
+      (s.accountType==='staff')===!!s.appAccess.staff_role);
+  function validatePair(a,b){
+    if(![a,b].every(s=>s?.appAccess?pairable(s):canStore(s)))
+      throw Error('Only a verified customer workspace can be added. Staff access alone does not include a workspace.');
+    if(a.user.id===b.user.id)throw Error('This login is already on this device. Choose its other workspace.');
+    if(view(a)!=='business' && view(b)!=='business')
+      throw Error('Two Personal & Family accounts cannot be signed in together. Choose a Business workspace.');
+  }
   const missing=profile=>'No '+label(profile)+' workspace is linked to this email.';
   function checkAdditional(current,email,requested){
-    // Only the active single-purpose login can answer this locally.
-    // Shared logins and other addresses still go through verification.
-    if(!valid(current?.accountType) || !email || email.trim().toLowerCase()!==current.user?.email?.trim().toLowerCase())return;
-    if(valid(requested) && requested!==current.accountType)throw Error(missing(requested));
-    throw Error('You’re already signed in to '+label(current.accountType)+' with this email.');
+    if(mixed(current) || !valid(view(current)) || !sameEmail(current,email))return;
+    if(valid(requested) && requested!==view(current))throw Error(missing(requested));
+    throw Error('You’re already signed in to '+label(view(current))+' with this email.');
+  }
+  // An additional sign-in must never use the open account's token or
+  // refresh path. No temporary credential is persisted while awaiting MFA.
+  async function completeAdditional(raw,profile,verify,code,factor){
+    const first=await verify(raw,null,profile);
+    if(!first.appAccess?.customer)
+      throw Error('This staff login has no customer workspace. Use an email with customer access.');
+    if(!first.appAccess.staff_mfa_required){
+      if(code || factor)throw Error('Verification changed. Reopen Add another account and try again.');
+      if(!pairable(first))throw Error('No eligible customer workspace was confirmed for this login.');
+      return first;
+    }
+    const owner=raw.user.id;
+    const auth=(path,body)=>api('/auth/v1/'+path,{token:raw.access_token,signal:AbortSignal.timeout(15000),
+      ...(body?{method:'POST',body}:{})},false);
+    const user=await auth('user');
+    if(user?.id!==owner)throw Error('The account changed. Please try again.');
+    const factors=(user.factors||[]).filter(f=>f.status==='verified' && f.factor_type==='totp' && f.id)
+      .map((f,i)=>({id:f.id,label:f.friendly_name||'Authenticator '+(i+1)}));
+    if(!factors.length)throw Error('No verified authenticator is available. Contact your account recovery operator.');
+    if(!/^[0-9]{6}$/.test(code) || !factors.some(f=>f.id===factor))
+      throw Object.assign(Error('Verify this sign-in with your authenticator.'),{factors});
+    const path='factors/'+encodeURIComponent(factor);
+    const challenge=await auth(path+'/challenge',{});
+    if(!challenge?.id)throw Error('Could not start verification. Please try again.');
+    let verified;
+    try{verified=await auth(path+'/verify',{challenge_id:challenge.id,code});}
+    catch(e){
+      if([400,401,403,422].includes(e.status))throw Object.assign(Error('Code not accepted. Try a new authenticator code.'),{retryCode:true});
+      throw e;
+    }
+    if(!verified?.access_token || !verified.refresh_token || verified.user && verified.user.id!==owner)
+      throw Error('Could not confirm the verified account. Please try again.');
+    // Retain the latest candidate for local revocation if any following check fails.
+    Object.assign(raw,verified,{user:verified.user||raw.user});
+    const result=await verify(raw,null,profile);
+    if(result.user.id!==owner || result.accountType!==first.accountType || !pairable(result) || view(result)!==profile)
+      throw Error('Workspace access could not be confirmed after verification. Please sign in again.');
+    return result;
+  }
+  // Pending MFA belongs only to this open form. Keep the candidate grant in
+  // memory for at most two minutes, never in either saved account or the DOM.
+  function verification(revoke){
+    let pending;
+    const timeout='Verification expired. Enter the password again.';
+    function reset(form){
+      if(!form?.elements?.code)return;
+      form.querySelector('[data-account-verification]')?.remove();
+      const pass=form.elements.password;
+      pass.value='';pass.required=true;pass.closest('label').hidden=false;
+      form.querySelector('p').textContent='Sign in to your other account. You’ll stay here until you switch.';
+      form.querySelector('[type=submit]').textContent='Add account';
+    }
+    function clear(){
+      const prior=pending;
+      if(!prior)return;
+      clearTimeout(prior.timer);
+      pending=null;
+      return prior;
+    }
+    function cancel(expired=false){
+      const old=clear();
+      if(!old)return;
+      void revoke(old.raw);
+      reset(old.form);
+      if(expired && old.form.isConnected){
+        const alert=old.form.querySelector('[role=alert]');
+        alert.textContent=timeout;alert.hidden=false;
+      }
+    }
+    function changed(form){
+      if(pending?.form===form && (!sameEmail(pending.raw,form.elements.email.value) ||
+          pending.profile!==form.elements.workspace_profile.value))cancel();
+    }
+    function take(form,owner,profile,email){
+      if(!form?.elements?.code)return;
+      if(!pending || pending.form!==form || pending.owner!==owner || !form.isConnected || !dlg.open ||
+          pending.profile!==profile || !sameEmail(pending.raw,email) || Date.now()>=pending.until){
+        cancel();reset(form);throw Error(timeout);
+      }
+      return clear();
+    }
+    function hold(error,raw,form,owner,profile,prior){
+      if(!form?.isConnected || !dlg.open || !dlg.contains(form) || !raw?.access_token ||
+         owner!==session?.user?.id || raw.user?.id===owner || raw.access_token===session.access_token ||
+         !(error.factors || (error.retryCode && prior)))return false;
+      const until=prior?.until||Date.now()+120000;
+      if(until<=Date.now())return false;
+      cancel();
+      pending={raw,form,owner,profile,until,timer:setTimeout(()=>cancel(true),until-Date.now())};
+      return true;
+    }
+    return {cancel,changed,take,hold,reset};
+  }
+  function promptForCode(form,factors){
+    const field=document.createElement('div');
+    field.className='fields';
+    field.dataset.accountVerification='';
+    const options=factors.map(f=>'<option value="'+safe(f.id)+'">'+safe(f.label)+'</option>').join('');
+    field.innerHTML=(factors.length===1?'<input type="hidden" name="factor" value="'+safe(factors[0].id)+'">':
+      '<label>Authenticator<select name="factor">'+options+'</select></label>')+
+      '<label>Authenticator code<input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>';
+    form.querySelector('[data-account-verification]')?.remove();
+    form.querySelector('[role=alert]').before(field);
+    const pass=form.elements.password;
+    pass.value='';pass.required=false;pass.closest('label').hidden=true;
+    form.querySelector('p').textContent='Enter the six-digit code from the authenticator app for this email.';
+    form.querySelector('[type=submit]').textContent='Verify and add account';
+    const line=form.querySelector('[role=alert]');
+    line.hidden=true;line.textContent='';
   }
   const toggle=(selected='personal')=>{
     if(!valid(selected))selected='personal';
@@ -65,7 +192,8 @@ const workspaceProfiles=(()=>{
     const saved=Array.isArray(prior?.savedProfiles)?prior.savedProfiles.filter(p=>profiles.includes(p)):[];
     return {...result,workspaceProfile:view,workspaceProfiles:profiles,savedProfiles:[...new Set([view,...saved])]};
   }
-  return Object.freeze({apply,checkAdditional,mixed,label,other,toggle});
+  return Object.freeze({apply,checkAdditional,mixed,label,other,toggle,view,scoped,sameEmail,
+    canStore,pairable,validatePair,completeAdditional,promptForCode,verification});
 })();
 
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -341,6 +469,8 @@ async function checkAccess(candidate,requested='') {
   if(!staff&&access?.customer!==true || context?.user_id!==id || session.accountType!==context.account_type ||
      (context.account_type==='staff')!==staff)throw sessionError(accountUnavailable,'account_unavailable');
   const next=workspaceProfiles.apply({...session,appAccess:access},context,session);
+  if(savedSession.paired && (!workspaceProfiles.pairable(next) || next.workspaceProfile!==session.workspaceProfile ||
+     next.appAccess.staff_role!==session.appAccess?.staff_role))throw sessionError(accountUnavailable,'account_unavailable');
   const save=next.workspaceProfile!==session.workspaceProfile || next.pendingProfile!==session.pendingProfile ||
     JSON.stringify(next.savedProfiles)!==JSON.stringify(session.savedProfiles);
   if(save)await savedSession.persist(next);

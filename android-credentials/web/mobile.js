@@ -280,7 +280,7 @@ window.addEventListener('pageshow',event=>{
 // The web console expects /admin in history. Capacitor serves its own local
 // HTML entry for that page so staff and workspace handlers never run together.
 function profileLanding(){
-  return typeof workspaceProfiles!=='undefined' && workspaceProfiles.mixed(session) &&
+  return typeof workspaceProfiles!=='undefined' && workspaceProfiles.scoped(session) &&
     session?.appAccess?.customer===true && !session.appAccess.staff_mfa_required &&
     ['personal','business'].includes(session.workspaceProfile);
 }

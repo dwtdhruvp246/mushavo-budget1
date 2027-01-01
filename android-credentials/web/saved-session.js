@@ -10,14 +10,14 @@ const savedSession=(()=>{
   let rows=[],active='',head='',opened=false,stopped=false,operating=false,starting=false;
   let queue=Promise.resolve(),retrying=false,epoch=0;
   const uid=s=>s?.user?.id;
+  const proof=workspaceProfiles.verification(revoke);
   const lookup=id=>rows.find(r=>uid(r)===id);
   const entries=()=>rows;
   const profileName=p=>p==='personal'||p==='business';
   const mixed=s=>!!s && workspaceProfiles.mixed(s) && profileName(s.workspaceProfile) &&
     s.appAccess?.customer===true && !s.appAccess.staff_mfa_required;
   const view=s=>profileName(s?.workspaceProfile)?s.workspaceProfile:s?.accountType;
-  const pairable=r=>['personal','business'].includes(r?.accountType) &&
-    (!r.appAccess || r.appAccess.customer===true && !r.appAccess.staff_role && !r.appAccess.staff_mfa_required);
+  const {pairable,canStore}=workspaceProfiles;
   const blocked=()=>stopped || leaving || !window.phoneLock || window.phoneLock.blocked() || document.hidden;
   const isCurrent=id=>!!id && !stopped && active===id && uid(session)===id;
   const busy=()=>blocked() || !!pendingAccountWrites || globalThis.unsavedWork?.hasPending?.() ||
@@ -46,8 +46,7 @@ const savedSession=(()=>{
   }
   function validate(list,id) {
     if(list.length>2 || id && !list.some(r=>uid(r)===id))throw Error(message);
-    if(list.length===2 && (!list.every(pairable)||uid(list[0])===uid(list[1])||list.every(r=>r.accountType==='personal')))
-      throw Error('Use two different customer accounts, including at least one Business account. Staff and existing combined logins must be used on their own.');
+    if(list.length===2)workspaceProfiles.validatePair(list[0],list[1]);
   }
   function unpack(record) {
     if(!record || !record.userId && !record.refreshToken)return {list:[],id:''};
@@ -63,6 +62,7 @@ const savedSession=(()=>{
     return {list,id:parsed.id};
   }
   function hide(){
+    proof.cancel();
     ++loadGeneration;
     data=adminData=null;
     window.phonePolicy?.clear();
@@ -146,7 +146,11 @@ const savedSession=(()=>{
     // Persist the rotated credential before the access check, including on a temporary outage.
     await upsert({...row,...fresh,accountType:row.accountType});
     const verified=await verify(fresh,row);guard(rev);
-    if(rows.length>1 && (!pairable(verified)||row.accountType!==verified.accountType))throw expired();
+    // Never restore a saved customer shortcut as a staff console, another
+    // workspace or an unverified sign-in, even after its companion signs out.
+    if((rows.length>1 || row.workspaceProfile) &&
+       (row.accountType!==verified.accountType || view(row)!==view(verified) ||
+        rows.length>1 && !pairable(verified)))throw expired();
     return verified;
   }
   async function revoke(s) {
@@ -164,6 +168,7 @@ const savedSession=(()=>{
       try {
         next=await verify(value,null,requested); guard(rev);
         if(session || active)throw changed();
+        if(rows.length && !lookup(uid(next)))workspaceProfiles.validatePair(rows[0],next);
         await upsert(next,true);
       }catch(e){if(!stopped && value.access_token)await revoke(value);throw e;}
       guard(rev);setSession(next,true);
@@ -187,29 +192,36 @@ const savedSession=(()=>{
       // Prune its shortcut immediately, even if the app stays open.
       await upsert(current);guard(rev);
       setSession(current,true);
-      root.querySelectorAll('[data-account-menu],[data-manage-accounts]').forEach(b=>b.remove());
+      if(!pairable(current))root.querySelectorAll('[data-account-menu],[data-manage-accounts]').forEach(b=>b.remove());
       throw sessionError('The other workspace is no longer available. You’re still signed in to '+
         workspaceProfiles.label(profile)+'.','profile_removed');
     }
     return current;
   }
-  async function add({email,password,profile=''}){
+  async function add({email,password,profile='',code='',factor='',form=null}){
     return exclusive(async rev=>{
       requireIdle();guard(rev);
-      const owner=active,shared=mixed(session),original=view(session);
-      if((!shared&&!pairable(session))||!isCurrent(owner)||rows.length!==1)throw changed();
+      const owner=active,original=view(session);
+      const shared=mixed(session) && workspaceProfiles.sameEmail(session,email);
+      if(!isCurrent(owner))throw changed();
+      if(rows.length!==1 || session.savedProfiles?.length>1)
+        throw Error('Sign out of an account before adding another.');
+      if(!shared && !pairable(session))throw changed();
       workspaceProfiles.checkAdditional(session,email,profile);
       if(shared){
-        if(email.trim().toLowerCase()!==session.user.email?.trim().toLowerCase())
-          throw Error('Use the same email to add your other workspace. Sign out first to use a different login.');
         if(profile!==workspaceProfiles.other(original)||session.savedProfiles?.includes(profile))
           throw Error('Choose the other workspace type for this email.');
       }
+      const prior=proof.take(form,owner,profile,email);
       let raw;
       try{
-        raw=await api('/auth/v1/token?grant_type=password',{method:'POST',token:null,
+        raw=prior?.raw||await api('/auth/v1/token?grant_type=password',{method:'POST',token:null,
           body:{email,password},signal:AbortSignal.timeout(15000)},false);
-        const next=await verify(raw,null,profile);
+        requireIdle();guard(rev);
+        if(!workspaceProfiles.sameEmail(raw,email) || shared!==(uid(raw)===owner))throw changed();
+        const next=shared ? await verify(raw,null,profile) :
+          await workspaceProfiles.completeAdditional(raw,profile,verify,code,factor);
+        requireIdle();guard(rev);
         if(shared){
           // The password grant proves this identity. Never replace a verified
           // staff session (or its second factor) with the temporary grant.
@@ -227,14 +239,22 @@ const savedSession=(()=>{
           setSession(saved,true);
           return {id:profile,accountType:profile,active:false};
         }
-        if(uid(next)===owner || !pairable(next))throw Error('Use a different Personal or Business customer account.');
-        const current=await verify(session,session);
+        if(!workspaceProfiles.sameEmail(next,email) || uid(next)===owner)throw changed();
+        if(session.expires_at && Date.now()>=session.expires_at*1000)await refreshSession();
         requireIdle();guard(rev);
-        if(!isCurrent(owner)||current.accountType!==session.accountType||!pairable(current))throw changed();
+        const before=session;
+        const current=await verify(before,before);
+        requireIdle();guard(rev);
+        if(!isCurrent(owner)||session.access_token!==before.access_token||view(current)!==original||
+           current.accountType!==before.accountType||current.appAccess.staff_role!==before.appAccess.staff_role)throw changed();
         validate([current,next],owner);
         await upsert(next);
-        return {accountType:next.accountType};
-      }catch(e){if(raw?.access_token && !stopped && raw.access_token!==session?.access_token)await revoke(raw);throw e;}
+        return {accountType:view(next)};
+      }catch(e){
+        if(!stopped && proof.hold(e,raw,form,owner,profile,prior))throw e;
+        if(raw?.access_token && !stopped && raw.access_token!==session?.access_token)await revoke(raw);
+        throw e;
+      }
     });
   }
   async function unlink(){
@@ -263,13 +283,14 @@ const savedSession=(()=>{
         return;
       }
       const row=lookup(id),previous=active;
-      if(!row||id===active||!pairable(row)||active && (!isCurrent(active)||!pairable(session)))throw changed();
+      if(!row||id===active||!canStore(row)||active && (!isCurrent(active)||!pairable(session)))throw changed();
       let next;
       try{next=await refreshRow(row,rev);}
       catch(e){if(invalid(e)&&!stopped)await drop(id);throw e;}
-      if(!pairable(next)||next.accountType!==row.accountType){await drop(id);throw expired();}
+      if(!pairable(next)||next.accountType!==row.accountType||view(next)!==view(row)){await drop(id);throw expired();}
       requireIdle();guard(rev);
       if(active!==previous)throw changed();
+      if(active)workspaceProfiles.validatePair(session,next);
       const detached=await unlink();
       requireIdle();guard(rev);
       await upsert(next,true);
@@ -419,7 +440,7 @@ const savedSession=(()=>{
       const warning=params.get('signout')==='local'?
         '<p role="status">Signed out on this device. Server sign-out could not be confirmed.</p>':'';
       if(params.has('next') && params.get('next')!=='reminder')return warning;
-      const rows=entries().filter(pairable);
+      const rows=entries().filter(canStore);
       if(!rows.length)return warning;
       return warning+'<section class="identity-panel identity-resume" aria-label="Saved sign-ins">'+
         '<h2>Continue with a saved account</h2>'+rows.map(row=>
@@ -428,8 +449,9 @@ const savedSession=(()=>{
         '<p class="identity-other">Or sign in with your email</p></section>';
     }
     function show(message='') {
+      proof.cancel();
       if(!customer())return;
-      const shared=mixed(session),target=workspaceProfiles.other(view(session));
+      const shared=rows.length===1 && mixed(session),target=workspaceProfiles.other(view(session));
       const other=shared?(session.savedProfiles?.includes(target)?{user:session.user,accountType:target}:null):
         entries().find(r=>uid(r)!==uid(session));
       const select=other?'<button type="button" class="identity-row" data-account-switch="'+safe(shared?target:uid(other))+'">'+
@@ -438,7 +460,7 @@ const savedSession=(()=>{
       modal('Accounts','<div class="identity-panel"><p class="identity-caption">On this device</p>'+
         '<div class="identity-row identity-current">'+rowInfo(session,true)+'<span class="identity-state">Current</span></div>'+
         select+'<p class="identity-help">'+(shared?
-          (other?'Both workspaces use this sign-in. Signing out closes both.':'Add your other workspace with the same email and password.'):
+          (other?'Both workspaces use this sign-in. Signing out closes both.':'You can add your other workspace or sign in with a different email.'):
           (other?'Both accounts stay signed in when you switch.':'Keep up to two accounts signed in. Use your other email address.'))+'</p>'+
         '<p role="status" class="identity-result">'+safe(message)+'</p>'+notice+
         '<div class="identity-footer"><button type="button" data-account-out>'+(shared&&other?'Sign out of both workspaces':'Sign out of this account')+'</button>'+
@@ -450,9 +472,9 @@ const savedSession=(()=>{
       const shared=mixed(session);
       modal('Add another account','<form class="identity-panel fields" method="post" data-account-form data-filter-form>'+
         workspaceProfiles.toggle(workspaceProfiles.other(view(session)))+
-        '<p>'+(shared?'Use the same email and password to add the other workspace.':'Sign in to your other account. You’ll stay in your current account until you switch.')+'</p>'+
+        '<p>'+(shared?'Keep this email for your other workspace, or enter a different account’s email.':'Sign in to your other account. You’ll stay in your current account until you switch.')+'</p>'+
         '<label>Email<input type="email" name="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" '+
-        (shared?'value="'+safe(session.user.email)+'" readonly ':'')+'required></label>'+
+        (shared?'value="'+safe(session.user.email)+'" ':'')+'required></label>'+
         '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>'+
         notice+'<button type="submit" class="dark">Add account</button>'+
         '<button type="button" data-account-back>Back to accounts</button></form>');
@@ -474,13 +496,21 @@ const savedSession=(()=>{
     async function perform(panel,operation) {
       if(!panel?.isConnected || panel.hasAttribute('aria-busy'))return;
       const owner=uid(session);
-      const controls=[...panel.querySelectorAll('button,input'),dlg.querySelector('[data-close]')].filter(Boolean);
+      const controls=[...panel.querySelectorAll('button,input,select'),dlg.querySelector('[data-close]')].filter(Boolean);
       panel.setAttribute('aria-busy','true');
       controls.forEach(b=>b.disabled=true);
       try {await operation();}
       catch(error) {
         if(uid(session)!==owner || !panel.isConnected)return;
-        if(panel.matches('[data-account-form]'))panel.elements.password.value='';
+        if(panel.matches('[data-account-form]')){
+          panel.elements.password.value='';
+          if(panel.elements.code)panel.elements.code.value='';
+          if(error.factors){
+            workspaceProfiles.promptForCode(panel,error.factors);
+            return;
+          }
+          if(!error.retryCode){proof.cancel();proof.reset(panel);}
+        }
         if(error.code==='profile_removed'){
           modal('Accounts','<div class="identity-panel"><p role="alert">'+safe(error.message)+
             '</p><button type="button" class="dark" data-close>Continue</button></div>');
@@ -496,12 +526,15 @@ const savedSession=(()=>{
       } finally {
         panel?.removeAttribute('aria-busy');
         controls.forEach(b=>b.disabled=false);
+        if(panel?.isConnected && panel.elements?.code)panel.elements.code.focus();
       }
     }
     document.addEventListener('cancel',event=>{
       if(event.target===dlg && dlg.querySelector('.identity-panel[aria-busy]'))event.preventDefault();
     },true);
+    window.addEventListener('pagehide',()=>proof.cancel());
     document.addEventListener('close',event=>{
+      if(event.target===dlg && !dlg.open)proof.cancel();
       // Drop closed forms and previews so an old company or sign-in cannot
       // remain attached to the shared dialog after navigation.
       if(event.target===dlg && !dlg.open && dlg.querySelector('.identity-panel,[data-brand-form]'))dlg.replaceChildren();
@@ -511,17 +544,19 @@ const savedSession=(()=>{
       if((name!=='email' && name!=='workspace_profile') || !form?.matches('[data-account-form],[data-form="login"]'))return;
       const line=form.querySelector('[role=alert]');
       if(line){line.hidden=true;line.textContent='';}
+      if(form.matches('[data-account-form]'))proof.changed(form);
     },true);
     document.addEventListener('submit',event=>{
       const f=event.target;
       if(!f.matches?.('[data-account-form]'))return;
       event.preventDefault();
       if(!customer() || !dlg.open || !dlg.contains(f))return;
+      proof.changed(f);
       const email=f.elements.email.value.trim().toLowerCase();
       const password=f.elements.password.value,profile=f.elements.workspace_profile.value;
-      const shared=mixed(session);
+      const shared=mixed(session) && workspaceProfiles.sameEmail(session,email);
       void perform(f,async()=>{
-        const added=await add({email,password,profile});
+        const added=await add({email,password,profile,form:f,code:f.elements.code?.value,factor:f.elements.factor?.value});
         f.elements.password.value='';
         if(dlg.open && f.isConnected)show(kind(added)+(shared?' workspace':' account')+' added. Select Switch to open it.');
       });
@@ -554,13 +589,13 @@ const savedSession=(()=>{
   }
 
   const menu=createMenu();
-  const controls=Object.freeze({isCurrent,list:()=>mixed(session)?
+  const controls=Object.freeze({isCurrent,list:()=>rows.length===1 && mixed(session)?
     session.savedProfiles.map(id=>({id,accountType:id,active:id===session.workspaceProfile})):
-    rows.map(r=>({id:uid(r),accountType:r.accountType,active:uid(r)===active})),
+    rows.map(r=>({id:uid(r),accountType:view(r),active:uid(r)===active})),
     switchTo,signOut,add});
   return Object.freeze({start,login,persist,signOut,lockedExit,abandon,pause,resume,menu,controls,flush:async()=>{await queue;if(stopped)throw changed();},
     isCurrent,assertCurrent:id=>{if(!isCurrent(id))throw changed();},
-    get active(){return active;},get opened(){return opened;},get stopped(){return stopped;},get operating(){return operating;}});
+    get active(){return active;},get paired(){return rows.length>1;},get opened(){return opened;},get stopped(){return stopped;},get operating(){return operating;}});
 })();
 const userAccounts=savedSession.menu;
 globalThis.mushavoAccounts=savedSession.controls;
