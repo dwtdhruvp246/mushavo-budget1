@@ -11,6 +11,11 @@ const people=['personal','business','legacy','staff','staff','business','persona
 const [home,owner,mixed,admin,staff,employee,other]=people;
 const pass='Example-password-76';
 const ps='personal',bs='business';
+const profileName=mode=>mode===ps?'Personal & Family':'Business';
+function checkMissing(message,mode){
+  assert.ok(message.startsWith('No '+profileName(mode)+' workspace is linked to this email.'),message);
+  assert.doesNotMatch(message,/already signed in/i);
+}
 const primary={id:id(110),name:'Cedar Works',kind:'Business',plan:'Business',currency:'USD',paid_through:'2099-01-01',
   business_setup_complete:true,business_preferences:{brand:{initials:'CW',accent:'plum'}},suspended:false,seats:4,additional_currencies:[]};
 const second={...primary,id:id(111),name:'Orchid Company',business_preferences:{brand:{initials:'OC',accent:'teal'}}};
@@ -80,7 +85,7 @@ async function fixture(browser,t,native,options={}){
       }});};
       window.fire=async(event,payload)=>{for(const fn of listeners[event]||[])await fn(payload);};
       window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>'android',isPluginAvailable:k=>!!Capacitor.Plugins[k],Plugins:{
-        App:{addListener:listen,minimizeApp(){},async getInfo(){return {version:'1.3.42',build:'42',id:'com.mushavobudget.app'};}},
+        App:{addListener:listen,minimizeApp(){},async getInfo(){return {version:'1.3.43',build:'43',id:'com.mushavobudget.app'};}},
         MushavoPush:{addListener:listen,status:async()=>({asked:true,enabled:false,bound:false,permission:'denied'}),
           disable:()=>offlineHost('disable'),takeTap:async()=>({})},
         MushavoBiometric:{access:o=>offlineHost('gate',o),screenshots:async()=>({enabled:true}),status:async()=>({enabled:false,available:true})},
@@ -315,14 +320,56 @@ for(const native of [false,true]){
     await change(mixed,ps);await menu();await change(mixed,bs);
     assert.equal(calls.filter(r=>r.rpc==='password').length,3);
   });
-  await run('single-purpose login rejects wrong type and allows correction',{width:390},async f=>{
-    const {calls,loginForm,login,submit}=f;
-    await submit(loginForm,owner,ps);await alert(loginForm).waitFor();
-    assert.match(await alert(loginForm).innerText(),/Business/i);
-    assert.ok(!calls.some(c=>c.rpc==='/rest/v1/workspaces'));
-    assert.equal(calls.filter(r=>r.rpc==='/auth/v1/logout').length,1);
-    await login(owner,bs);
-  });
+  for(const [current,alternate] of [[home,owner],[owner,home]]){
+    await run(current.type+' same email distinguishes missing workspace and duplicate at 320px',{width:320},async f=>{
+      const {page,calls,login,openForm,select,submit,change,fit,clean}=f;
+      await login(current);
+      const form=await openForm();
+      const same={email:'  '+current.email.toUpperCase()+'  '};
+      for(const mode of [alternate.type,current.type,alternate.type]){
+        await select(form,mode);
+        assert.equal(await alert(form).count(),0,'changing the toggle clears the previous error');
+        await submit(form,same,mode);
+        await alert(form).waitFor();
+        await page.waitForFunction(()=>!document.querySelector('[data-account-form][aria-busy]'));
+        const message=await alert(form).innerText();
+        if(mode===current.type){
+          assert.match(message,/already signed in/i);
+          assert.ok(message.includes(profileName(mode)),message);
+        }else checkMissing(message,mode);
+        assert.equal(await form.locator('[name=password]').inputValue(),'');
+        assert.equal(await page.locator('[data-account-switch]').count(),0);
+        assert.deepEqual(await page.evaluate(()=>[session.user.id,session.workspaceProfile||session.accountType]),[current.id,current.type]);
+        assert.deepEqual(calls.filter(r=>r.rpc==='password').map(r=>r.uid),[current.id]);
+        assert.equal(calls.filter(r=>r.rpc==='/auth/v1/logout').length,0);
+        await clean();await fit();
+      }
+      await form.locator('[name=email]').fill(alternate.email);
+      assert.equal(await alert(form).count(),0,'editing the email clears the previous error');
+      await submit(form,alternate,alternate.type);
+      await page.locator(switches(alternate.id)).waitFor();
+      assert.equal(await page.evaluate(()=>session.user.id),current.id);
+      await change(alternate);
+      assert.deepEqual(calls.filter(r=>r.rpc==='password').map(r=>r.uid),[current.id,alternate.id]);
+      assert.equal(calls.filter(r=>r.rpc==='/auth/v1/logout').length,0);
+    });
+    await run(current.type+' single-purpose login rejects wrong type and allows correction',{width:390},async f=>{
+      const {calls,loginForm,login,submit,select}=f;
+      await submit(loginForm,current,alternate.type,'incorrect-password');
+      await alert(loginForm).waitFor();
+      assert.doesNotMatch(await alert(loginForm).innerText(),/Business|Personal|workspace|linked to this email/i);
+      await submit(loginForm,current,alternate.type);
+      await alert(loginForm).filter({hasText:/workspace is linked/}).waitFor();
+      const message=await alert(loginForm).innerText();
+      checkMissing(message,alternate.type);
+      await select(loginForm,current.type);
+      assert.equal(await alert(loginForm).count(),0,'correcting the workspace clears the sign-in error');
+      assert.ok(message.includes(profileName(current.type)),message);
+      assert.ok(!calls.some(c=>c.rpc==='/rest/v1/workspaces'));
+      assert.equal(calls.filter(r=>r.rpc==='/auth/v1/logout').length,1);
+      await login(current);
+    });
+  }
   await run('separate emails still add, switch, reload, return and sign out independently',{},async f=>{
     const {page,calls,login,add,ready,menu,change,signedOut}=f;
     await login(home);await add(owner);

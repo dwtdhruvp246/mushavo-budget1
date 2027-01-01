@@ -10,6 +10,14 @@ const workspaceProfiles=(()=>{
     s.appAccess?.customer===true && !s.appAccess.staff_mfa_required &&
     Array.isArray(s.workspaceProfiles) && s.workspaceProfiles.includes('personal') &&
     s.workspaceProfiles.includes('business') && valid(s.workspaceProfile);
+  const missing=profile=>'No '+label(profile)+' workspace is linked to this email.';
+  function checkAdditional(current,email,requested){
+    // Only the active single-purpose login can answer this locally.
+    // Shared logins and other addresses still go through verification.
+    if(!valid(current?.accountType) || !email || email.trim().toLowerCase()!==current.user?.email?.trim().toLowerCase())return;
+    if(valid(requested) && requested!==current.accountType)throw Error(missing(requested));
+    throw Error('You’re already signed in to '+label(current.accountType)+' with this email.');
+  }
   const toggle=(selected='personal')=>{
     if(!valid(selected))selected='personal';
     const icons={
@@ -36,7 +44,7 @@ const workspaceProfiles=(()=>{
     // selector cannot provision a company or turn an employee into an owner.
     if(valid(next.accountType)){
       if(requested && requested!==next.accountType)
-        throw Error('This sign-in uses '+label(next.accountType)+'. Choose that workspace and sign in again.');
+        throw Error(missing(requested)+' Choose '+label(next.accountType)+' to sign in.');
       return result;
     }
     const available=context?.workspace_profiles;
@@ -50,14 +58,14 @@ const workspaceProfiles=(()=>{
       return result;
     }
     if(selected&&!profiles.includes(selected)){
-      if(requested)throw Error('This sign-in has no '+label(selected)+' workspace. Choose '+label(profiles[0])+' to continue.');
+      if(requested)throw Error(missing(selected)+' Choose '+label(profiles[0])+' to sign in.');
       if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
     }
     const view=profiles.includes(selected)?selected:profiles[0];
     const saved=Array.isArray(prior?.savedProfiles)?prior.savedProfiles.filter(p=>profiles.includes(p)):[];
     return {...result,workspaceProfile:view,workspaceProfiles:profiles,savedProfiles:[...new Set([view,...saved])]};
   }
-  return Object.freeze({apply,mixed,label,other,toggle});
+  return Object.freeze({apply,checkAdditional,mixed,label,other,toggle});
 })();
 
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

@@ -198,6 +198,7 @@ const savedSession=(()=>{
       requireIdle();guard(rev);
       const owner=active,shared=mixed(session),original=view(session);
       if((!shared&&!pairable(session))||!isCurrent(owner)||rows.length!==1)throw changed();
+      workspaceProfiles.checkAdditional(session,email,profile);
       if(shared){
         if(email.trim().toLowerCase()!==session.user.email?.trim().toLowerCase())
           throw Error('Use the same email to add your other workspace. Sign out first to use a different login.');
@@ -505,6 +506,12 @@ const savedSession=(()=>{
       // remain attached to the shared dialog after navigation.
       if(event.target===dlg && !dlg.open && dlg.querySelector('.identity-panel,[data-brand-form]'))dlg.replaceChildren();
     },true);
+    document.addEventListener('input',event=>{
+      const {name,form}=event.target;
+      if((name!=='email' && name!=='workspace_profile') || !form?.matches('[data-account-form],[data-form="login"]'))return;
+      const line=form.querySelector('[role=alert]');
+      if(line){line.hidden=true;line.textContent='';}
+    },true);
     document.addEventListener('submit',event=>{
       const f=event.target;
       if(!f.matches?.('[data-account-form]'))return;
@@ -513,10 +520,6 @@ const savedSession=(()=>{
       const email=f.elements.email.value.trim().toLowerCase();
       const password=f.elements.password.value,profile=f.elements.workspace_profile.value;
       const shared=mixed(session);
-      if(!shared && email===session.user.email?.trim().toLowerCase()) {
-        f.elements.password.value='';
-        return report(f,'This account is already signed in. Use a different email address.');
-      }
       void perform(f,async()=>{
         const added=await add({email,password,profile});
         f.elements.password.value='';

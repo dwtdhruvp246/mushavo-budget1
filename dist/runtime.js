@@ -10,6 +10,14 @@ const workspaceProfiles=(()=>{
     s.appAccess?.customer===true && !s.appAccess.staff_mfa_required &&
     Array.isArray(s.workspaceProfiles) && s.workspaceProfiles.includes('personal') &&
     s.workspaceProfiles.includes('business') && valid(s.workspaceProfile);
+  const missing=profile=>'No '+label(profile)+' workspace is linked to this email.';
+  function checkAdditional(current,email,requested){
+    // Only the active single-purpose login can answer this locally.
+    // Shared logins and other addresses still go through verification.
+    if(!valid(current?.accountType) || !email || email.trim().toLowerCase()!==current.user?.email?.trim().toLowerCase())return;
+    if(valid(requested) && requested!==current.accountType)throw Error(missing(requested));
+    throw Error('You’re already signed in to '+label(current.accountType)+' with this email.');
+  }
   const toggle=(selected='personal')=>{
     if(!valid(selected))selected='personal';
     const icons={
@@ -36,7 +44,7 @@ const workspaceProfiles=(()=>{
     // selector cannot provision a company or turn an employee into an owner.
     if(valid(next.accountType)){
       if(requested && requested!==next.accountType)
-        throw Error('This sign-in uses '+label(next.accountType)+'. Choose that workspace and sign in again.');
+        throw Error(missing(requested)+' Choose '+label(next.accountType)+' to sign in.');
       return result;
     }
     const available=context?.workspace_profiles;
@@ -50,14 +58,14 @@ const workspaceProfiles=(()=>{
       return result;
     }
     if(selected&&!profiles.includes(selected)){
-      if(requested)throw Error('This sign-in has no '+label(selected)+' workspace. Choose '+label(profiles[0])+' to continue.');
+      if(requested)throw Error(missing(selected)+' Choose '+label(profiles[0])+' to sign in.');
       if(prior?.workspaceProfile)throw sessionError('Workspace access changed. Sign in again.','account_unavailable');
     }
     const view=profiles.includes(selected)?selected:profiles[0];
     const saved=Array.isArray(prior?.savedProfiles)?prior.savedProfiles.filter(p=>profiles.includes(p)):[];
     return {...result,workspaceProfile:view,workspaceProfiles:profiles,savedProfiles:[...new Set([view,...saved])]};
   }
-  return Object.freeze({apply,mixed,label,other,toggle});
+  return Object.freeze({apply,checkAdditional,mixed,label,other,toggle});
 })();
 
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -346,6 +354,7 @@ function createAccountSessions() {
       assertCurrent(id);
       checkIdle();
       if(entries().length!==1)throw Error('Sign out of an account before adding another.');
+      workspaceProfiles.checkAdditional(session,email,profile);
       const current=await verifiedStored(id);
       checkSharedAccess(current);
       const shared=mixed(current)&&mixed(session);
@@ -442,7 +451,7 @@ function createAccountSessions() {
         select+'<p class="identity-help">'+(shared?
           (other?'One login covers both workspaces. Signing out closes both.':'Use the same email and password to add your other workspace.'):
           other?'Both accounts stay signed in when you switch.':
-          'Keep up to two accounts signed in. Use a separate email for Business.')+'</p>'+
+          'Keep up to two accounts signed in. Use your other email address.')+'</p>'+
         '<p role="status" class="identity-result">'+safe(message)+'</p>'+notice+
         '<div class="identity-footer"><button type="button" data-account-out>'+ (shared&&other?'Sign out of both workspaces':'Sign out of this account')+'</button>'+
         (other&&!shared?'<button type="button" data-account-all>Sign out of both accounts</button>':'')+'</div></div>');
@@ -509,6 +518,12 @@ function createAccountSessions() {
       // remain attached to the shared dialog after navigation.
       if(event.target===dlg && !dlg.open && dlg.querySelector('.identity-panel,[data-brand-form]'))dlg.replaceChildren();
     },true);
+    document.addEventListener('input',event=>{
+      const {name,form}=event.target;
+      if((name!=='email' && name!=='workspace_profile') || !form?.matches('[data-account-form],[data-form="login"]'))return;
+      const line=form.querySelector('[role=alert]');
+      if(line){line.hidden=true;line.textContent='';}
+    },true);
     document.addEventListener('submit',event=>{
       const f=event.target;
       if(!f.matches?.('[data-account-form]'))return;
@@ -516,10 +531,6 @@ function createAccountSessions() {
       if(!customer() || !dlg.open || !dlg.contains(f))return;
       const email=f.elements.email.value.trim().toLowerCase();
       const password=f.elements.password.value;
-      if(!mixed(session) && email===session.user.email?.trim().toLowerCase()) {
-        f.elements.password.value='';
-        return report(f,'This account is already signed in. Use a different email address.');
-      }
       void perform(f,async()=>{
         const added=await add({email,password,profile:f.elements.workspace_profile?.value});
         f.elements.password.value='';
