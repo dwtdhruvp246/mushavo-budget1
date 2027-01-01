@@ -126,10 +126,16 @@ const savedSession=(()=>{
     const id=uid(value);
     if(!id || !value.access_token || !value.refresh_token)throw expired();
     const call=name=>api('/rest/v1/rpc/'+name,{method:'POST',body:{},token:value.access_token,signal:AbortSignal.timeout(15000)},false);
-    const access=await call('app_access');
+    // Independent self checks use the same token. Preserve access denial priority
+    // even when context fails first or access is revoked during the request.
+    const accessRequest=call('app_access');
+    const contextRequest=call('account_context').then(context=>({context}),error=>({error}));
+    const access=await accessRequest;
     const staff=access?.staff_mfa_required===true || ['Super Admin','Finance','Support'].includes(access?.staff_role);
     if(!staff && access?.customer!==true)throw sessionError(accountUnavailable,'account_unavailable');
-    const context=await call('account_context');
+    const result=await contextRequest;
+    if('error' in result)throw result.error;
+    const context=result.context;
     if(context?.user_id!==id || !['personal','business','legacy','staff'].includes(context.account_type) ||
        (context.account_type==='staff')!==staff)throw sessionError(accountUnavailable,'account_unavailable');
     return workspaceProfiles.apply({...value,appAccess:access,accountType:context.account_type},context,previous,requested);

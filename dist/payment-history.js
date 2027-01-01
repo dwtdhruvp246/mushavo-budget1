@@ -211,7 +211,7 @@ pageForms.set('edit-payment',async (_,v,f)=>{
     p_name:bill.purchase?v.name:null,p_category:bill.purchase?v.category:null});
   if (data!==scope || session?.user?.id!==scope.userId) return;
   if (dlg.open && dlg.contains(f)) dlg.close();
-  await workspace();
+  await workspace({savedScope:scope,change:'payments'});
   notify('Payment updated.');
 });
 
@@ -314,7 +314,7 @@ async function savePaymentAction(type,v,f) {
     p_cancel:cancel,p_reason:cancel?reason:null});
   if(data!==ctx.scope || session?.user?.id!==ctx.scope.userId)return;
   if(dlg.open && dlg.contains(f))dlg.close();
-  await workspace();
+  await workspace({savedScope:ctx.scope,change:'payments'});
   notify(ctx.payment?'Payment reversed. The original entry is in history.':'Payment deleted. History kept.');
 }
 pageForms.set('archive-payment',savePaymentAction);

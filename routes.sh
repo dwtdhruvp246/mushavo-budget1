@@ -64,6 +64,9 @@ node tests/financial_views.cjs
 node tests/payment_dates.cjs
 node tests/workspace_day.cjs
 node tests/traffic_budget.cjs
+node tests/workspace_speed.cjs
+node tests/saved_refresh.cjs
+node tests/page_batches.cjs
 node tests/estimated_payments.cjs
 node tests/payment_drafts.cjs
 node tests/cashbook_edits.cjs

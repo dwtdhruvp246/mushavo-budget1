@@ -1014,7 +1014,10 @@ function beginWorkspaceRead(section) {
   const userId = session.user.id;
   const profile = session.workspaceProfile || null;
   // A pre-update session may acquire its first profile during checkAccess.
-  const verifyFirst = !!profile || ['legacy','staff'].includes(session.accountType);
+  // Renew an expired session before starting provisional reads. Otherwise each
+  // resource can enqueue another credential check behind the same session lock.
+  const verifyFirst = !!profile || ['legacy','staff'].includes(session.accountType) ||
+    !!(session.expires_at && Date.now() >= session.expires_at*1000);
   const selected = wantedWorkspaceId();
   if (openingWorkspace?.generation === generation && openingWorkspace.userId === userId &&
       openingWorkspace.profile === profile && openingWorkspace.selected === selected && Date.now() - openingWorkspace.startedAt < workspaceFreshMs) {
@@ -1031,6 +1034,9 @@ function beginWorkspaceRead(section) {
     globalThis.MUSHAVO_CONFIG.businessOnboarding===true && (profile||session.accountType)==='business';
   const switchingCompany=businessPilot && existing && selected!==data.w.id;
   const provisional = existing && !verifyFirst && !businessPilot ? {w:existing,spaces:data.spaces,userId,pending:new Map()} : null;
+  // Only static scripts can start early. Company records still wait for access and membership.
+  if(existing && !provisional && workspaceSections(existing.kind,undefined,existing).includes(section))
+    ensureWorkspaceFeature(workspaceFeature(section,existing.kind)).catch(()=>{});
   const readSpaces = () => api(q('workspaces?select=*&order=kind.desc'+
     (session.workspaceProfile==='business'?'&kind=eq.Business':session.workspaceProfile==='personal'?'&kind=in.(Personal,Family)':'')));
   const stage = {userId,generation,selected,profile,startedAt:Date.now(),provisional};
@@ -1274,6 +1280,7 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       const role=await rpc('member_role',{w:scope.w.id});
       if (visit!==workspaceVisit || data!==scope || scope.generation!==loadGeneration) return;
       if (!role) { showUnavailableWorkspaceLink(section); return; }
+      if (scope.w.kind==='Family' && !Object.hasOwn(scope,'role'))scope.role=role;
       if (scope.role && role!==scope.role) {
         return showWorkspaceSection({refresh:true,navigation,scrollTop});
       }
@@ -1300,6 +1307,10 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
       if (navigation) focusWorkspaceSection(scrollTop);
       await Promise.all([ensureWorkspaceFeature(feature),...missing.map(name => loadWorkspaceResource(name,scope))]);
       if (visit !== workspaceVisit || data !== scope || scope.generation !== loadGeneration) return;
+    }
+    if (scope.w.kind==='Family' && Object.hasOwn(scope,'role') && !scope.role) {
+      data=null;
+      throw Error('This family is no longer available to this account.');
     }
     if ((detail || section==='Settings') && scope.w.kind!=='Personal' && !scope.role) { showUnavailableWorkspaceLink(section); return; }
     if (subscriptionLink) {
@@ -1375,15 +1386,41 @@ async function showWorkspaceSection({refresh = false, navigation = false, scroll
   }
 }
 
-// Called on first entry and after writes; discard old snapshots before re-reading server state.
-function workspace() {
+// After a confirmed financial write, keep only the current, still-fresh
+// workspace context. Never renew its access timestamp or reuse changed rows.
+function refreshSavedResources(scope,change) {
+  if(!scope?.w || scope!==data || !freshWorkspace() || openingWorkspace ||
+     !scope.pending || scope.pending.size || scope.ratesLoading || scope.checkedAt>Date.now() ||
+     session.appAccess?.customer!==true || session.appAccess.staff_mfa_required || scope.staffMfaRequired)return false;
+  const {w}=scope, section=tab();
+  if(w.suspended || w.paid_through && !(Date.parse(w.paid_through)>Date.now()) ||
+     w.next_seats_at && Date.parse(w.next_seats_at)<=Date.now())return false;
+  let affected;
+  if(change==='payments' && ['Personal','Family'].includes(w.kind) &&
+     (section==='Dashboard' || section==='Payments' || section==='Cashbook' && w.kind==='Personal')) {
+    affected=['bills','payments','movements','commandPersonal','cashAccess'];
+    if(w.kind==='Family')affected.push('role','roster','familyHub','billing');
+  } else if(change==='book' && w.kind==='Business' && w.paid_through && w.business_setup_complete!==false &&
+            scope.role && scope.businessBook && !scope.businessBook.read_only &&
+            !['Audit History','Settings','Team','Subscription & Billing'].includes(section)) {
+    // A member must resolve their current role before the company book is read.
+    affected=['role','businessReadRole','businessBook','businessAudit','invites','roster','billing'];
+  } else return false;
+  const next={...scope,pending:new Map()};
+  for(const key of affected)delete next[key];
+  data=next;
+  return true;
+}
+
+// Called on first entry and after writes; only confirmed saves can use the current context.
+function workspace({savedScope,change}={}) {
   if (session?.workspaceProfile==='business') sessionStorage.removeItem('mb.intent');
   const intent = sessionStorage.getItem('mb.intent');
   if (intent && !location.search) {
     history.replaceState(null,'','/workspace?tab=Subscription&price='+encodeURIComponent(intent));
     sessionStorage.removeItem('mb.intent');
   }
-  return showWorkspaceSection({refresh:true});
+  return showWorkspaceSection({refresh:!refreshSavedResources(savedScope,change)});
 }
 
 async function switchToWorkspaceScreen(id, section, {refresh=false, userNavigation=false,companyDetails=false}={}) {
@@ -1441,6 +1478,7 @@ function prepareWorkspaceLink(event) {
   ensureWorkspaceFeature(workspaceFeature(section,data.w.kind)).catch(()=>{});
 }
 document.addEventListener('pointerover',prepareWorkspaceLink);
+document.addEventListener('pointerdown',prepareWorkspaceLink,{passive:true});
 document.addEventListener('focusin',prepareWorkspaceLink);
 window.addEventListener?.('popstate', () => {
   if (isWorkspaceRoute()) {

@@ -177,7 +177,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }
     verifyPlanBack(payload('assets/public/mobile.js').toString());
-    if(['1.3.41','1.3.42','1.3.43','1.3.44','1.3.45'].includes(newest)){
+    if(['1.3.41','1.3.42','1.3.43','1.3.44','1.3.45','1.3.46'].includes(newest)){
       // Match every source used in the account release to the actual signed package.
       for(const file of fs.readdirSync('android-credentials/web')){
         const packaged=payload('assets/public/'+file);

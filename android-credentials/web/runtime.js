@@ -462,11 +462,18 @@ async function checkAccess(candidate,requested='') {
   const id=session?.user?.id;
   if(!id)throw sessionError('Please sign in again.','session_expired');
   savedSession.assertCurrent(id);
-  const access=await api('/rest/v1/rpc/app_access',{method:'POST',body:{},signal:AbortSignal.timeout(15000)});
-  const context=await api('/rest/v1/rpc/account_context',{method:'POST',body:{},signal:AbortSignal.timeout(15000)});
+  const accessRequest=api('/rest/v1/rpc/app_access',{method:'POST',body:{},signal:AbortSignal.timeout(15000)});
+  const contextRequest=api('/rest/v1/rpc/account_context',{method:'POST',body:{},signal:AbortSignal.timeout(15000)})
+    .then(context=>({context}),error=>({error}));
+  const access=await accessRequest;
   savedSession.assertCurrent(id);
   const staff=access?.staff_mfa_required===true||['Super Admin','Finance','Support'].includes(access?.staff_role);
-  if(!staff&&access?.customer!==true || context?.user_id!==id || session.accountType!==context.account_type ||
+  if(!staff && access?.customer!==true)throw sessionError(accountUnavailable,'account_unavailable');
+  const result=await contextRequest;
+  savedSession.assertCurrent(id);
+  if('error' in result)throw result.error;
+  const context=result.context;
+  if(context?.user_id!==id || session.accountType!==context.account_type ||
      (context.account_type==='staff')!==staff)throw sessionError(accountUnavailable,'account_unavailable');
   const next=workspaceProfiles.apply({...session,appAccess:access},context,session);
   if(savedSession.paired && (!workspaceProfiles.pairable(next) || next.workspaceProfile!==session.workspaceProfile ||
@@ -507,14 +514,23 @@ async function read(table, query='', embed='', allPages=false) {
     const ordered=path+',id&limit=500';
     const first=await api(ordered,{headers:{Prefer:'count=exact'},withTotal:true});
     rows=first.rows;
-    const ids=new Set(rows.map(row=>row.id));
+    const ids=new Set(rows.map(row=>row.id)), size=rows.length;
+    const changed=()=>Error('The records changed during loading. Please retry.');
+    if(ids.size!==size || size>first.total || !size && first.total>0)throw changed();
+    // Respect the actual server cap. Fetch only two more pages at once and
+    // merge in offset order, rejecting partial or overlapping responses.
     while(rows.length<first.total) {
-      const next=await api(ordered+'&offset='+rows.length);
-      if(!next.length || rows.length+next.length>first.total || next.some(row=>ids.has(row.id))) {
-        throw Error('The records changed during loading. Please retry.');
+      const offsets=[rows.length];
+      if(rows.length+size<first.total)offsets.push(rows.length+size);
+      const pages=await Promise.all(offsets.map(offset=>api(ordered+'&offset='+offset)));
+      for(const page of pages) {
+        if(page.length!==Math.min(size,first.total-rows.length))throw changed();
+        for(const row of page) {
+          if(ids.has(row.id))throw changed();
+          ids.add(row.id);
+          rows.push(row);
+        }
       }
-      for(const row of next)ids.add(row.id);
-      rows.push(...next);
     }
   } else rows=await api(path);
   if (column) for (const row of rows) {

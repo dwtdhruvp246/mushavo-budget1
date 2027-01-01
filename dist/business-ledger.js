@@ -1787,10 +1787,10 @@ const businessLedger = (() => {
     }
     return `<div class="biz-screen">${notice}${html}</div>`;
   }
-  async function refresh(message,scope) {
+  async function refresh(message,scope,financial=false) {
     if(data!==scope)return;
     if(dlg.open)dlg.close();
-    await workspace();if(message)notify(message);
+    await workspace(financial?{savedScope:scope,change:'book'}:undefined);if(message)notify(message);
   }
   async function saveSetup(currentForm,mode) {
     requireWritable();
@@ -2467,7 +2467,7 @@ const businessLedger = (() => {
     if(cancel&&(reason.replace(/\s/g,'').length<2||reason.length>500))
       throw Error('Enter a reason for cancelling the balance between 2 and 500 characters.');
     await rpc('archive_payment_schedule',{p_workspace:v.workspace,p_bill:v.bill,p_cancel:cancel,p_reason:reason,p_through:through});
-    await refresh('Payment deleted. Its history is still available.',scope);
+    await refresh('Payment deleted. Its history is still available.',scope,true);
   });
   registerDialogSave('biz-end-schedule',async(_,v)=>{
     requireWritable();
@@ -2478,7 +2478,7 @@ const businessLedger = (() => {
     const reason=(v.reason||'').trim();
     if(reason.replace(/\s/g,'').length<2||reason.length>500)throw Error('Enter a reason for ending this schedule.');
     await rpc('end_business_schedule',{p_workspace:v.workspace,p_bill:v.bill,p_through:v.through,p_reason:reason});
-    await refresh('Schedule ends after '+labelDate(v.through)+'. Earlier balances are preserved.',scope);
+    await refresh('Schedule ends after '+labelDate(v.through)+'. Earlier balances are preserved.',scope,true);
   });
   registerDialogSave('biz-account',async(_,values)=>{
     requireWritable();
@@ -2486,7 +2486,7 @@ const businessLedger = (() => {
     if(!finance()||scope.w.id!==workspaceId)throw Error('Reopen the account in the correct workspace.');
     const payload=operation==='check'?checkedValues(book().cashbook,args):args;
     await rpc('business_account_action',{p_workspace:workspaceId,p_id:key,p_action:operation,p_values:payload});
-    await refresh(operation==='transfer'?'Transfer recorded.':'Account record saved.',scope);
+    await refresh(operation==='transfer'?'Transfer recorded.':'Account record saved.',scope,true);
   });
 
   pageForms.set('biz-company',reviewCompany);
@@ -2525,7 +2525,7 @@ const businessLedger = (() => {
     if(v.workspace!==scope.w.id || !canWithdraw(findRecord('request/'+v.record)))throw Error('Refresh and reopen your pending submission.');
     if(!reason || reason.length<2 || reason.length>500)throw Error('Enter a reason between 2 and 500 characters.');
     await rpc('withdraw_business_request',{p_workspace:scope.w.id,p_request:v.record,p_reason:reason});
-    await refresh('Submission withdrawn.',scope);
+    await refresh('Submission withdrawn.',scope,true);
   });
   registerDialogSave('biz-record',async(_,v,f)=>{
     requireWritable();
@@ -2561,14 +2561,14 @@ const businessLedger = (() => {
     }
     if(restart_bill&&scope===data)supplierView('Active');
     if(attach_receipt)return businessReceipts.afterSave(scope,key,kind,values,refresh);
-    await refresh('Company record saved.',scope);
+    await refresh('Company record saved.',scope,true);
   });
   registerDialogSave('biz-command',async(_,v)=>{
     requireWritable();
     const scope=data,{key,operation,attach_receipt,...values}=v;
     await rpc('business_record',{p_workspace:scope.w.id,p_id:key,p_action:operation,p_values:values});
     if(attach_receipt&&operation==='settle')return businessReceipts.afterSave(scope,key,operation,values,refresh);
-    await refresh(operation==='reverse_settlement'?'Payment record reversed.':'Company record updated.',scope);
+    await refresh(operation==='reverse_settlement'?'Payment record reversed.':'Company record updated.',scope,true);
   });
   registerDialogSave('biz-proof',(_,v,f)=>businessReceipts.attach(f,refresh));
   registerDialogSave('biz-revise-budget',async(_,v,f)=>{
@@ -2585,14 +2585,14 @@ const businessLedger = (() => {
     if(revision!==b.revision+1)throw Error('Revision unconfirmed. Refresh the budget to check its history.');
     revisionForms.delete(f);
     if(data===draft.scope&&session?.user?.id===draft.user&&book()===draft.source&&dlg.contains(f))
-      await refresh('Budget revised.',draft.scope);
+      await refresh('Budget revised.',draft.scope,true);
   });
   registerDialogSave('biz-budget',async(_,v)=>{
     requireWritable();
     const scope=data;
     await post(q('budgets'),{workspace_id:scope.w.id,month:v.month+'-01',currency:v.currency,amount:v.amount});
     if(data===scope)filtersByScreen.set(filterKey('Budgets'),{period:'all'});
-    await refresh('Budget saved.',scope);
+    await refresh('Budget saved.',scope,true);
   });
   document.addEventListener('change',e=>{
     const el=e.target,form=el.form,formName=form?.dataset.form;

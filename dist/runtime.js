@@ -370,11 +370,17 @@ function createAccountSessions() {
     const id=uid(value);
     if(!id || !value.access_token)throw loginAgain();
     const call=name=>api('/rest/v1/rpc/'+name,{method:'POST',body:{},token:value.access_token,signal:deadline()},false);
-    const access=await call('app_access');
+    // Independent self checks use the same token. Preserve access denial priority
+    // even when context fails first or access is revoked during the request.
+    const accessRequest=call('app_access');
+    const contextRequest=call('account_context').then(context=>({context}),error=>({error}));
+    const access=await accessRequest;
     const staff=access?.staff_mfa_required===true || ['Super Admin','Finance','Support'].includes(access?.staff_role);
     if(!staff && access?.customer!==true)throw sessionError(accountUnavailable,'account_unavailable');
     // Both calls use the same token. Migration 120 permits the context check during staff MFA.
-    const context=await call('account_context');
+    const result=await contextRequest;
+    if('error' in result)throw result.error;
+    const context=result.context;
     if(context?.user_id!==id || !['personal','business','legacy','staff'].includes(context.account_type) ||
         (context.account_type==='staff')!==staff)throw sessionError(accountUnavailable,'account_unavailable');
     const next=workspaceProfiles.apply({...value,appAccess:access,accountType:context.account_type},context,previous,requested);
@@ -956,9 +962,17 @@ function backendUrl(path) {
   if (!config?.url || !config.key) throw Error('This preview has no connected test workspace. Account and data features are unavailable.');
   return config.url + path;
 }
-let refreshRequest;
+let refreshRequest, accountRenewal;
 async function refreshSession() {
-  if(accountSessions)return accountSessions.refresh();
+  // Simultaneous expired reads for the exact same session share one renewal.
+  // A profile change, sign-out or token rotation cannot reuse this request.
+  if(accountSessions) {
+    const owner=session;
+    if(owner && accountRenewal?.owner===owner)return accountRenewal.request;
+    const pending=accountRenewal={owner,request:accountSessions.refresh()};
+    try { return await pending.request; }
+    finally { if(accountRenewal===pending)accountRenewal=null; }
+  }
   if (refreshRequest) return refreshRequest;
   const previous = session;
   refreshRequest = (async () => {
@@ -1095,14 +1109,23 @@ async function read(table, query='', embed='', allPages=false) {
     const ordered=path+',id&limit=500';
     const first=await api(ordered,{headers:{Prefer:'count=exact'},withTotal:true});
     rows=first.rows;
-    const ids=new Set(rows.map(row=>row.id));
+    const ids=new Set(rows.map(row=>row.id)), size=rows.length;
+    const changed=()=>Error('The records changed during loading. Please retry.');
+    if(ids.size!==size || size>first.total || !size && first.total>0)throw changed();
+    // Respect the actual server cap. Fetch only two more pages at once and
+    // merge in offset order, rejecting partial or overlapping responses.
     while(rows.length<first.total) {
-      const next=await api(ordered+'&offset='+rows.length);
-      if(!next.length || rows.length+next.length>first.total || next.some(row=>ids.has(row.id))) {
-        throw Error('The records changed during loading. Please retry.');
+      const offsets=[rows.length];
+      if(rows.length+size<first.total)offsets.push(rows.length+size);
+      const pages=await Promise.all(offsets.map(offset=>api(ordered+'&offset='+offset)));
+      for(const page of pages) {
+        if(page.length!==Math.min(size,first.total-rows.length))throw changed();
+        for(const row of page) {
+          if(ids.has(row.id))throw changed();
+          ids.add(row.id);
+          rows.push(row);
+        }
       }
-      for(const row of next)ids.add(row.id);
-      rows.push(...next);
     }
   } else rows=await api(path);
   if (column) for (const row of rows) {

@@ -535,7 +535,7 @@ pageForms.set('cash-payment',async(_,v,f)=>{
   if(data!==scope || scope.userId!==session?.user?.id)return;
   if(dlg.open && dlg.contains(f))dlg.close();
   if(tab()==='Cashbook')selectCashAccount(picker.account.id);
-  await workspace();
+  await workspace({savedScope:scope,change:'payments'});
   notify(message);
 });
 function openCashForm(kind,selectedId) {

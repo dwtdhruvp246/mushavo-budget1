@@ -577,7 +577,7 @@ async function commandSave(type,v,f) {
   }
   delete f.dataset.refreshOnClose;
   if(dlg.open)dlg.close();
-  await workspace();
+  await workspace({savedScope:origin,change:'payments'});
   notify(type==='cc-schedule'?'Schedule saved.':'Payment saved.');
 }
 for (const type of ['cc-schedule','cc-purchase','cc-record']) pageForms.set(type,commandSave);
