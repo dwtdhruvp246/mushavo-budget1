@@ -590,18 +590,28 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       expect(doc().querySelectorAll(cb).length===3,'Cashbook fixture entries were lost');
       for(const width of [320,390,480,620,720,721,850,1440]) {
         await resize(width);
-        const picker=rect('.cb-picker'),balance=rect('.cb-balance'),i=rect(income),o=rect(expense);
-        expect(width<=720 ? balance.top>=picker.bottom-1 : balance.left>=picker.right-1,'Cashbook account/balance layout at '+width);
-        expect(i.top===o.top && o.left>=i.right-1,'Cashbook entry controls separated at '+width);
+        const picker=rect('.cb-selection label'),balance=rect('.cb-balance'),i=rect(income),o=rect(expense);
+        expect(balance.left>=picker.right-1 || balance.top>=picker.bottom-1,'Cashbook account overlaps balance at '+width);
+        expect(q('.cb-selection').contains(q('.cb-balance')) && q('.cb-selection').textContent.includes('Balance today'),
+          'Cashbook account and balance must share one summary');
+        expect(i.top===o.top && o.left>=i.right-1 && i.bottom<=rect(cb).top,'Cashbook entry controls misplaced at '+width);
         if(width<=480) {
-          const details=rect('.cb-row .cb-details'), row=q('.cb-row');
-          for(const [selector,label] of [['.cb-in','Cash In'],['.cb-out','Cash Out']]) {
-            const cell=row.querySelector(selector), caption=cell.querySelector('.cb-amount-label');
-            expect(cell.getBoundingClientRect().top>=details.bottom-1 && visible(caption) && caption.textContent===label &&
-              cell.scrollWidth<=cell.clientWidth+1,'Cashbook '+label+' does not fit below its details at '+width+'px');
+          // Each transaction now has one visible movement and a separate running balance.
+          const labels=['Transfer out','Cash Out','Cash In'];
+          for(const [index,row] of [...doc().querySelectorAll(cb)].entries()) {
+            const details=row.querySelector('.cb-details').getBoundingClientRect();
+            const cells=[...row.querySelectorAll('.cb-in,.cb-out,.cb-transfer')].filter(visible);
+            expect(cells.length===1 && cells[0].classList.contains('cb-value'),'Missing or duplicate movement at '+width);
+            const running=row.querySelector('.cb-running');
+            for(const [cell,label] of [[cells[0],labels[index]],[running,'Balance after']]) {
+              const caption=cell.querySelector('.cb-amount-label'), box=cell.getBoundingClientRect();
+              expect(visible(cell) && visible(caption) && caption.textContent===label &&
+                cell.scrollWidth<=cell.clientWidth+1 && (box.top>=details.bottom-1 || box.left>=details.right-1),
+                'Cashbook '+label+' is missing or overlaps details at '+width+'px');
+            }
+            expect(running.getBoundingClientRect().top>=cells[0].getBoundingClientRect().bottom-1,
+              'Balance and movement overlap at '+width);
           }
-          expect(details.left<=rect('.cb-row .cb-in').left+1 && details.right>=rect('.cb-row .cb-out').right-1,
-            'Cashbook details do not get the full row at '+width+'px');
         }
         const available=Math.min(1180,rect('#workspace-content').width);
         expect(rect('#cashbook-ledger').width>=available-2,'Cashbook only filled part of its workspace at '+width);
@@ -614,7 +624,9 @@ module.exports = async function checkCustomerScreens({frame,doc,q,expect,visible
       await preview('cashbook-desktop',1440,1000);
       await preview('cashbook-mobile',390,900);
       await resize(390);
+      q('.cb-search-toggle').click();
       const search=q('[data-cb-search]');
+      expect(visible(search),'Cashbook search did not open');
       search.value='weekend';
       search.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
       expect(doc().querySelectorAll(cb).length===1 && q('.cb-row .cb-details').textContent.includes('Market-day earnings'),'Cashbook notes search failed');
