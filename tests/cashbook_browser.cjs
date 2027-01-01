@@ -128,7 +128,118 @@ async function exercise(width) {
     return Response.json({message:'Unexpected request'},{status:400});
   };
 
+  // Measure in the actual navigation shell with short, fictional entries.
+  // The five entries must fit on desktop, and at least three on a normal phone.
+  const sample=[
+    ['pay','Salary','1000'],['food','Groceries','-180'],['save','To savings','-200'],
+    ['return','From bank','50'],['trip','Transport','-70']
+  ].map(([id,label,amount],i)=>({id,label,amount,account_id:account.id,currency:'USD',
+    value_date:cashShift(day,i-4),...([2,3].includes(i)?{transfer_id:'pair-'+i}:{})}));
+  data.movements=sample;
+  data.accounts=[{...account,opening:'500',balance_date:cashShift(day,-5)}];
+  writeWorkspaceScreen('Cashbook',cashbook());
+  await document.fonts.ready;
+  fits('Workspace with ledger');
+  const row=id=>q('[data-cb-details="'+id+'"]').closest('.cb-row');
+  const bounds=el=>el.getBoundingClientRect();
+  const visible=el=>el && bounds(el).width>0 && bounds(el).height>0;
+  const amount=(id,selector)=>row(id).querySelector(selector);
+  check(q('.workspace-topbar') && bounds(row('trip')).top>bounds(q('.workspace-topbar')).bottom,
+    'The header obscures the first transaction');
+  const lastVisible=width===1366?'pay':width===390?'save':'trip';
+  check(bounds(row(lastVisible)).bottom<=innerHeight,
+    'Too much scrolling at '+width+' px. Required row ends at '+bounds(row(lastVisible)).bottom);
+  for(const action of ['Cash In','Cash Out','Transfer']){
+    const button=q('[data-cash="'+action+'"]');
+    check(visible(button) && bounds(button).bottom<=bounds(row('trip')).top,'Action below the ledger: '+action);
+  }
+  for(const [id,selector] of [['pay','.cb-in'],['food','.cb-out'],['save','.cb-transfer'],['return','.cb-transfer']]){
+    const value=amount(id,selector), balance=amount(id,'.cb-running');
+    check(visible(value)&&visible(balance)&&!value.contains(balance),'Missing separate value and balance for '+id);
+    check(!amount(id,'.cb-out').textContent.includes('Balance'),'Balance is part of Cash Out');
+    if(selector==='.cb-transfer'){
+      check(!row(id).querySelector('.cb-in.cb-value,.cb-out.cb-value'),'A transfer appears in the cash columns');
+      check(value.textContent.match(id==='return'?/\+/:/[-−]/),'Unsigned transfer '+id);
+    }
+  }
+  if(width===1366){
+    const columns=['.cb-in','.cb-out','.cb-transfer','.cb-running'];
+    columns.forEach((selector,i)=>{
+      const position=bounds(q('.cb-table-head').children[i+2]).right;
+      const footer=q(selector==='.cb-running'?'.cb-closing bdi':'.cb-sums '+selector);
+      for(const cell of [...sample.map(r=>amount(r.id,selector)),footer]){
+        check(visible(cell) && Math.abs(position-bounds(cell).right)<1,'Header, amounts or footer misaligned for '+selector);
+        check(getComputedStyle(cell).textAlign==='right','Amounts should align right for '+selector);
+      }
+    });
+  }else{
+    check(visible(amount('pay','.cb-in .cb-amount-label')) && visible(amount('trip','.cb-running .cb-amount-label')),
+      'Phone rows need explicit movement and balance labels');
+    check(!visible(q('.cb-sums .cb-transfer')) && visible(q('.cb-transfer-split')),
+      'Phone totals must explain each transfer direction without counting the net amount twice');
+  }
+  check(!q('.cb-more').open,'Secondary tools initially expanded');
+  await click('.cb-more > summary');
+  check(visible(q('.cb-more [data-account]')) && q('.cb-more').textContent.includes('Import statement') &&
+    q('.cb-more').textContent.includes('Payday forecast'),'Missing tools under More');
+  fits('Expanded Cashbook tools');
+  await click('.cb-more > summary');
+  await click('[data-cb-jump="totals"]');
+  check(document.activeElement===q('#cb-totals') && q('#cb-totals').textContent.includes('Closing balance'),
+    'Jump to totals lost keyboard focus or closing amount');
+  await click('[data-cb-jump="entries"]');
+  check(document.activeElement===q('#cb-entries-top'),'Back to entries lost keyboard focus');
+
+  const select=async(selector,value)=>{
+    const el=q(selector);
+    check(visible(el),'Hidden or missing control '+selector);
+    el.value=value;
+    check(el.value===value,'Unavailable '+value);
+    el.dispatchEvent(new Event('change',{bubbles:true}));
+    await flush();
+  };
+  check(!q('[data-cb-step]'),'All dates should not show inactive step buttons');
+  await select('[data-cb-range]','Monthly');
+  await click('[data-cb-step="-1"]');
+  check(cashState().anchor===cashRange('Monthly',day,-1).from,'Previous month failed');
+  await select('[data-cb-range]','All');
+  check(!visible(q('[data-cb-filter]')) && !visible(q('[data-cb-search]')),'Collapsed tools still take up space');
+  await click('.cb-filter-toggle');
+  await select('[data-cb-filter]','Cash Out');
+  check(q('#cash-entry-count').textContent.includes('2 of 5') &&
+    document.querySelectorAll('.cb-row').length===2 && row('food') && row('trip'),
+    'Transfer or unrelated entry included in Cash Out');
+  check(q('#cashbook-ledger').textContent.toLowerCase().includes('hidden entries'),'Missing full-period notice');
+  await click('.cb-search-toggle');
+  const search=q('[data-cb-search]');
+  check(visible(search),'Search did not open');
+  search.value='no matches';
+  search.dispatchEvent(new Event('input',{bubbles:true}));
+  await flush();
+  check(!q('.cb-row') && q('#cash-entry-count').textContent.includes('0 of 5') &&
+    q('#cb-totals').textContent.includes(money('1100','USD')),'No-match search erased the full-period closing balance');
+  await click('[data-cb-clear]');
+  check(document.querySelectorAll('.cb-row').length===5 && !cashState().search && cashState().filter==='All movements',
+    'Clear should restore all five rows');
+  fits('Clear search and movement filters');
+
+  if(width===320){
+    const font=document.documentElement.style.fontSize;
+    document.documentElement.style.fontSize='125%';
+    data.movements=[{...deposit,label:'A'.repeat(160),amount:'-9876543210.99'}];
+    data.accounts=[{...account,name:'Wallet'.repeat(12)}];
+    q('main').innerHTML=cashbook();
+    fits('Large text, long account and negative balance');
+    for(const el of [amount('income','.cb-out'),amount('income','.cb-running'),q('#cb-totals')]){
+      check(visible(el)&&el.scrollWidth<=el.clientWidth+1,'A long ledger amount is clipped');
+    }
+    document.documentElement.style.fontSize=font;
+  }
+  // Return to the original fixture before edits, retries and access changes.
+  data.accounts=[account];
   render();
+  check(cashState().period==='All' && !cashState().searchOpen && !cashState().filterOpen &&
+    accountBalance(account,data.movements)==='75.00','Cashbook fixture was not restored');
   fits('Ledger');
   check(!q('#cashbook-ledger [data-reverse]'),'Reverse must only appear in entry details');
   const openEdit=async id=>{
@@ -290,37 +401,39 @@ const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-c
 assert.ok(chrome,'Set CHROME_BIN to a locally installed Chrome executable.');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'cashbook-ui-'));
 try {
-  const widths=[320,1366];
+  const widths=[320,390,1366];
   const url=name=>pathToFileURL(path.join(tmp,name)).href;
   const asset=name=>pathToFileURL(path.join(__dirname,'../dist',name)).href;
   const styles=['style','exchange','workspace-content','workspace-nav','mushavo','cashbook']
     .map(name=>'<link rel="stylesheet" href="'+asset(name+'.css')+'">').join('');
   const scripts=['unsaved-work','runtime','currency-data','currency-core','currencies','workspace-frame','app','exchange','shared','cashbook']
     .map(name=>'<script src="'+asset(name+'.js')+'"></script>').join('');
-  const frame='<!doctype html><html lang="en"><head><meta charset="utf-8">'+styles+
+  const frame='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<meta http-equiv="Content-Security-Policy" content="connect-src \'none\'">'+styles+
     '<script>window.MUSHAVO_CONFIG={url:"https://fixture.invalid",key:"fictional"}</script></head>'+
     '<body data-surface="workspace"><div id="app"><main id="workspace-content" class="workspace-content"></main></div>'+
     '<dialog id="dialog"></dialog><div id="toast"></div>'+scripts;
   let parent='<!doctype html><html><body><script>window.addEventListener("message",event=>{'+
     'document.getElementById("result-"+event.data.width).textContent=event.data.result;});</script>';
   for(const width of widths) {
+    const height=width===1366?768:width===390?844:640;
     const name='frame-'+width+'.html';
     const code='const done=result=>parent.postMessage({width:'+width+',result},"*");'+
       '('+exercise.toString()+')('+width+').then(()=>done("passed")).catch(e=>done(e.stack||String(e)));';
     fs.writeFileSync(path.join(tmp,name),frame+'<script>'+code+'</script></body></html>');
-    parent+='<output id="result-'+width+'">pending</output><iframe width="'+width+'" height="920" src="'+name+'?tab=Cashbook"></iframe>';
+    parent+='<output id="result-'+width+'">pending</output><iframe width="'+width+'" height="'+height+'" src="'+name+'?tab=Cashbook"></iframe>';
   }
   fs.writeFileSync(path.join(tmp,'index.html'),parent+'</body></html>');
   const run=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
     '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(tmp,'profile'),
-    '--window-size=1440,2100','--virtual-time-budget=9000','--dump-dom',url('index.html')],
+    '--window-size=1440,2650','--virtual-time-budget=12000','--dump-dom',url('index.html')],
     {encoding:'utf8',timeout:35000,maxBuffer:2*1024*1024});
   assert.equal(run.status,0,run.error?.message||run.stderr);
   for(const width of widths){
     const output=new RegExp('<output id="result-'+width+'">([^<]*)</output>').exec(run.stdout)?.[1];
     assert.equal(output,'passed','Cashbook at '+width+' px. '+output);
   }
-  console.log('Chrome verified Cashbook edits, reversal confirmation, Family debits, receipt retries, trial expiry and layouts at 320 and 1366 px.');
+  console.log('Chrome verified Cashbook layout and controls at 320, 390 and 1366 px, edits, reversal confirmation, Family debits, receipt retries and trial expiry.');
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

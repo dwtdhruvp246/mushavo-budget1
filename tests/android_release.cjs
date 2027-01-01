@@ -177,13 +177,32 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }
     verifyPlanBack(payload('assets/public/mobile.js').toString());
-    if(['1.3.41','1.3.42','1.3.43','1.3.44'].includes(newest)){
+    if(['1.3.41','1.3.42','1.3.43','1.3.44','1.3.45'].includes(newest)){
       // Match every source used in the account release to the actual signed package.
       for(const file of fs.readdirSync('android-credentials/web')){
         const packaged=payload('assets/public/'+file);
         assert.ok(packaged.equals(fs.readFileSync(path.join('android-credentials/web',file))), 'Mismatched phone asset '+file);
         if(file.endsWith('.js'))new vm.Script(packaged.toString(),{filename:file});
       }
+    }
+    if(compare(newest,'1.3.45')>=0){
+      // The phone uses session storage and refreshes the ledger on native resume.
+      // All other Cashbook behaviour and styling must match the website exactly.
+      const web=fs.readFileSync('dist/cashbook.js','utf8');
+      const start=web.indexOf('// A user can accept a Family invitation or renew a plan in another tab.');
+      const end=web.indexOf('\n});\n',start)+5;
+      assert.ok(start>=0 && end>start && web.slice(start,end).includes("document.addEventListener('visibilitychange'"));
+      const expected=(web.slice(0,start)+
+        '// Android checks cashAccess with the rest of the open ledger on return.\n'+
+        '// Explicit report generation still verifies access immediately.\n'+web.slice(end))
+        .replace('localStorage.getItem(key)','sessionStorage.getItem(key)')
+        .replace('localStorage.setItem(state.key,id)','sessionStorage.setItem(state.key,id)');
+      const ledger=payload('assets/public/cashbook.js');
+      assert.ok(ledger.equals(Buffer.from(expected)),'Stale Android Cashbook logic');
+      assert.ok(payload('assets/public/cashbook.css').equals(fs.readFileSync('dist/cashbook.css')),
+        'Stale Android Cashbook layout');
+      new vm.Script(ledger.toString(),{filename:'cashbook.js'});
+      console.log('Packaged Cashbook logic and layout match the website and Android lifecycle.');
     }
     for(const file of ['section-headers.js','section-headers.css','plan-comparison.js','plan-editor.js',
       'plan-editor.css','public.css','style.css','mushavo.css','unsaved-work.js','staff.css','workspace-billing.css']){
