@@ -129,15 +129,15 @@ const workspaceProfiles=(()=>{
     return {cancel,changed,take,hold,reset};
   }
   function promptForCode(form,factors){
-    const field=document.createElement('div');
-    field.className='fields';
-    field.dataset.accountVerification='';
+    const verificationFields=document.createElement('div');
+    verificationFields.className='fields';
+    verificationFields.dataset.accountVerification='';
     const options=factors.map(f=>'<option value="'+safe(f.id)+'">'+safe(f.label)+'</option>').join('');
-    field.innerHTML=(factors.length===1?'<input type="hidden" name="factor" value="'+safe(factors[0].id)+'">':
+    verificationFields.innerHTML=(factors.length===1?'<input type="hidden" name="factor" value="'+safe(factors[0].id)+'">':
       '<label>Authenticator<select name="factor">'+options+'</select></label>')+
       '<label>Authenticator code<input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>';
     form.querySelector('[data-account-verification]')?.remove();
-    form.querySelector('[role=alert]').before(field);
+    form.querySelector('[role=alert]').before(verificationFields);
     const pass=form.elements.password;
     pass.value='';pass.required=false;pass.closest('label').hidden=true;
     form.querySelector('p').textContent='Enter the six-digit code from the authenticator app for this email.';
