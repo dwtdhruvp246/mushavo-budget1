@@ -147,6 +147,8 @@ async function exercise(width) {
   check(q('.workspace-topbar') && bounds(row('trip')).top>bounds(q('.workspace-topbar')).bottom,
     'The header obscures the first transaction');
   const lastVisible=width===1366?'pay':width===390?'save':'trip';
+  const firstPixel=Math.round(bounds(row('trip')).top);
+  const rowsVisible=sample.filter(s=>bounds(row(s.id)).bottom<=innerHeight).length;
   check(bounds(row(lastVisible)).bottom<=innerHeight,
     'Too much scrolling at '+width+' px. Required row ends at '+bounds(row(lastVisible)).bottom);
   for(const action of ['Cash In','Cash Out','Transfer']){
@@ -394,6 +396,7 @@ async function exercise(width) {
   await click('dialog [data-close]');
   check(reversals.length===1,'Cancelling a transfer reversal sent a request');
   check(!unexpected.length,unexpected.join(', '));
+  return 'passed '+firstPixel+'px, '+rowsVisible+' full entries';
 }
 
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium']
@@ -413,25 +416,26 @@ try {
     '<script>window.MUSHAVO_CONFIG={url:"https://fixture.invalid",key:"fictional"}</script></head>'+
     '<body data-surface="workspace"><div id="app"><main id="workspace-content" class="workspace-content"></main></div>'+
     '<dialog id="dialog"></dialog><div id="toast"></div>'+scripts;
-  let parent='<!doctype html><html><body><script>window.addEventListener("message",event=>{'+
-    'document.getElementById("result-"+event.data.width).textContent=event.data.result;});</script>';
+  // Use an independent browser for each width. Parallel frames steal focus
+  // from each other while the keyboard jump assertions wait for the UI.
   for(const width of widths) {
+    let parent='<!doctype html><html><body><script>window.addEventListener("message",event=>{'+
+      'document.getElementById("result-"+event.data.width).textContent=event.data.result;});</script>';
     const height=width===1366?768:width===390?844:640;
     const name='frame-'+width+'.html';
     const code='const done=result=>parent.postMessage({width:'+width+',result},"*");'+
-      '('+exercise.toString()+')('+width+').then(()=>done("passed")).catch(e=>done(e.stack||String(e)));';
+      '('+exercise.toString()+')('+width+').then(done).catch(e=>done(e.stack||String(e)));';
     fs.writeFileSync(path.join(tmp,name),frame+'<script>'+code+'</script></body></html>');
     parent+='<output id="result-'+width+'">pending</output><iframe width="'+width+'" height="'+height+'" src="'+name+'?tab=Cashbook"></iframe>';
-  }
-  fs.writeFileSync(path.join(tmp,'index.html'),parent+'</body></html>');
-  const run=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
-    '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(tmp,'profile'),
-    '--window-size=1440,2650','--virtual-time-budget=12000','--dump-dom',url('index.html')],
-    {encoding:'utf8',timeout:35000,maxBuffer:2*1024*1024});
-  assert.equal(run.status,0,run.error?.message||run.stderr);
-  for(const width of widths){
+    fs.writeFileSync(path.join(tmp,'index.html'),parent+'</body></html>');
+    const run=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
+      '--disable-background-networking','--allow-file-access-from-files','--user-data-dir='+path.join(tmp,'profile-'+width),
+      '--window-size=1440,1050','--virtual-time-budget=12000','--dump-dom',url('index.html')],
+      {encoding:'utf8',timeout:35000,maxBuffer:2*1024*1024});
+    assert.equal(run.status,0,run.error?.message||run.stderr);
     const output=new RegExp('<output id="result-'+width+'">([^<]*)</output>').exec(run.stdout)?.[1];
-    assert.equal(output,'passed','Cashbook at '+width+' px. '+output);
+    assert.match(output||'',/^passed [0-9]+px, [0-9]+ full entries$/,'Cashbook at '+width+' px. '+output);
+    console.log('Cashbook '+width+' × '+height+' first row and visible count — '+output);
   }
   console.log('Chrome verified Cashbook layout and controls at 320, 390 and 1366 px, edits, reversal confirmation, Family debits, receipt retries and trial expiry.');
 } finally {
