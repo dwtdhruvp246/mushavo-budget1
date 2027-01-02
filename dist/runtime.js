@@ -829,7 +829,45 @@ function createAccountSessions() {
   }
   window.addEventListener('storage',sync);
   window.addEventListener('pageshow',event=>{if(event.persisted)sync(event);});
-  return {initial,set,refresh,access,assertCurrent,checkoutSwitch,
+  // An invitation is accepted server-side with a fresh password grant. Verify
+  // the new Business view under the same lock as account additions. Keep other
+  // tabs on their prior profile and never replace another customer's slot.
+  function afterCompanyJoin(candidate){
+    const currentId=uid(session), target=uid(candidate);
+    return exclusive(async()=>{
+      if(!target || !candidate?.refresh_token || uid(session)!==currentId)return false;
+      checkIdle();
+      if(currentId)assertCurrent(currentId);
+      const prior=lookup(target), other=entries().filter(row=>uid(row)!==target);
+      if(other.length>1 || prior && other.length || prior?.appAccess?.staff_role)return false;
+      const fresh=await verify(candidate,null,'business');
+      if(!pairable(fresh) || view(fresh)!=='business' || fresh.appAccess.staff_role)return false;
+      let next=fresh;
+      if(prior && mixed(fresh)){
+        // The previous credential may still be in use on another Personal tab.
+        // Verify that same credential again after the membership change.
+        const existing=await verifiedStored(target);
+        if(!mixed(existing) || existing.appAccess.staff_role || existing.accountType!=='legacy')return false;
+        next={...existing,savedProfiles:['personal','business']};
+        if(candidate.access_token!==next.access_token && !await revoke(candidate))return false;
+      }
+      if(other.length){
+        const companion=await verifiedStored(uid(other[0]));
+        if(!sameScope(other[0],companion))return false;
+        validatePair(companion,next);
+      }
+      checkIdle();
+      if(uid(session)!==currentId || !!lookup(target)!==!!prior)return false;
+      if(currentId)assertCurrent(currentId);
+      save(next);
+      sessionStorage.setItem(selected,target);
+      if(next.workspaceProfile)sessionStorage.setItem(viewKey(target),'business');
+      else sessionStorage.removeItem(viewKey(target));
+      sessionStorage.removeItem('mb.intent');
+      return true;
+    });
+  }
+  return {initial,set,refresh,access,assertCurrent,checkoutSwitch,afterCompanyJoin,
     menu:config?.businessOnboarding===true?createMenu():null,
     controls:Object.freeze({list:()=>entries().length===1 && mixed(session)?session.savedProfiles.map(v=>({id:v,accountType:v,active:v===session.workspaceProfile})):entries().map(summary),add,switchTo,signOut,isCurrent,handles})};
 }

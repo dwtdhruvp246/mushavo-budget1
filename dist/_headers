@@ -32,6 +32,18 @@
   X-Frame-Options: SAMEORIGIN
   Cache-Control: no-store
 
+/join-company*
+  X-Robots-Tag: noindex
+  X-Frame-Options: DENY
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://*.supabase.co; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'
+
+/forgot-password*
+  X-Robots-Tag: noindex
+  X-Frame-Options: DENY
+  Cache-Control: no-store
+
 /account-link*
   X-Robots-Tag: noindex
   X-Frame-Options: SAMEORIGIN

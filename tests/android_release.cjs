@@ -177,7 +177,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
       fs.writeFileSync(path.join(root,'dist',file),bytes);
     }
     verifyPlanBack(payload('assets/public/mobile.js').toString());
-    if(['1.3.41','1.3.42','1.3.43','1.3.44','1.3.45','1.3.46'].includes(newest)){
+    if(compare(newest,'1.3.41')>=0){
       // Match every source used in the account release to the actual signed package.
       for(const file of fs.readdirSync('android-credentials/web')){
         const packaged=payload('assets/public/'+file);
@@ -186,6 +186,15 @@ if (process.env.GITHUB_ACTIONS==='true') {
       }
     }
     if(compare(newest,'1.3.45')>=0){
+      if(compare(newest,'1.4.0')>=0){
+        const team=src=>src.slice(src.indexOf('function companyInvitationStatus('),src.indexOf('function proofButton('));
+        const mobile=payload('assets/public/shared.js').toString();
+        const web=fs.readFileSync('dist/shared.js','utf8');
+        assert.ok(team(web).includes('resend_company_invitation')&&team(web).includes('create_company_invitation'));
+        assert.equal(team(mobile),team(web),'Signed APK invitation controls differ from website');
+        assert.ok(!mobile.includes("invite:()=>post(q('invites')"));
+        console.log('Signed APK and website Team workflows match.');
+      }
       // The phone uses session storage and refreshes the ledger on native resume.
       // All other Cashbook behaviour and styling must match the website exactly.
       const web=fs.readFileSync('dist/cashbook.js','utf8');

@@ -1,3 +1,4 @@
+import {companyInvitationMail} from './company-invitation.mjs';
 import {subscriptionMail} from './subscription-mail.mjs';
 import {processClosures} from './closure-worker.mjs';
 import {noticeMail} from './notice-mail.mjs';
@@ -59,6 +60,8 @@ export async function runReminderJob(req, env, fetcher=fetch) {
   let processed=0;
   const unavailable=new Set(), empty=new Set();
   const order=['bill_reminder','subscription_mail','notice_mail'];
+  const company='company_invitation_mail';
+  if(env('MUSHAVO_ENABLE_COMPANY_INVITATIONS')==='true')order.push(company);
   for(;processed<20;processed++){
     // Start with verification. Rotate queues without rechecking an empty one
     // for every message. New arrivals get their own wake or the next sweep.
@@ -68,7 +71,8 @@ export async function runReminderJob(req, env, fetcher=fetch) {
     for (queue of queues) {
       if(unavailable.has(queue)||empty.has(queue))continue;
       try {
-        item=await rpc('claim_'+queue,{p_token:jobToken});
+        item=await rpc('claim_'+queue,queue===company?{}:{p_token:jobToken});
+        if(queue===company && item)item.to=item.email;
       } catch(error) {
         // The worker is rolled out before the private queue. Never let an
         // unavailable queue block delivery of the other types of mail.
@@ -82,7 +86,10 @@ export async function runReminderJob(req, env, fetcher=fetch) {
     if(!item)break;
     const finish=async(state,provider=null)=>{
       try {
-        await rpc('finish_'+queue,{p_id:item.id,p_lease:item.lease,p_state:state,p_provider:provider});
+        if(queue===company){
+          const ok=await rpc('finish_'+queue,{p_id:item.id,p_revision:item.revision,p_sent:state==='sent'});
+          if(!ok || state!=='sent')unavailable.add(queue);
+        }else await rpc('finish_'+queue,{p_id:item.id,p_lease:item.lease,p_state:state,p_provider:provider});
       } catch(error) {
         unavailable.add(queue);
       }
@@ -90,7 +97,7 @@ export async function runReminderJob(req, env, fetcher=fetch) {
     let mail;
     try {
       if(!/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(item.to))throw Error('Expected one address');
-      mail=queue==='notice_mail'?noticeMail(item):queue==='subscription_mail'?subscriptionMail(item):billMail(item);
+      mail=queue===company?companyInvitationMail(item):queue==='notice_mail'?noticeMail(item):queue==='subscription_mail'?subscriptionMail(item):billMail(item);
     } catch {
       await finish('failed');
       continue;

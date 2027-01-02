@@ -870,10 +870,10 @@ const businessEntry=(()=>{
     }
     const rows=entry.invitations.filter(i=>uuid.test(i.id)&&uuid.test(i.workspace_id));
     if(!rows.length) {
-      host.innerHTML='<p>No pending invitations for this email. Ask the company owner to invite the address shown above.</p>';
+      host.innerHTML='<p>No pending invitations to review here. Open the latest invitation email to join your company, or ask the owner to resend it.</p>';
       return;
     }
-    host.innerHTML='<p>Check the company and your role before you accept. An employee account can join one company.</p>'+
+    host.innerHTML='<p>Open your latest email for new invitations. For the invitations below, check the company and your role before you accept. An employee account can join one company.</p>'+
       '<ul class="company-rows">'+rows.map((i,n)=>'<li><strong>'+displayText(i.workspace_name)+'</strong>'+
         '<div>'+safe(i.role)+'</div>'+(i.can_accept===true?'':'<p>This invitation cannot be accepted right now. Check with the owner.</p>')+
         '<div class="row">'+(i.can_accept===true?'<button type="button" class="dark" data-decision="accept" data-index="'+n+'">Accept invitation</button>':'')+

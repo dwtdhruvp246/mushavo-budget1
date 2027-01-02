@@ -178,29 +178,88 @@ function companyMemberLabel(member) {
   return name+' · ID '+member.id.slice(-size);
 }
 const companyRoleHelp='<p class="muted">Reviewers can see company finances, approve other people’s submissions and record payments. Members submit expenses, requests and claims. Viewers can only read records available to them.</p>';
+function companyInvitationStatus(row) {
+  return row.status==='Pending' && Date.parse(row.expires_at)<=Date.now()?'Expired':row.status;
+}
+function teamOwner(scope){
+  return scope?.w?.kind==='Business' && scope.w.owner_id===session?.user?.id && workspaceAccessLabel(scope.w)==='Active';
+}
 function extraBody(section,body) {
   if(section!=='Team')return body;
   const w=data.w;
-  if(w.kind!=='Business' || w.owner_id!==session.user.id || workspaceAccessLabel(w)!=='Active')
+  if(!teamOwner(data))
     return box(heading('Team')+workspaceEmpty('Company team management requires an active workspace and owner access.'));
   const invites=data.invites.filter(row=>row.workspace_id===w.id);
-  const active=data.roster.length,pending=invites.filter(row=>row.status==='Pending').length;
+  const active=data.roster.length,pending=invites.filter(row=>companyInvitationStatus(row)==='Pending').length;
   const effective=w.next_seats_at && Date.parse(w.next_seats_at)<=Date.now()?w.next_seats:w.seats;
   const places=Math.min(effective||1,w.next_seats||100)-active-pending;
-  const invitation=form('invite',field('Email address','email','email','maxlength="254"')+
+  const invitation=form('invite',hidden('workspace',w.id)+field('Email address','email','email','maxlength="254"')+
     select('Role','role',['Member','Viewer','Reviewer']),'Send workspace invitation');
   const people=data.roster.map(member=>line(companyMemberLabel(member),member.role,member.id!==w.owner_id?
     action('Change role','company-role',member.id)+action('Remove','company-remove',member.id):'')).join('');
+  // Invitations are loaded newest first. Keep old history visible without
+  // offering another invitation while a newer one is active.
+  const shown=new Set();
+  const offers=invites.map(row=>{
+    const status=companyInvitationStatus(row);
+    const latest=!shown.has(row.email);
+    shown.add(row.email);
+    let controls='',detail=row.role+' · '+status;
+    if(status==='Pending') {
+      if(row.expires_at)detail+=' · Expires '+new Date(row.expires_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+      controls='<div class="row">'+action('Resend','company-resend',row.id)+action('Cancel','company-cancel',row.id)+'</div>';
+    } else if(latest && places>0 && ['Expired','Declined','Cancelled'].includes(status)) {
+      controls=action('Reinvite','company-reinvite',row.id);
+    }
+    return line(row.email,detail,controls);
+  }).join('');
   return box(heading('Company team')+'<p>'+active+' active · '+pending+' invited · '+Math.max(0,places)+' available places</p>')+
     box(heading('Invite a member')+(places>0?
-      (globalThis.MUSHAVO_CONFIG?.dualAccounts===true && globalThis.MUSHAVO_CONFIG?.businessOnboarding===true &&
-        session.accountType==='business'?'<p>Use the person’s Business email address. They can accept under Business invitations or choose Join a business when signing up.</p>':
-        '<p>The recipient can accept the invitation from Notifications in their Personal workspace.</p>')+companyRoleHelp+invitation:
-      workspaceEmpty('All available places are in use.')))+
-    box(heading('Company invitations')+(invites.map(row=>line(row.email,row.role+' · '+row.status,
-      row.status==='Pending'?action('Cancel','cancel-invite',row.id):'')).join('')||workspaceEmpty('No company invitations.')))+
+      '<p>We’ll email a link to join this company. Any email address is welcome. The invitation reserves one place for 7 days.</p>'+
+      companyRoleHelp+invitation:workspaceEmpty('All available places are in use.')))+
+    box(heading('Company invitations')+(offers||workspaceEmpty('No company invitations.')))+
     box(heading('Members')+people);
 }
+document.addEventListener('click',event=>{
+  const button=event.target.closest?.('[data-company-resend],[data-company-cancel],[data-company-reinvite]');
+  if(!button || !teamOwner(data))return;
+  const {companyResend,companyCancel,companyReinvite}=button.dataset;
+  const row=data.invites?.find(i=>i.workspace_id===data.w.id && i.id===(companyResend||companyCancel||companyReinvite));
+  if(!row)return;
+  const status=companyInvitationStatus(row);
+  if(companyReinvite?!['Expired','Declined','Cancelled'].includes(status):status!=='Pending')
+    return notify('The invitation changed. Refresh the Team page.');
+  const label=companyCancel?'Cancel invitation':companyResend?'Resend invitation':'Reinvite member';
+  const text=companyCancel?'This frees the reserved place and cancels the link.':
+    companyResend?'The previous link will stop working. Send a new link valid for 7 days?':
+    'Send a new invitation valid for 7 days with this role?';
+  modal(label,'<p>'+displayText(row.email)+' · '+safe(row.role)+'</p><p>'+text+'</p>'+
+    form(companyCancel?'company-cancel':companyResend?'company-resend':'company-reinvite',
+      hidden('workspace',data.w.id)+hidden('id',row.id),label));
+});
+for(const operation of ['invite','company-cancel','company-resend','company-reinvite'])pageForms.set(operation,async(_,v)=>{
+  const scope=data;
+  if(!teamOwner(scope) || scope.w.id!==v.workspace)throw Error('Reopen Team in the correct company.');
+  const item=operation==='invite'?v:scope.invites?.find(i=>i.workspace_id===v.workspace && i.id===v.id);
+  if(!item)throw Error('Refresh Team and check the invitation.');
+  if(operation!=='invite' && (operation==='company-reinvite'?
+    !['Expired','Declined','Cancelled'].includes(companyInvitationStatus(item)):companyInvitationStatus(item)!=='Pending'))
+    throw Error('The invitation changed. Refresh Team.');
+  try {
+    if(operation==='company-cancel')await rpc('manage_invite',{p_id:item.id,p_status:'Cancelled'});
+    else if(operation==='company-resend')await rpc('resend_company_invitation',{p_id:item.id});
+    else await rpc('create_company_invitation',{p_workspace:scope.w.id,p_email:item.email.trim().toLowerCase(),p_role:item.role});
+  } catch(error) {
+    if(error.code==='MB429')throw Error('Wait before sending another invitation. You can resend once a minute.');
+    if(error.code==='MB409')throw Error('Check the available places and whether this address already has an invitation or company role.');
+    if(error.code==='MB410')throw Error('This invitation has expired or changed. Refresh Team.');
+    throw error;
+  }
+  if(data!==scope || !teamOwner(scope))return;
+  if(dlg.open)dlg.close();
+  await workspace();
+  notify(operation==='company-cancel'?'Invitation cancelled.':'Invitation queued for email.');
+});
 document.addEventListener('click',event=>{
   const button=event.target.closest?.('[data-company-role],[data-company-remove]');
   if(!button || data?.w.kind!=='Business' || data.w.owner_id!==session.user.id)return;
@@ -268,7 +327,6 @@ purchase:()=>rpc('record_purchase',{p_id:v.key,p_workspace:data.w.id,p_name:v.na
 account:()=>post(q('accounts'),{...v,workspace_id:data.w.id}),
 cash:()=>rpc('cash_entry_once',{p_request_id:v.key,p_account:v.account,p_kind:v.kind,p_amount:v.amount||null,p_date:v.date||null,p_label:v.label,p_payment:v.payment||null,p_target:v.target||null,p_received:v.received||null}),
 reverse:()=>rpc('reverse_cash',{p_id:v.id,p_reason:v.reason}),
-invite:()=>post(q('invites'),{workspace_id:data.w.id,email:v.email.trim().toLowerCase(),role:v.role}),
 request:()=>post(q('requests'),{workspace_id:data.w.id,...v}),
 budget:()=>post(q('budgets'),{workspace_id:data.w.id,...v,month:v.month+'-01'}),
 price:()=>writeStaffPrice(v),

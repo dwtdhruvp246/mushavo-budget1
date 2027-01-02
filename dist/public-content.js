@@ -193,7 +193,7 @@ const publicSite = (() => {
     </section>
     <section class="pub-section about-workspaces" aria-labelledby="people-heading" data-reveal>
       <div class="feature-copy"><p class="section-label">Workspace access</p><h2 id="people-heading">Who sees which bills?</h2><p>${globalThis.MUSHAVO_CONFIG?.dualAccounts===true && globalThis.MUSHAVO_CONFIG?.businessOnboarding===true
-        ? 'Personal and Family share one sign-in. Use a different email for Business. Each company has its own bills, team and payment history.'
+        ? 'Personal and Family share one sign-in. You can join a company with that same email through an invitation. Your personal finances stay separate from company records.'
         : 'One account can open several workspaces. Each one has its own bills, people and payment history.'}</p></div>
       <dl class="detail-list">
         <div><dt>Your Personal workspace</dt><dd>Keep your rent and purchases here. In Cashbook you can record a payment for a Family bill assigned to you or link one you’ve already paid. If someone else paid it, you can see the payment for reference. Only your own payments reduce your balance.</dd></div>

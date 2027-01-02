@@ -123,7 +123,7 @@ function details(item) {
       return businessDetails(item);
     case 'business_invite':
       return ['You’ve been invited to a Business workspace','Business workspace invitation',
-        'Sign in to Mushavo Budget and open the notification bell in your Personal workspace to review the company and your proposed role.',
+        'Choose Business when you sign in to Mushavo Budget. Review the company and your proposed role under Business invitations.',
         'You can accept or decline in the app. Opening this email does not change your access.',
         'View invitations','/sign-in/?next=invitations'];
     case 'welcome':

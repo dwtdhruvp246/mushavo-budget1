@@ -359,3 +359,46 @@ if(process.env.CHROME_BIN)test('Chromium keeps tab selections separate and revok
     assert.deepEqual(failures,[]);
   } finally {await browser.close();}
 });
+
+// Invitation handoff uses the same cross-tab lock and two-account limit as
+// normal sign-in. No browser owns a new credential until the profile is checked.
+function join(t,d,id){
+  t.ctx.MUSHAVO_CONFIG.businessOnboarding=true;
+  t.run(read('company-session'));
+  t.ctx.candidate=d.credential(id);
+  return t.run('completeCompanyInvitation(candidate,"'+company+'")');
+}
+test('invited Personal login retains its credential and switches between both views',async()=>{
+  const d=device(),t=d.tab();await t.login('a');
+  const old=t.run('session.refresh_token');
+  d.mock=({actor,path,result})=>actor==='a'&&path.endsWith('/account_context')?
+    result({user_id:actor,account_type:'legacy',workspace_profiles:['personal','business']}):null;
+  assert.equal(await join(t,d,'a'),true);
+  const opened=t.reload();
+  assert.equal(opened.run('session.refresh_token'),old);
+  assert.equal(opened.run('session.workspaceProfile'),'business');
+  assert.deepEqual(ids(opened),['business','personal']);
+  assert.equal(d.tab().run('session.workspaceProfile'),'personal');
+  await opened.accounts.switchTo('personal');
+  assert.equal(opened.reload().run('session.workspaceProfile'),'personal');
+  assert.equal(d.events.filter(([p])=>p==='/auth/v1/logout?scope=local').length,1);
+});
+test('a separate employee login keeps the Personal login and rejects a third slot',async()=>{
+  const d=device(),t=d.tab();await t.login('a');
+  assert.equal(await join(t,d,'b'),true);
+  const next=t.reload();
+  assert.equal(next.run('session.user.id'),'b');
+  assert.deepEqual(ids(next),['a','b']);
+  assert.equal(await join(next,d,'c'),false);
+  assert.deepEqual(ids(next),['a','b']);
+  await next.accounts.switchTo('a');
+  assert.equal(next.reload().run('session.user.id'),'a');
+});
+test('an invitation cannot install a staff session, wrong profile or revoked account',async()=>{
+  const d=device(),t=d.tab();
+  assert.equal(await join(t,d,'e'),false);
+  await assert.rejects(join(t,d,'a'),/Business/);
+  d.mock=({path,result})=>path.endsWith('/app_access')?result({customer:false}):null;
+  await assert.rejects(join(t,d,'b'));
+  assert.equal(t.actions.length,0);assert.equal(d.local.length,0);
+});

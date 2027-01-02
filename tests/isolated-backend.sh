@@ -7,6 +7,7 @@ sandbox=$(mktemp -d)
 suffix=$(basename "$sandbox" | tr -cd 'a-z0-9' | tail -c 12)
 source_project="mb-audit-src-$suffix"
 restore_project="mb-audit-restore-$suffix"
+mail_project="mb-audit-mail-$suffix"
 active=
 finish_stack() {
   if [[ -n "$active" ]]; then
@@ -26,6 +27,13 @@ start_stack() {
     # Avoid a collision with outbound connections on ephemeral port 54324.
     # The isolated clients use the actual mailbox URL from supabase status.
     sed -i -E 's/^port = 54324([[:space:]]*)$/port = 24324\1/' supabase/config.toml
+    if [[ "$active" == "$mail_project" ]]; then
+      # The dedicated stack accepts SMTP on loopback. No external relay,
+      # publisher config, email hook or reminder endpoint is installed.
+      sed -i -E '/^\[(inbucket|mailpit)\]$/,/^\[/ { /^smtp_port[[:space:]]*=/d; }' supabase/config.toml
+      sed -i -E '/^\[(inbucket|mailpit)\]$/a smtp_port = 24325' supabase/config.toml
+      grep -q '^smtp_port = 24325$' supabase/config.toml
+    fi
     # Match hosted Auth: this version supports PKCE for both signup and confirmation resends.
     mkdir -p supabase/.temp
     printf '%s' 'v2.199.0' >supabase/.temp/gotrue-version
@@ -33,9 +41,9 @@ start_stack() {
     sed -i '/^\[auth.mfa.totp\]$/,/^\[/s/^\(enroll_enabled\|verify_enabled\) = .*/\1 = true/' supabase/config.toml
     sed -i '/^\[auth.rate_limit\]$/,/^\[/s/^email_sent = .*/email_sent = 16/' supabase/config.toml
     sed -i "/^\\[auth.email\\]$/,/^\\[/s/^enable_confirmations = .*/enable_confirmations = $confirm_email/" supabase/config.toml
-    # These templates exist only in the disposable source stack. Keep the
+    # These templates exist only in disposable, confirmation-enabled stacks. Keep the
     # original Auth URL for the legacy callback suite alongside our new path.
-    if [[ "$active" == "$source_project" ]]; then
+    if [[ "$active" == "$source_project" || "$active" == "$mail_project" ]]; then
       mkdir -p supabase/templates
       cat >supabase/templates/confirm-fixture.html <<'MAIL'
 <a href="{{ .ConfirmationURL }}">Legacy</a>
@@ -118,7 +126,8 @@ budget_tables=(
   public.prices mushavo_internal.business_registration mushavo_internal.payment_instruction_requests public.invoices mushavo_internal.billing_history
   mushavo_internal.savings_goals mushavo_internal.savings_goal_actions mushavo_internal.policy_acceptances
   mushavo_internal.pending_signup_agreements mushavo_internal.mailbox_changes
-  public.members public.invites mushavo_internal.removed_family_members public.reminder_preferences
+  public.members public.invites mushavo_internal.company_membership_proof
+  mushavo_internal.removed_family_members public.reminder_preferences
   mushavo_internal.reminder_prompt_delays
   mushavo_internal.business_notice_routing mushavo_internal.business_notice_preferences mushavo_internal.business_invitation_settings
   public.accounts public.movements mushavo_internal.cashbook_edits mushavo_internal.cash_requests public.budgets mushavo_internal.business_budget_revisions public.requests
@@ -231,6 +240,17 @@ SQL
 
 start_stack "$source_project" true
 migrate
+# New suites activate separate accounts inside rollback-only transactions.
+# Run both even if one fails. No production scheduler or mail gateway is used.
+sql_failures=()
+for check in company_invitations recovery_codes; do
+  if db <"$repo/tests/$check.sql" >/dev/null; then
+    echo "$check SQL checks passed in isolated PostgreSQL."
+  else
+    sql_failures+=("$check")
+    echo "::error::$check SQL checks failed."
+  fi
+done
 # Never print operational IDs. First run the unmodified report against the
 # migrated schema, then test boundary cases with synthetic temporary tables.
 report="$repo/scripts/retention-review.sql"
@@ -252,7 +272,6 @@ db -At <"$report" >/dev/null
   }}'
 echo "Read-only retention review passed for completed closures, Support and invoice age checks."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
-sql_failures=()
 for suite in browser_checkout reminder_prompt reminder_zone_offsets reminder_minute reports_access archive_schedules reverse_payment archive_notices renewal_dates renewal_notices payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record company_settings business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_feature_display plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_alert_edits business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
@@ -326,7 +345,20 @@ now=$(date +%s)
 echo "Synthetic restore completed in $((now-restore_start))s. Fixture backup age at verification was $((now-backup_time))s."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" immediate
 
+# Start a clean, confirmation-enabled project for invitation and recovery
+# delivery. No cutover, pending orders or outbox state cross test boundaries.
+finish_stack
+start_stack "$mail_project" true
+migrate
+[[ "$active" == "$mail_project" ]]
+db -Atc "select mushavo_internal.activate_account_separation()" >/dev/null
+for suite in company_mailbox recovery_backend; do
+  if ! node "$repo/tests/$suite.mjs" "$sandbox/$active.json" "$active"; then
+    sql_failures+=("$suite")
+  fi
+done
+
 if ((${#sql_failures[@]})); then
-  echo "Failed SQL suites: ${sql_failures[*]}" >&2
+  echo "Failed isolated suites: ${sql_failures[*]}" >&2
   exit 1
 fi

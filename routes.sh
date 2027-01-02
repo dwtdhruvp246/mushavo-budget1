@@ -10,6 +10,31 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.
   grep '^const cacheName =' dist/sw.js
   exit 1
 fi
+node tests/company_mail.mjs
+node tests/company_invitation_ui.cjs
+# Chrome is preinstalled on the audit runner, Playwright is not. Keep the
+# pinned driver in the disposable runner, separate from all published assets.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  (
+    driver=$(mktemp -d)
+    trap 'rm -rf -- "$driver"' EXIT
+    npm install --prefix "$driver" --ignore-scripts --no-audit --no-fund --no-save playwright@1.56.1
+    export NODE_PATH="$driver/node_modules"
+    export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
+    node tests/phase2_sessions.cjs
+    invitation_status=0
+    node tests/company_join_browser.cjs || invitation_status=1
+    node tests/recovery_browser.cjs || invitation_status=1
+    # Run the actual packaged forms on a fixture origin with no external API.
+    unzip -q dist/downloads/Mushavo-Budget-1.4.0.apk 'assets/public/*' -d "$driver/android"
+    ANDROID_ASSETS="$driver/android/assets/public" node tests/accounts-141/forms.cjs || invitation_status=1
+    test "$invitation_status" = 0
+  )
+else
+  node tests/phase2_sessions.cjs
+fi
+node tests/recovery_codes.mjs
+node tests/recovery_page.cjs
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
