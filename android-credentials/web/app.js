@@ -877,18 +877,36 @@ const businessEntry=(()=>{
     return links.map(i=>({...i,linked:true})).concat(
       entry.invitations.filter(identified).map(i=>({...i,linked:false})));
   }
-  function invites(host,entry,valid) {
+  // Ordinary, verified Business sign-in can review a single current offer
+  // here. The separate email-link page requires a token and a new login.
+  function joinReview(invite) {
+    const permissions={
+      Member:'Submit expenses, requests and claims.',
+      Reviewer:'View company finances, review submissions and record payments.',
+      Viewer:'Read records available to you.'
+    };
+    const expiry=new Date(invite.expires_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+    return '<div class="company-title"><span>Company invitation</span></div>'+
+      '<h1 tabindex="-1">Join <bdi>'+displayText(invite.workspace_name)+'</bdi></h1>'+
+      '<dl class="join-details"><div><dt>Invited email</dt><dd><bdi>'+displayText(session.user.email)+'</bdi></dd></div>'+
+      '<div><dt>Your role</dt><dd>'+safe(invite.role)+'<small>'+permissions[invite.role]+'</small></dd></div>'+
+      '<div><dt>Expires</dt><dd>'+safe(expiry)+'</dd></div></dl>'+
+      '<p>As an employee, you can join one company. Your employer covers the subscription.</p>'+
+      '<p class="error" role="alert" hidden></p>'+
+      '<div class="join-actions"><button type="button" class="dark" data-decision="accept" data-index="0">Join company</button>'+
+      '<a class="entry-link" href="'+route('join')+'">Not now</a></div>';
+  }
+  function invites(host,entry,valid,rows,direct) {
     if(!entry.mailbox_verified) {
       host.innerHTML='<p>Verify this email address before viewing invitations.</p>'+
         btn('Verify email','/sign-in/?next=invitations','dark');
       return;
     }
-    const rows=invitationRows(entry);
     if(!rows.length) {
       host.innerHTML='<p>No pending invitations for this email. If you expected one, check the address above or ask the owner to resend it.</p>';
       return;
     }
-    host.innerHTML='<p>Check the company and your role before joining. As an employee, you can join one company. Your employer covers the subscription.</p>'+
+    host.innerHTML=direct?joinReview(rows[0]):'<p>Check the company and your role before joining. As an employee, you can join one company. Your employer covers the subscription.</p>'+
       '<ul class="company-rows">'+rows.map((i,n)=>(i.linked?'<li data-company-link>':'<li>')+
         '<strong>'+displayText(i.workspace_name)+'</strong><div>'+safe(i.role)+'</div>'+
         (i.linked?'<small>Expires '+safe(new Date(i.expires_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))+'</small>':'')+
@@ -897,6 +915,7 @@ const businessEntry=(()=>{
           (i.linked?'Join company':'Accept invitation')+'</button>':'')+
         '<button type="button" data-decision="decline" data-index="'+n+'">Decline</button></div></li>').join('')+
       '</ul><p class="error" role="alert" hidden></p>';
+    if(direct)host.querySelector('h1')?.focus({preventScroll:true});
     let pending=false;
     host.addEventListener('click',async event=>{
       const button=event.target.closest('button[data-decision]');
@@ -1030,16 +1049,23 @@ const businessEntry=(()=>{
       if(!valid())return;
       const pending=orders.some(o=>['In review','Awaiting payment'].includes(o.status));
       const requested=params.get('invitations')==='1'?'join':params.get('business');
+      const rows=invitationRows(entry);
+      // Explicit inbox, checkout and owner navigation must always remain reachable.
+      // Showing a review never accepts or binds an invitation.
+      const direct=!requested && !scope.spaces.length && !pending &&
+        entry.email_confirmed===true && entry.mailbox_verified===true &&
+        rows.length===1 && rows[0].linked && rows[0].can_accept===true;
       const showInvites=requested==='join' || (!scope.spaces.length && !['create','orders'].includes(requested) &&
-        invitationRows(entry).length>0);
+        rows.length>0);
       const mode=showInvites?'join':pending?'orders':['create','orders'].includes(requested)?requested:
         (entry.mode==='join'?'join':'create');
       const orderPage=mode==='orders',create=mode==='create';
-      const title=orderPage?'Company orders':create?(scope.spaces.length?'Add another company':'Create your company'):'Business invitations';
+      const title=direct?'Join company':orderPage?'Company orders':create?(scope.spaces.length?'Add another company':'Create your company'):'Business invitations';
       document.title=title+' | Mushavo Budget';
       const remaining=scope.spaces.filter(space=>!orderPage || !orders.some(row=>row.status==='Approved' && row.workspace_id===space.id));
       const companies=remaining.length?'<div class="company-list">'+remaining.map(openLink).join('')+'</div>':'';
-      body.innerHTML='<div class="company-title"><span>Business account</span><div><bdi>'+displayText(session.user.email)+'</bdi></div></div>'+
+      body.innerHTML=direct?'<section class="panel" data-entry-panel data-join-company></section>':
+        '<div class="company-title"><span>Business account</span><div><bdi>'+displayText(session.user.email)+'</bdi></div></div>'+
         companies+tabs(mode,entry.can_create && !pending,entry.can_create || orders.length || orderPage)+
         (pending && !orderPage?'<p class="account-hint">You have an open company order. <a class="entry-link" href="'+
           route('orders')+'">Check its status</a> before accepting an invitation.</p>':'')+
@@ -1053,7 +1079,7 @@ const businessEntry=(()=>{
         host.innerHTML='<p>Confirm your email address, then refresh to continue.</p>'+btn('Resend confirmation','/resend','dark');
         return;
       }
-      if(!orderPage && !create)return invites(host,entry,valid);
+      if(!orderPage && !create)return invites(host,entry,valid,rows,direct);
       if(orderPage)host.innerHTML=orderList(orders,scope.spaces);
       else await companyForm(host,entry,params,valid);
     }catch(e){showError(e);}

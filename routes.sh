@@ -29,6 +29,8 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
     latest=$(node -e 'process.stdout.write(Object.keys(require("./tests/android-releases.json")).sort((a,b)=>a.localeCompare(b,"en",{numeric:true})).at(-1))')
     unzip -q "dist/downloads/Mushavo-Budget-$latest.apk" 'assets/public/*' -d "$driver/android"
     ANDROID_ASSETS="$driver/android/assets/public" node tests/confirmed_company_inbox.cjs || invitation_status=1
+    ANDROID_ASSETS="$driver/android/assets/public" node tests/direct_company_join.cjs || invitation_status=1
+    node tests/employee_login_browser.cjs || invitation_status=1
     ANDROID_ASSETS="$driver/android/assets/public" node tests/accounts-141/forms.cjs || invitation_status=1
     test "$invitation_status" = 0
   )

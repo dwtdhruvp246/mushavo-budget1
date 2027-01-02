@@ -52,7 +52,7 @@
     const action=decline?'Confirm decline':existing?'Sign in and join':'Create account and continue';
     const details='<div class="ci-company"><span class="ci-mark" aria-hidden="true" data-accent="'+color+'">'+safe(mark)+'</span><div>'+
       (decline?'<strong>'+displayText(name)+'</strong><br>':'')+'<strong>'+safe(role)+'</strong><br>'+roles[role]+'</div></div>';
-    const notice=afterSignup?'<p class="ci-message" role="status">Check your inbox. After confirming your email, sign in to Business and select Join company under Invitations, or return here to finish joining. Already registered? Use your existing password.</p>':'';
+    const notice=afterSignup?'<p class="ci-message" role="status">Check your inbox. Confirm your email, then sign in to Business to review your invitation. Already registered? Use your existing password.</p>':'';
     const account=existing?'Sign in with the password for the invited address.':'Your employer pays for your place. No Personal workspace or payment is required.';
     const switcher='<button class="ci-link" type="button" data-screen="'+(existing?'new':'login')+'">'+
       (existing?'New to Mushavo? Create an account':'Already have an account? Sign in')+'</button>';

@@ -134,7 +134,7 @@ window.phoneForms = (() => {
   }
   function joinGuide(){
     const view=render('signup','Join a business','Open the latest invitation email and tap Review invitation. Your email is already filled in.',
-      '<p>New to Mushavo? Enter your full name and set a password. Confirm your email, then sign in to Business and select Join company under Invitations.</p>'+
+      '<p>New to Mushavo? Enter your full name and set a password. Confirm your email, then sign in to Business to review your invitation.</p>'+
       '<p>Already registered? Use your existing password. No Personal workspace or payment is required.</p>'+
       '<p>If you already use Personal &amp; Family, use the invitation email to add Business access to your login.</p>'+
       '<button type="button" class="primary" data-business-login>Sign in to Business</button>'+
