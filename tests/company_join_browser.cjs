@@ -6,10 +6,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const os=require('node:os');
 const http=require('node:http');
-const {execFile}=require('node:child_process');
-const execute=require('node:util').promisify(execFile);
+const {chromium}=require('playwright');
 const dist=path.resolve(__dirname,'../dist');
 
 function configure(){
@@ -58,7 +56,7 @@ function configure(){
 async function exercise(){
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   async function until(run,label){
-    for(let i=0;i<300;i++){
+    for(let i=0;i<750;i++){
       if(window.state.problem)throw Error(window.state.problem);
       if(run())return;
       await new Promise(done=>setTimeout(done,10));
@@ -150,17 +148,32 @@ async function exercise(){
     res.setHeader('Content-Type',mime[path.extname(file)]);
     res.end(fs.readFileSync(path.join(dist,file)));
   });
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'join-browser-'));
+  let browser;
   try{
     await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
-    const {stdout}=await execute(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
-      '--disable-background-networking','--no-first-run','--user-data-dir='+dir,'--window-size=960,900',
-      '--virtual-time-budget=15000','--dump-dom','http://127.0.0.1:'+server.address().port+'/'],
-      {timeout:40000,maxBuffer:1024*1024});
-    const outcome=stdout.match(/<output id="result">([^<]*)<\/output>/)?.[1];
+    const origin='http://127.0.0.1:'+server.address().port;
+    browser=await chromium.launch({executablePath:chrome,args:['--disable-background-networking','--disable-dev-shm-usage']});
+    const page=await browser.newPage({serviceWorkers:'block'});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message.slice(0,125)));
+    await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    await page.goto(origin+'/');
+    await page.waitForFunction(()=>document.querySelector('#result')?.textContent!=='pending',null,{timeout:30000});
+    const outcome=await page.locator('#result').textContent();
+    if(outcome!=='passed'){
+      const info=await page.evaluate(()=>{
+        const frame=document.querySelector('iframe'),doc=frame?.contentDocument;
+        return {existing:state?.existing,calls:state?.calls,accepted:!!state?.accepted,
+          path:frame?.contentWindow.location.pathname,heading:doc?.querySelector('h1')?.textContent,
+          alert:doc?.querySelector('[role=alert]')?.textContent};
+      });
+      console.error('Fictional company join',JSON.stringify({info,errors}));
+    }
     assert.equal(outcome,'passed','Company invitation at 320px. '+outcome);
+    assert.deepEqual(errors,[]);
     console.log('Chrome verified 320px company signup, locked invitation email, consent and shared Personal to Business profile selection.');
   } finally {
-    server.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+    await browser?.close();
+    server.close();
   }
 })().catch(error=>{console.error(error.message);process.exitCode=1;});

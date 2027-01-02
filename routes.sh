@@ -22,16 +22,16 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
     export NODE_PATH="$driver/node_modules"
     export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
     node tests/phase2_sessions.cjs
+    invitation_status=0
+    node tests/company_join_browser.cjs || invitation_status=1
+    node tests/recovery_browser.cjs || invitation_status=1
+    test "$invitation_status" = 0
   )
 else
   node tests/phase2_sessions.cjs
 fi
 node tests/recovery_codes.mjs
 node tests/recovery_page.cjs
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  node tests/company_join_browser.cjs
-  node tests/recovery_browser.cjs
-fi
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
