@@ -1,6 +1,16 @@
 -- Controls 10–24, 58–59, 79–80, 119. Disposable backend only, after
 -- separated signup. All mailbox values are fictional. Delivery stays off.
 begin;
+do $access$
+begin
+  if has_function_privilege('anon','public.password_recovery_key()','execute')
+    or has_function_privilege('authenticated','public.password_recovery_key()','execute')
+    or has_function_privilege('authenticated','mushavo_internal.password_recovery_key()','execute')
+    or not has_function_privilege('service_role','public.password_recovery_key()','execute')
+    or length(coalesce(public.password_recovery_key(),''))<>64 then
+    raise exception 'Invalid access to recovery key';
+  end if;
+end $access$;
 select mushavo_internal.activate_account_separation();
 set local plpgsql.check_asserts=on;
 set constraints all immediate;

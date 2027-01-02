@@ -19,6 +19,24 @@ create table mushavo_internal.password_challenges (
 alter table mushavo_internal.password_challenges enable row level security;
 revoke all on mushavo_internal.password_challenges from public,anon,authenticated,service_role;
 
+-- Provision a dedicated, random signing secret in the project's encrypted
+-- vault. No deployment script, public client or backup receives this value.
+do $key$
+begin
+  if not exists(select from vault.secrets where name='password_recovery_hmac_v1') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'password_recovery_hmac_v1');
+  end if;
+end $key$;
+create function mushavo_internal.password_recovery_key()
+returns text language sql security definer set search_path='' as $$
+  select decrypted_secret from vault.decrypted_secrets where name='password_recovery_hmac_v1'
+$$;
+create function public.password_recovery_key()
+returns text language sql security invoker set search_path='' return mushavo_internal.password_recovery_key();
+revoke all on function public.password_recovery_key(),mushavo_internal.password_recovery_key()
+  from public,anon,authenticated,service_role;
+grant execute on function public.password_recovery_key(),mushavo_internal.password_recovery_key() to service_role;
+
 -- Never return membership, workspace type or identifiers to the browser.
 -- The service authenticates to the Data API and receives only the result
 -- needed for its next operation. User identities are determined here.

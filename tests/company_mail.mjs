@@ -83,3 +83,17 @@ test('Private password sender restricts host, address, message headers and respo
   assert.equal(requests.length,3);
   await assert.rejects(transactionalSender(n=>settings[n],async()=>{throw Error('private-test');})(msg),/^Error: Message delivery unavailable\.$/);
 });
+
+test('Business mailbox code stays separate from both a join link and password recovery',async()=>{
+  const offer={type:'verify',email:address,code:'000827',expires_at:item.expires_at,id:item.id,revision:3};
+  const good=await fixture({offer});
+  assert.equal(good.sent.length,1);
+  const m=good.sent[0];assert.equal(m.mailFormat,'plaintext');
+  assert.equal(m.toAddress,address);
+  assert.match(m.content,/Business verification code is 000827\./);
+  assert.ok(!m.subject.includes(offer.code)&&!m.content.includes('https:'));
+  for(const diff of [{expires_at:'2000-01-01'},{code:'000827x'},{code:123456},{type:'other'},{token}]){
+    const bad=await fixture({offer:{...offer,...diff}});
+    assert.equal(bad.sent.length,0);assert.equal(bad.results[0].p_sent,false);
+  }
+});

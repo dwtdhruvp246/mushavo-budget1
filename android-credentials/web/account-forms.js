@@ -10,7 +10,10 @@ window.phoneForms = (() => {
     signup:['Create account','Start with a free Personal workspace.','Create account','Creating account…'],
     create:['Create a Business account','Choose your company name and team size after you verify your email.','Create Business account','Creating account…'],
     join:['Join a business','Use the email your employer invited. You can review the invitation after verification.','Create Business account','Creating account…'],
-    forgot:['Forgot password?','Enter your account email to request a password reset link.','Send reset link','Sending…'],
+    forgot:['Forgot password?','Enter your account email to receive a six-digit code.','Send verification code','Sending…'],
+    code:['Check your inbox','','Verify code','Verifying…'],
+    change:['Choose a new password','','Change password','Updating…'],
+    link:['Request a reset link','For staff and two-step sign-ins. Enter your account email.','Send reset link','Sending…'],
     resend:['Resend confirmation','Enter the email address you used to create your account.','Resend confirmation email','Sending…'],
   };
   const offline = 'You’re offline. Reconnect and try again.';
@@ -40,6 +43,8 @@ window.phoneForms = (() => {
     const previous=current;
     current=null;
     if (!previous) return;
+    clearTimeout(previous.timer);
+    previous.email=previous.grant='';
     previous.request?.abort();
     previous.form?.reset();
     if (previous.screen.isConnected) previous.screen.remove();
@@ -107,7 +112,7 @@ window.phoneForms = (() => {
   }
   function message(title,body,action) {
     if (session?.user) return;
-    const alternate=action==='resend'?'Resend confirmation email':action==='forgot'?'Request a new reset link':'';
+    const alternate=action==='resend'?'Resend confirmation email':action==='forgot'?'Request a new code':'';
     render('message',title,body,'<button type="button" class="primary" data-phone-back>Back to sign in</button>'+
       (alternate?'<button type="button" class="phone-create" data-phone-alternate="'+action+'">'+alternate+'</button>':''));
   }
@@ -120,19 +125,36 @@ window.phoneForms = (() => {
       '<div class="pa-choices">'+
       choice('personal','Personal &amp; Family','Manage your money and share household bills.','M3 10 12 3l9 7v11h-6v-7H9v7H3Z')+
       choice('create','Start a business workspace','Choose an annual plan and invite your team.','M4 21V3h11v18M2 21h20M15 9h5v12M8 7h3M8 11h3M8 15h3')+
-      choice('join','Join a business','Use the email your employer invited.','M14 21a6 6 0 0 0-12 0M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M15 11h7M18.5 7.5v7')+
+      choice('join','Join a business','Open the invitation email from your employer.','M14 21a6 6 0 0 0-12 0M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M15 11h7M18.5 7.5v7')+
       '</div><p class="pa-note">Any email provider is welcome. Use a separate address for Business.</p>');
     for(const button of view.screen.querySelectorAll('[data-pa-kind]')) {
       const kind=button.dataset.paKind;
-      button.onclick=()=>{if(valid(view) && separated())void open('signup',kind);};
+      button.onclick=()=>{if(valid(view) && separated())kind==='join'?joinGuide():void open('signup',kind);};
     }
+  }
+  function joinGuide(){
+    const view=render('signup','Join a business','Open the latest invitation email and tap Review invitation. Your email is already filled in.',
+      '<p>New to Mushavo? Enter your full name and set a password. Confirm your email, return to the invitation and agree to join.</p>'+
+      '<p>Already registered? Use your existing password. No Personal workspace or payment is required.</p>'+
+      '<p>Once you have joined, come back here and sign in with Business selected.</p>'+
+      '<button type="button" class="primary" data-business-login>Sign in to Business</button>'+
+      '<button type="button" class="phone-create" data-older-offer>I have an older invitation without a link</button>');
+    view.screen.querySelector('[data-business-login]').onclick=()=>{
+      if(!valid(view)||locked())return;
+      signIn();
+      document.querySelector('#mobile-login [name=workspace_profile][value=business]')?.click();
+    };
+    view.screen.querySelector('[data-older-offer]').onclick=()=>{if(valid(view)&&!locked())void open('signup','join');};
   }
   function entry(mode,business) {
     const [title,body,action]=options[business||mode];
     const view=render(mode,title,body,'<form data-form="phone-'+mode+'" data-filter-form method="post"'+
       (business?' data-business-signup="'+business+'"':'')+'>'+
-      (business?'<p class="pa-note">Use a different email from your Personal &amp; Family account.</p>':'')+fields(mode,business)+
-      '<p class="error" role="alert" hidden></p><button type="submit" class="primary">'+action+'</button></form>');
+      (business==='create'?'<p class="pa-note">Use a different email from your Personal &amp; Family account.</p>':
+        business==='join'?'<p class="pa-note">For a new invitation, open the link in your email instead.</p>':'')+fields(mode,business)+
+      '<p class="error" role="alert" hidden></p><button type="submit" class="primary">'+action+'</button></form>'+
+      (mode==='forgot'?'<button type="button" data-phone-alternate="link" class="phone-create">Staff or two-step login? Request a reset link</button>':''));
+
     view.business=business;
   }
   // Anonymous requests use the app's configured service and a fixed web fallback.
@@ -160,7 +182,7 @@ window.phoneForms = (() => {
     } else if (!catalog.plans.some(p=>p?.plan==='Free' && p.available===true)) throw Error(freeUnavailable);
   }
   async function open(mode,kind) {
-    if (locked() || current?.busy || session?.user || !['signup','forgot','resend'].includes(mode)) return;
+    if (locked() || current?.busy || session?.user || !['signup','forgot','link','resend'].includes(mode)) return;
     let business;
     if (mode==='signup') {
       if (separated() && !kind) return choose();
@@ -180,6 +202,75 @@ window.phoneForms = (() => {
     }
     entry(mode,business);
   }
+  // Only the current signed-out view holds the code or authorization. Never
+  // persist it, switch a saved account, or trust a user ID from the form.
+  function recoveryScreen(mode,email,grant=''){
+    const verify=mode==='code',at=email.indexOf('@');
+    const masked=email.slice(0,1)+'•••'+email.slice(at);
+    const view=render(mode,options[mode][0],verify?
+      'If eligible, '+masked+' will receive a six-digit code. Enter it within 10 minutes.':
+      'Use at least 8 characters. If Personal and Business share this login, the new password applies to both.',
+      '<form data-form="phone-'+mode+'" data-filter-form method="post">'+
+      (verify?'<label>Six-digit code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>':
+       '<input type="email" name="email" autocomplete="username" value="'+safe(email)+'" readonly hidden>'+
+        passwordField('password','New password',true)+passwordField('confirm','Confirm password',false))+
+      '<p class="error" role="alert" hidden></p><button type="submit" class="primary">'+options[mode][2]+'</button></form>'+
+      (verify?'<button type="button" class="phone-create" data-new-code disabled>Resend code</button>':'')+
+      '<button type="button" class="phone-create" data-phone-alternate="forgot">Start again</button>');
+    view.email=email; view.grant=grant;
+    if(!verify)return;
+    const button=view.screen.querySelector('[data-new-code]'),deadline=Date.now()+60000;
+    function tick(){
+      if(!valid(view))return;
+      const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+      button.textContent=seconds?'Resend code in '+seconds+'s':'Resend code';
+      button.disabled=seconds>0;
+      if(seconds)view.timer=setTimeout(tick,1000);
+    }
+    tick();
+    button.onclick=async()=>{
+      if(!valid(view)||locked()||view.busy||Date.now()<deadline)return;
+      button.disabled=view.busy=true;
+      const alert=view.form.querySelector('.error');
+      try{await recover(view,{resend:true});}
+      catch(error){if(valid(view)){alert.hidden=false;alert.textContent=error.message;}}
+      finally{view.busy=false;if(valid(view))tick();}
+    };
+  }
+  async function recover(view,values){
+    if(!navigator.onLine)throw Error(offline);
+    const email=view.email||values.email.trim().toLowerCase();
+    const action=view.mode==='forgot'||values.resend===true?'request':view.mode==='code'?'verify':'reset';
+    const payload={action,email};
+    if(action==='verify'){
+      if(!/^\d{6}$/.test(values.code))throw Error('Enter the six digits from your email.');
+      payload.code=values.code;
+    }
+    if(action==='reset'){
+      if(!values.password?.trim()||[...values.password].length<8||[...values.password].length>128)
+        throw Error('Use a password between 8 and 128 characters.');
+      if(values.password!==values.confirm)throw Error('The passwords must match.');
+      payload.grant=view.grant;
+      payload.password=values.password;
+    }
+    let result;
+    try{result=await request(view,'/functions/v1/password-recovery',payload);}
+    catch{throw Error('Could not complete your request. Check your connection and try again.');}
+    if(!valid(view))return;
+    if(action==='request' && result?.accepted===true)return recoveryScreen('code',email);
+    if(action==='verify'){
+      if(!/^[0-9a-f]{64}$/.test(result?.grant))throw Error('Check the latest code or request another one.');
+      return recoveryScreen('change',email,result.grant);
+    }
+    if(action==='reset'){
+      if(result?.updated===true)return signIn('Password changed. Sign in with your new password.'+
+        (result.notified===false?' The confirmation email could not be delivered.':''));
+      if(result?.invalid||result?.passwordRejected)return message('Request a new code',result.passwordRejected?
+        'Choose a stronger, different password after requesting another code.':'This reset has expired or was already used.','forgot');
+    }
+    throw Error('Unable to continue. Please try again.');
+  }
+
   async function send(view,values) {
     const {mode}=view;
     const email=values.email.trim().toLowerCase();
@@ -200,7 +291,7 @@ window.phoneForms = (() => {
         ...(business?{business_signup:business}:{}),
         signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-26.1'}};
     } else if (mode==='resend') payload.type='signup';
-    const recovery=mode==='forgot';
+    const recovery=mode==='link';
     const callback='https://mushavobudget.com'+(recovery?'/account-link/':'/confirm-email/');
     const path='/auth/v1/'+(recovery?'recover':mode)+'?redirect_to='+encodeURIComponent(callback);
     let result;
@@ -247,7 +338,8 @@ window.phoneForms = (() => {
     form.setAttribute('aria-busy','true');
     submit.textContent=optionsForMode[3];
     try {
-      await send(view,values);
+      if(['forgot','code','change'].includes(view.mode))await recover(view,values);
+      else await send(view,values);
     } finally {
       view.busy=false;
       backButton.disabled=false;
@@ -255,6 +347,7 @@ window.phoneForms = (() => {
       submit.textContent=optionsForMode[2];
     }
   }
-  for (const mode of ['signup','forgot','resend']) pageForms.set('phone-'+mode,submit);
+  for (const mode of ['signup','forgot','link','code','change','resend']) pageForms.set('phone-'+mode,submit);
+  window.addEventListener('pagehide',()=>{if(['forgot','code','change'].includes(current?.mode))clear();});
   return Object.freeze({open,active,back,message,clear});
 })();

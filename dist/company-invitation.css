@@ -25,3 +25,6 @@ main { width:min(100%,30rem); padding:clamp(1rem,4vw,2rem); }
 .ci-small { margin:0; }
 .ci-expiry { margin:1rem 0 0; }
 [aria-busy=true] { cursor:progress; }
+#company-join [name=code] { font-size:1.3rem; letter-spacing:.25em; text-align:center; font-variant-numeric:tabular-nums; }
+#company-join [data-time-left] { font-variant-numeric:tabular-nums; color:var(--ink); }
+[data-resend-code]:disabled { color:var(--muted); text-decoration:none; cursor:default; }

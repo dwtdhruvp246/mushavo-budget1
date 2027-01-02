@@ -5,7 +5,7 @@ import {isMailbox} from '../_shared/transactional.mjs';
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 const encode=s=>new TextEncoder().encode(s);
 const grantPattern=/^[0-9a-f]{64}$/;
-const allowedOrigins=new Set(['https://mushavobudget.com','https://mushavo-budget1.pages.dev']);
+const allowedOrigins=new Set(['https://localhost','https://mushavobudget.com','https://mushavo-budget1.pages.dev']);
 function sixDigits() {
   // Rejection sampling avoids favouring the first codes by rounding.
   let n;
@@ -31,12 +31,16 @@ async function read(req) {
 export function recoveryHandler({env,send,defer,fetcher=fetch}) {
   const base=env('SUPABASE_URL')?.replace(/\/$/,''), service=env('SUPABASE_SERVICE_ROLE_KEY');
   const secret=env('PASSWORD_RECOVERY_SECRET');
-  const configured=base && service && secret && encode(secret).length>=32;
+  const configured=base && service && (secret==null || encode(secret).length>=32);
   const originOverride=env('PASSWORD_RECOVERY_SITE_ORIGIN');
   let signingKey;
 
   async function mac(purpose,email,value) {
-    signingKey??=crypto.subtle.importKey('raw',encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    if(!signingKey){
+      const key=secret??await call('/rest/v1/rpc/password_recovery_key','POST',{});
+      if(typeof key!=='string'||encode(key).length<32)throw Error();
+      signingKey=await crypto.subtle.importKey('raw',encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    }
     const signed=await crypto.subtle.sign('HMAC',await signingKey,encode(JSON.stringify(['recovery-v1',purpose,email,value])));
     return hex(new Uint8Array(signed));
   }

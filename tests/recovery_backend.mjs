@@ -1,8 +1,10 @@
 // Controls 10–24, 58–59, 79–80, 119. Only a temporary loopback Auth and
-// Data API. The handler receives an in-memory mailbox, never a provider.
+// Data API. The production formatter sends only to the local Mailpit SMTP inbox.
 import {readFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
+import {isolatedMailbox} from './loopback_mail.mjs';
+import {transactionalSender} from '../supabase/functions/_shared/transactional.mjs';
 import {recoveryHandler} from '../supabase/functions/password-recovery/recovery.mjs';
 
 let stage='loopback fixture',last='';
@@ -48,10 +50,13 @@ async function main(){
   check((await access(first.access_token)).customer);
   const other=await api(grantPath,{email,password:original});
   check(other.access_token && other.refresh_token && other.user?.id===first.user.id);
-  const pending=[],mail=[];
-  const env={SUPABASE_URL:base,SUPABASE_SERVICE_ROLE_KEY:service,PASSWORD_RECOVERY_SECRET:randomBytes(32).toString('hex')};
+  const pending=[];
+  const box=isolatedMailbox(settings,[email]);
+  const mail=box.deliveries;
+  const send=transactionalSender(k=>box.env[k],box.transport);
+  const env={SUPABASE_URL:base,SUPABASE_SERVICE_ROLE_KEY:service};
   const handle=recoveryHandler({env:k=>env[k],fetcher:localFetch,defer:job=>pending.push(job),
-    send:async msg=>{check(msg.to===email);mail.push(msg);return true;}});
+    send});
   async function recover(action,values={}){
     const res=await handle(new Request(base+'/functions/v1/password-recovery',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,email,...values})
@@ -65,7 +70,10 @@ async function main(){
   check((await recover('request')).accepted);
   await Promise.all(pending);
   check(mail.length===1);
-  const code=mail[0].text.match(/\b[0-9]{6}\b/)?.[0];
+  stage='SMTP code receipt';
+  const notice=await box.receive(email,m=>m.Subject==='Your Mushavo Budget password reset code');
+  check(notice.From.Address==='notifications@mushavobudget.com' && notice.Text.includes('10 minutes'));
+  const code=notice.Text.match(/reset code is ([0-9]{6})\./)?.[1];
   check(code);
   stage='cooldown';
   check((await recover('request')).accepted);
@@ -79,6 +87,10 @@ async function main(){
   const reset=await recover('reset',{grant,password:replacement});
   check(reset.updated && reset.notified && mail.length===2);
   check((await recover('reset',{grant,password:original})).invalid);
+  stage='SMTP password notification';
+  const changed=await box.receive(email,m=>m.Subject==='Your Mushavo Budget password changed');
+  check(changed.From.Address==='notifications@mushavobudget.com' && changed.Text.includes('password has changed') &&
+    ![code,replacement,grant].some(value=>changed.Text.includes(value)));
   stage='session revocation';
   for(const login of [first,other]){
     check((await access(login.access_token,false)).code==='PT401');
@@ -93,6 +105,6 @@ async function main(){
   await wait(150);
   const signed=await api(grantPath,{email,password:replacement});
   check(signed.user?.id===first.user.id && (await access(signed.access_token)).customer);
-  console.log('Disposable Auth signup, emailed code, cooldown, single-use recovery, notification, two revoked sessions and fresh login passed.');
+  console.log('Disposable Auth signup, Mailpit SMTP recovery code, cooldown, single-use recovery, notification, two revoked sessions and fresh login passed.');
 }
 main().catch(()=>{console.error('Local password recovery failed during '+stage+last);process.exitCode=1;});

@@ -27,6 +27,14 @@ async function fixture({team=false,active=null,hash='#invite='+token,query='',re
   const config={dualAccounts:true,businessOnboarding:true,url:'https://fixture.invalid',key:'test',siteOrigin:'https://site.invalid'};
   const log=[],unexpected=[],listeners={},documentListeners={},windows={},locations=[],localStorage=storage(),sessionStorage=storage();
   const state={response,credential,fail:null};
+  let now=Date.now(),timer;
+  class Clock extends Date {static now(){return now;}}
+  function advance(ms){
+    now+=ms;
+    const next=timer;
+    timer=null;
+    next?.();
+  }
   if(active)localStorage.setItem('mb.account.v2.'+active.user.id,JSON.stringify(active));
   const app={
     addEventListener(name,listen){listeners[name]=listen;},setAttribute(){},replaceChildren(){app.innerHTML='';},
@@ -58,14 +66,26 @@ async function fixture({team=false,active=null,hash='#invite='+token,query='',re
     if(name==='settings')return send({mailer_autoconfirm:false});
     if(name==='signup')return send({id:'new-customer'});
     if(name==='token')return send(state.credential);
-    if(name==='answer_company_invitation')return send({workspace_id:company,status:body.p_accept?'Accepted':'Declined'});
+    if(name==='answer_company_invitation') {
+      if(state.challenge && !state.verified)return send({code:'MB428'},400);
+      return send({workspace_id:company,status:body.p_accept?'Accepted':'Declined'});
+    }
+    if(name==='request_company_mailbox_code')return send({requested:true});
+    if(name==='verify_company_mailbox_code'){
+      state.verified=body.p_code==='023456';
+      if(state.onProof)state.onProof();
+      return send({verified:state.verified});
+    }
     if(name==='app_access')return send({customer:true});
-    if(name==='account_context')return send({user_id:actor.id,account_type:'business'});
+    if(name==='account_context')return send(state.mixed?
+      {user_id:actor.id,account_type:'legacy',workspace_profiles:['personal','business']}:
+      {user_id:actor.id,account_type:'business'});
     if(['logout','create_company_invitation','resend_company_invitation','manage_invite'].includes(name))return send(null);
     unexpected.push(name);
     return send({},400);
   };
   const ctx=vm.createContext({Intl,URL,URLSearchParams,TextEncoder,btoa,crypto,AbortSignal,location,fetch,document,localStorage,sessionStorage,
+    Date:Clock,setTimeout:fn=>(timer=fn),clearTimeout:fn=>{if(timer===fn)timer=null;},
     window:{MUSHAVO_CONFIG:config,addEventListener:(event,handler)=>(windows[event]??=[]).push(handler)},MUSHAVO_CONFIG:config,
     history:{replaceState:(_,__,url)=>{assert.equal(url,'/join-company/');location.hash='';location.search='';}},
     navigator:{onLine:true,locks:{request:(name,fn)=>fn()}}});
@@ -74,7 +94,7 @@ async function fixture({team=false,active=null,hash='#invite='+token,query='',re
     run(read(file),file+'.js');
   await settle();
   function click(screen){
-    const button={dataset:{screen},hasAttribute:()=>false};
+    const button={dataset:{screen},hasAttribute:name=>screen===name};
     return listeners.click({target:{closest:()=>button}});
   }
   function submit(values){
@@ -90,8 +110,10 @@ async function fixture({team=false,active=null,hash='#invite='+token,query='',re
     assert.deepEqual(unexpected,[]);
     assert.ok(!localStorage.asText().includes(token) && !sessionStorage.asText().includes(token));
     assert.ok(!html.includes(token));
+    for(const value of [localStorage.asText(),sessionStorage.asText(),html])assert.doesNotMatch(value,/023456|private-password/);
   };
   return {app,run,log,click,submit,clean,state,dlg,ctx,documentListeners,locations,
+    advance,hide:()=>windows.pagehide.forEach(fn=>fn({})),
     calls:name=>log.filter(call=>call.name===name),error:()=>form.alert.textContent};
 }
 async function customer(){
@@ -128,7 +150,7 @@ async function customer(){
   assert.equal(f.calls('answer_company_invitation')[0].auth,'Bearer temporary');
   assert.deepEqual(f.calls('answer_company_invitation')[0].body,{p_token:token,p_accept:true,p_consent:true});
   assert.deepEqual(f.locations,['/workspace/?workspace='+company+'&tab=Overview']);
-  assert.equal(f.calls('logout').length,0);f.clean();
+  assert.equal(f.calls('logout').length,0);assert.equal(f.calls('request_company_mailbox_code').length,0);f.clean();
   const prior={...credential,access_token:'prior',accountType:'personal',appAccess:{customer:true}};
   const declined=await fixture({active:prior});
   assert.match(declined.app.innerHTML,/Sign in and join/);assert.doesNotMatch(declined.app.innerHTML,/name="full_name"/);
@@ -159,6 +181,101 @@ async function customer(){
   changed.click('login');
   await changed.submit({password:values.password,consent:true});
   assert.match(changed.app.innerHTML,/Invitation changed/);assert.equal(changed.calls('token').length,0);changed.clean();
+}
+async function mailbox() {
+  const prior={...credential,access_token:'prior',accountType:'personal',appAccess:{customer:true}};
+  async function begin(decline=false){
+    const f=await fixture({active:prior});
+    f.state.challenge=true;
+    f.state.mixed=true;
+    if(decline)f.click('decline');
+    await f.submit({password:'private-password',...(!decline?{consent:true}:{})});
+    assert.match(f.app.innerHTML,/Send verification code/);
+    assert.doesNotMatch(f.app.innerHTML,/name="password"/);
+    assert.equal(f.calls('request_company_mailbox_code').length,0,'No automatic mail on challenge');
+    assert.equal(f.calls('logout').length,0);
+    assert.equal(f.run('session.access_token'),'prior');
+    assert.ok(!f.ctx.localStorage.asText().includes('temporary'));
+    await Promise.all([f.submit({}),f.submit({})]);
+    assert.equal(f.calls('request_company_mailbox_code').length,1);
+    assert.deepEqual(f.calls('request_company_mailbox_code')[0].body,{p_token:token});
+    assert.match(f.app.innerHTML,/autocomplete="one-time-code"/);
+    assert.deepEqual(f.locations,[]);
+    f.clean();
+    return f;
+  }
+  const f=await begin();
+  await f.submit({code:'1234'});
+  assert.equal(f.calls('verify_company_mailbox_code').length,0);
+  await f.submit({code:'000000'});
+  assert.match(f.error(),/incorrect or expired/);
+  assert.equal(f.calls('answer_company_invitation').length,1);
+  assert.equal(f.calls('account_context').length,0);
+  f.advance(59000);await f.click('data-resend-code');
+  assert.equal(f.calls('request_company_mailbox_code').length,1,'Resend cooldown');
+  f.advance(1000);await f.click('data-resend-code');
+  assert.equal(f.calls('request_company_mailbox_code').length,2);
+  await Promise.all([f.submit({code:'023456'}),f.submit({})]);
+  assert.equal(f.calls('token').length,1);
+  assert.equal(f.calls('answer_company_invitation').length,2);
+  assert.equal(f.calls('verify_company_mailbox_code').length,2);
+  for(const name of ['answer_company_invitation','request_company_mailbox_code','verify_company_mailbox_code'])
+    for(const call of f.calls(name))assert.equal(call.auth,'Bearer temporary','Verification crossed sessions');
+  assert.deepEqual(f.calls('verify_company_mailbox_code')[1].body,{p_token:token,p_code:'023456'});
+  assert.deepEqual(f.locations,['/workspace/?workspace='+company+'&tab=Overview']);
+  const saved=JSON.parse(f.ctx.localStorage.getItem('mb.account.v2.'+actor.id));
+  assert.equal(saved.access_token,'prior');
+  assert.deepEqual(saved.savedProfiles,['personal','business']);
+  f.clean();
+
+  const declined=await begin(true);
+  await declined.submit({code:'023456'});
+  assert.deepEqual(declined.calls('answer_company_invitation')[1].body,{p_token:token,p_accept:false,p_consent:false});
+  assert.match(declined.app.innerHTML,/Invitation declined/);
+  assert.equal(declined.calls('logout')[0].auth,'Bearer temporary');
+  declined.clean();
+
+  for(const [code,prompt] of [['MB429',/five codes an hour/],['MB503',/temporarily unavailable/]]) {
+    const delayed=await begin();
+    delayed.advance(60000);
+    delayed.state.fail={name:'request_company_mailbox_code',code,status:400};
+    await delayed.click('data-resend-code');
+    assert.match(delayed.error(),prompt);
+    assert.equal(delayed.calls('logout').length,0);
+    assert.equal(delayed.calls('answer_company_invitation').length,1);
+    delayed.state.fail=null;
+    await delayed.submit({code:'023456'});
+    assert.deepEqual(delayed.locations,['/workspace/?workspace='+company+'&tab=Overview']);
+    delayed.clean();
+  }
+  for(const decline of [false,true]) {
+    const rejected=await begin(decline);
+    rejected.state.onProof=()=>{rejected.state.fail={name:'answer_company_invitation',code:decline?'MB403':'MB409'};};
+    await rejected.submit({code:'023456'});
+    assert.match(rejected.app.innerHTML,decline?/Confirm decline/:/Sign in and join/);
+    assert.match(rejected.error(),decline?/Sign in again/:/one company/);
+    assert.equal(rejected.calls('logout').length,1);
+    assert.equal(rejected.calls('account_context').length,0);
+    assert.equal(rejected.run('session.access_token'),'prior');
+    rejected.clean();
+  }
+  for(const reason of ['changed','cancel','timeout','closed','expired','revoked']) {
+    const rejected=await begin();
+    if(reason==='timeout')rejected.advance(300000);
+    if(reason==='cancel')await rejected.click('data-back-to-login');
+    if(reason==='closed')rejected.hide();
+    if(reason==='expired')rejected.state.response=null;
+    if(reason==='revoked')rejected.state.fail={name:'verify_company_mailbox_code',code:'MB403'};
+    if(reason==='changed')rejected.state.onProof=()=>{rejected.state.response={...invite,role:'Member'};};
+    if(['changed','expired','revoked'].includes(reason))await rejected.submit({code:'023456'});
+    assert.equal(rejected.calls('logout').length,1,reason);
+    assert.equal(rejected.calls('logout')[0].auth,'Bearer temporary');
+    assert.equal(rejected.calls('answer_company_invitation').length,1);
+    assert.equal(rejected.calls('account_context').length,0);
+    assert.equal(rejected.run('session.access_token'),'prior');
+    assert.deepEqual(rejected.locations,[]);
+    rejected.clean();
+  }
 }
 async function owner(){
   const active={...credential,accountType:'business',appAccess:{customer:true}};
@@ -194,6 +311,6 @@ async function owner(){
   assert.equal(f.log.length,count);f.clean();
 }
 (async()=>{
-  await customer();await owner();
-  console.log('Isolated invitation UI passed registration, consent, role changes, login isolation, decline, replay guards and owner seat controls.');
+  await customer();await mailbox();await owner();
+  console.log('Isolated invitation UI passed registration, consent, session-bound mailbox codes, role changes, login isolation, decline, replay guards and owner seat controls.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

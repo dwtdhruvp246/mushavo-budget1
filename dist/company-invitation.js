@@ -7,7 +7,7 @@
   const validPath=location.pathname.replace(/\/$/,'')==='/join-company' && !location.search;
   let token=validPath ? /^#invite=([0-9a-f]{64})$/.exec(location.hash)?.[1] : null;
   history.replaceState(null,'','/join-company/');
-  let offer, working=false, screen='new', closed=false;
+  let offer, mailbox, working=false, screen='new', closed=false;
   const align=value=>String(value||'').trim().toLowerCase();
   const roles={
     Member:'Submit expenses, requests and claims.',
@@ -25,6 +25,7 @@
     root.querySelector('h1')?.focus({preventScroll:true});
   };
   function end(title,message,action=login) {
+    releaseMailbox();
     token=null;
     offer=null;
     page(title,'<p>'+message+'</p>'+action);
@@ -79,6 +80,7 @@
     working=value;
     root.setAttribute('aria-busy',String(value));
     for(const button of root.querySelectorAll('button,input'))button.disabled=value;
+    if(!value && mailbox)updateClock();
   }
   async function start() {
     if(!token || !businessRegistration())return unavailable();
@@ -115,30 +117,147 @@
     // email can be opened on another device without carrying the invitation.
     if(!closed)render('login',true);
   }
+  // A fallback is offered only on the server's explicit mailbox challenge.
+  // The password, code and temporary sign-in never go into browser storage.
+  function releaseMailbox(keepCandidate=false) {
+    const pending=mailbox;
+    if(!pending)return;
+    mailbox=null;
+    clearTimeout(pending.timer);
+    if(!keepCandidate)void revoke(pending.candidate);
+  }
+  function restart(reason) {
+    const mode=screen==='decline'?'decline':'login';
+    releaseMailbox();
+    if(closed || !offer)return;
+    render(mode);
+    if(reason)root.querySelector('#company-join').querySelector('[role=alert]').textContent=reason;
+  }
+  function updateClock() {
+    clearTimeout(mailbox.timer);
+    const now=Date.now();
+    if(now>=mailbox.deadline) {
+      restart('Your verification window expired. Sign in again to request a new code.');
+      return;
+    }
+    const remaining=Math.ceil((mailbox.deadline-now)/1000);
+    const countdown=root.querySelector('[data-time-left]');
+    if(countdown)countdown.textContent=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
+    const resend=root.querySelector('[data-resend-code]');
+    if(resend) {
+      const wait=Math.ceil((mailbox.retryAt-now)/1000);
+      resend.disabled=wait>0;
+      resend.textContent=wait>0?'Resend in '+wait+'s':'Resend code';
+    }
+    mailbox.timer=setTimeout(()=>{if(mailbox && !working)updateClock();},1000);
+  }
+  function verificationPage() {
+    const {accept,sent}=mailbox;
+    const context='<p class="ci-description">'+(accept?'Join ':'Decline the invitation from ')+
+      '<strong>'+displayText(offer.workspace_name)+'</strong> · '+safe(offer.role)+'</p>';
+    const details=sent?'Enter the most recent six-digit invitation code sent to ': 'We need to check the invited email before you continue. Send a six-digit code to ';
+    const field=sent?'<label>Invitation code<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}" maxlength="6" spellcheck="false"></label>':'';
+    const action=sent?(accept?'Verify and join':'Verify and decline'):'Send verification code';
+    page('Verify your email',context+'<p class="ci-message" role="status">'+details+'<strong>'+displayText(offer.email)+'</strong>.</p>'+
+      '<form id="company-join" method="post" data-mailbox>'+field+
+      '<p class="ci-small">Time left to verify <strong data-time-left></strong></p>'+
+      '<p role="alert"></p><button type="submit" class="primary">'+action+'</button></form>'+
+      (sent?'<button class="ci-link" type="button" data-resend-code disabled>Resend code</button>':'')+
+      '<button class="ci-link" type="button" data-back-to-login>Back to invitation</button>');
+  }
   async function decide(password,accept) {
-    let opened=false;
+    const deadline=Date.now()+5*60*1000;
     const candidate=await api('/auth/v1/token?grant_type=password',{
       method:'POST',token:null,body:{email:offer.email,password},signal:AbortSignal.timeout(15000)
     },false);
+    await answer({candidate,accept,deadline},false);
+  }
+  async function answer(pending,verified) {
+    const {candidate,accept}=pending;
+    let opened=false;
     try {
       if(closed)return;
       if(!candidate?.access_token || !candidate.refresh_token || !candidate.user?.id ||
         align(candidate.user.email)!==align(offer.email))throw {code:'MB403'};
-      const answer=await rpcCall('answer_company_invitation',{
-        p_token:token,p_accept:accept,p_consent:accept
-      },candidate);
+      let result;
+      try {
+        result=await rpcCall('answer_company_invitation',{
+          p_token:token,p_accept:accept,p_consent:accept
+        },candidate);
+      } catch(error) {
+        if(!closed && !verified && error.code==='MB428') {
+          mailbox=pending;
+          verificationPage();
+          return;
+        }
+        throw error;
+      }
       if(closed)return;
-      if(answer?.status!==(accept?'Accepted':'Declined') || answer.workspace_id!==offer.workspace_id)throw Error('Invalid invitation response');
+      if(result?.status!==(accept?'Accepted':'Declined') || result.workspace_id!==offer.workspace_id)throw Error('Invalid invitation response');
       if(!accept)return end('Invitation declined','You haven’t joined this company. You can close this page.');
-      try {opened=await completeCompanyInvitation(candidate,answer.workspace_id);}
+      try {opened=await completeCompanyInvitation(candidate,result.workspace_id);}
       catch { /* Joining succeeded. Do not resubmit the invitation. */ }
       if(opened){token=null;offer=null;return;}
       end('You’ve joined '+displayText(offer.workspace_name),
         'Choose Business at sign-in. If another account is open, use Manage accounts to add or switch to your Business workspace.',
         session?'<a class="primary" href="/workspace/">Open my workspace</a>':login);
     } finally {
-      if(!opened)await revoke(candidate);
+      if(!opened && mailbox!==pending)await revoke(candidate);
     }
+  }
+  async function verifyMailbox(f,resend=false) {
+    const pending=mailbox,alert=f.querySelector('[role=alert]');
+    if(working || !pending || closed)return;
+    if(Date.now()>=pending.deadline)return updateClock();
+    const send=!pending.sent || resend;
+    if(resend && Date.now()<pending.retryAt)return;
+    const code=f.elements.code?.value.trim();
+    if(!send && !/^[0-9]{6}$/.test(code))return alert.textContent='Enter the six digits from your invitation code email.';
+    busy(true);
+    alert.textContent='';
+    if(f.elements.code)f.elements.code.value='';
+    try {
+      if(!await stillCurrent() || mailbox!==pending)return;
+      if(Date.now()>=pending.deadline)return;
+      if(send){
+        const result=await rpcCall('request_company_mailbox_code',{p_token:token},pending.candidate);
+        if(mailbox!==pending)return;
+        if(result?.requested!==true)throw Error('Verification unavailable');
+        pending.retryAt=Date.now()+60000;
+        pending.sent=true;
+        verificationPage();
+        return;
+      }
+      const proof=await rpcCall('verify_company_mailbox_code',{p_token:token,p_code:code},pending.candidate);
+      if(mailbox!==pending)return;
+      if(proof?.verified!==true) {
+        alert.textContent='The code is incorrect or expired. Check your latest verification email.';
+        return;
+      }
+      if(Date.now()>=pending.deadline || !await stillCurrent())return;
+      if(mailbox!==pending || Date.now()>=pending.deadline)return;
+      releaseMailbox(true);
+      await answer(pending,true);
+    } catch(error) {
+      if(closed)return;
+      if(error.code==='MB410')return unavailable();
+      if(error.code==='staff_mfa_required' || error.code==='MB409')return restart(message(error));
+      if(!mailbox || error.status===401 || ['MB403','MB428'].includes(error.code))
+        return restart('Unable to confirm this invitation. Sign in again with the invited address.');
+      if(error.code==='MB503')alert.textContent='Verification emails are temporarily unavailable. Try again later.';
+      else if(error.code==='MB429')alert.textContent='Please wait before requesting another code. You can request up to five codes an hour.';
+      else alert.textContent=message(error);
+    } finally {busy(false);}
+  }
+  async function stillCurrent() {
+    const now=await preview();
+    if(closed)return false;
+    if(!now){unavailable();return false;}
+    if(['workspace_id','email','workspace_name','role','expires_at'].some(key=>now[key]!==offer[key])) {
+      end('Invitation changed','Ask the company owner for a new invitation so you can review the correct details.');
+      return false;
+    }
+    return true;
   }
   function message(error) {
     if(error.status===429 || error.code==='MB429')return 'Too many attempts. Wait a minute before trying again.';
@@ -153,6 +272,7 @@
     event.preventDefault();
     const f=event.target;
     if(working || !offer || !token || f!==root.querySelector('#company-join'))return;
+    if(mailbox)return verifyMailbox(f);
     const alert=f.querySelector('[role=alert]'),fields=f.elements;
     const password=fields.password.value,name=fields.full_name?.value.trim();
     if(screen==='new' && (!name || name.length>120))return alert.textContent='Enter your full name.';
@@ -162,11 +282,7 @@
     busy(true);
     alert.textContent='';
     try {
-      const now=await preview();
-      if(closed)return;
-      if(!now)return unavailable();
-      if(['workspace_id','email','workspace_name','role','expires_at'].some(key=>now[key]!==offer[key]))
-        return end('Invitation changed','Ask the company owner for a new invitation so you can review the correct details.');
+      if(!await stillCurrent())return;
       if(screen==='new')await create(name,password);
       else await decide(password,screen==='login');
     } catch(error) {
@@ -179,6 +295,11 @@
     if(working || closed || !token)return;
     const button=event.target.closest('button');
     if(!button)return;
+    if(mailbox) {
+      if(button.hasAttribute('data-back-to-login'))return restart();
+      if(button.hasAttribute('data-resend-code'))return verifyMailbox(root.querySelector('#company-join'),true);
+      return;
+    }
     if(button.hasAttribute('data-retry'))return start();
     if(offer && ['new','login','decline'].includes(button.dataset.screen))render(button.dataset.screen);
   });
@@ -188,6 +309,7 @@
   });
   window.addEventListener('pagehide',()=>{
     closed=true;
+    releaseMailbox();
     token=null;
     offer=null;
     root.replaceChildren();

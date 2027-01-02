@@ -78,6 +78,8 @@ function fixture(){
 }
 {
   const t=fixture();
+  const phone=await t.req({}, {method:'POST',headers:{origin:'https://localhost','Content-Type':'application/json'}});
+  assert.equal(phone.headers.get('Access-Control-Allow-Origin'),'https://localhost');
   assert.equal((await t.req({}, {headers:{origin:'https://wrong.invalid'}})).status,403);
   assert.equal((await t.req({}, {headers:{origin}})).status,415);
   await t.post({action:'request',email:customer,user_id:id},400);

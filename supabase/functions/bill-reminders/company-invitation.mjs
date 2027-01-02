@@ -5,6 +5,15 @@ const escape=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':
 // visiting the landing page cannot join the organisation or consume an offer.
 export function companyInvitationMail(item, now=Date.now()){
   const expiry=Date.parse(item.expires_at);
+  if(item.type==='verify'){
+    if(!isMailbox(item.email)||typeof item.code!=='string'||!/^\d{6}$/.test(item.code)||
+       item.token!=null||!(expiry>now))throw Error('Invalid company verification');
+    return {subject:'Your Mushavo Budget Business verification code',mailFormat:'plaintext',
+      content:'Your Mushavo Budget Business verification code is '+item.code+'.\n\n'+
+        'Enter it on the invitation page by '+new Date(expiry).toUTCString()+'. '+
+        'It cannot reset your password. Never share this code. If you did not request it, ignore this email.'};
+  }
+  if(item.type && item.type!=='invite' || item.code!=null)throw Error('Unknown invitation message');
   if(!isMailbox(item.email)||typeof item.token!=='string'||!/^[0-9a-f]{64}$/.test(item.token)||
      !['Member','Reviewer','Viewer'].includes(item.role)||!(expiry>now)||
      typeof item.workspace_name!=='string'||!item.workspace_name.trim()||

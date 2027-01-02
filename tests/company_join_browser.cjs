@@ -36,9 +36,21 @@ function configure(){
         bad('Wrong employee sign in');
       return send({access_token:'fresh',refresh_token:'fresh-refresh',expires_at:4102444800,user:state.user});
     }
+    if(name==='request_company_mailbox_code'||name==='verify_company_mailbox_code'){
+      if(!state.challenge || state.accepted || auth!=='Bearer fresh'||body.p_token!==state.ticket)
+        bad('Unrequested verification or changed session');
+      if(name==='request_company_mailbox_code'){
+        state.sent=true;
+        return send({requested:true});
+      }
+      if(!state.sent)bad('Verification attempted without code request');
+      state.proof=body.p_code==='024681';
+      return send({verified:state.proof});
+    }
     if(name==='answer_company_invitation'){
       if(auth!=='Bearer fresh'||body.p_token!==state.ticket||!body.p_accept||!body.p_consent||state.accepted)
         bad('Missing approval or duplicate response');
+      if(state.challenge && !state.proof)return Response.json({code:'MB428'},{status:400});
       state.accepted=true;
       return send({workspace_id:state.offer.workspace_id,status:'Accepted'});
     }
@@ -63,12 +75,13 @@ async function exercise(){
     }
     throw Error(label);
   }
-  for(const existing of [false,true]){
+  for(const mode of ['new','existing','mailbox']){
+    const existing=mode!=='new',challenge=mode==='mailbox';
     localStorage.clear();sessionStorage.clear();
     const email='employee@example.invalid',user={id:'customer',email};
     const offer={workspace_id:'a0100000-1111-4222-8333-000000000001',
       workspace_name:'Acme & <em>Trading</em>',email,role:'Reviewer',initials:'AC',accent:'teal',expires_at:'2099-01-01'};
-    const state=window.state={ticket:'a'.repeat(64),existing,email,user,offer,calls:[],verified:existing};
+    const state=window.state={ticket:'a'.repeat(64),existing,challenge,email,user,offer,calls:[],verified:existing};
     const key='mb.account.v2.'+user.id;
     if(existing)localStorage.setItem(key,JSON.stringify({user,accountType:'personal',appAccess:{customer:true},
       access_token:'previous',refresh_token:'previous-refresh',expires_at:4102444800}));
@@ -107,6 +120,21 @@ async function exercise(){
     check(!state.calls.includes('token'),'Skipped explicit consent');
     form().elements.consent.checked=true;
     form().requestSubmit();
+    if(challenge){
+      await until(()=>find('[data-mailbox]') && !find('button:disabled'),'Missing verification prompt');
+      check(!state.sent && !state.accepted && !form().elements.password,'Verification started without consent');
+      check(JSON.parse(localStorage.getItem(key)).access_token==='previous','Password step replaced the active account');
+      form().requestSubmit();
+      await until(()=>form()?.elements.code && !form().elements.code.disabled,'Missing code entry');
+      fit();
+      check(find('[data-resend-code]')?.disabled && form().elements.code.autocomplete==='one-time-code','Wrong resend or input state');
+      form().elements.code.value='123456';
+      form().requestSubmit();
+      await until(()=>find('[role=alert]')?.textContent && !form().elements.code.disabled,'Missing invalid-code message');
+      check(!state.accepted && !state.calls.includes('account_context'),'Invalid code granted access');
+      form().elements.code.value='024681';
+      form().requestSubmit();
+    }
     await until(()=>frame.contentWindow.joinResult,'Missing verified business destination');
     const result=frame.contentWindow.joinResult;
     check(result.id===user.id && result.profile==='business','Wrong account after joining');
@@ -118,7 +146,10 @@ async function exercise(){
       ['personal','business'].every(x=>saved.savedProfiles.includes(x)),'Existing Personal profile was lost');
     else check(saved.accountType==='business' && !saved.workspaceProfiles,'Unexpected creation of a Personal profile');
     check(!JSON.stringify([localStorage,sessionStorage]).includes(state.ticket),'Invitation persisted in storage');
-    check(state.calls.filter(x=>x==='answer_company_invitation').length===1,'Invitation accepted more than once');
+    check(state.calls.filter(x=>x==='answer_company_invitation').length===(challenge?2:1),'Unexpected invitation submission');
+    check(state.calls.filter(x=>x==='token').length===1 && state.calls.includes('request_company_mailbox_code')===challenge,
+      'Incorrect login or unexpected extra verification');
+    check(!JSON.stringify([localStorage,sessionStorage]).includes('024681'),'Verification code persisted in storage');
     frame.remove();
   }
 }
@@ -163,7 +194,7 @@ async function exercise(){
     if(outcome!=='passed'){
       const info=await page.evaluate(()=>{
         const frame=document.querySelector('iframe'),doc=frame?.contentDocument;
-        return {existing:state?.existing,calls:state?.calls,accepted:!!state?.accepted,
+        return {existing:state?.existing,challenge:state?.challenge,calls:state?.calls,accepted:!!state?.accepted,
           path:frame?.contentWindow.location.pathname,heading:doc?.querySelector('h1')?.textContent,
           alert:doc?.querySelector('[role=alert]')?.textContent};
       });
@@ -171,7 +202,7 @@ async function exercise(){
     }
     assert.equal(outcome,'passed','Company invitation at 320px. '+outcome);
     assert.deepEqual(errors,[]);
-    console.log('Chrome verified 320px company signup, locked invitation email, consent and shared Personal to Business profile selection.');
+    console.log('Chrome verified 320px company signup, locked invitation email, consent, mailbox verification and shared Personal to Business profile selection.');
   } finally {
     await browser?.close();
     server.close();
