@@ -362,6 +362,15 @@ body:has(#release-update-notice)::after { content: ""; display: block; height: v
 .company-entry .entry-footer a {display:flex;align-items:center;min-height:44px;font-size:.92rem}
 .company-entry .company-title span {font-weight:700;color:var(--mb-green,#075e56)}
 .company-entry .company-title div {font-size:.93rem}
+.company-entry [data-join-company] {max-width:33rem;margin-inline:auto}
+.company-entry [data-join-company] h1 {margin-top:.45rem}
+.company-entry .join-details {display:grid;gap:.9rem;margin:1rem 0;padding:1rem 0;border-block:1px solid var(--mb-line,#cbd5e1)}
+.company-entry .join-details dt {color:var(--mb-muted,#475569);font-size:.85rem}
+.company-entry .join-details dd {margin:.1rem 0 0;font-weight:650}
+.company-entry .join-details small {display:block;margin-top:.15rem}
+.company-entry [data-join-company] p {font-size:.94rem;margin:.75rem 0}
+.company-entry .join-actions {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1rem;align-items:center;margin-top:1.15rem}
+.company-entry .join-actions .entry-link {display:flex;align-items:center;min-height:46px;padding-inline:.45rem}
 .company-entry .company-list {margin:1rem 0}
 .company-entry .company-list a {min-width:0}
 .company-entry .company-tabs {display:flex;gap:5px;flex-wrap:wrap;margin:1rem 0}

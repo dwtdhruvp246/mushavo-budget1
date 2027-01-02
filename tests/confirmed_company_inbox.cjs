@@ -1,6 +1,6 @@
 'use strict';
 // Controls 10–24, 44–47, 58–59, 79–80 and 119. The confirmation tab is
-// closed. Only an ordinary Business sign-in exists, without the emailed link.
+// closed. Review the explicit Invitations list after choosing Not now.
 // Exercise the production Business entry module from web and the signed APK.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
@@ -49,7 +49,7 @@ async function run(browser,folder,phone){
   await page.goto(origin+'/workspace/');
   await page.evaluate(mount,offer);
   await page.addScriptTag({content:entry});
-  const render=()=>page.evaluate(async()=>businessEntry.show({spaces:[],userId:'employee'},new URLSearchParams(),1));
+  const render=()=>page.evaluate(async()=>businessEntry.show({spaces:[],userId:'employee'},new URLSearchParams('business=join'),1));
   const calls=()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('calls')||'[]'));
   const join=page.getByRole('button',{name:'Join company',exact:true});
   await render();
@@ -82,7 +82,7 @@ async function run(browser,folder,phone){
   assert.deepEqual(await calls(),[{p_id:offer.id,p_revision:2,p_workspace:offer.workspace_id,
     p_name:offer.workspace_name,p_role:'Member',p_accept:true,p_consent:true}]);
   assert.deepEqual(errors,[]);
-  console.log((phone?'Signed Android':'Website')+' ordinary sign-in shows the verified invitation, blocks stale decisions and opens only the accepted company.');
+  console.log((phone?'Signed Android':'Website')+' inbox shows the verified invitation, blocks stale decisions and opens only the accepted company.');
   await page.close();
 }
 (async()=>{

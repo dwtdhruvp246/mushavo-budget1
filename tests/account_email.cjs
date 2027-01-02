@@ -98,7 +98,7 @@ async function run(){
   assert.equal(verify.cache,'no-store');
   assert.equal(verify.referrerPolicy,'no-referrer');
   assert.match(s.root.textContent,/Email confirmed/);
-  assert.match(s.root.textContent,/choose Business and select Join company under Invitations/);
+  assert.match(s.root.textContent,/choose Business to review your invitation/);
   assert(s.find('a').some(a=>a.href==='/sign-in/'));
   const r=fixture(reset);
   assert.equal(r.find('input').length,0);
