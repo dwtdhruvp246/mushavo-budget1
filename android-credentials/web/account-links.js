@@ -117,7 +117,7 @@ window.phoneEmail = (() => {
         }
         if (!result?.user?.id || !result.user.email_confirmed_at || typeof result.user.email!=='string' || !result.user.email.trim() ||
             typeof result.access_token!=='string' || !result.access_token) return expired();
-        if (!recovery) return complete('Email confirmed','Your account is ready. Sign in to open your budget.');
+        if (!recovery) return complete('Email confirmed','Your account is ready. Sign in to continue. If you registered to join a company, choose Business and select Join company under Invitations.');
         view.account=result.user.id;
         view.email=result.user.email.trim().toLowerCase();
         view.token=result.access_token;

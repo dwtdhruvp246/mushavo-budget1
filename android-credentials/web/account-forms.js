@@ -126,7 +126,7 @@ window.phoneForms = (() => {
       choice('personal','Personal &amp; Family','Manage your money and share household bills.','M3 10 12 3l9 7v11h-6v-7H9v7H3Z')+
       choice('create','Start a business workspace','Choose an annual plan and invite your team.','M4 21V3h11v18M2 21h20M15 9h5v12M8 7h3M8 11h3M8 15h3')+
       choice('join','Join a business','Open the invitation email from your employer.','M14 21a6 6 0 0 0-12 0M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M15 11h7M18.5 7.5v7')+
-      '</div><p class="pa-note">Any email provider is welcome. Use a separate address for Business.</p>');
+      '</div><p class="pa-note">Any email provider is welcome. To join with an existing login, use your invitation email.</p>');
     for(const button of view.screen.querySelectorAll('[data-pa-kind]')) {
       const kind=button.dataset.paKind;
       button.onclick=()=>{if(valid(view) && separated())kind==='join'?joinGuide():void open('signup',kind);};
@@ -134,9 +134,9 @@ window.phoneForms = (() => {
   }
   function joinGuide(){
     const view=render('signup','Join a business','Open the latest invitation email and tap Review invitation. Your email is already filled in.',
-      '<p>New to Mushavo? Enter your full name and set a password. Confirm your email, return to the invitation and agree to join.</p>'+
+      '<p>New to Mushavo? Enter your full name and set a password. Confirm your email, then sign in to Business and select Join company under Invitations.</p>'+
       '<p>Already registered? Use your existing password. No Personal workspace or payment is required.</p>'+
-      '<p>Once you have joined, come back here and sign in with Business selected.</p>'+
+      '<p>If you already use Personal &amp; Family, use the invitation email to add Business access to your login.</p>'+
       '<button type="button" class="primary" data-business-login>Sign in to Business</button>'+
       '<button type="button" class="phone-create" data-older-offer>I have an older invitation without a link</button>');
     view.screen.querySelector('[data-business-login]').onclick=()=>{

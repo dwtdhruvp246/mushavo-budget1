@@ -243,7 +243,7 @@ migrate
 # New suites activate separate accounts inside rollback-only transactions.
 # Run both even if one fails. No production scheduler or mail gateway is used.
 sql_failures=()
-for check in company_invitations recovery_codes; do
+for check in company_invitations company_invitation_inbox recovery_codes; do
   if db <"$repo/tests/$check.sql" >/dev/null; then
     echo "$check SQL checks passed in isolated PostgreSQL."
   else

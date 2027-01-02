@@ -833,7 +833,9 @@ const businessEntry=(()=>{
   };
   const load=async()=>{
     const result=await rpc('business_onboarding',{});
-    if(!result || !Array.isArray(result.invitations))throw Error('Could not check your Business account.');
+    if(!result || !Array.isArray(result.invitations) ||
+       (result.link_invitations!==undefined && !Array.isArray(result.link_invitations)))
+      throw Error('Could not check your Business account.');
     return result;
   };
   async function prices() {
@@ -862,21 +864,37 @@ const businessEntry=(()=>{
         (w?openLink(w):'')+'</li>';
     }).join('')+'</ul>';
   }
+  // Email-link invitations and older inbox offers have different server
+  // proofs. Keep their origin through the refresh so a resend or replacement
+  // cannot turn a decision on one type into a decision on the other.
+  function invitationRows(entry) {
+    if(!entry.email_confirmed || !entry.mailbox_verified)return [];
+    const identified=i=>i && uuid.test(i.id) && uuid.test(i.workspace_id);
+    const links=(entry.link_invitations||[]).filter(i=>identified(i) &&
+      typeof i.workspace_name==='string' && i.workspace_name.trim() &&
+      ['Member','Viewer','Reviewer'].includes(i.role) &&
+      Number.isSafeInteger(i.revision) && i.revision>0 && Date.parse(i.expires_at)>Date.now());
+    return links.map(i=>({...i,linked:true})).concat(
+      entry.invitations.filter(identified).map(i=>({...i,linked:false})));
+  }
   function invites(host,entry,valid) {
     if(!entry.mailbox_verified) {
       host.innerHTML='<p>Verify this email address before viewing invitations.</p>'+
         btn('Verify email','/sign-in/?next=invitations','dark');
       return;
     }
-    const rows=entry.invitations.filter(i=>uuid.test(i.id)&&uuid.test(i.workspace_id));
+    const rows=invitationRows(entry);
     if(!rows.length) {
-      host.innerHTML='<p>No pending invitations to review here. Open the latest invitation email to join your company, or ask the owner to resend it.</p>';
+      host.innerHTML='<p>No pending invitations for this email. If you expected one, check the address above or ask the owner to resend it.</p>';
       return;
     }
-    host.innerHTML='<p>Open your latest email for new invitations. For the invitations below, check the company and your role before you accept. An employee account can join one company.</p>'+
-      '<ul class="company-rows">'+rows.map((i,n)=>'<li><strong>'+displayText(i.workspace_name)+'</strong>'+
-        '<div>'+safe(i.role)+'</div>'+(i.can_accept===true?'':'<p>This invitation cannot be accepted right now. Check with the owner.</p>')+
-        '<div class="row">'+(i.can_accept===true?'<button type="button" class="dark" data-decision="accept" data-index="'+n+'">Accept invitation</button>':'')+
+    host.innerHTML='<p>Check the company and your role before joining. As an employee, you can join one company. Your employer covers the subscription.</p>'+
+      '<ul class="company-rows">'+rows.map((i,n)=>(i.linked?'<li data-company-link>':'<li>')+
+        '<strong>'+displayText(i.workspace_name)+'</strong><div>'+safe(i.role)+'</div>'+
+        (i.linked?'<small>Expires '+safe(new Date(i.expires_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))+'</small>':'')+
+        (i.can_accept===true?'':'<p>This invitation cannot be accepted right now. Check with the owner.</p>')+
+        '<div class="row">'+(i.can_accept===true?'<button type="button" class="dark" data-decision="accept" data-index="'+n+'">'+
+          (i.linked?'Join company':'Accept invitation')+'</button>':'')+
         '<button type="button" data-decision="decline" data-index="'+n+'">Decline</button></div></li>').join('')+
       '</ul><p class="error" role="alert" hidden></p>';
     let pending=false;
@@ -884,8 +902,12 @@ const businessEntry=(()=>{
       const button=event.target.closest('button[data-decision]');
       if(!button || pending || button.disabled || !valid())return;
       const invite=rows[button.dataset.index],accept=button.dataset.decision==='accept';
-      if(!invite || (accept && !invite.can_accept))return;
-      if(!accept && !confirm('Decline the invitation from '+invite.workspace_name+'?'))return;
+      if(!invite || (accept && invite.can_accept!==true))return;
+      if(invite.linked) {
+        const prompt=accept?'Join '+invite.workspace_name+' as '+invite.role+'? An employee can join one company. Your employer covers the subscription.':
+          'Decline the invitation to join '+invite.workspace_name+' as '+invite.role+'?';
+        if(!confirm(prompt) || !valid())return;
+      } else if(!accept && !confirm('Decline the invitation from '+invite.workspace_name+'?'))return;
       pending=true;
       const finish=globalThis.unsavedWork?.begin();
       const error=host.querySelector('[role=alert]');
@@ -893,12 +915,17 @@ const businessEntry=(()=>{
       host.querySelectorAll('button').forEach(b=>b.disabled=true);
       try {
         const [fresh,proof]=await Promise.all([load(),rpc('invitation_mailbox_verified',{})]);
-        const same=fresh.invitations.find(i=>i.id===invite.id && i.workspace_id===invite.workspace_id &&
-          i.workspace_name===invite.workspace_name && i.role===invite.role);
+        const same=invitationRows(fresh).find(i=>i.linked===invite.linked && i.id===invite.id &&
+          i.workspace_id===invite.workspace_id && i.workspace_name===invite.workspace_name && i.role===invite.role &&
+          (!invite.linked || (i.revision===invite.revision && i.expires_at===invite.expires_at)));
         if(!valid())return;
         if(!fresh.email_confirmed || !fresh.mailbox_verified || proof!==true ||
            !same || (accept && same.can_accept!==true))throw Error();
-        if(accept)await rpc('accept_invite',{p_id:invite.id});
+        if(invite.linked) {
+          const result=await rpc('answer_company_inbox',{p_id:invite.id,p_revision:invite.revision,
+            p_workspace:invite.workspace_id,p_role:invite.role,p_name:invite.workspace_name,p_accept:accept,p_consent:accept});
+          if(result?.workspace_id!==invite.workspace_id || result.status!==(accept?'Accepted':'Declined'))throw Error();
+        } else if(accept)await rpc('accept_invite',{p_id:invite.id});
         else await rpc('manage_invite',{p_id:invite.id,p_status:'Declined'});
         if(!valid())return;
         finish?.(true);
@@ -906,7 +933,9 @@ const businessEntry=(()=>{
       } catch(e) {
         if(!valid() || redirectSessionError(e))return;
         error.hidden=false;
-        error.textContent='Could not confirm this invitation. Refresh and check that your email and the invitation are still valid.';
+        error.textContent=e.code==='MB401'?
+          'For your security, sign out and sign in to Business again, or open your latest invitation email to continue.':
+          'Could not confirm this invitation. Refresh and check that your email and the invitation are still valid.';
         host.querySelectorAll('button').forEach(b=>b.disabled=false);
         pending=false;
       } finally {finish?.();}
@@ -1001,7 +1030,9 @@ const businessEntry=(()=>{
       if(!valid())return;
       const pending=orders.some(o=>['In review','Awaiting payment'].includes(o.status));
       const requested=params.get('invitations')==='1'?'join':params.get('business');
-      const mode=(pending && requested!=='join')?'orders':['join','create','orders'].includes(requested)?requested:
+      const showInvites=requested==='join' || (!scope.spaces.length && !['create','orders'].includes(requested) &&
+        invitationRows(entry).length>0);
+      const mode=showInvites?'join':pending?'orders':['create','orders'].includes(requested)?requested:
         (entry.mode==='join'?'join':'create');
       const orderPage=mode==='orders',create=mode==='create';
       const title=orderPage?'Company orders':create?(scope.spaces.length?'Add another company':'Create your company'):'Business invitations';

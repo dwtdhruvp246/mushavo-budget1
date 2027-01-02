@@ -141,7 +141,7 @@
          typeof result.access_token!=='string' || !result.access_token)return unavailable();
       if(!recovery){
         clear();
-        return page('Email confirmed','Your account is ready. Sign in to open your budget.');
+        return page('Email confirmed','Your account is ready. Sign in to continue. If you registered to join a company, choose Business and select Join company under Invitations.');
       }
       access=result.access_token;
       account=result.user.id;
