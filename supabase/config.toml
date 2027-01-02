@@ -1,2 +1,6 @@
 [functions.bill-reminders]
 verify_jwt = false
+
+# The recovery handler checks a one-time proof before invoking privileged operations.
+[functions.password-recovery]
+verify_jwt = false

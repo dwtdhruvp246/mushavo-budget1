@@ -77,7 +77,7 @@ async function signupPage() {
         'You are already signed in. Continue with this account.',btn('Continue','/workspace/?business='+business+
           (price?'&amp;price='+encodeURIComponent(price):''),'primary'));
       if(business || session.accountType==='business')return linkMessage('Use a separate sign-in',
-        'Personal &amp; Family and Business use different email addresses. Sign out before registering a new account.',
+        'To join a company using your existing email, open the invitation from your employer. Sign out before registering a different account.',
         '<button type="button" data-signout>Sign out</button>'+btn('Back to my workspace','/workspace/'));
     }
     return authPage('signup',plan,business);
@@ -89,6 +89,9 @@ async function signupPage() {
 }
 
 function authPage(mode,signupPlan='Free',business=null) {
+  // Existing Auth links, staff verification and older client pages remain valid.
+  if(mode==='forgot' && typeof passwordRecovery!=='undefined' &&
+     new URLSearchParams(location.search).get('staff')!=='1')return passwordRecovery.start();
   const titles = {
     signup: 'Create account', login: 'Sign in', forgot: 'Reset your password',
     resend: 'Resend confirmation', reset: 'Choose a new password'
@@ -116,7 +119,7 @@ function authPage(mode,signupPlan='Free',business=null) {
     const name = field('Full name', 'name', 'text', 'maxlength="120" autocomplete="name"');
     const selection = business ? '<p class="account-hint">'+(business==='join'?
       'Your employer manages the plan. You won’t be asked to pay.':'Your company opens after your annual payment is approved.')+
-      ' Any email provider is welcome. Use a different address from your Personal &amp; Family account.</p>' : signupPlan==='Free' ? '' : '<p>You chose <strong>'+safe(signupPlan)+
+      ' Any email provider is welcome. To join with an existing Personal &amp; Family email, open the invitation from your employer. Use a separate address to register a new Business account.</p>' : signupPlan==='Free' ? '' : '<p>You chose <strong>'+safe(signupPlan)+
       '</strong>. Your account starts with a Free Personal workspace. Complete your purchase under Subscription.</p>';
     fields = selection + `<div class="auth-pair">${name}${email}</div><div class="auth-pair">${newPassword}${confirm}</div>`
       + (business?'':currencyPreferencesFields(currency, [])

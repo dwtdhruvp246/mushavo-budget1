@@ -10,6 +10,12 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.
   grep '^const cacheName =' dist/sw.js
   exit 1
 fi
+node tests/company_mail.mjs
+node tests/company_invitation_ui.cjs
+node tests/phase2_sessions.cjs
+node tests/recovery_codes.mjs
+node tests/recovery_page.cjs
+if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/company_join_browser.cjs; fi
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs

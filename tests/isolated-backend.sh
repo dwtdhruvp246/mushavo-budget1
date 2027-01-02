@@ -231,6 +231,17 @@ SQL
 
 start_stack "$source_project" true
 migrate
+# New suites activate separate accounts inside rollback-only transactions.
+# Run both even if one fails. No production scheduler or mail gateway is used.
+sql_failures=()
+for check in company_invitations recovery_codes; do
+  if db <"$repo/tests/$check.sql" >/dev/null; then
+    echo "$check SQL checks passed in isolated PostgreSQL."
+  else
+    sql_failures+=("$check")
+    echo "::error::$check SQL checks failed."
+  fi
+done
 # Never print operational IDs. First run the unmodified report against the
 # migrated schema, then test boundary cases with synthetic temporary tables.
 report="$repo/scripts/retention-review.sql"
@@ -252,7 +263,6 @@ db -At <"$report" >/dev/null
   }}'
 echo "Read-only retention review passed for completed closures, Support and invoice age checks."
 node "$repo/tests/account_admission.cjs" "$sandbox/$active.json" after-upgrade "$sandbox/waiting.json"
-sql_failures=()
 for suite in browser_checkout reminder_prompt reminder_zone_offsets reminder_minute reports_access archive_schedules reverse_payment archive_notices renewal_dates renewal_notices payment_methods payment_countries payment_instruction_requests payment_notifications subscription_mail connected_budget financial_flow shared_cashbook world_currencies currency_preferences dashboard_payments payment_responsibility personal_payment_edits cashbook_ledger cashbook_edits cashbook_payments cashbook_access workspace_billing family_hub support_ticket_visibility business_ledger business_purchases business_settlements business_claimant business_expiry business_accounts business_daily_checks business_openings business_reimbursement_controls business_first_record company_settings business_review_history business_receipts business_approvals_phase1 business_reconcile_phase1 business_schedules_phase1 business_periods_phase1 business_income_phase1 staff_navigation staff_search staff_finance_report staff_workspace_switch staff_notifications staff_admin_alerts staff_record_details staff_price_detail public_plan_comparison plan_feature_display plan_availability staff_mfa android_updates android_push android_push_events android_push_dispatch payment_dates finance_sale_types android_inbox android_push_test subscription_changes grant_review savings_goals subscription_activity policy_acceptance public_contact account_deletion notice_push notice_mail business_finance_notices business_notice_delivery business_inbox business_alert_edits business_budget_revisions business_audit_access business_audit_team business_audit_finance closure_workspace closure_mail closure_export closure_flow closure_access closure_wake; do
   if db <"$repo/tests/$suite.sql" >/dev/null; then
     echo "$suite SQL checks passed on the fresh local schema."
@@ -273,6 +283,7 @@ node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" verify
 db -c "update auth.users set confirmation_sent_at=now()-interval '2 days'
   where email='fixture-email-aged@example.com' and email_confirmed_at is null"
 node "$repo/tests/account_email_backend.cjs" "$sandbox/$active.json" expired
+node "$repo/tests/recovery_backend.mjs" "$sandbox/$active.json"
 recovery backup
 db <<'SQL'
 -- Preserve the three-day prompt delay independently of the disabled mail

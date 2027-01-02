@@ -52,7 +52,7 @@ for (const [route, page] of Object.entries(site.pages)) {
 
 for (const route of ['app.html','signup.html','sign-in','create-account','forgot-password','resend','account-link','confirm-email']) {
   const signup = route === 'signup.html' || route === 'create-account';
-  const scripts = ['public-content', ...(signup ? currencyInputs : []), 'auth', 'public-motion'];
+  const scripts = ['public-content', ...(signup ? currencyInputs : []), 'auth', ...(route==='forgot-password'?['recovery']:[]), 'public-motion'];
   writePage(route.endsWith('.html') ? route : route + '/index.html', scripts, ['public'],
     {callback:['account-link','confirm-email'].includes(route)});
 }
@@ -66,6 +66,26 @@ for (const route of ['workspace','v1']) {
 writePage('checkout/index.html', [...currencyInputs,'auth','shared','plan-comparison','workspace-billing'],
   ['workspace-content','workspace-billing','checkout'], {appMenu:true});
 writePage('admin/index.html', [...currencyInputs,'plan-comparison','android-release','staff','plan-editor','staff-finance','shared'], ['staff','staff-finance','plan-editor'], {appMenu:true});
+
+// An invitation is a private entry point. No marketing, tracking, automatic
+// login, general boot script or third-party resources run on its landing page.
+{
+  const directory=path.join(dist,'join-company');
+  fs.mkdirSync(directory,{recursive:true});
+  const assets=['theme','config','currency-data','currency-core','currencies','runtime','auth','company-session','company-invitation'];
+  fs.writeFileSync(path.join(directory,'index.html'),[
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
+    '<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">',
+    '<meta name="policy-versions" content="'+versions.terms+' '+versions.privacy+'">',
+    '<title>Business invitation | Mushavo Budget</title><meta name="theme-color" content="#00806B">',
+    '<link rel="icon" href="/assets/mushavo-m-budget.png">',
+    '<link rel="stylesheet" href="/account-email.css"><link rel="stylesheet" href="/company-invitation.css">',
+    '</head><body data-surface="auth"><main><div id="app"><p role="status">Checking invitation…</p></div></main>',
+    '<dialog id="dialog" aria-labelledby="dialog-title"></dialog><div id="toast" role="status"></div>',
+    assets.map(name=>'<script src="/'+name+'.js"></script>').join(''),'</body></html>'
+  ].join(''));
+}
 
 // Email actions remain separate from the active website session. Load no
 // analytics, saved account, release navigation or third-party assets here.

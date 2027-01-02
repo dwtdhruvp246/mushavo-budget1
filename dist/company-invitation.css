@@ -1,0 +1,27 @@
+/* The join page inherits the account-email palette, focus rings and font. */
+main { width:min(100%,30rem); padding:clamp(1rem,4vw,2rem); }
+.ci-brand,.ci-company,.ci-tools,.ci-tools label,.ci-consent { display:flex; align-items:center; gap:.65rem; }
+.ci-brand { justify-content:center; color:var(--link); margin-bottom:1rem; font-weight:750; letter-spacing:-.035em; }
+.ci-brand img { margin:0; border-radius:.5rem; }
+.ci-company { margin:1.15rem 0 .75rem; padding:1rem; color:var(--muted); background:var(--input); border:1px solid var(--border); border-radius:1rem; text-align:left; font-size:.91rem; line-height:1.4; gap:.9rem; }
+.ci-company strong { color:var(--ink); font-size:1rem; }
+.ci-mark { display:grid; place-items:center; flex:none; width:3rem; height:3rem; color:white; background:#194f90; border-radius:.85rem; font-weight:750; }
+.ci-mark[data-accent=teal] { background:#07685e; }
+.ci-mark[data-accent=plum] { background:#773e87; }
+.ci-mark[data-accent=amber] { background:#934708; }
+.ci-mark[data-accent=slate] { background:#3d5066; }
+.ci-description,.ci-message { margin:.65rem 0 .3rem; font-size:.94rem; }
+.ci-message { padding:.8rem; border-left:.25rem solid var(--link); text-align:left; color:var(--ink); background:var(--input); }
+.ci-link { padding:.5rem; min-height:2.75rem; color:var(--link); border:0; background:none; font-size:.92rem; text-decoration:underline; text-underline-offset:.18rem; margin:0 auto; }
+#company-join { margin-top:.8rem; gap:.8rem; }
+#company-join input[readonly] { color:var(--muted); }
+#company-join input[type=checkbox] { flex:none; margin:0; min-height:1.15rem; width:1.15rem; height:1.15rem; padding:0; accent-color:#047857; }
+#company-join a { display:inline; font:inherit; font-weight:650; padding:0; margin:0; min-height:auto; }
+.ci-small,.ci-expiry,.ci-tools,.ci-consent,.ci-tools label { font-size:.875rem; color:var(--muted); font-weight:500; }
+.ci-tools { justify-content:space-between; flex-wrap:wrap; gap:.25rem; }
+.ci-tools label { cursor:pointer; min-height:2.25rem; }
+.ci-tools small { font-size:.825rem; }
+.ci-consent { align-items:flex-start; cursor:pointer; }
+.ci-small { margin:0; }
+.ci-expiry { margin:1rem 0 0; }
+[aria-busy=true] { cursor:progress; }
