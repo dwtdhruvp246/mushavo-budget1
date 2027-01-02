@@ -78,6 +78,7 @@ writePage('admin/index.html', [...currencyInputs,'plan-comparison','android-rele
     '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
     '<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">',
     '<meta name="policy-versions" content="'+versions.terms+' '+versions.privacy+'">',
+    '<script defer src="/pwa-install.js"></script>',
     '<title>Business invitation | Mushavo Budget</title><meta name="theme-color" content="#00806B">',
     '<link rel="icon" href="/assets/mushavo-m-budget.png">',
     '<link rel="stylesheet" href="/account-email.css"><link rel="stylesheet" href="/company-invitation.css">',

@@ -128,7 +128,7 @@ async function exercise(){
 (async()=>{
   const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/chromium'].find(f=>f&&fs.existsSync(f));
   assert.ok(chrome,'Set CHROME_BIN to Chrome or Chromium.');
-  const allowed=new Set(['theme.js','currency-data.js','currency-core.js','currencies.js','runtime.js','auth.js',
+  const allowed=new Set(['pwa-install.js','theme.js','currency-data.js','currency-core.js','currencies.js','runtime.js','auth.js',
     'company-invitation.js','company-session.js','company-invitation.css','account-email.css',
     'assets/mushavo-m-budget.png','assets/inter-latin.woff2','join-company/index.html']);
   const mime={'.woff2':'font/woff2','.js':'application/javascript','.css':'text/css','.png':'image/png','.html':'text/html'};

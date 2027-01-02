@@ -12,10 +12,26 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --quiet -- dist/sw.
 fi
 node tests/company_mail.mjs
 node tests/company_invitation_ui.cjs
-node tests/phase2_sessions.cjs
+# Chrome is preinstalled on the audit runner, Playwright is not. Keep the
+# pinned driver in the disposable runner, separate from all published assets.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  (
+    driver=$(mktemp -d)
+    trap 'rm -rf -- "$driver"' EXIT
+    npm install --prefix "$driver" --ignore-scripts --no-audit --no-fund --no-save playwright@1.56.1
+    export NODE_PATH="$driver/node_modules"
+    export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
+    node tests/phase2_sessions.cjs
+  )
+else
+  node tests/phase2_sessions.cjs
+fi
 node tests/recovery_codes.mjs
 node tests/recovery_page.cjs
-if [ "${GITHUB_ACTIONS:-}" = true ]; then node tests/company_join_browser.cjs; fi
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  node tests/company_join_browser.cjs
+  node tests/recovery_browser.cjs
+fi
 node tests/currencies.cjs
 node tests/exchange.cjs
 node tests/rate-cache.mjs
