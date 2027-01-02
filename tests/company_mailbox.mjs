@@ -1,3 +1,4 @@
+// Controls 10–24, 58–59, 79–80, 119.
 // Mailpit SMTP + local Auth + PostgREST + the production reminder worker.
 // No URL from the message is fetched. Only the fragment is used locally.
 import {readFileSync} from 'node:fs';
@@ -16,7 +17,8 @@ async function main(){
   const identity=name=>({email:'fixture-'+name+'-'+randomUUID()+'@example.com',
     password:randomBytes(20).toString('base64url')+'aB1!'});
   const owner=identity('owner'),employee=identity('employee'),legacy=identity('legacy');
-  const box=isolatedMailbox(status,[owner.email,employee.email,legacy.email]);
+  const regular=identity('signin');
+  const box=isolatedMailbox(status,[owner.email,employee.email,regular.email,legacy.email]);
   const workspace=randomUUID(),company='Cedar & Timber';
   const validId=value=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
   function sql(statement){
@@ -87,7 +89,8 @@ async function main(){
     check(preview.workspace_id===workspace && preview.workspace_name===company && preview.role===role &&
       preview.email===email && preview.initials===brand.initials && preview.accent===brand.accent &&
       !('user_id' in preview) && !('account_type' in preview));
-    return {p_token:token,p_consent:true,p_accept:true};
+    check(validId(offer.id));
+    return {id:offer.id,decision:{p_token:token,p_consent:true,p_accept:true}};
   }
   async function accept(account,access,offer,role,type){
     stage=role+' membership acceptance';
@@ -103,34 +106,99 @@ async function main(){
     if(type==='legacy')check(['personal','business'].every(p=>context.workspace_profiles.includes(p)));
   }
 
-  const invitation=await invite(employee.email,'Member');
-  check(sql("select count(*) from auth.users where email='"+employee.email+"'")==='0');
-  stage='Business-only public signup';
-  const signup=await post('/auth/v1/signup?redirect_to='+encodeURIComponent('http://127.0.0.1:3000/confirm-email/'),
-    {...employee,data:{full_name:'Robin Fixture',business_signup:'join',currency:'USD',currencies:['USD'],
-      signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-26.1'}}});
-  check(validId(signup.id) && !signup.access_token);
-  stage='Auth confirmation in SMTP inbox';
-  const confirmation=await box.receive(employee.email,m=>/confirm/i.test(m.Subject));
-  const links=Array.from(confirmation.HTML.matchAll(/href\s*=\s*["']([^"']+)["']/ig),
-    m=>m[1].replaceAll('&amp;','&').replace(/&#(?:61|x3d);/gi,'='));
-  const prefix='http://127.0.0.1:3000/email/confirm/#token_hash=';
-  let hash=links.find(link=>link.startsWith(prefix))?.slice(prefix.length);
-  if(!hash){
-    // Some CLI releases install their own Auth template in the mail container.
-    const url=new URL(links.find(link=>/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+\/auth\/v1\/verify\?/.test(link)));
-    check(url.port===new URL(base).port && ['signup','email'].includes(url.searchParams.get('type')));
-    hash=url.searchParams.get('token');
+  async function register(account){
+    check(sql("select count(*) from auth.users where email='"+account.email+"'")==='0');
+    stage='Business-only public signup';
+    const signup=await post('/auth/v1/signup?redirect_to='+encodeURIComponent('http://127.0.0.1:3000/confirm-email/'),
+      {...account,data:{full_name:'Robin Fixture',business_signup:'join',currency:'USD',currencies:['USD'],
+        signup_agreement:{action:'create_account',terms:'2026-12-24.1',privacy:'2026-12-26.1'}}});
+    check(validId(signup.id) && !signup.access_token);
+    stage='Auth confirmation in SMTP inbox';
+    const confirmation=await box.receive(account.email,m=>/confirm/i.test(m.Subject));
+    const links=Array.from(confirmation.HTML.matchAll(/href\s*=\s*["']([^"']+)["']/ig),
+      m=>m[1].replaceAll('&amp;','&').replace(/&#(?:61|x3d);/gi,'='));
+    const prefix='http://127.0.0.1:3000/email/confirm/#token_hash=';
+    let hash=links.find(link=>link.startsWith(prefix))?.slice(prefix.length);
+    if(!hash){
+      // Some CLI releases install their own Auth template in the mail container.
+      const url=new URL(links.find(link=>/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+\/auth\/v1\/verify\?/.test(link)));
+      check(url.port===new URL(base).port && ['signup','email'].includes(url.searchParams.get('type')));
+      hash=url.searchParams.get('token');
+    }
+    check(/^[A-Za-z0-9_-]{32,160}$/.test(hash));
+    stage='real Auth confirmation';
+    const confirmed=await post('/auth/v1/verify',{type:'signup',token_hash:hash});
+    check(confirmed.user?.id===signup.id && confirmed.access_token);
+    // Discard the confirmation session just as the confirmation page does.
+    return signup.id;
   }
-  check(/^[A-Za-z0-9_-]{32,160}$/.test(hash));
-  stage='real Auth confirmation';
-  const confirmed=await post('/auth/v1/verify',{type:'signup',token_hash:hash});
-  check(confirmed.user?.id===signup.id && confirmed.access_token);
-  await accept(employee,await login(employee),invitation,'Member','business');
-  check(sql("select count(*) from public.workspaces where owner_id='"+signup.id+"'")==='0');
+
+  async function visibleWorkspaces(access,joined){
+    const res=await fetch(base+'/rest/v1/workspaces?select=id,name,kind',{redirect:'error',
+      signal:AbortSignal.timeout(12000),headers:{apikey:anon,Authorization:'Bearer '+access}});
+    last=' HTTP '+res.status;
+    check(res.ok);
+    const rows=await res.json();
+    check(Array.isArray(rows) && rows.length===(joined?1:0));
+    if(joined)check(rows[0].id===workspace && rows[0].name===company && rows[0].kind==='Business');
+  }
+
+  // Reproduce the 1.4.0 failure. A second verified employee is invited to
+  // the same role at the same company. Neither sign-in may see both offers.
+  const invitation=await invite(employee.email,'Member');
+  const employeeId=await register(employee);
+  const second=await invite(regular.email,'Member');
+  const regularId=await register(regular);
+  stage='ordinary password sign-in after confirmation';
+  const direct=await login(employee),ordinary=await login(regular);
+  check((await rpc('account_context',{},ordinary)).account_type==='business');
+  check(!await rpc('member_role',{w:workspace},ordinary));
+  await visibleWorkspaces(ordinary,false);
+  stage='pending invitation on verified Business sign-in';
+  const inbox=await rpc('business_onboarding',{},ordinary);
+  check(inbox.email_confirmed && inbox.mailbox_verified && inbox.mode==='join' &&
+    inbox.invitations.length===0 && inbox.link_invitations?.length===1);
+  const [offer]=inbox.link_invitations;
+  check(offer.id===second.id && offer.workspace_id===workspace && offer.workspace_name===company &&
+    offer.role==='Member' && offer.can_accept===true && Number.isInteger(offer.revision) &&
+    offer.revision>0 && Date.parse(offer.expires_at)>Date.now());
+  const publicFields=['id','workspace_id','workspace_name','role','revision','can_accept','expires_at'];
+  check(Object.keys(offer).every(k=>publicFields.includes(k)));
+  const serialized=JSON.stringify(inbox);
+  for(const hidden of [employee.email,regular.email,invitation.decision.p_token,second.decision.p_token,
+      employeeId,regularId,invitation.id])check(!serialized.includes(hidden));
+  stage='other verified inbox isolation';
+  const other=await rpc('business_onboarding',{},direct);
+  check(other.link_invitations?.length===1 && other.link_invitations[0].id===invitation.id);
+  // Only the reviewed projection goes into the answer. No token, redirected
+  // URL, signup session, or access to the original email is needed here.
+  const decision={p_id:offer.id,p_revision:offer.revision,p_workspace:offer.workspace_id,
+    p_role:offer.role,p_name:offer.workspace_name,p_accept:true,p_consent:true};
+  await rpc('answer_company_inbox',decision,direct,'MB410');
+  stage='explicit consent on screen';
+  await rpc('answer_company_inbox',{...decision,p_consent:false},ordinary,'MB422');
+  await visibleWorkspaces(ordinary,false);
+  stage='join from Business invitations without reopening mail';
+  check(await rpc('invitation_mailbox_verified',{},ordinary)===true);
+  const accepted=await rpc('answer_company_inbox',decision,ordinary);
+  check(accepted.status==='Accepted' && accepted.workspace_id===workspace);
+  stage='inbox acceptance grants only the reviewed workspace';
+  check(await rpc('member_role',{w:workspace},ordinary)==='Member');
+  await visibleWorkspaces(ordinary,true);
+  check(!(await rpc('business_onboarding',{},ordinary)).link_invitations?.length);
+  check(!await rpc('company_invitation_preview',{p_token:second.decision.p_token}));
+  stage='later ordinary sign-in after inbox acceptance';
+  await post('/auth/v1/logout?scope=local',{},ordinary);
+  const fresh=await login(regular);
+  check(await rpc('member_role',{w:workspace},fresh)==='Member');
+  await visibleWorkspaces(fresh,true);
+  console.log('Confirmed employee signed in normally, reviewed only the matching invitation, explicitly joined without reopening email and retained Member access on the next sign-in.');
+
+  await accept(employee,direct,invitation.decision,'Member','business');
+  check(sql("select count(*) from public.workspaces where owner_id='"+employeeId+"'")==='0');
   console.log('Branded Mailpit invitation, isolated Auth signup and confirmation, employee-only acceptance and later Member sign-in passed.');
 
-  const oldOffer=await invite(legacy.email,'Reviewer');
+  const {decision:oldOffer}=await invite(legacy.email,'Reviewer');
   stage='Personal login without historical email proof';
   const prior=await login(legacy);
   check((await rpc('account_context',{},prior)).account_type==='personal');
